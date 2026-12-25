@@ -216,7 +216,12 @@ func (r *Trigger) Validate() error {
 	c.label(r.Name, 63)
 	s := r.Spec
 	c.oneOf(s.Kind, "spec.kind", "webhook", "scheduled", "manual", "event")
-	c.required(s.PromptTemplate, "spec.promptTemplate")
+	if s.Message == nil {
+		c.required(s.PromptTemplate, "spec.promptTemplate")
+	} else {
+		c.required(s.Message.Slack.Integration, "spec.message.slack.integration")
+		c.required(s.Message.Slack.Channel, "spec.message.slack.channel")
+	}
 	c.triggerLimits(s)
 	if rt := s.Routing; rt != nil {
 		c.rangeInt(int64(len(rt.Candidates)), "spec.routing.candidates", 1, 20)
@@ -272,8 +277,14 @@ func (c *checker) triggerLimits(s TriggerSpec) {
 
 // triggerKind checks which fields a trigger of its kind needs and may set.
 func (c *checker) triggerKind(s TriggerSpec) {
-	hasRouting, hasAgent := s.Routing != nil, s.Agent != ""
-	c.ok(hasAgent != hasRouting, "spec", "set exactly one of agent and routing")
+	targets := 0
+	for _, set := range []bool{s.Agent != "", s.Routing != nil, s.Message != nil} {
+		if set {
+			targets++
+		}
+	}
+	c.ok(targets == 1, "spec", "set exactly one of agent, routing and message")
+	c.ok(s.Message == nil || s.Kind == "webhook" || s.Kind == "event", "spec", "message applies to webhook and event triggers only")
 	c.ok(s.Kind != "scheduled" || s.Schedule != nil, "spec", "a scheduled trigger needs schedule")
 	c.ok(s.Kind == "scheduled" || s.Schedule == nil, "spec", "schedule applies to scheduled triggers only")
 	c.ok(s.Kind == "manual" || s.Manual == nil, "spec", "manual applies to manual triggers only")

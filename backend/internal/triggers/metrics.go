@@ -269,6 +269,7 @@ func (m *Metrics) recordSchedulerTick(ctx context.Context, scanned int, took tim
 const (
 	metricOutcomeStarted = "started"
 	metricOutcomeJoined  = "joined"
+	metricOutcomeSent    = "sent"
 	metricOutcomeSkipped = "skipped"
 	metricOutcomeLost    = "lost"
 	metricOutcomeFailed  = "failed"
@@ -281,10 +282,12 @@ const (
 var metricOutcomeOf = map[string]string{
 	RunStatusDispatched: metricOutcomeStarted,
 	RunStatusJoined:     metricOutcomeJoined,
+	RunStatusSent:       metricOutcomeSent,
 	RunStatusFiltered:   metricOutcomeSkipped,
 	RunStatusUnrouted:   metricOutcomeSkipped,
 	RunStatusPaused:     metricOutcomeSkipped,
 	RunStatusCancelled:  metricOutcomeSkipped,
+	RunStatusRepeated:   metricOutcomeSkipped,
 	RunStatusSuperseded: metricOutcomeSkipped,
 	RunStatusDropped:    metricOutcomeLost,
 	RunStatusFailed:     metricOutcomeFailed,

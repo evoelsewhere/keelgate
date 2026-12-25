@@ -12,6 +12,7 @@ import type * as React from 'react';
 import type { IconName } from '@keelgate/hades';
 import type {
   TriggerKind,
+  TriggerMessageRequest,
   TriggerOverflow,
   TriggerRoutingConfidence,
   TriggerTargetKind,
@@ -99,6 +100,15 @@ export interface RoutingDraft {
   joinKey: string;
 }
 
+/** Where a message goes, as it is edited. */
+export interface MessageDraft {
+  channel: 'slack' | 'webhook';
+  integration: string;
+  slackChannel: string;
+  /** Write-only: a stored address is never read back. */
+  url: string;
+}
+
 /** What a trigger starts, as the Target step and the Configuration tab edit it. */
 export interface TargetDraft {
   agentTypeId: string;
@@ -154,6 +164,8 @@ export interface TriggerDraft {
    * is set, which matches every delivery of the chosen event.
    */
   matchCondition?: Record<string, string[]>;
+  /** Set when `targetKind` is "message". */
+  message?: TriggerMessageRequest;
   /** Webhook only. field → substrings, matched ignoring case; omitted when unset. */
   matchContains?: Record<string, string[]>;
   /** Webhook only. Omitted when anyone may fire the trigger. */
@@ -188,7 +200,7 @@ export interface TriggerDraft {
 
 /** What the parent reports back once creation has been attempted. */
 export type TriggerCreateResult =
-  | { ok: true; triggerId: string; endpoint?: string; secret?: string }
+  | { ok: true; triggerId: string; endpoint?: string; secret?: string; signingKey?: string }
   | { ok: false; error: string; createdSource?: CreatedSource };
 
 /**
@@ -283,6 +295,9 @@ export interface WizardState {
   // ── Target ──
   agentTypeId: string;
   routing: RoutingDraft;
+  /** Set on the first step: the trigger sends a message and starts no run. */
+  sendsMessage: boolean;
+  message: MessageDraft;
   maxParallel: number;
   overflow: TriggerOverflow;
   maxQueueDepth: number;

@@ -71,6 +71,7 @@ import {
 import { GenericSourceSetup } from './generic-source-setup';
 import { DeleteSource } from './delete-source';
 import { NEW_SOURCE } from '../types';
+import { MessageSwitch } from '../../message-target';
 import type {
   DoneContentProps,
   StepComponentProps,
@@ -388,7 +389,15 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
         idPlaceholder={SENDER_ID_EXAMPLE[category]}
       />
 
+      {category === 'webhook' && context.routing !== undefined && (
+        <MessageSwitch
+          checked={state.sendsMessage}
+          onChange={(sendsMessage) => patch({ sendsMessage })}
+        />
+      )}
+
       <PromptField
+        message={state.sendsMessage}
         value={state.promptTemplate}
         onChange={(next) => patch({ promptTemplate: next })}
         hint="What the run starts with. Delivery values follow it in a block marked as untrusted data."
@@ -402,7 +411,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
         }
         placeholder={schemaless ? GENERIC_PROMPT_PLACEHOLDER : copy.promptPlaceholder}
       />
-      <DataBlockPreview template={state.promptTemplate} />
+      {!state.sendsMessage && <DataBlockPreview template={state.promptTemplate} />}
     </Stack>
   );
 }

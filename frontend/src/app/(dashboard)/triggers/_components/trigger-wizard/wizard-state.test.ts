@@ -19,6 +19,8 @@ import {
   stepsFor,
   toDraft,
   DEFAULT_ROUTING,
+  EMPTY_MESSAGE,
+  messageHint,
   validateCoalesce,
   validateDelivery,
   validateFilters,
@@ -635,5 +637,49 @@ describe('initialState on a generic source', () => {
       generic({ verification: { method: 'bearer' }, event_type: { path: 'type' } }),
     ]);
     expect(state.eventType).toBe('');
+  });
+});
+
+describe('a message in place of a run', () => {
+  const base = { ...initialState(TRIGGER_KINDS.event, []), name: 'tell', eventType: 'e.v1' };
+  const slack = { ...EMPTY_MESSAGE, integration: 'team-slack', slackChannel: 'C0123ABCD' };
+
+  it('needs a text only when it starts a run', () => {
+    const step = TRIGGER_KINDS.event.steps[0]!;
+    expect(step.validate(base, {} as never).valid).toBe(false);
+    expect(step.validate({ ...base, sendsMessage: true }, {} as never).valid).toBe(true);
+  });
+
+  it.each([
+    ['an integration', { ...slack, integration: '' }, /integration/],
+    ['a channel id', { ...slack, slackChannel: '#general' }, /id of the channel/],
+    ['an address', { ...EMPTY_MESSAGE, channel: 'webhook' as const }, /Enter the address/],
+    ['https', { ...EMPTY_MESSAGE, channel: 'webhook' as const, url: 'http://a.b' }, /https/],
+  ])('asks for %s', (_, draft, hint) => {
+    expect(messageHint(draft)).toMatch(hint);
+  });
+
+  it('keeps a stored address while the field is empty', () => {
+    expect(messageHint({ ...EMPTY_MESSAGE, channel: 'webhook' }, true)).toBeUndefined();
+    expect(messageHint(slack)).toBeUndefined();
+  });
+
+  it('drafts no agent, no routing and no second run', () => {
+    const draft = toDraft(TRIGGER_KINDS.event, {
+      ...base,
+      sendsMessage: true,
+      message: { ...slack, url: 'https://left.over' },
+      agentTypeId: 'at-1',
+      runAgainOnLoss: true,
+      routing: { ...base.routing, mode: 'decision' },
+    });
+    expect(draft).toMatchObject({
+      targetKind: 'message',
+      agentTypeId: '',
+      runAgainOnLoss: false,
+      message: { channel: 'slack', integration: 'team-slack', slack_channel: 'C0123ABCD' },
+    });
+    expect(draft).not.toHaveProperty('routing');
+    expect(draft.message).not.toHaveProperty('url');
   });
 });

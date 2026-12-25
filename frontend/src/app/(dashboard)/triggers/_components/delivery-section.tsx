@@ -200,6 +200,8 @@ interface DeliverySectionProps {
   kind: TriggerKind;
   /** An example coalescing key in the trigger's own fields. */
   coalesceKeyExample?: string;
+  /** The trigger sends a message: what only a run has is left out. */
+  message?: boolean;
   disabled?: boolean;
   /** Rendered under the section, e.g. a stored trigger's save and discard buttons. */
   actions?: ReactNode;
@@ -210,6 +212,7 @@ export function DeliverySection({
   onChange,
   kind,
   coalesceKeyExample,
+  message = false,
   disabled = false,
   actions,
 }: DeliverySectionProps) {
@@ -237,7 +240,7 @@ export function DeliverySection({
           <Stack direction="horizontal" align="center" gap="comfortable">
             <Stack gap="tight" grow minWidth="none">
               <Text as="span" size="supporting" weight="emphasis">
-                Max parallel runs
+                {message ? 'At the same time' : 'Max parallel runs'}
               </Text>
               <Text as="span" size="caption" color="muted">
                 Maximum concurrency is {parallel.max}.
@@ -361,72 +364,76 @@ export function DeliverySection({
           </DeliveryRail>
         )}
 
-        <DeliveryField
-          id={timeoutId}
-          label="Time to start"
-          hint="How long one attempt to start the run may take. While the platform cannot answer, a waiting event is tried again for up to a day."
-          error={errors.timeout}
-        >
-          <Stack maxWidth="form-field">
-            <Input
+        {!message && (
+          <>
+            <DeliveryField
               id={timeoutId}
-              mono
-              disabled={disabled}
-              inputMode="numeric"
-              value={timeoutText.text}
-              filled={errors.timeout ? 'danger' : undefined}
-              aria-invalid={errors.timeout ? true : undefined}
-              aria-describedby={errors.timeout ? `${timeoutId}-error` : undefined}
-              onChange={(e) => timeoutText.onChange(e.target.value)}
-              endAdornment={
-                <Text as="span" size="caption" color="subtle">
-                  seconds
-                </Text>
-              }
-            />
-          </Stack>
-        </DeliveryField>
+              label="Time to start"
+              hint="How long one attempt to start the run may take. While the platform cannot answer, a waiting event is tried again for up to a day."
+              error={errors.timeout}
+            >
+              <Stack maxWidth="form-field">
+                <Input
+                  id={timeoutId}
+                  mono
+                  disabled={disabled}
+                  inputMode="numeric"
+                  value={timeoutText.text}
+                  filled={errors.timeout ? 'danger' : undefined}
+                  aria-invalid={errors.timeout ? true : undefined}
+                  aria-describedby={errors.timeout ? `${timeoutId}-error` : undefined}
+                  onChange={(e) => timeoutText.onChange(e.target.value)}
+                  endAdornment={
+                    <Text as="span" size="caption" color="subtle">
+                      seconds
+                    </Text>
+                  }
+                />
+              </Stack>
+            </DeliveryField>
 
-        <Stack gap="cozy">
-          <PlainToggleRow
-            label="Idle timeout"
-            description="How long an idle run this trigger starts stays open. Off takes the platform default."
-            checked={idleOn}
-            disabled={disabled}
-            onChange={(on) =>
-              onChange({ idleTimeoutSecs: on ? DEFAULT_TRIGGER_IDLE_TIMEOUT_SECS : null })
-            }
-          />
-          {idleOn && (
-            <DeliveryRail>
-              <DeliveryField
-                id={idleId}
-                label="Idle timeout in seconds"
-                hint="Left empty, it takes the platform default."
-                error={errors.idle}
-              >
-                <Stack maxWidth="form-field">
-                  <Input
+            <Stack gap="cozy">
+              <PlainToggleRow
+                label="Idle timeout"
+                description="How long an idle run this trigger starts stays open. Off takes the platform default."
+                checked={idleOn}
+                disabled={disabled}
+                onChange={(on) =>
+                  onChange({ idleTimeoutSecs: on ? DEFAULT_TRIGGER_IDLE_TIMEOUT_SECS : null })
+                }
+              />
+              {idleOn && (
+                <DeliveryRail>
+                  <DeliveryField
                     id={idleId}
-                    mono
-                    disabled={disabled}
-                    inputMode="numeric"
-                    value={idleText.text}
-                    filled={errors.idle ? 'danger' : undefined}
-                    aria-invalid={errors.idle ? true : undefined}
-                    aria-describedby={errors.idle ? `${idleId}-error` : undefined}
-                    onChange={(e) => idleText.onChange(e.target.value)}
-                    endAdornment={
-                      <Text as="span" size="caption" color="subtle">
-                        seconds
-                      </Text>
-                    }
-                  />
-                </Stack>
-              </DeliveryField>
-            </DeliveryRail>
-          )}
-        </Stack>
+                    label="Idle timeout in seconds"
+                    hint="Left empty, it takes the platform default."
+                    error={errors.idle}
+                  >
+                    <Stack maxWidth="form-field">
+                      <Input
+                        id={idleId}
+                        mono
+                        disabled={disabled}
+                        inputMode="numeric"
+                        value={idleText.text}
+                        filled={errors.idle ? 'danger' : undefined}
+                        aria-invalid={errors.idle ? true : undefined}
+                        aria-describedby={errors.idle ? `${idleId}-error` : undefined}
+                        onChange={(e) => idleText.onChange(e.target.value)}
+                        endAdornment={
+                          <Text as="span" size="caption" color="subtle">
+                            seconds
+                          </Text>
+                        }
+                      />
+                    </Stack>
+                  </DeliveryField>
+                </DeliveryRail>
+              )}
+            </Stack>
+          </>
+        )}
       </Stack>
 
       {/* All three bounds in one sentence, which is the only place they can be
@@ -472,13 +479,15 @@ export function DeliverySection({
             disabled={disabled}
             onChange={(next) => onChange({ autopauseEnabled: next })}
           />
-          <PlainToggleRow
-            label="Run again once if the platform cuts a run off"
-            description="Start a second run when the first lost its container or sandbox. It begins from the start, so work already pushed or commented can be done twice."
-            checked={value.runAgainOnLoss}
-            disabled={disabled}
-            onChange={(next) => onChange({ runAgainOnLoss: next })}
-          />
+          {!message && (
+            <PlainToggleRow
+              label="Run again once if the platform cuts a run off"
+              description="Start a second run when the first lost its container or sandbox. It begins from the start, so work already pushed or commented can be done twice."
+              checked={value.runAgainOnLoss}
+              disabled={disabled}
+              onChange={(next) => onChange({ runAgainOnLoss: next })}
+            />
+          )}
         </Stack>
       </Stack>
       {actions}

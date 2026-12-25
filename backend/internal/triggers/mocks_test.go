@@ -101,7 +101,33 @@ type mockRepository struct {
 	eventCursor int64
 	// lostRuns are the runs QueueLostRun marked, and movedRuns what MoveRoutedRun put in their place.
 	lostRuns, movedRuns map[string]string
+	// said is the delivery that holds each thing a message trigger said, by trigger and key.
+	said map[string]string
 }
+
+func (m *mockRepository) ClaimMessage(_ context.Context, _, triggerID, key, deliveryID string, _ time.Duration) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.said == nil {
+		m.said = map[string]string{}
+	}
+	if by, ok := m.said[triggerID+key]; ok && by != deliveryID {
+		return false, nil
+	}
+	m.said[triggerID+key] = deliveryID
+	return true, nil
+}
+
+func (m *mockRepository) ReleaseMessage(_ context.Context, triggerID, key, deliveryID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.said[triggerID+key] == deliveryID {
+		delete(m.said, triggerID+key)
+	}
+	return nil
+}
+
+func (m *mockRepository) PruneMessages(context.Context, time.Duration) (int64, error) { return 0, nil }
 
 func (m *mockRepository) QueueLostRun(ctx context.Context, lost lostRun, p *PendingDelivery, yield bool) (bool, string, error) {
 	if m.deliveryByID(lost.DeliveryID) == nil {

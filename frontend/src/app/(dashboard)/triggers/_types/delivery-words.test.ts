@@ -77,3 +77,20 @@ describe('deliverySourceTitle', () => {
     expect(deliverySourceTitle(makeDelivery({ eventType: 'push' }))).toBe('push');
   });
 });
+
+describe('messages', () => {
+  const row = (status: string, runs: string[]) =>
+    ({
+      status,
+      runId: null,
+      error: null,
+      reason: null,
+      runs: runs.map((s) => ({ status: s })),
+    }) as never;
+
+  it('says that a message went out, or why it was left out', () => {
+    expect(deliveryResult(row('dispatched', ['sent'])).text).toBe('Message sent');
+    expect(deliveryResult(row('dispatched', ['sent', 'sent'])).text).toBe('2 messages sent');
+    expect(deliveryResult(row('skipped', ['repeated'])).text).toBe('Already said within the hour');
+  });
+});

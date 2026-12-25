@@ -26,6 +26,7 @@ import type { DataTableColumn } from '@keelgate/hades';
 import { consoleKindOf, KIND_ICON, relativeTime, runTargets, triggerToggleOpen } from '../_types';
 import type { ConsoleKind, SourceCategory, TriggerRow } from '../_types';
 import { chatEventLabel } from '../_lib/chat';
+import { messageDestination } from './message-target';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
 import { firedPerBucket, needsAttention } from '../_types/stats';
 import { triggerState } from '../_types/trigger-state';
@@ -88,8 +89,9 @@ function triggerSubtitle(row: TriggerDisplayRow, sourceName: (id: string) => str
   return `POST /api/v1/trigger-fires/${row.id}`;
 }
 
-/** Who the trigger starts: a routed set of agents, or one agent's slug. */
+/** Who the trigger starts, a routed set of agents or one agent's slug, or where its message goes. */
 function targetLabel(row: TriggerRow): string {
+  if (row.message) return messageDestination(row.message);
   return row.routing !== null
     ? `Routed among ${row.routing.candidates.length} agents`
     : row.agentSlug;
@@ -124,7 +126,9 @@ function StartsOn({ row, size }: { row: TriggerDisplayRow; size: 'supporting' | 
 function Target({ row, size }: { row: TriggerRow; size: 'supporting' | 'caption' }) {
   return (
     <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
-      {row.routing !== null ? (
+      {row.message ? (
+        <Icon name="send" size="2xs" color="subtle" />
+      ) : row.routing !== null ? (
         <Icon name="route" size="2xs" color="subtle" />
       ) : (
         <AgentAvatar slug={row.agentSlug} size={20} />

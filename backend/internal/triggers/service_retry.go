@@ -83,8 +83,13 @@ func neverSent(err error) bool {
 // delivery why it waits. The wait grows with the age of the fire. A returned
 // error leaves putting it back to the worker.
 func (s *Service) waitToStart(ctx context.Context, t Trigger, p PendingDelivery, cause error) error {
+	return s.waitAtLeast(ctx, t, p, cause, 0)
+}
+
+// waitAtLeast is waitToStart for a fault that says how long to wait.
+func (s *Service) waitAtLeast(ctx context.Context, t Trigger, p PendingDelivery, cause error, atLeast time.Duration) error {
 	observability.RecordFailure(trace.SpanFromContext(ctx), cause, errDispatchFailed)
-	delay := min(max(time.Since(p.EnqueuedAt)/2, minRetryDelay), maxRetryDelay)
+	delay := min(max(time.Since(p.EnqueuedAt)/2, minRetryDelay, atLeast), max(maxRetryDelay, min(atLeast, time.Hour)))
 	s.logger.Warn(ctx, "pending dispatch met a platform fault; the fire waits",
 		logging.Field{Key: "trigger_id", Value: t.ID},
 		logging.Field{Key: "delivery_id", Value: p.DeliveryID},

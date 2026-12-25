@@ -47,6 +47,7 @@ import {
 } from '@keelgate/hades';
 import type { SectionNavSection } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import type { TriggerMessageRequest } from '@keelgate/shared/api';
 import { consoleKindOf, relativeTime, triggerToggleOpen } from '../_types';
 import type { Senders, SourceRow, TargetPatch, TriggerCoalesce, TriggerRow } from '../_types';
 import { endpointFor } from '../_lib/endpoints';
@@ -97,6 +98,9 @@ import {
   coalesceFrom,
   joinable,
   matchContainsFrom,
+  messageDraftOf,
+  messageHint,
+  messageRequestOf,
   routingDraftOf,
   sameTarget,
   splitIds,
@@ -106,6 +110,14 @@ import {
 } from './trigger-wizard/wizard-state';
 import { TRIGGER_KINDS } from './trigger-wizard/kinds';
 import { TargetFields } from './trigger-wizard/step-target';
+import {
+  MESSAGE_TEXT,
+  messageDestination,
+  MessageFields,
+  MessageTargetRow,
+  SigningKey,
+} from './message-target';
+import type { MessageDraft } from './trigger-wizard/types';
 import { useRoutingOptions } from './trigger-wizard/use-routing-options';
 import type { TargetDraft, TriggerWizardAgent } from './trigger-wizard/types';
 import {
@@ -182,6 +194,11 @@ interface TriggerDetailModalProps {
    * worse than a read-only panel.
    */
   onEdit?: (t: TriggerRow, patch: TriggerEditPatch) => Promise<string | null>;
+  /** Replaces where a message trigger sends. A new web address comes back with its signing key. */
+  onSaveMessage?: (
+    t: TriggerRow,
+    message: TriggerMessageRequest,
+  ) => Promise<{ error: string | null; signingKey?: string }>;
   /**
    * Replays a delivery, resolving with the new delivery's id or an error.
    * Shown disabled with the reason when the caller may not replay.
@@ -397,6 +414,7 @@ function TriggerDetailModalBody({
   onRedeliver,
   onRotateSecret: rotateSecretAction,
   onSaveAttribution: saveAttributionAction,
+  onSaveMessage,
   onFire: fireAction,
   notice: actionNotice = null,
   canRunAgent,
@@ -646,6 +664,26 @@ function TriggerDetailModalBody({
     target.value.routing.multiple &&
     target.value.maxParallel > storedTarget.maxParallel;
 
+  // Where a message goes. A stored web address reads as an empty field, which keeps it.
+  const storedMessage = useMemo(() => messageDraftOf(trigger?.message), [trigger?.message]);
+  const storedHost = trigger?.message?.channel === 'webhook' ? trigger.message.urlHost : undefined;
+  const [signingKey, setSigningKey] = useState<string | null>(null);
+  const saveMessage = useCallback(
+    async (value: MessageDraft): Promise<string | null> => {
+      if (trigger === null || onEdit === undefined || onSaveMessage === undefined)
+        return 'Editing is not available here.';
+      const { error, signingKey: key } = await onSaveMessage(trigger, messageRequestOf(value));
+      if (error === null) setSigningKey(key ?? null);
+      return error;
+    },
+    [trigger, onEdit, onSaveMessage],
+  );
+  const message = useEditableSection(storedMessage, editKey, saveMessage, {
+    isEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    validate: (value) => messageHint(value, storedHost !== undefined),
+    normalize: (value) => ({ ...value, url: '' }),
+  });
+
   // The catalogue follows the event being edited.
   const webhookSource = trigger?.kind === 'webhook' ? source : undefined;
   const sourceCatalog = useSourceCatalog(
@@ -711,7 +749,17 @@ function TriggerDetailModalBody({
   // Drafts are dropped explicitly as well, so a close never leaves unsaved edits behind
   // for anything that holds a section past the modal's own unmount.
   const discardAndClose = () => {
-    for (const section of [name, schedule, filters, senders, prompt, target, delivery, attribution])
+    for (const section of [
+      name,
+      schedule,
+      filters,
+      senders,
+      prompt,
+      target,
+      message,
+      delivery,
+      attribution,
+    ])
       section.discard();
     setConfirmingDiscard(false);
     onClose();
@@ -719,9 +767,17 @@ function TriggerDetailModalBody({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   // Escape, the overlay and × all land here; an edit is never thrown away without asking.
   const handleClose = () => {
-    const dirty = [name, schedule, filters, senders, prompt, target, delivery, attribution].some(
-      (x) => x.dirty,
-    );
+    const dirty = [
+      name,
+      schedule,
+      filters,
+      senders,
+      prompt,
+      target,
+      message,
+      delivery,
+      attribution,
+    ].some((x) => x.dirty);
     if (dirty) setConfirmingDiscard(true);
     else discardAndClose();
   };
@@ -736,7 +792,7 @@ function TriggerDetailModalBody({
   const [section, setSection] = useState('');
   // The agents and models are read once the target is open, and only for someone who may change it.
   const routingOptions = useRoutingOptions(
-    runEditable && tab === 'configuration' && section === 'target',
+    runEditable && !trigger?.message && tab === 'configuration' && section === 'target',
   );
 
   if (trigger === null) return null;
@@ -865,8 +921,9 @@ function TriggerDetailModalBody({
           },
         ]
       : []),
+    ...(trigger.message ? [{ label: 'Sends to', value: messageDestination(trigger.message) }] : []),
     // A routed trigger's candidates are listed under the facts.
-    ...(trigger.routing === null
+    ...(trigger.routing === null && !trigger.message
       ? [
           {
             label: 'Agent',
@@ -980,15 +1037,19 @@ function TriggerDetailModalBody({
       id: 'prompt',
       icon: 'scroll-text' as const,
       dirty: prompt.dirty,
-      title: 'Prompt',
-      description: 'What each run is asked to do. Fields from the delivery fill the template.',
+      title: trigger.message ? 'Text' : 'Prompt',
+      description: trigger.message
+        ? MESSAGE_TEXT.hint
+        : 'What each run is asked to do. Fields from the delivery fill the template.',
     },
     {
       id: 'target',
-      icon: 'bot' as const,
-      dirty: target.dirty,
+      icon: trigger.message ? ('send' as const) : ('bot' as const),
+      dirty: target.dirty || message.dirty,
       title: 'Target',
-      description: `The agent this trigger runs, or the agents ${productName} chooses between.`,
+      description: trigger.message
+        ? 'Where the message goes. A trigger that sends a message cannot be changed to start an agent.'
+        : `The agent this trigger runs, or the agents ${productName} chooses between.`,
     },
     {
       id: 'delivery',
@@ -1272,14 +1333,18 @@ function TriggerDetailModalBody({
                     <Stack gap="snug">
                       <TemplateField
                         code
-                        aria-label="Prompt template"
+                        aria-label={trigger.message ? 'Message text' : 'Prompt template'}
                         value={prompt.value}
                         onChange={prompt.setValue}
                         catalog={promptCatalog}
                         disabled={!runEditable}
-                        placeholder="What this trigger asks the agent to do."
+                        placeholder={
+                          trigger.message
+                            ? MESSAGE_TEXT.placeholder
+                            : 'What this trigger asks the agent to do.'
+                        }
                         previewExtra={
-                          trigger.kind === 'webhook' ? (
+                          trigger.kind === 'webhook' && !trigger.message ? (
                             <DataBlockPreview template={prompt.value} />
                           ) : undefined
                         }
@@ -1293,14 +1358,38 @@ function TriggerDetailModalBody({
                         dirty={prompt.dirty}
                         pending={prompt.pending}
                         error={prompt.error}
-                        saveLabel="Save prompt"
+                        saveLabel={trigger.message ? 'Save text' : 'Save prompt'}
                         onSave={prompt.save}
                         onDiscard={prompt.discard}
                       />
                     </Stack>
                   </>
                 )}
-                {activeSection.id === 'target' && (
+                {activeSection.id === 'target' && trigger.message && (
+                  <Stack gap="relaxed">
+                    {runEditable ? (
+                      <MessageFields
+                        value={message.value}
+                        onChange={message.setValue}
+                        storedHost={storedHost}
+                      />
+                    ) : (
+                      <MessageTargetRow message={trigger.message} />
+                    )}
+                    {signingKey !== null && <SigningKey value={signingKey} />}
+                    <EditActions
+                      dirty={message.dirty}
+                      pending={message.pending}
+                      error={message.error}
+                      blocker={message.blocker}
+                      notice="Applies to the next delivery, and to those still waiting."
+                      saveLabel="Save target"
+                      onSave={message.save}
+                      onDiscard={message.discard}
+                    />
+                  </Stack>
+                )}
+                {activeSection.id === 'target' && !trigger.message && (
                   <Stack gap="relaxed">
                     {routingOptions !== undefined ? (
                       <TargetFields
@@ -1344,6 +1433,7 @@ function TriggerDetailModalBody({
                   <DeliverySection
                     value={delivery.value}
                     kind={trigger.kind}
+                    message={trigger.message !== undefined}
                     coalesceKeyExample={
                       kind === 'chat' ? chatConversationKey(filters.value.eventType) : undefined
                     }
