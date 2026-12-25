@@ -1,14 +1,10 @@
-<!--
-One change for each pull request, with a title like `fix(console): say why a draft did not load`.
-Delete a section that does not apply. A small fix needs only the first two and the checklist.
-This page is public: no names, server addresses or credentials. Report a vulnerability as SECURITY.md says, not here.
--->
+<!-- The Evidence check reads this description: https://github.com/evoelsewhere/keelgate/blob/main/CONTRIBUTING.md#evidence
+Remove a section that does not apply: a small fix needs only what and why, how it was tested and the checklist.
+This page is public: no names, server addresses or credentials. Report a vulnerability as SECURITY.md says, not here. -->
 
 ## What and why
 
-<!-- What went wrong or was missing, and for whom. Then what changes for them. -->
-
-Closes #
+<!-- What was wrong or missing, and what this change does about it. Name the issue with `Closes #`. -->
 
 ## For the reviewer
 
@@ -16,24 +12,31 @@ Closes #
 
 ## How it was tested
 
-<!-- What you ran and what it printed. For a bug: the test that fails without the fix. -->
+<!--
+The command you ran after "$ ", and what it printed. For a fix: the test failing before the change and passing after it.
+Not needed for a change of documentation. Also say what you tried by hand, and what you did not try.
 
-- **Tests:**
-- **By hand:** <!-- the steps, and what you saw -->
-- **Not tried:** <!-- such as a running install, a phone, another harness -->
+```text
+$ go test ./internal/agents -run TestStop
+ok  	internal/agents	1.204s
+```
+-->
 
-## On screen
+## Screens
 
-<!-- When something on a page changes. Light or dark, whichever shows it. Use example data. -->
+<!-- When the change touches the console: a picture of what changed at each size. Otherwise remove this section. -->
 
-| | Before | After |
-| --- | --- | --- |
-| 1280 pixels | | |
-| 375 pixels | | |
+### Mobile (375)
+
+### Tablet (768)
+
+### Laptop (1280)
+
+### Desktop (1920)
 
 ## What it could break
 
-<!-- Answer in a few words. "No" is an answer. -->
+<!-- Answer in a few words. "No" is an answer. Remove the rows that a change of this kind cannot touch. -->
 
 | Question | Answer |
 | --- | --- |
@@ -47,10 +50,10 @@ Closes #
 
 ## Checklist
 
-CI runs lint, types, unit and integration tests, and the migration rules. These are the ones it cannot see:
+<!-- CI runs lint, types, unit and integration tests and the migration rules. These are the ones it cannot see. -->
 
 - [ ] A test fails without this change, or "How it was tested" says why there is none.
 - [ ] SQL changed: `make test-postgres` passes.
 - [ ] A page changed: it has a story, and works with the keyboard.
-- [ ] The documentation says what is true now.
-- [ ] Every commit is signed off (`git commit -s`), as [CONTRIBUTING.md](https://github.com/evoelsewhere/keelgate/blob/main/CONTRIBUTING.md#developer-certificate-of-origin) asks.
+- [ ] Every commit is signed off under the [Developer Certificate of Origin](https://github.com/evoelsewhere/keelgate/blob/main/CONTRIBUTING.md#developer-certificate-of-origin).
+- [ ] Documentation reflects the change.

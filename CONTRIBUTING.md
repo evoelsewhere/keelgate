@@ -36,8 +36,27 @@ Issues labelled [good first issue](https://github.com/evoelsewhere/keelgate/issu
 
 - Each pull request branches from `main` and holds one change.
 - Commits follow Conventional Commits with an optional scope, such as `fix(policy): fail closed on unbound and unverified delegation tokens`.
-- The description references the issue that holds the spec.
+- The description references the issue that holds the spec, and shows [evidence](#evidence) that the change works.
 - Commits are signed. `make hooks` runs as part of `make setup` and configures signing with your SSH key and registers the key with GitHub through the `gh` CLI. Without `gh`, add the key on GitHub under **Settings** → **SSH and GPG keys** as a **Signing key**.
+
+### Evidence
+
+The **Evidence** check reads the description of a pull request and fails until it shows that the change works. Edit the description and the check runs again.
+
+- **What and why**: what was wrong or missing, and what the change does about it. A sentence or two at least.
+- **How it was tested**: a code block with the command you ran after `$ `, and what it printed below it. For a fix, show the test failing before the change and passing after it. A change of documentation needs no output.
+- **Screens**, when the change touches what the console shows (`.tsx` or `.css` in `frontend/src`): a picture or a video for each size, uploaded to the pull request. Show the state that changed, not only the page it is on.
+
+| Heading | Width |
+|---|---|
+| `### Mobile` | 375 pixels |
+| `### Tablet` | 768 pixels |
+| `### Laptop` | 1280 pixels |
+| `### Desktop` | 1920 pixels |
+
+Storybook shows each component and page without a running install: `pnpm storybook` in `frontend`.
+
+The check sees that the evidence is there, not that it is true. A reviewer reads it. When a change cannot have any, such as a renamed file, a maintainer sets the label `evidence-waived` and says why. We close pull requests that nobody has tried, whether a person or an AI wrote them.
 
 Contributions are accepted under the [Apache License 2.0](LICENSE).
 
