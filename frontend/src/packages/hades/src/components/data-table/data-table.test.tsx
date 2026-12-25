@@ -961,3 +961,31 @@ describe('DataTable hideHeader', () => {
     expect(screen.getAllByRole('row')).toHaveLength(1);
   });
 });
+
+describe('DataTable plain', () => {
+  const columns: DataTableColumn<Row>[] = [{ id: 'name', header: 'Name', cell: (r) => r.name }];
+
+  it('draws no box and no lines, and keeps both without it', () => {
+    const table = (plain: boolean) => (
+      <DataTable
+        data={data}
+        columns={columns}
+        getRowKey={(r) => r.name}
+        hideHeader
+        columnToggle={false}
+        toolbarTitle="Newest"
+        plain={plain}
+      />
+    );
+    const { container, rerender } = render(table(true));
+    const toolbar = () => container.querySelector('[data-slot="data-table-toolbar"]')!;
+    expect(container.firstElementChild).not.toHaveClass('border');
+    expect(toolbar()).not.toHaveClass('border-b');
+    expect(screen.getByRole('row')).not.toHaveClass('border-b');
+
+    rerender(table(false));
+    expect(container.firstElementChild).toHaveClass('border', 'rounded-lg');
+    expect(toolbar()).toHaveClass('border-b');
+    expect(screen.getByRole('row')).toHaveClass('border-b');
+  });
+});

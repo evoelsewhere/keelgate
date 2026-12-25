@@ -20,11 +20,7 @@ export function SidebarFooter({
   const { mode } = useSidebarState();
   const rail = variant === 'fixed' && mode === 'rail';
   return (
-    <Stack
-      gap="none"
-      align={rail ? 'center' : undefined}
-      style={{ boxShadow: '0 -1px 0 0 var(--color-border-subtle)' }}
-    >
+    <Stack gap="none" align={rail ? 'center' : undefined}>
       <SidebarUserFooter compact={rail} version={version} />
     </Stack>
   );

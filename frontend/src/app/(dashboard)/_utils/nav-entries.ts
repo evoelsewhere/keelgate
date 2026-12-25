@@ -57,19 +57,19 @@ function single(
 
 const HOME: NavPlace[] = [
   // Not at `/`: a place is active on every page beneath its path.
-  single('dashboard', 'Dashboard', 'layout-dashboard', APP_ROUTES.dashboard),
-  single('runs', 'Runs', 'play-circle', APP_ROUTES.runs),
+  single('dashboard', 'Dashboard', 'place-dashboard', APP_ROUTES.dashboard),
+  single('runs', 'Runs', 'place-runs', APP_ROUTES.runs),
 ];
 
 const BUILD: NavPlace[] = [
-  single('agents', 'Agents', 'bot', APP_ROUTES.agents.list, {
+  single('agents', 'Agents', 'place-agents', APP_ROUTES.agents.list, {
     requiredScope: 'agents:types:read',
     allowNarrowerScope: true,
   }),
   {
     id: 'triggers',
     label: 'Triggers',
-    icon: 'zap',
+    icon: 'place-triggers',
     pages: [
       {
         id: 'triggers.list',
@@ -88,7 +88,7 @@ const BUILD: NavPlace[] = [
   {
     id: 'environments',
     label: 'Environments',
-    icon: 'layers',
+    icon: 'place-environments',
     pages: [
       {
         id: 'environments.list',
@@ -113,7 +113,7 @@ const BUILD: NavPlace[] = [
   {
     id: 'skills',
     label: 'Catalogs',
-    icon: 'box',
+    icon: 'place-catalogs',
     pages: [
       {
         id: 'skills.list',
@@ -147,7 +147,7 @@ const BUILD: NavPlace[] = [
   {
     id: 'integrations',
     label: 'Integrations',
-    icon: 'webhook',
+    icon: 'place-integrations',
     pages: [
       {
         id: 'integrations.list',
@@ -176,7 +176,7 @@ const GATEWAY: NavPlace[] = [
   {
     id: 'model-gateway.models',
     label: 'Models',
-    icon: 'sparkles',
+    icon: 'place-models',
     pages: [
       {
         id: 'model-gateway.models.list',
@@ -195,7 +195,7 @@ const GATEWAY: NavPlace[] = [
   {
     id: 'model-gateway.usage',
     label: 'Usage',
-    icon: 'line-chart',
+    icon: 'place-usage',
     pages: [
       {
         id: 'model-gateway.overview',
@@ -223,7 +223,7 @@ const GATEWAY: NavPlace[] = [
   {
     id: 'model-gateway.keys',
     label: 'API keys',
-    icon: 'key',
+    icon: 'place-api-keys',
     pages: [
       { id: 'model-gateway.keys.list', label: 'API keys', href: APP_ROUTES.modelGateway.keys },
       { id: 'model-gateway.setup', label: 'Setup', href: APP_ROUTES.modelGateway.setup },
@@ -232,11 +232,11 @@ const GATEWAY: NavPlace[] = [
 ];
 
 const GOVERN: NavPlace[] = [
-  single('events', 'Events', 'activity', APP_ROUTES.events, { requiredScope: 'events:read' }),
+  single('events', 'Events', 'place-events', APP_ROUTES.events, { requiredScope: 'events:read' }),
   {
     id: 'policy',
     label: 'Policy',
-    icon: 'shield-check',
+    icon: 'place-policy',
     pages: [
       {
         id: 'policy.overview',
@@ -283,7 +283,7 @@ const GOVERN: NavPlace[] = [
       },
     ],
   },
-  single('platform-settings', 'Settings', 'settings', APP_ROUTES.platformSettings, {
+  single('platform-settings', 'Settings', 'place-settings', APP_ROUTES.platformSettings, {
     requiredScope: 'platform:settings:read',
   }),
 ];

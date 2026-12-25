@@ -367,25 +367,26 @@ The "swift" timing function overshoots slightly (ending value 1.1), creating a s
 ## Dark theme and Hades tokens
 
 The reference above describes the light theme. The portal also ships a dark theme that
-keeps the same rules (achromatic, one blue accent, shadow-as-border, weights 400/500/600).
+keeps the same rules (greys, one blue accent, shadow-as-border, weights 400/500/600).
 Both themes are expressed as Hades raw tokens in
 [`frontend/src/packages/hades/src/tokens/tokens.css`](frontend/src/packages/hades/src/tokens/tokens.css);
 components read the semantic tokens, never the raw values.
 
 | Role | Light | Dark | Semantic token |
 |------|-------|------|----------------|
-| Background | `#FAFAFA` | `#0A0A0A` | `--color-background` |
-| Surface (cards, popovers) | `#FFFFFF` | `#111111` | `--color-surface` |
-| Foreground | `#171717` | `#EDEDED` | `--color-foreground` |
-| Muted text | `#4D4D4D` | `#A1A1A1` | `--color-muted` |
-| Subtle text | `#666666` | `#A1A1A1` | `--color-subtle` |
-| Border of a field, panel or button | `#8F8F8F` | `#3D3D3D` | `--color-border` |
-| Outline of a radio, checkbox or step | `#8F8F8F` | `#7D7D7D` | `--color-control` |
-| Hairline | `#00000014` | `#FFFFFF1A` | `--color-border-subtle` |
-| Accent | `#006CE8` | `#3291FF` | `--color-accent` |
-| Accent hover | `#005FCC` | `#52A8FF` | `--color-accent-hover` |
+| Canvas (behind the console's sheet) | `#F1F2F5` | `#090A0D` | `--color-canvas` |
+| Background | `#F9FAFC` | `#090A0D` | `--color-background` |
+| Surface (cards, popovers) | `#FFFFFF` | `#0F1115` | `--color-surface` |
+| Foreground | `#15171B` | `#EBEDF1` | `--color-foreground` |
+| Muted text | `#494D55` | `#9DA1AA` | `--color-muted` |
+| Subtle text | `#62666E` | `#9DA1AA` | `--color-subtle` |
+| Border of a field or panel | `#8B8F98` | `#3A3D45` | `--color-border` |
+| Outline of a radio, checkbox or step | `#8B8F98` | `#797D86` | `--color-control` |
+| Hairline | `#0F1A3A17` | `#DFE6FF1A` | `--color-border-subtle` |
+| Accent | `#2161F0` | `#6497FF` | `--color-accent` |
+| Accent hover | `#114DD4` | `#88B0FF` | `--color-accent-hover` |
 
-The light accent is `#0072F5` darkened to `#006CE8`, the nearest blue that clears 4.5:1 as text on `#FAFAFA`; the marks in diagrams and the logo keep `#0072F5`. Fonts are Geist Sans and Geist Mono, loaded in `frontend/src/app/layout.tsx`.
+The portal's greys carry a faint cool tint (OKLCH hue 266, chroma at most 0.014) at the lightness of the reference's neutral greys, so they sit with the accent and contrast is unchanged. The accent is a clear blue (hue 263) that reads at 4.5:1 or more as text on every surface of its theme. Where the reference above gives a neutral grey or `#0072F5`, the tokens below win; the logo and the marks in diagrams keep `#0072F5`. Fonts are Geist Sans and Geist Mono, loaded in `frontend/src/app/layout.tsx`.
 
 ### Brand marks
 
@@ -398,18 +399,26 @@ How every portal page is built, so that the same job looks the same everywhere. 
 ### Principles
 
 1. **The thing a person came for is on the first screen.** At 1280 x 900 the first list row or main content starts within 320 px of the top of the page area; at 375 x 812, within 360 px.
-2. **One blue button.** Blue is for the primary action, links, focus, switches that are on, and the first series of a chart. A selected filter or view is neutral: an outline, its weight and `aria-pressed`.
+2. **One blue button.** Blue is for the primary action, links, focus, switches that are on, and the first series of a chart. A selected filter or view is neutral: a surface lifted off its track, and `aria-pressed`.
 3. **Say it once.** No title repeated in the body, no box that explains the page, no icon that repeats its label.
 4. **Mono is for text a person copies or types:** ids, scopes, commands, hosts. Names, numbers and dates use Geist Sans; numbers use tabular figures.
 5. **Sentence case** for every title, button, tab and column. No spaced capitals outside the account menu.
 6. **Commas join facts** on one line: "12 graded, 1 too large". No middle dots. A fact that may hold a comma itself, such as the text of an answer, stands in quotes.
+
+### The shell
+
+- The sidebar stands on the canvas. The top bar and the page share one sheet with 12px corners, 8px from the edges of the window. The change of tone parts them: no line runs along the sidebar, under the logo, under the top bar or above the account.
+- The top bar draws a hairline only while the page is scrolled beneath it.
+- Below 768px the sheet fills the screen.
+- Each place has a Solar Line Duotone icon (`place-*` in the Hades registry): thin lines in two tones of one colour. They mark places only; actions and states keep the Lucide icons.
+- The page is white already, so avoid a box in a box. The sections of a detail page's overview are plain (`Card plain`, `DataTable plain`): a heading and space, no edge. A list or table that is the page's own content keeps its one card.
 
 ### Parts
 
 | Job | Part | Rules |
 |-----|------|-------|
 | Page header | `PageHeader` | The page's only `h1`, one sentence of description, a longer explanation behind "About", one primary action. On a phone the primary action comes first and grows. A detail page adds the record's mark, status and identity facts. |
-| Summary figures | `MetricStrip` | One card, at most six figures, two columns on a phone. A figure may filter the list below it. No icon, bar or ring. |
+| Summary figures | `MetricStrip` | One quiet fill with no lines, at most six figures, two columns on a phone. A figure may filter the list below it. No icon, bar or ring. |
 | Single choice | `SegmentedControl` | Wrap it in `ScrollRow` when it may not fit. `ViewToggle` is the two-view form. |
 | List toolbar | `DataTable` / `RecordList` | Search, filters, columns, view, in that order. An action that creates a record is in the page header, not here. |
 | Rows on a narrow screen | `RecordList`, `RecordCardList`, `RecordCard` | One card of divided rows. Each has a name, a status or the figure that matters, and at most three further facts. |

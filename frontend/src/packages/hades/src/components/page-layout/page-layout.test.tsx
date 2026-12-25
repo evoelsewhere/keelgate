@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { PageLayout } from './page-layout';
 
 /**
@@ -58,18 +58,39 @@ describe('PageLayout', () => {
     expect(aside).toHaveAttribute('data-collapsed', 'true');
   });
 
-  it('draws its edges as hairline shadows, not borders', () => {
-    render(
+  it('parts the sidebar from the sheet by tone, with no rule between them', () => {
+    const { container } = render(
       <PageLayout sidebar="SIDEBAR" sidebarHeader="BRAND" header="HEADER">
         main
       </PageLayout>,
     );
-    const aside = screen.getByRole('complementary');
-    expect(aside.className).toContain('shadow-[1px_0_0_0_var(--color-border-subtle)]');
-    expect(aside.className).not.toContain('border-r');
-    expect(screen.getByText('HEADER').className).toContain(
-      'shadow-[0_1px_0_0_var(--color-border-subtle)]',
+    expect(container.firstElementChild).toHaveClass('bg-canvas');
+    expect(screen.getByRole('complementary').className).not.toMatch(/border|shadow/);
+    expect(screen.getByText('BRAND').className).not.toMatch(/border|shadow-/);
+    const sheet = container.querySelector('[data-slot="page-layout-sheet"]');
+    expect(sheet).toHaveClass('bg-surface', 'md:rounded-lg');
+    expect(sheet).toContainElement(screen.getByText('HEADER'));
+    expect(sheet).toContainElement(screen.getByRole('main'));
+  });
+
+  it('draws a hairline under the header only while the page is scrolled beneath it', () => {
+    render(
+      <PageLayout header="HEADER">
+        <div data-testid="inner">main</div>
+      </PageLayout>,
     );
+    const header = screen.getByText('HEADER');
+    const main = screen.getByRole('main');
+    expect(header).not.toHaveAttribute('data-scrolled');
+
+    fireEvent.scroll(screen.getByTestId('inner'), { target: { scrollTop: 40 } });
+    expect(header).not.toHaveAttribute('data-scrolled');
+
+    fireEvent.scroll(main, { target: { scrollTop: 40 } });
+    expect(header).toHaveAttribute('data-scrolled', 'true');
+
+    fireEvent.scroll(main, { target: { scrollTop: 0 } });
+    expect(header).not.toHaveAttribute('data-scrolled');
   });
 
   it('scrolls the sidebar without drawing a scrollbar, so the rail keeps its width', () => {

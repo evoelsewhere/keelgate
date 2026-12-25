@@ -305,6 +305,11 @@ export interface DataTableProps<TData> {
    * `defaultSortId` still applies; there is no header to change it from.
    */
   hideHeader?: boolean;
+  /**
+   * Draws no box around the table, for a section that stands on the page's own sheet. The rows keep
+   * their padding and reach out by as much, so their text lines up with the headings around them.
+   */
+  plain?: boolean;
 
   /**
    * A CSS height past which the rows scroll inside the table, with the header kept in view,
@@ -513,6 +518,7 @@ export function DataTable<TData>({
   noun = 'records',
   columnToggle = true,
   hideHeader = false,
+  plain = false,
   maxHeight,
   pagination,
 }: DataTableProps<TData>) {
@@ -784,9 +790,15 @@ export function DataTable<TData>({
 
   return (
     <DataTableCtx.Provider value={{ gridTemplateColumns }}>
-      <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface">
+      <div
+        className={cn(
+          'overflow-hidden',
+          plain ? '-mx-4' : 'rounded-lg border border-border-subtle bg-surface',
+        )}
+      >
         {/* Toolbar */}
         <DataTableToolbar
+          plain={plain}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchPlaceholder={searchPlaceholder}
@@ -892,11 +904,13 @@ export function DataTable<TData>({
                               : undefined
                           }
                           className={cn(
-                            'group grid items-center border-b border-border-subtle px-4 py-3',
-                            // Remove bottom border from the last row (same CSS trick as DataGrid)
-                            '[&:not(:has(~[role=row]))]:border-b-0',
+                            'group grid items-center px-4 py-3',
+                            // The last row has no line under it (same CSS trick as DataGrid).
+                            // Without a box the rows are parted by space alone.
+                            !plain &&
+                              'border-b border-border-subtle [&:not(:has(~[role=row]))]:border-b-0',
                             clickable &&
-                              'cursor-pointer transition-colors hover:bg-surface-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+                              'cursor-pointer transition-colors hover:bg-[color-mix(in_srgb,var(--color-foreground)_4%,var(--color-surface))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
                           )}
                           style={{ gridTemplateColumns, columnGap: '14px' }}
                         >
@@ -912,10 +926,14 @@ export function DataTable<TData>({
                                   colDef.align === 'center' && 'text-center',
                                   isPinned &&
                                     `${PINNED_FILL_BODY} -ml-4 pl-4 sticky left-0 ${pinnedEdge('start', overlap.start)}`,
-                                  isPinned && clickable && 'group-hover:bg-surface-elevated',
+                                  isPinned &&
+                                    clickable &&
+                                    'group-hover:bg-[color-mix(in_srgb,var(--color-foreground)_4%,var(--color-surface))]',
                                   isPinnedEnd &&
                                     `${PINNED_FILL_BODY} -mr-4 justify-center pl-2 pr-2 sticky right-0 ${pinnedEdge('end', overlap.end)}`,
-                                  isPinnedEnd && clickable && 'group-hover:bg-surface-elevated',
+                                  isPinnedEnd &&
+                                    clickable &&
+                                    'group-hover:bg-[color-mix(in_srgb,var(--color-foreground)_4%,var(--color-surface))]',
                                 )}
                               >
                                 {colDef.cell(row.original)}
@@ -971,6 +989,7 @@ interface ToolbarProps {
   searchPlaceholder?: string | undefined;
   searchRef: React.Ref<HTMLInputElement>;
   hasSearch: boolean;
+  plain: boolean;
   columnItems: { id: string; label: string; visible: boolean }[];
   onColumnToggle: (id: string) => void;
   actions?: React.ReactNode;
@@ -989,6 +1008,7 @@ function DataTableToolbar({
   actions,
   quickFilters,
   title,
+  plain,
 }: ToolbarProps) {
   // `toArray` drops `false`, `null` and an empty list, so none of them leaves a gap behind.
   const hasFilters = React.Children.toArray(quickFilters).length > 0;
@@ -999,7 +1019,10 @@ function DataTableToolbar({
   return (
     <div
       data-slot="data-table-toolbar"
-      className="flex min-h-[52px] flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2.5"
+      className={cn(
+        'flex flex-wrap items-center gap-2 px-4',
+        plain ? 'min-h-8 pb-1' : 'min-h-[52px] border-b border-border-subtle py-2.5',
+      )}
     >
       {title}
       {hasSearch && (

@@ -102,6 +102,8 @@ export interface NavItemProps
   /** What the badge counts, for screen readers. @default `${badge} items` */
   badgeLabel?: string;
 
+  /** `lg` draws the icon at 18px, for thin two-tone icons that look small at the row's own size. */
+  iconSize?: 'md' | 'lg';
   /**
    * Icon-only form for a collapsed sidebar rail. The label stays in the DOM for screen readers
    * and as the accessible name; the badge becomes a dot on the icon.
@@ -166,6 +168,7 @@ function NavItem({
   className,
   state,
   size,
+  iconSize = 'md',
   icon,
   badge,
   badgeTone = 'neutral',
@@ -176,7 +179,11 @@ function NavItem({
   ref,
   ...props
 }: NavItemProps) {
-  const itemClass = cn(navItemVariants({ state, size, collapsed }), className);
+  const itemClass = cn(
+    navItemVariants({ state, size, collapsed }),
+    iconSize === 'lg' && '[&_svg]:size-[18px]',
+    className,
+  );
   const hasBadge = badge !== undefined && badge !== null && badge !== false;
   const resolvedBadgeLabel = badgeLabel ?? `${badge} items`;
 
@@ -190,7 +197,7 @@ function NavItem({
             <span
               data-slot="nav-item-badge-dot"
               className={cn(
-                'absolute -right-1 -top-1 size-2 rounded-full ring-2 ring-surface',
+                'absolute -right-1 -top-1 size-2 rounded-full ring-2 ring-canvas',
                 badgeTone === 'neutral' ? 'bg-foreground' : BADGE_DOT[badgeTone],
               )}
             />

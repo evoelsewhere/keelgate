@@ -15,6 +15,7 @@ import {
   DataTable,
   EmptyState,
   FactList,
+  Heading,
   Icon,
   SectionLabel,
   Stack,
@@ -77,12 +78,9 @@ export function RecentRunsCard({ onViewAll, onStartRun }: RecentRunsCardProps) {
       getRowKey={(row) => row.id}
       noun="runs"
       hideHeader
+      plain
       columnToggle={false}
-      toolbarTitle={
-        <Text size="supporting" weight="emphasis">
-          Recent runs
-        </Text>
-      }
+      toolbarTitle={<Heading variant="label">Recent runs</Heading>}
       toolbarActions={
         <Button variant="ghost" size="sm" onClick={onViewAll}>
           View all runs
@@ -134,8 +132,7 @@ function ScopeTag({ scope }: { scope: string }) {
       title={scope}
       style={{
         borderRadius: 'var(--radius-sm)',
-        boxShadow: 'inset 0 0 0 1px var(--color-border-subtle)',
-        background: 'var(--color-surface-elevated)',
+        background: 'color-mix(in srgb, var(--color-foreground) 5%, transparent)',
         padding: '1px 6px',
       }}
     >
@@ -158,7 +155,7 @@ function ScopeTag({ scope }: { scope: string }) {
 export function AccessCard({ agent, onAdd }: { agent: AgentTypeRow; onAdd?: () => void }) {
   const groups = groupScopes(agent.grantScopes);
   return (
-    <Card column>
+    <Card plain column>
       <CardHeader compact title="Access" divider />
       <CardContent padded>
         {groups.length > 0 ? (
@@ -199,7 +196,7 @@ export function DurationCard({
   finished: number;
 }) {
   return (
-    <Card column>
+    <Card plain column>
       <CardHeader compact title="Run duration" divider />
       <CardContent padded>
         <DurationHistogram durations={durations} finished={finished} />
@@ -219,7 +216,7 @@ export function AboutCard({ agent }: { agent: AgentTypeRow }) {
       : []),
   ];
   return (
-    <Card column>
+    <Card plain column>
       <CardHeader compact title="About" divider />
       <CardContent padded>
         <FactList facts={facts} />

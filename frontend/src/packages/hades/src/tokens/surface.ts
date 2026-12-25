@@ -149,6 +149,7 @@ export const TOKENS: Readonly<Record<string, TokenDeclaration>> = {
 
 /** Group and label of every semantic name in `@theme inline`. The group is the name's role, not its raw token's. */
 export const SEMANTIC: Readonly<Record<string, Placement>> = {
+  '--color-canvas': at('surfaces', 'canvas'),
   '--color-background': at('surfaces', 'background'),
   '--color-surface': at('surfaces', 'surface'),
   '--color-surface-elevated': at('surfaces', 'surface elevated'),

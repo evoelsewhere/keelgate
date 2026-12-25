@@ -37,6 +37,8 @@ export interface ClampedMarkdownCardProps {
   actions?: React.ReactNode;
   /** Grows to fill the column's remaining height. */
   fill?: boolean;
+  /** Draws no box, for a section that stands on the page's own sheet. */
+  plain?: boolean;
 }
 
 /** Markdown in a card with Rendered and Raw views, Copy, and a fading clamp that opens in full. */
@@ -48,6 +50,7 @@ export function ClampedMarkdownCard({
   label,
   actions,
   fill,
+  plain = false,
 }: ClampedMarkdownCardProps) {
   const [view, setView] = useState<MarkdownView>('rendered');
   const [expanded, setExpanded] = useState(false);
@@ -86,7 +89,7 @@ export function ClampedMarkdownCard({
   );
   return (
     <Stack asChild grow={fill}>
-      <Card column>
+      <Card column plain={plain}>
         <CardHeader
           compact
           title={title}
@@ -97,10 +100,14 @@ export function ClampedMarkdownCard({
         {/* A phone has no room for them beside the title, which they would cover. */}
         {!wide && (
           <>
-            <Stack data-slot="markdown-controls" paddingInline="relaxed" paddingBottom="snug">
+            <Stack
+              data-slot="markdown-controls"
+              paddingInline={plain ? 'none' : 'relaxed'}
+              paddingBottom="snug"
+            >
               {controls}
             </Stack>
-            <Separator />
+            {!plain && <Separator />}
           </>
         )}
         <CardContent padded>

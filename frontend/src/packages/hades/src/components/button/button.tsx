@@ -31,29 +31,32 @@ const buttonVariants = cva(
         /** Primary CTA — accent fill */
         default: 'bg-accent text-accent-foreground hover:bg-accent-hover',
 
-        /** Secondary — surface fill, visible border */
-        secondary:
-          'bg-surface-elevated text-foreground border border-border hover:bg-surface-overlay',
+        /** Secondary — quiet grey fill, no border */
+        secondary: 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]',
 
-        /** Outline — transparent with border */
-        outline: 'bg-transparent text-foreground border border-border hover:bg-surface-elevated',
+        /** Field — looks like the search field it opens, on the canvas of the sidebar */
+        field: 'bg-surface text-subtle shadow-sm hover:text-foreground',
+
+        /** Outline — transparent with a quiet line; the label tells what it is */
+        outline:
+          'bg-transparent text-foreground border border-foreground/[0.14] hover:bg-foreground/[0.05]',
 
         /** Ghost — no border, subtle hover */
-        ghost: 'bg-transparent text-foreground hover:bg-surface-elevated',
+        ghost: 'bg-transparent text-foreground hover:bg-foreground/[0.05]',
 
         /**
          * Muted — like ghost but starts at a dimmed text colour and brightens
          * on hover. Use for secondary icon-label actions (e.g. Clear, Dismiss)
          * that should recede visually until the user focuses them.
          */
-        muted: 'bg-transparent text-subtle hover:text-foreground hover:bg-surface-elevated',
+        muted: 'bg-transparent text-subtle hover:text-foreground hover:bg-foreground/[0.05]',
 
         /** Accent outline — semi-transparent accent background with accent-coloured border and text. Use for active filter chips and selected toggles. */
         'accent-outline': 'bg-accent/10 text-accent border border-accent hover:bg-accent/15',
 
         /** Outline muted — transparent background with subtle-coloured border and text. Use for inactive filter chips. */
         'outline-muted':
-          'bg-transparent text-subtle border border-border-subtle hover:bg-surface-elevated hover:text-foreground',
+          'bg-transparent text-subtle border border-border-subtle hover:bg-foreground/[0.05] hover:text-foreground',
 
         /** Destructive — error intent */
         destructive:
@@ -90,6 +93,11 @@ const buttonVariants = cva(
          */
         'icon-sm': ['h-7 w-7 p-0', TOUCH_SQUARE],
         /**
+         * Toolbar — an icon-only button of the window's own chrome, such as the one that folds the
+         * sidebar: a 20px icon in a soft 32px square. Always pair with an `aria-label`.
+         */
+        toolbar: ['h-8 w-8 p-0 [&_svg]:size-5', TOUCH_SQUARE],
+        /**
          * Tile — card-style option selector. Height expands with content;
          * padding and layout are owned by the child Stack. Use with `fullWidth`
          * and a `Stack grow` child for equal-height card grids.
@@ -117,6 +125,8 @@ const buttonVariants = cva(
          * ```
          */
         pill: 'rounded-full',
+        /** Soft — a rounder square, for the `toolbar` size. */
+        soft: 'rounded-[9px]',
         /** Square — no border-radius. Use for list-row buttons that sit inside a divided card. */
         square: 'rounded-none',
       },
@@ -142,6 +152,7 @@ const responsiveSizeOverrides: Record<ButtonSize, string> = {
   xl: 'lg:h-12 lg:px-6 lg:text-base',
   icon: 'lg:h-9 lg:w-9 lg:p-0',
   'icon-sm': 'lg:h-7 lg:w-7 lg:p-0',
+  toolbar: 'lg:h-8 lg:w-8 lg:p-0',
   tile: 'lg:h-auto lg:whitespace-normal lg:p-0 lg:justify-start lg:items-start',
 };
 

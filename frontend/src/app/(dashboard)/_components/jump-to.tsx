@@ -122,7 +122,7 @@ export function JumpToButton({ form }: { form: 'field' | 'icon' }) {
     );
   }
   return (
-    <Button variant="outline-muted" size="sm" fullWidth onClick={show}>
+    <Button variant="field" size="sm" fullWidth onClick={show}>
       <Stack direction="horizontal" align="center" gap="snug" grow>
         <Icon name="search" size="xs" />
         <Text as="span" size="supporting" color="muted">

@@ -133,3 +133,5 @@ The services are in Go under [`backend/`](backend), the console is in Next.js un
 Report bugs and ask for features in [GitHub issues](https://github.com/evoelsewhere/keelgate/issues), and vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
 [Apache License 2.0](LICENSE)
+
+The icons of the console's sidebar are from [Solar Icons](https://www.figma.com/community/file/1166831539721848736) by 480 Design, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with changes.

@@ -8,7 +8,7 @@ const OPTIONS = [
 ];
 
 describe('SegmentedControl', () => {
-  it('marks the selected option with aria-pressed and an outline, not the accent fill', () => {
+  it('marks the selected option with aria-pressed and a lifted surface, not the accent fill', () => {
     render(
       <SegmentedControl aria-label="Filter" options={OPTIONS} value="all" onChange={() => {}} />,
     );
@@ -17,8 +17,8 @@ describe('SegmentedControl', () => {
     expect(all).toHaveAttribute('aria-pressed', 'true');
     expect(failed).toHaveAttribute('aria-pressed', 'false');
     expect(all.className).not.toMatch(/bg-accent/);
-    expect(all).toHaveClass('bg-surface', 'shadow-[inset_0_0_0_1px_var(--color-border)]');
-    expect(failed.className).not.toMatch(/shadow-\[inset/);
+    expect(all).toHaveClass('bg-surface-overlay', 'shadow-sm');
+    expect(failed).not.toHaveClass('shadow-sm');
   });
 
   it('reports the option a person picks', () => {

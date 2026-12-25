@@ -41,7 +41,7 @@ export function SidebarBrandHeader({
   );
 
   // height="full" fills the sidebarHeader slot in PageLayout, which matches the page header height
-  // so both bottom hairlines sit on the same pixel row. The lockup sits at the left, in line with
+  // so the logo and the page's name sit on one line. The lockup sits at the left, in line with
   // the nav rows; in the rail only its mark shows, centred in the 56 px column.
   return (
     <Stack
