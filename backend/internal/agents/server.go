@@ -178,6 +178,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("DELETE /api/v1/runs/{id}", c.handleTerminateRun)
 	mux.Handle("POST /api/v1/runs/{id}/messages", c.handleSendMessage)
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
+	mux.Handle("POST /api/v1/runs/{id}/run-again", c.handleRunAgain)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
 	mux.Handle("GET /api/v1/runs/{id}/link-chain", c.handleLinkChain)
@@ -463,6 +464,11 @@ func (c *Controller) handleDeleteAgentType(w http.ResponseWriter, r *http.Reques
 
 	if err := c.agentTypes.DeleteAgentType(ctx, id); err != nil {
 		if declarative.WriteRefusal(ctx, w, c.logger, err) {
+			return
+		}
+		if errors.Is(err, errDeletionRuns) {
+			apiErr := api.ConflictError(api.ErrCodeConflict, "the agent is being deleted", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
 		}
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) {

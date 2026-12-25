@@ -17,7 +17,10 @@ import {
  * - approve → identity mints a single-use auth code; returns { redirect } (the
  *   client's loopback redirect_uri with ?code&state) which the consent screen
  *   navigates to after showing "connected".
- * - deny / lost session → { redirect } with error=access_denied.
+ * - deny → { redirect } with error=access_denied.
+ * - approve without a session → 401 { error: 'session_expired' }, so that it is not taken for
+ *   an approval. It has the { redirect } with error=access_denied too when the address is known
+ *   to be the client's: the client must hear that it got nothing.
  * - failure → { error } with a 4xx/5xx status; the screen shows it and resets.
  *
  * Security: the redirect_uri is only ever used as a redirect target if it is a
@@ -57,13 +60,14 @@ export async function POST(req: Request): Promise<Response> {
   const session = await getSession();
   if (!isSessionValid(session)) {
     // No bearer token to verify a non-loopback client's registered redirect_uris
-    // against — only take the fast error-redirect path for loopback targets;
-    // a hosted-app client hitting this (rare: session expired between page
-    // load and submit) gets a JSON error instead of an unverified redirect.
+    // against: only a loopback target gets its error redirect. A hosted-app
+    // client gets a JSON error instead of an unverified redirect.
     if (!isLoopbackRedirect(redirectUri)) {
       return jsonError('session_expired', 401);
     }
-    return json({ redirect: errorRedirect(redirectUri, state, 'access_denied') });
+    const refusal = errorRedirect(redirectUri, state, 'access_denied');
+    // A refusal needs no session. An approval does, and the person must hear that it had none.
+    return decision === 'approve' ? sessionEnded(refusal) : json({ redirect: refusal });
   }
   if (
     !isLoopbackRedirect(redirectUri) &&
@@ -109,6 +113,9 @@ export async function POST(req: Request): Promise<Response> {
   } catch {
     return jsonError('server_error', 502);
   }
+  if (res.status === 401) {
+    return sessionEnded(errorRedirect(redirectUri, state, 'access_denied'));
+  }
   if (!res.ok) {
     return jsonError(res.status === 400 ? 'invalid_request' : 'server_error', res.status);
   }
@@ -128,6 +135,14 @@ function errorRedirect(redirectUri: string, state: string, error: string): strin
   u.searchParams.set('error', error);
   if (state) u.searchParams.set('state', state);
   return u.toString();
+}
+
+/** An approval without a session: no code was made, and `refusal` is what the client gets. */
+function sessionEnded(refusal: string): Response {
+  return Response.json(
+    { error: 'session_expired', redirect: refusal },
+    { status: 401, headers: { 'Cache-Control': 'no-store' } },
+  );
 }
 
 function json(body: unknown): Response {

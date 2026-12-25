@@ -700,6 +700,8 @@ type Run struct {
 	// LinkRunID is the run that emitted the event a trigger started this run for.
 	// CreateRun joins its link chain. It is not stored or serialized.
 	LinkRunID string `json:"-"`
+	// RerunOf is the failed run this run runs again, empty for any other run.
+	RerunOf string `json:"rerun_of,omitempty"`
 	// References are what the starting delivery's text cites. CreateRun links the objects the tenant holds.
 	References []RunReference `json:"-"`
 	// InitialMessage is the run's first message. Only a claimed run carries it, and

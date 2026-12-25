@@ -854,6 +854,8 @@ export interface Run {
   sources?: RunSource[];
   /** The link chain the run belongs to; absent when it shares no object with another run. */
   link_chain_id?: string;
+  /** The failed run this run runs again. */
+  rerun_of?: string;
   /** An agent's work started the run through a trigger, and no person did. */
   handed_over?: boolean;
   /** The runs that went on with this run's work, oldest first. On run list rows and a chain's open run. */

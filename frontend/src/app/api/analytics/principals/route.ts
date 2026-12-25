@@ -88,7 +88,10 @@ export const GET = withAuth(async (req: NextRequest, session) => {
           })
       : [];
 
-  const allRows = [...usageRows, ...syntheticRows];
+  // Every figure of an added row is zero and its last request the longest ago, so it is on the low
+  // end of each sort. The gateway sorts in descending order unless asked otherwise.
+  const allRows =
+    order === 'asc' ? [...syntheticRows, ...usageRows] : [...usageRows, ...syntheticRows];
 
   const response: AnalyticsPrincipalsPageResponse = {
     data: allRows,

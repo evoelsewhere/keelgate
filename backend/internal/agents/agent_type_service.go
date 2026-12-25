@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -102,6 +103,12 @@ type AgentTypeService struct {
 	removeSetups func(ctx context.Context, tenantID, agentTypeID string) error
 	// started is when this process began to create agents. An agent in provisioning from before has no creation running.
 	started time.Time
+	// deletionLocks is held by each deletion, see SetDeletionLocker, and deletionSlots bounds how many run.
+	deletionLocks deletionLocker
+	deletionSlots chan struct{}
+	// finishing is held while interrupted deletions are finished. deletionRetries are the ones that failed.
+	finishing       sync.Mutex
+	deletionRetries deletionRetries
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -134,6 +141,8 @@ func NewAgentTypeService(
 		cfg:       cfg,
 		logger:    logger,
 		started:   time.Now(),
+
+		deletionSlots: make(chan struct{}, deletionSlots),
 	}
 }
 
@@ -1113,55 +1122,7 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	// longer than a proxy waits, and the agent would stay in deleting.
 	ctx = context.WithoutCancel(ctx)
 
-	// Allow retrying a stuck deletion; skip state transition if already deleting.
-	// Also accept provisioning state — partially-created agent types must be deletable.
-	// The move and the deprovision each hold the agent lock. A scaler pass or a cold wake binds an instance only
-	// under that lock after it reads the agent as active, so the deprovision's instance list sees every instance bound
-	// before the move, and no instance is bound after it.
-	if at.State != AgentTypeStateDeleting {
-		fromState := AgentTypeStateActive
-		if at.State == AgentTypeStateProvisioning {
-			fromState = AgentTypeStateProvisioning
-		}
-		err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
-			return s.repo.SetAgentTypeState(ctx, id, fromState, AgentTypeStateDeleting)
-		})
-		if err != nil {
-			observability.RecordFailure(span, err, errSpanSetAgentTypeDeleting)
-			return fmt.Errorf("set agent type deleting: %w", err)
-		}
-	}
-
-	// The grant lock keeps every grant write away while the grant is removed. One that comes later reads deleting.
-	err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
-		return s.repo.WithGrantLock(ctx, id, func(ctx context.Context) error {
-			return s.runtime.DeprovisionAgentType(ctx, *at)
-		})
-	})
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanDeprovisionRuntime)
-		return fmt.Errorf("deprovision agent type: %w", err)
-	}
-
-	// Runs and their history stay. Unfinished runs end here. The run_error follows, so the failed event takes its code from ctx.
-	cancelled, err := s.runRepo.CancelRunsByAgentType(withFailureCode(ctx, events.RunErrorAgentDeleted), id)
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanCancelRunsForAgentType)
-		return fmt.Errorf("cancel runs for agent type: %w", err)
-	}
-	for _, run := range cancelled {
-		s.cleanupCancelledRun(ctx, run)
-	}
-
-	if err = s.repo.SoftDeleteAgentType(ctx, id); err != nil {
-		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
-		return fmt.Errorf("soft delete agent type: %w", err)
-	}
-	s.dropSetups(ctx, *at)
-	if s.hook != nil {
-		s.hook()
-	}
-	return nil
+	return s.withDeletionLock(ctx, id, func(ctx context.Context) error { return s.deletionSteps(ctx, span, id) })
 }
 
 // dropSetups removes what the setup scripts of a deleted agent kept. The sweep removes what stays behind here.

@@ -120,6 +120,12 @@ type acpRunnerConfig struct {
 	CloseGrace time.Duration
 }
 
+// acpMessage waits for the turn in flight to end. own marks a prompt of the platform, which no Pause keeps.
+type acpMessage struct {
+	text string
+	own  bool
+}
+
 // acpRunner is the Runner for every ACP harness. It drives the adapter through
 // acp-go-sdk and translates to keelgate events. Harness differences live in the
 // profile, apart from the Claude tool name and parent in the translator.
@@ -128,6 +134,10 @@ type acpRunner struct {
 	log logging.Logger
 	tr  *acpTranslator
 	out *acpOutbox
+
+	// turn counts the prompts begun. It moves on, under mu, as soon as a turn is over and the next one has its
+	// message. Every event carries it, so that a Pause for a turn that is over does not stop the next.
+	turn atomic.Int64
 
 	workChanged  chan struct{}
 	inFlightWork atomic.Int64
@@ -140,6 +150,10 @@ type acpRunner struct {
 	exitOnce  sync.Once
 	// stderrRead tracks logStderr. Close lets it reach EOF before Wait closes the pipe, to keep a crash trace's last lines.
 	stderrRead sync.WaitGroup
+
+	// cancelMu is held while a turn is cancelled. A prompt waits for it, so that a cancel does not reach the adapter
+	// after the prompt that follows and stop that one. It is taken before mu.
+	cancelMu sync.Mutex
 
 	mu        sync.Mutex
 	proc      acpProc
@@ -163,7 +177,7 @@ type acpRunner struct {
 	answered   bool
 	turnResult bool
 	lateResult bool
-	queue      []string
+	queue      []acpMessage
 	closing    bool
 	gone       bool
 }
@@ -191,10 +205,11 @@ func newACPRunner(cfg acpRunnerConfig) *acpRunner {
 
 func (r *acpRunner) emit(t EventType, payload any) {
 	if payload == nil {
-		r.out.push(Event{Type: t})
+		r.out.push(Event{Type: t, turn: r.turn.Load()})
 		return
 	}
 	if ev, err := newEvent(t, payload); err == nil {
+		ev.turn = r.turn.Load()
 		r.out.push(ev)
 	}
 }
@@ -591,6 +606,15 @@ func (r *acpRunner) recordQuestion(callID, question string) bool {
 // Send starts a turn. Mid-turn it steers when the adapter advertises steering
 // and otherwise queues the message for the next turn (D3).
 func (r *acpRunner) Send(ctx context.Context, text string) error {
+	return r.send(ctx, acpMessage{text: text})
+}
+
+// Prompt is Send for the platform's own prompts; see Runner.
+func (r *acpRunner) Prompt(ctx context.Context, text string) error {
+	return r.send(ctx, acpMessage{text: text, own: true})
+}
+
+func (r *acpRunner) send(ctx context.Context, msg acpMessage) error {
 	r.mu.Lock()
 	conn, steering, sid := r.conn, r.steering, r.sessionID
 	switch {
@@ -598,16 +622,15 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 		r.mu.Unlock()
 		return errACPNotRunning
 	case r.ending:
-		r.queue = append(r.queue, text)
+		r.queue = append(r.queue, msg)
 		r.mu.Unlock()
 		return nil
 	case !r.inFlight:
-		r.inFlight = true
+		r.startTurn(msg)
 		r.mu.Unlock()
-		go r.runTurns(text)
 		return nil
 	case !steering:
-		r.queue = append(r.queue, text)
+		r.queue = append(r.queue, msg)
 		r.mu.Unlock()
 		return nil
 	}
@@ -616,7 +639,7 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 		Outcome string `json:"outcome"`
 	}](conn, ctx, acpSteeringMethod, map[string]any{
 		"sessionId": sid,
-		"prompt":    []acp.ContentBlock{acp.TextBlock(text)},
+		"prompt":    []acp.ContentBlock{acp.TextBlock(msg.text)},
 		// Both adapters read the opt-in from _meta. Without it a steer that
 		// arrives after the turn ended starts a turn keelgate never sees.
 		"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
@@ -629,24 +652,38 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 	case "promptRequired", "failed":
 		// failed is a steer the adapter could not apply: the message still runs,
 		// as the next prompt.
-		r.queueOrStart(text)
+		r.queueOrStart(msg)
 	default:
 		r.log.Warn(r.ctx, "ACP steer outcome not understood", r.fields(logging.Field{Key: "outcome", Value: res.Outcome})...)
 	}
 	return nil
 }
 
-// queueOrStart queues text behind the turn in flight, or starts a turn with it
+// startTurn starts a turn with msg. The caller holds mu, and no turn is in flight.
+func (r *acpRunner) startTurn(msg acpMessage) {
+	r.inFlight = true
+	r.turn.Add(1)
+	go r.runTurns(msg.text)
+}
+
+// nextQueued takes the message that the next turn starts with. The caller holds mu, and the queue is not empty.
+func (r *acpRunner) nextQueued() string {
+	next := r.queue[0]
+	r.queue = r.queue[1:]
+	r.turn.Add(1)
+	return next.text
+}
+
+// queueOrStart queues msg behind the turn in flight, or starts a turn with it
 // when the turn ended while the steering request was answered.
-func (r *acpRunner) queueOrStart(text string) {
+func (r *acpRunner) queueOrStart(msg acpMessage) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.inFlight || r.ending {
-		r.queue = append(r.queue, text)
+		r.queue = append(r.queue, msg)
 		return
 	}
-	r.inFlight = true
-	go r.runTurns(text)
+	r.startTurn(msg)
 }
 
 // exited reports whether the adapter has exited. The event stream can close
@@ -670,6 +707,7 @@ func (r *acpRunner) runTurns(text string) {
 		sid := r.sessionID
 		r.answered, r.turnResult, r.lateResult = false, false, false
 		r.mu.Unlock()
+		r.awaitCancel()
 		res, err := acp.SendRequest[acp.PromptResponse](r.conn, r.ctx, acp.AgentMethodSessionPrompt,
 			acp.PromptRequest{SessionId: sid, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
 		r.mu.Lock()
@@ -711,14 +749,20 @@ func (r *acpRunner) runTurns(text string) {
 				return
 			}
 			r.inFlight = true
-			text, r.queue = r.queue[0], r.queue[1:]
+			text = r.nextQueued()
 			r.mu.Unlock()
 			continue
 		}
-		text, r.queue = r.queue[0], r.queue[1:]
+		text = r.nextQueued()
 		r.mu.Unlock()
 		r.tr.endTurn(res.StopReason, rpcErr)
 	}
+}
+
+// awaitCancel returns once no cancel of an earlier turn is on its way to the adapter.
+func (r *acpRunner) awaitCancel() {
+	r.cancelMu.Lock()
+	defer r.cancelMu.Unlock()
 }
 
 // recordSkillReads records, before a turn ends, the skill reads the profile
@@ -740,7 +784,36 @@ func (r *acpRunner) Events() <-chan Event { return r.out.out }
 // Interrupt cancels the prompt in flight, or the agent's own turn. The process
 // stays alive. With neither it sends nothing and returns ErrNoPromptInFlight.
 func (r *acpRunner) Interrupt() error {
+	r.cancelMu.Lock()
+	defer r.cancelMu.Unlock()
 	r.mu.Lock()
+	return r.stopTurn(nil)
+}
+
+// Pause stops the turn of ev and keeps the messages that wait; see Runner.
+func (r *acpRunner) Pause(ev Event, note string) (bool, error) {
+	r.cancelMu.Lock()
+	defer r.cancelMu.Unlock()
+	r.mu.Lock()
+	if r.inFlight && ev.turn != r.turn.Load() {
+		r.mu.Unlock()
+		return false, ErrNoPromptInFlight
+	}
+	var kept []acpMessage
+	for _, msg := range r.queue {
+		if !msg.own {
+			kept = append(kept, msg)
+		}
+	}
+	if len(kept) > 0 {
+		kept[0].text = note + kept[0].text
+	}
+	return len(kept) > 0, r.stopTurn(kept)
+}
+
+// stopTurn cancels the turn in flight and leaves queue to wait for its end. The caller holds cancelMu, and mu, which it
+// releases.
+func (r *acpRunner) stopTurn(queue []acpMessage) error {
 	switch {
 	case r.inFlight:
 	case r.ownTurn && !r.ownStopped:
@@ -750,7 +823,7 @@ func (r *acpRunner) Interrupt() error {
 		return ErrNoPromptInFlight
 	}
 	conn, sid := r.conn, r.sessionID
-	r.queue = nil
+	r.queue = queue
 	r.mu.Unlock()
 	if err := conn.SendNotification(r.ctx, acp.AgentMethodSessionCancel, acp.CancelNotification{SessionId: sid}); err != nil {
 		return fmt.Errorf("session/cancel: %w", err)

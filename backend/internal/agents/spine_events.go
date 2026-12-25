@@ -57,7 +57,7 @@ func newRunEntity(r Run) events.RunPayload {
 	if r.EnvironmentID != nil {
 		e.EnvironmentID = *r.EnvironmentID
 	}
-	e.LinkChainID = r.LinkChainID
+	e.LinkChainID, e.RerunOf = r.LinkChainID, r.RerunOf
 	return e
 }
 
