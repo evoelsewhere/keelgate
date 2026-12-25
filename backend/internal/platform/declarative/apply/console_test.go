@@ -115,7 +115,7 @@ func newBoth(t *testing.T) *both {
 func (b *both) options(origin string) apply.Options {
 	opts := apply.Options{
 		Clients: apply.Clients{Agents: b.agents, Triggers: originTriggers{b.triggers}, Policy: b.policy, Inference: b.inference, Skills: b.skills},
-		OutDir:  b.out, Prune: true, Origin: origin,
+		OutDir:  b.out, Prune: true, AllowEmpty: true, Origin: origin,
 		SweepLinks: func(_ context.Context, tenant string, keep []apply.IntegrationRef) error {
 			b.mu.Lock()
 			defer b.mu.Unlock()

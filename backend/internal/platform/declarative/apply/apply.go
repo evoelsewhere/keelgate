@@ -46,6 +46,9 @@ type Options struct {
 	OutDir string
 	// Prune deletes the items the directory no longer declares.
 	Prune bool
+	// AllowEmpty applies a directory that declares nothing over one that did,
+	// which removes every tenant.
+	AllowEmpty bool
 	// PlatformMCP maps an integration provider to the endpoint of the MCP
 	// server keelgate runs for it. A provider without an entry uses the
 	// endpoint its definition names.
@@ -70,6 +73,10 @@ type Options struct {
 	// Out receives the report. Nil prints nothing.
 	Out io.Writer
 }
+
+// ErrEmpty refuses a directory that declares nothing while tenants of an earlier
+// apply are in service: a directory that was not mounted looks the same.
+var ErrEmpty = errors.New("the directory declares nothing, and applying it would remove every tenant")
 
 // Reconciler applies a manifest.Set.
 type Reconciler struct {
@@ -226,6 +233,9 @@ func (r *Reconciler) run(ctx context.Context, set *manifest.Set, in consoleInput
 		return rn.report, err
 	}
 	rn.files = files
+	if rn.emptied() {
+		return rn.report, ErrEmpty
+	}
 	rn.igs = r.expandIntegrations(set, rn)
 
 	for _, p := range in.problems {
