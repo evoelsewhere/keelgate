@@ -58,7 +58,7 @@ describe('the usage charts over a quiet weekend', () => {
       </PreferencesProvider>,
     );
 
-    const days = [14, 15, 16, 17, 18, 19, 20, 21].map((d) => `2026-12-${d}`);
+    const days = [15, 16, 17, 18, 19, 20, 21].map((d) => `2026-12-${d}`);
     for (const title of [
       'Spend per day',
       'Tokens per day',
@@ -69,8 +69,8 @@ describe('the usage charts over a quiet weekend', () => {
     ]) {
       expect(drawn(title).map((row) => row.period)).toEqual(days);
     }
-    expect(drawn('Requests per day')[5]).toMatchObject({ period: '2026-12-19', value: 0 });
-    expect(drawn('Response time')[5]).toMatchObject({ p50: null, p95: null, p99: null });
-    expect(drawn('Tokens by model')[5]).toMatchObject({ m: 0 });
+    expect(drawn('Requests per day')[4]).toMatchObject({ period: '2026-12-19', value: 0 });
+    expect(drawn('Response time')[4]).toMatchObject({ p50: null, p95: null, p99: null });
+    expect(drawn('Tokens by model')[4]).toMatchObject({ m: 0 });
   });
 });

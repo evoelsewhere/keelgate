@@ -99,7 +99,7 @@ export function BudgetsShell({
     {
       id: 'spend',
       label: 'Spend this month',
-      value: spendFigure(rows.reduce((sum, p) => sum + p.current_spend_usd, 0)),
+      value: spendFigure(principals?.tenant_spend_usd ?? 0),
     },
   ];
 

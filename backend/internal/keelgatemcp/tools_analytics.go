@@ -30,7 +30,7 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		"List people, agents and services by model usage: cost, tokens, requests, error rate and latency. Highest cost first "+
 			"unless sort_by and order say otherwise.",
 		func(ctx context.Context, a principalUsageArgs) (json.RawMessage, error) {
-			q := newQuery().num("days", a.Days).num("page", a.Page).num("limit", a.Limit).str("sort_by", a.SortBy).str("order", a.Order)
+			q := newQuery().num("days", a.Days).str("time_zone", a.TimeZone).num("page", a.Page).num("limit", a.Limit).str("sort_by", a.SortBy).str("order", a.Order)
 			return jc.Get(ctx, caller(ctx), base, "/analytics/principals", q.values())
 		})
 
@@ -48,13 +48,14 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			"It returns up to 100 people with the highest cost over the last days (7, 30 or 90, default 30). "+
 			"Runs with no linked person are left out.",
 		func(ctx context.Context, a startedByArgs) (json.RawMessage, error) {
-			return jc.Get(ctx, caller(ctx), base, "/analytics/started-by", newQuery().num("days", a.Days).values())
+			return jc.Get(ctx, caller(ctx), base, "/analytics/started-by", newQuery().num("days", a.Days).str("time_zone", a.TimeZone).values())
 		})
 
 	forward(srv, "analytics.agents",
-		"Read the model usage and cost of the agents the caller may read, or of one agent with agent_slug.",
+		"Read the model usage and cost of the agents the caller may read, or of one agent with agent_slug. An agent's figures "+
+			"start at its creation: those of a deleted agent with the same slug are only in the totals.",
 		func(ctx context.Context, a agentPeriodArgs) (json.RawMessage, error) {
-			q := newQuery().str("period", a.Period).values()
+			q := newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values()
 			if a.AgentSlug != "" {
 				return jc.Get(ctx, caller(ctx), base, "/usage/agent-type/{slug}", q, a.AgentSlug)
 			}
@@ -62,11 +63,12 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "analytics.requests",
-		"List the caller's model requests one by one, newest first, with model, tokens, cost, status and latency. Page with "+
-			"limit and cursor.",
+		"List model requests one by one, newest first, with agent, model, tokens, cost, status and latency: the caller's own, "+
+			"or with scope tenant everyone's, for a caller who may read the tenant's analytics. The answer's scope says which "+
+			"it holds. Page with limit and cursor.",
 		func(ctx context.Context, a usageListArgs) (json.RawMessage, error) {
-			q := newQuery().str("model_id", a.ModelID).str("model_family", a.ModelFamily).str("provider", a.Provider).
-				str("status", a.Status).str("token_id", a.TokenID).str("from", a.From).str("to", a.To).
+			q := newQuery().str("scope", a.Scope).str("agent_slug", a.AgentSlug).str("model_id", a.ModelID).str("model_family", a.ModelFamily).str("provider", a.Provider).
+				str("api_dialect", a.APIDialect).str("status", a.Status).str("token_id", a.TokenID).str("from", a.From).str("to", a.To).
 				num("limit", a.Limit).str("cursor", a.Cursor)
 			return jc.Get(ctx, caller(ctx), base, "/usage", q.values())
 		})
@@ -81,7 +83,8 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "analytics.my_budget",
-		"Read the caller's own budget: the limits, what is spent and when each period starts again.",
+		"Read the caller's own budget: the limits, what is spent and when each period starts again. "+
+			"An error means that the limits cannot be read now, not that none applies.",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
 			return jc.Get(ctx, caller(ctx), base, "/usage/budget", nil)
 		})
@@ -97,10 +100,11 @@ type usageWindowArgs struct {
 	Days        int    `json:"days,omitempty" jsonschema:"the window in days: 7, 30 or 90 (default 30)"`
 	Granularity string `json:"granularity,omitempty" jsonschema:"one point of the series per daily, weekly or monthly (default daily)"`
 	TokenID     string `json:"token_id,omitempty" jsonschema:"only the usage of this API key"`
+	TimeZone    string `json:"time_zone,omitempty" jsonschema:"IANA time zone whose calendar days count, such as Europe/Paris (default UTC)"`
 }
 
 func (a usageWindowArgs) query() query {
-	return newQuery().num("days", a.Days).str("granularity", a.Granularity).str("token_id", a.TokenID)
+	return newQuery().num("days", a.Days).str("granularity", a.Granularity).str("time_zone", a.TimeZone).str("token_id", a.TokenID)
 }
 
 type overviewArgs struct {
@@ -114,27 +118,33 @@ type onePrincipalArgs struct {
 }
 
 type principalUsageArgs struct {
-	Days   int    `json:"days,omitempty" jsonschema:"the window in days: 7, 30 or 90 (default 30)"`
-	Page   int    `json:"page,omitempty" jsonschema:"the page, from 1"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"principals per page (default 20)"`
-	SortBy string `json:"sort_by,omitempty" jsonschema:"cost (default), tokens, prompt_tokens, completion_tokens, requests, error_rate, avg_latency or last_active"`
-	Order  string `json:"order,omitempty" jsonschema:"asc or desc (default)"`
+	Days     int    `json:"days,omitempty" jsonschema:"the window in days: 7, 30 or 90 (default 30)"`
+	Page     int    `json:"page,omitempty" jsonschema:"the page, from 1"`
+	Limit    int    `json:"limit,omitempty" jsonschema:"principals per page (default 20)"`
+	SortBy   string `json:"sort_by,omitempty" jsonschema:"cost (default), tokens, prompt_tokens, completion_tokens, requests, error_rate, avg_latency or last_active"`
+	Order    string `json:"order,omitempty" jsonschema:"asc or desc (default)"`
+	TimeZone string `json:"time_zone,omitempty" jsonschema:"IANA time zone whose calendar days count, such as Europe/Paris (default UTC)"`
 }
 
 type startedByArgs struct {
-	Days int `json:"days,omitempty" jsonschema:"the window in days: 7, 30 or 90 (optional, default 30)"`
+	Days     int    `json:"days,omitempty" jsonschema:"the window in days: 7, 30 or 90 (optional, default 30)"`
+	TimeZone string `json:"time_zone,omitempty" jsonschema:"IANA time zone whose calendar days count, such as Europe/Paris (default UTC)"`
 }
 
 type agentPeriodArgs struct {
 	AgentSlug string `json:"agent_slug,omitempty" jsonschema:"only this agent"`
 	Period    string `json:"period,omitempty" jsonschema:"24h, 7d, 30d or 90d"`
+	TimeZone  string `json:"time_zone,omitempty" jsonschema:"IANA time zone whose calendar days count, such as Europe/Paris (default UTC)"`
 }
 
 type usageListArgs struct {
+	Scope       string `json:"scope,omitempty" jsonschema:"personal (default) or tenant"`
+	AgentSlug   string `json:"agent_slug,omitempty" jsonschema:"only requests of this agent"`
 	ModelID     string `json:"model_id,omitempty" jsonschema:"only this model"`
 	ModelFamily string `json:"model_family,omitempty" jsonschema:"only this model family"`
 	Provider    string `json:"provider,omitempty" jsonschema:"only this provider"`
-	Status      string `json:"status,omitempty" jsonschema:"only requests with this status"`
+	APIDialect  string `json:"api_dialect,omitempty" jsonschema:"only requests in this API format: openai or anthropic"`
+	Status      string `json:"status,omitempty" jsonschema:"only requests with these statuses, comma-separated, such as timeout,provider_error; failed is every status but success"`
 	TokenID     string `json:"token_id,omitempty" jsonschema:"only requests of this API key"`
 	From        string `json:"from,omitempty" jsonschema:"only requests at or after this RFC 3339 timestamp"`
 	To          string `json:"to,omitempty" jsonschema:"only requests before this RFC 3339 timestamp"`

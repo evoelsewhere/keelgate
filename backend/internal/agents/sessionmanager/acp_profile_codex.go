@@ -229,9 +229,6 @@ func (p *codexProfile) IsNotice(chunk string) bool {
 	return strings.HasPrefix(chunk, "Warning: Model metadata for ") && strings.HasSuffix(chunk, "\n\n")
 }
 
-// IsQuestion is false: Codex asks no questions in full-access mode.
-func (p *codexProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
-
 // AdapterSignal reads a stream retry with the counts from the message
 // ("Reconnecting... 2/5"). Without them the translator counts the turn's retries.
 func (p *codexProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {

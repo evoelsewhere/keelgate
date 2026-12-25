@@ -17,7 +17,7 @@ const segmentedControlVariants = cva([
 ]);
 
 /**
- * One option on the track; `selected` draws it as an outlined surface, so the accent fill stays
+ * One option on the track; `selected` lifts it off the track, so the accent fill stays
  * with the primary action. Its radius is the track's less the padding, so it sits concentric.
  * The weight does not change with the choice, so no option changes width.
  */
@@ -44,7 +44,7 @@ const segmentedControlOptionVariants = cva(
   {
     variants: {
       selected: {
-        true: 'bg-surface text-foreground shadow-[inset_0_0_0_1px_var(--color-border)]',
+        true: 'bg-surface-overlay text-foreground shadow-sm',
         false: 'bg-transparent text-muted hover:text-foreground',
       },
       iconOnly: {
@@ -90,7 +90,7 @@ export interface SegmentedControlProps extends Omit<
  * SegmentedControl
  *
  * A row of mutually exclusive choices sharing one track: a filter over one list, or a view of it.
- * The chosen option is an outlined surface.
+ * The chosen option is a surface lifted off the track.
  *
  * Prefer `Tabs` when the options swap between genuinely different views rather
  * than filtering one.

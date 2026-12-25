@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 )
 
 // reachedGateway is a gateway that read a list of one server and reached it.
@@ -27,6 +29,7 @@ func newReachedGateway(t *testing.T) *reachedGateway {
 	}
 	g := &reachedGateway{path: filepath.Join(t.TempDir(), "servers.json")}
 	g.write(t, string(data))
+	g.writers(t, `["console","files"]`)
 	if g.registry, err = LoadRegistry(ctx, g.path, testLogger()); err != nil {
 		t.Fatalf("LoadRegistry: %v", err)
 	}
@@ -39,6 +42,14 @@ func newReachedGateway(t *testing.T) *reachedGateway {
 func (g *reachedGateway) write(t *testing.T, content string) {
 	t.Helper()
 	if err := os.WriteFile(g.path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writers names who wrote the list.
+func (g *reachedGateway) writers(t *testing.T, names string) {
+	t.Helper()
+	if err := os.WriteFile(declarative.RegistryWritersFile(g.path), []byte(names), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -84,6 +95,24 @@ func TestRegistryReload_ALostFileKeepsTheList(t *testing.T) {
 				t.Errorf("published %d scopes, want the %d from before", len(after.scopes), len(before.scopes))
 			}
 		})
+	}
+}
+
+// On a new volume keelgate apply writes the list before the servers of the
+// console are in it. The policy service takes what a prune leaves out from every
+// grant, for good.
+func TestRegistryReload_NoPruneWhileAWriterIsMissing(t *testing.T) {
+	g := newReachedGateway(t)
+	for _, tc := range []struct {
+		writers string
+		prune   bool
+	}{{`["files"]`, false}, {`["console"]`, false}, {`["console",`, false}, {`["console","files"]`, true}} {
+		g.write(t, "[]")
+		g.writers(t, tc.writers)
+		g.registry.reload(context.Background())
+		if got := g.publish(t); got.prune != tc.prune {
+			t.Errorf("written by %s: prune = %v, want %v", tc.writers, got.prune, tc.prune)
+		}
 	}
 }
 

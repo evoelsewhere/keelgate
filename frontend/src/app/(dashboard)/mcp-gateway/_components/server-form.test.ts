@@ -81,3 +81,15 @@ describe('bodies', () => {
     expect(nameFrom('  Issue Tracker (EU) ')).toBe('issue-tracker-eu');
   });
 });
+
+describe('how often the tools are read again', () => {
+  it('goes back to 15 minutes when the field is emptied', () => {
+    const form = formOfServer({ ...saved, reintrospect_interval_seconds: 3600 });
+    expect(form.minutes).toBe('60');
+    expect(changeBody(form, 3)).toMatchObject({ reintrospect_interval_seconds: 3600 });
+    // A PATCH that leaves the field out keeps the hour.
+    expect(changeBody({ ...form, minutes: '' }, 3)).toMatchObject({
+      reintrospect_interval_seconds: 900,
+    });
+  });
+});

@@ -107,7 +107,7 @@ func TestPrincipalFromClaims_AgentPrincipal_TokenIDEmpty(t *testing.T) {
 func TestListUsage_NoClaims_ReturnsErrTokenParseFailed(t *testing.T) {
 	t.Parallel()
 	svc := newTestUsageService(t, newMockUsageRepo())
-	_, _, err := svc.ListUsage(context.Background(), InferenceUsageFilter{})
+	_, err := svc.ListUsage(context.Background(), InferenceUsageFilter{})
 	if !errors.Is(err, ErrTokenParseFailed) {
 		t.Errorf("error: got %v, want wrapping ErrTokenParseFailed", err)
 	}
@@ -125,7 +125,7 @@ func TestListUsage_EnforcesTenantScoping(t *testing.T) {
 		TenantID:    "injected-tenant",
 		PrincipalID: new("injected-user"),
 	}
-	_, _, err := svc.ListUsage(ctx, callerFilter)
+	_, err := svc.ListUsage(ctx, callerFilter)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -135,6 +135,41 @@ func TestListUsage_EnforcesTenantScoping(t *testing.T) {
 	}
 	if repo.lastFilter.PrincipalID == nil || *repo.lastFilter.PrincipalID != "user-Y" {
 		t.Errorf("PrincipalID passed to repo: got %v, want pointer to %q", repo.lastFilter.PrincipalID, "user-Y")
+	}
+}
+
+// Whoever asks for the tenant's requests gets them only with the scope of the
+// tenant's analytics, and is told which list they got.
+func TestListUsage_TenantScopeNeedsTheAnalyticsScope(t *testing.T) {
+	t.Parallel()
+	tenant, personal := UsageScopeTenant, UsageScopePersonal
+	for _, tc := range []struct {
+		name    string
+		granted []string
+		asked   *UsageScope
+		want    UsageScope
+	}{
+		{"an admin who asks", []string{"platform:analytics:read"}, &tenant, UsageScopeTenant},
+		{"an admin who does not ask", []string{"platform:analytics:read"}, nil, UsageScopePersonal},
+		{"an admin who asks for their own", []string{"platform:analytics:read"}, &personal, UsageScopePersonal},
+		{"anyone else who asks", []string{"agents:usage:read", "platform:budgets:read"}, &tenant, UsageScopePersonal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockUsageRepo()
+			svc := newTestUsageService(t, repo)
+			svc.policy = fakeBundle{granted: tc.granted}
+			ctx := ctxFromClaims(makeClaims("t1", "u1", token.PrincipalTypeHuman, ""))
+			page, err := svc.ListUsage(ctx, InferenceUsageFilter{Scope: tc.asked})
+			if err != nil {
+				t.Fatalf("ListUsage: %v", err)
+			}
+			f := repo.LastFilter()
+			own := f.PrincipalID != nil && *f.PrincipalID == "u1" && f.IncludeDelegated
+			if page.Scope != tc.want || own != (tc.want == UsageScopePersonal) || f.TenantID != "t1" {
+				t.Errorf("scope %q, filter %+v; want %q", page.Scope, f, tc.want)
+			}
+		})
 	}
 }
 
@@ -149,14 +184,14 @@ func TestListUsage_ReturnsRecordsAndHasNextPage(t *testing.T) {
 	svc := newTestUsageService(t, repo)
 
 	ctx := ctxFromClaims(makeClaims("t1", "u1", token.PrincipalTypeHuman, ""))
-	records, hasNextPage, err := svc.ListUsage(ctx, InferenceUsageFilter{Limit: 2})
+	page, err := svc.ListUsage(ctx, InferenceUsageFilter{Limit: 2})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(records) != 2 {
-		t.Errorf("len(records): got %d, want 2", len(records))
+	if len(page.Records) != 2 {
+		t.Errorf("len(records): got %d, want 2", len(page.Records))
 	}
-	if !hasNextPage {
+	if !page.HasNextPage {
 		t.Error("hasNextPage: got false, want true")
 	}
 }
@@ -168,7 +203,7 @@ func TestListUsage_RepoError_IsWrapped(t *testing.T) {
 	svc := newTestUsageService(t, repo)
 
 	ctx := ctxFromClaims(makeClaims("t1", "u1", token.PrincipalTypeHuman, ""))
-	_, _, err := svc.ListUsage(ctx, InferenceUsageFilter{})
+	_, err := svc.ListUsage(ctx, InferenceUsageFilter{})
 	if err == nil {
 		t.Fatal("expected error from repo, got nil")
 	}
@@ -251,7 +286,7 @@ func TestListUsage_PATScoping_TokenIDPassedThrough(t *testing.T) {
 	ctx := ctxFromClaims(makeClaims("t1", "u1", token.PrincipalTypePAT, patID))
 	// Caller requests no token_id filter — service should not inject one.
 	// Token attribution happens at write time, not read time.
-	_, _, err := svc.ListUsage(ctx, InferenceUsageFilter{})
+	_, err := svc.ListUsage(ctx, InferenceUsageFilter{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

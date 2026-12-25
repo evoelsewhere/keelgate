@@ -121,13 +121,14 @@ func TestPostgres_AgentRollups_Predicate(t *testing.T) {
 
 func TestPostgres_AgentRollups_Buckets(t *testing.T) {
 	repo, pool, tenant := testUsageRepo(t)
-	w := usagewindow.For(usagewindow.Period7d, time.Now())
+	w := usagewindow.For(usagewindow.Period7d, time.Date(2026, 12, 24, 19, 43, 0, 0, time.FixedZone("+07", 7*3600)))
 	insertAgentRows(t, pool, tenant,
 		agentRow{slug: "coder", cost: 3, at: w.Start.Add(2*24*time.Hour + time.Hour)}, // the third bucket
 		agentRow{slug: "coder", cost: 1, at: w.Start.Add(2*24*time.Hour + 2*time.Hour)},
-		agentRow{slug: "coder", cost: 5, at: w.Start.Add(-time.Second)}, // just before the window
-		agentRow{slug: "coder", cost: 2, at: w.Start.Add(-7 * 24 * time.Hour)},
-		agentRow{slug: "coder", cost: 100, at: w.Start.Add(-7*24*time.Hour - time.Second)}, // before the previous window
+		agentRow{slug: "coder", cost: 5, at: w.PreviousEnd.Add(-time.Second)},
+		agentRow{slug: "coder", cost: 50, at: w.PreviousEnd}, // later in the day than now is: compared with nothing
+		agentRow{slug: "coder", cost: 2, at: w.PreviousStart},
+		agentRow{slug: "coder", cost: 100, at: w.PreviousStart.Add(-time.Second)}, // before the previous window
 	)
 	previous, buckets, err := repo.AgentSpendBuckets(context.Background(), tenant, w, AgentFilter{All: true})
 	if err != nil || len(buckets) != 7 || !near(buckets[2], 4) || !near(sum(buckets), 4) || !near(previous, 7) {

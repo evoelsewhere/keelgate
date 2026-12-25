@@ -348,6 +348,14 @@ export function formatRelativeTime(iso: string, now = Date.now()): string {
 /** The install's default run cap for a new agent; it matches the keelgate-agents config. */
 export const DEFAULT_MAX_CONCURRENT_RUNS = 20;
 
+/** Why the API would refuse this many concurrent runs, or undefined. */
+export function capacityError(value: string): string | undefined {
+  const runs = Number(value);
+  return Number.isInteger(runs) && runs >= 1
+    ? undefined
+    : 'Capacity must be a whole number of at least 1.';
+}
+
 /** The value an idle timeout starts from when it is switched on: the install's own default. */
 export const DEFAULT_IDLE_TIMEOUT_SECS = 1200;
 

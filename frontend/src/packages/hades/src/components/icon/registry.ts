@@ -4,6 +4,8 @@
  * This is the ONLY file in the entire frontend codebase that may import from
  * 'lucide-react'. All product code must use  instead.
  *
+ * The icons of the console's places are Solar icons, drawn from `solar.ts`.
+ *
  * To add a new icon:
  *   1. Import the Lucide component here.
  *   2. Add the kebab-case name to the IconName union.
@@ -82,7 +84,6 @@ import {
   MoreHorizontal,
   MoreVertical,
   Network,
-  PanelLeft,
   Pause,
   Pencil,
   Play,
@@ -125,6 +126,7 @@ import {
   createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
+import { SOLAR_SHAPES, type SolarName } from './solar';
 
 // ── Brand icons ───────────────────────────────────────────────────────────────
 // Single-colour marks for the services a run can link to. Paths from Simple
@@ -157,6 +159,43 @@ const PlaneMark = brand(
   'plane',
   'M0 5.358a.854.854 0 0 1 1.235-.767L6.134 7.05v5.768c0 .81.456 1.553 1.179 1.915l4.42 2.218v1.692a.853.853 0 0 1-1.235.766L1.18 14.732A2.14 2.14 0 0 1 0 12.817zm6.134 0a.853.853 0 0 1 1.235-.766l4.898 2.458v5.768c0 .81.457 1.552 1.18 1.915l4.42 2.218v1.692a.853.853 0 0 1-1.235.765l-4.899-2.457v-5.769a2.14 2.14 0 0 0-1.179-1.914L6.134 7.05zm6.133 0a.853.853 0 0 1 1.235-.766l9.319 4.676A2.14 2.14 0 0 1 24 11.182v7.46a.853.853 0 0 1-1.235.766l-4.899-2.457v-5.769a2.14 2.14 0 0 0-1.179-1.914l-4.42-2.218z',
 );
+
+// ── Drawn here ────────────────────────────────────────────────────────────────
+
+/**
+ * A window with its sidebar, as desktop toolbars draw it: wider than tall, round corners, a thin
+ * line, and the sidebar's column faintly filled with its rows.
+ */
+const SidebarGlyph = createLucideIcon('panel-left', [
+  [
+    'path',
+    {
+      d: 'M6.25 4H9v16H6.25A4.25 4.25 0 0 1 2 15.75v-7.5A4.25 4.25 0 0 1 6.25 4Z',
+      fill: 'currentColor',
+      fillOpacity: '0.14',
+      stroke: 'none',
+      key: 'column',
+    },
+  ],
+  [
+    'rect',
+    { x: '2', y: '4', width: '20', height: '16', rx: '4.25', strokeWidth: '1.5', key: 'window' },
+  ],
+  ['path', { d: 'M9 4v16', strokeWidth: '1.5', key: 'edge' }],
+  ['path', { d: 'M4.75 8h1.5M4.75 11h1.5M4.75 14h1.5', strokeWidth: '1.25', key: 'rows' }],
+]);
+
+// ── The console's places ──────────────────────────────────────────────────────
+
+/** A Solar icon: thin lines in two tones of the current colour. */
+const solar = (name: SolarName) =>
+  createLucideIcon(
+    name,
+    SOLAR_SHAPES[name].map(({ tag, attrs, faint }, i) => [
+      tag,
+      { ...attrs, strokeWidth: '1.5', ...(faint && { opacity: '0.6' }), key: `${name}-${i}` },
+    ]),
+  );
 
 // ── AI tool and model provider marks ──────────────────────────────────────────
 // Paths from Lobe Icons (MIT, https://github.com/lobehub/lobe-icons), version 1.107.0. A mark whose
@@ -452,6 +491,19 @@ export type IconName =
   | 'network'
   | 'panel-left'
   | 'pause'
+  | 'place-agents'
+  | 'place-api-keys'
+  | 'place-catalogs'
+  | 'place-dashboard'
+  | 'place-environments'
+  | 'place-events'
+  | 'place-integrations'
+  | 'place-models'
+  | 'place-policy'
+  | 'place-runs'
+  | 'place-settings'
+  | 'place-triggers'
+  | 'place-usage'
   | 'plane'
   | 'play'
   | 'play-circle'
@@ -586,8 +638,21 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   'more-horizontal': MoreHorizontal,
   'more-vertical': MoreVertical,
   network: Network,
-  'panel-left': PanelLeft,
+  'panel-left': SidebarGlyph,
   pause: Pause,
+  'place-agents': solar('place-agents'),
+  'place-api-keys': solar('place-api-keys'),
+  'place-catalogs': solar('place-catalogs'),
+  'place-dashboard': solar('place-dashboard'),
+  'place-environments': solar('place-environments'),
+  'place-events': solar('place-events'),
+  'place-integrations': solar('place-integrations'),
+  'place-models': solar('place-models'),
+  'place-policy': solar('place-policy'),
+  'place-runs': solar('place-runs'),
+  'place-settings': solar('place-settings'),
+  'place-triggers': solar('place-triggers'),
+  'place-usage': solar('place-usage'),
   plane: PlaneMark,
   play: Play,
   'play-circle': PlayCircle,

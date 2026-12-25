@@ -7,6 +7,17 @@
 
 keelgate is an open source control plane for agents such as Claude Code, Codex, OpenCode and Evo. It starts them when there is work, runs each one in its own sandbox on a host you own, and decides what every request may do.
 
+Triggers for these platforms are built in. Any other system can start an agent through a webhook.
+
+<p>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/assets/platforms-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset=".github/assets/platforms-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/platforms-dark.svg">
+    <img src=".github/assets/platforms-light.svg" alt="GitHub, GitLab, Slack, Atlassian Jira, Plane and Alertmanager." width="100%">
+  </picture>
+</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">
   <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention and what each agent spent." width="100%">
@@ -133,3 +144,5 @@ The services are in Go under [`backend/`](backend), the console is in Next.js un
 Report bugs and ask for features in [GitHub issues](https://github.com/evoelsewhere/keelgate/issues), and vulnerabilities privately, as the [security policy](SECURITY.md) describes.
 
 [Apache License 2.0](LICENSE)
+
+The icons of the console's sidebar are from [Solar Icons](https://www.figma.com/community/file/1166831539721848736) by 480 Design, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with changes.

@@ -23,6 +23,8 @@ const (
 	RunErrorStartFailed     = "start_failed"
 	RunErrorStalled         = "run_stalled"
 	RunErrorAgentDeleted    = "agent_deleted"
+	// RunErrorTasksEnded records that background tasks were ended for going on too long after the agent's turn.
+	RunErrorTasksEnded = "background_tasks_ended"
 	// RunErrorUnknown stands for a code outside this list.
 	RunErrorUnknown = "unknown"
 )
@@ -41,7 +43,8 @@ var enums = map[string][]string{
 	"run_source_kind":   {"trigger", "pull_request", "repository", "branch", "issue", "thread", "link"},
 	"run_source_origin": {"direct", "observed", "inferred", "inherited"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
-		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted, RunErrorUnknown},
+		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
+		RunErrorTasksEnded, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
 	"agent_state":           {"provisioning", "active", "deleting", "deleted"},
@@ -83,6 +86,7 @@ type RunPayload struct {
 	CreatedBy        string            `json:"created_by" doc:"The principal that created the run."`
 	TriggerID        string            `json:"trigger_id,omitempty" doc:"The trigger that started the run."`
 	DeliveryID       string            `json:"delivery_id,omitempty" doc:"The delivery that started the run."`
+	RerunOf          string            `json:"rerun_of,omitempty" doc:"The failed run this run runs again."`
 	EnvironmentID    string            `json:"environment_id,omitempty" doc:"The environment the run's sandbox uses."`
 	StartedAt        *time.Time        `json:"started_at,omitempty" doc:"When the run started."`
 	CompletedAt      *time.Time        `json:"completed_at,omitempty" doc:"When the run ended."`

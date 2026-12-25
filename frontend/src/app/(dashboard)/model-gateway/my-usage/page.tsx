@@ -1,6 +1,8 @@
 // RSC — fetches initial analytics data, PATs, and personal budget server-side.
 
+import { cookies } from 'next/headers';
 import { getSession, isSessionValid } from '@keelgate/server/session';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchAnalyticsMeFromGateway } from '../_services/analytics-server';
 import { listPATsFromIdentity } from '../_services/tokens-server';
 import { fetchPersonalBudgetFromGateway } from '../_services/budget-personal-server';
@@ -10,6 +12,7 @@ import { MyUsageShell } from './_components/my-usage-shell';
 
 export default async function MyUsagePage() {
   const session = await getSession();
+  const timeZone = timeZoneOf(await cookies());
 
   if (!isSessionValid(session)) {
     return (
@@ -33,13 +36,16 @@ export default async function MyUsagePage() {
     fetchAnalyticsMeFromGateway(session.accessToken, {
       days,
       granularity: 'daily',
+      timeZone,
     }),
     patsPromise,
     budgetPromise,
   ]);
 
   return (
+    // The figures are held from the first render, so another time zone starts the page anew.
     <MyUsageShell
+      key={timeZone}
       initialData={analyticsResult.ok ? analyticsResult.data : null}
       initialError={analyticsResult.ok ? null : analyticsResult.message}
       pats={patsResult.ok ? patsResult.tokens : []}

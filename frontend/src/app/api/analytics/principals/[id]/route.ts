@@ -1,6 +1,7 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchAnalyticsPrincipalByIdFromGateway } from '../../../../(dashboard)/model-gateway/_services/analytics-server';
 
 type Params = { id: string };
@@ -30,6 +31,7 @@ export const GET = withAuth(
     const result = await fetchAnalyticsPrincipalByIdFromGateway(session.accessToken, id, {
       days,
       granularity,
+      timeZone: timeZoneOf(req.cookies),
     });
 
     if (!result.ok) {

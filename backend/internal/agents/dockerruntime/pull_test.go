@@ -120,3 +120,57 @@ func TestSandboxDiskLimit(t *testing.T) {
 		})
 	}
 }
+
+// slowPullEngine holds the pull of one image until its gate closes.
+type slowPullEngine struct {
+	*fakeEngine
+	ref     string
+	gate    chan struct{}
+	started chan struct{}
+}
+
+func (e *slowPullEngine) EnsureImage(ctx context.Context, ref string, auths ...string) error {
+	if ref == e.ref {
+		select {
+		case e.started <- struct{}{}:
+		default:
+		}
+		<-e.gate
+	}
+	return e.fakeEngine.EnsureImage(ctx, ref, auths...)
+}
+
+// The first use of an image downloads it, which can take many minutes. The other containers of the organization start
+// meanwhile.
+func TestLaunchDoesNotWaitForTheDownloadOfAnotherImage(t *testing.T) {
+	d, eng, _ := newTestDriver(t, nil)
+	host := boundHost(t, d)
+	req := sandboxRequest(host.ID)
+	req.DirsImage = "base"
+	slow := &slowPullEngine{fakeEngine: eng, ref: req.Image, gate: make(chan struct{}), started: make(chan struct{}, 1)}
+	d.engine = slow
+	first := make(chan error, 1)
+	go func() {
+		_, err := d.ProvisionSandbox(context.Background(), req)
+		first <- err
+	}()
+	<-slow.started
+
+	second := make(chan error, 1)
+	go func() {
+		_, err := d.launchPoolInstance(context.Background(), "acme")
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Errorf("launch beside the download: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("a container whose image is there waited for the download of another image")
+	}
+	close(slow.gate)
+	if err := <-first; err != nil {
+		t.Errorf("ProvisionSandbox: %v", err)
+	}
+}

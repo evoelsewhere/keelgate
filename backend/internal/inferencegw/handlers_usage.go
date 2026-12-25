@@ -34,10 +34,13 @@ type listUsageResponse struct {
 	HasNextPage bool                   `json:"has_next_page"`
 	NextCursor  *string                `json:"next_cursor"`
 	Limit       int                    `json:"limit"`
+	// Scope says whose requests Data holds, which the caller's permissions decide.
+	Scope UsageScope `json:"scope"`
 }
 
 // Allowed values for each enum query parameter.
 var (
+	usageScopes = []UsageScope{UsageScopePersonal, UsageScopeTenant}
 	apiDialects = []APIDialect{DialectOpenAI, DialectAnthropic, DialectResponses}
 	// usageStatuses is derived from the declared constants rather than
 	// re-listed: every status the gateway can write is a status a caller may
@@ -54,6 +57,18 @@ type usageParamBinder func(q url.Values, f *InferenceUsageFilter) (*api.APIError
 // GET /v1/usage. To add a new filter, append one entry here — no other code
 // changes are required.
 var usageParamBinders = []usageParamBinder{
+	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
+		return parseEnumParam(q.Get("scope"), "'scope'", usageScopes, &f.Scope), nil
+	},
+	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
+		if raw := q.Get("agent_slug"); raw != "" {
+			if !validAgentSlug(raw) {
+				return api.BadRequestError("invalid_param", "'agent_slug' must be a valid agent slug", nil), nil
+			}
+			f.AgentSlug = &raw
+		}
+		return nil, nil
+	},
 	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
 		if raw := q.Get("token_id"); raw != "" {
 			v := raw
@@ -89,7 +104,7 @@ var usageParamBinders = []usageParamBinder{
 		return parseEnumParam(q.Get("api_dialect"), "'api_dialect'", apiDialects, &f.APIDialect), nil
 	},
 	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
-		return parseEnumParam(q.Get("status"), "'status'", usageStatuses, &f.Status), nil
+		return parseUsageStatuses(strings.Join(q["status"], ","), &f.Statuses), nil
 	},
 	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
 		v, apiErr, err := parseTimeParam(q.Get("from"), "'from'")
@@ -126,12 +141,14 @@ var usageParamBinders = []usageParamBinder{
 //
 // Query parameters:
 //
+//	scope        — personal (default) or tenant; without platform:analytics:read tenant answers personal
+//	agent_slug   — filter to the agents with this slug
 //	token_id     — filter to a specific PAT (UUID string)
 //	model_id     — filter by model ID (e.g. "claude-sonnet-4-5-20250929-v1")
 //	model_family — filter by model family (e.g. "claude")
 //	provider     — filter by provider name  (bedrock | vertexai | azure)
 //	api_dialect  — filter by API dialect    (openai | anthropic)
-//	status       — filter by status         (any value in AllUsageStatuses)
+//	status       — filter by status         (values of AllUsageStatuses, comma-separated; failed is all but success)
 //	from         — lower bound on created_at (RFC3339)
 //	to           — upper bound on created_at (RFC3339)
 //	limit        — page size, default 20
@@ -159,6 +176,34 @@ func parseEnumParam[T ~string](raw, paramLabel string, allowed []T, dest **T) *a
 		return nil
 	}
 	return api.BadRequestError("invalid_param", paramLabel+" must be one of: "+joinEnumValues(allowed), nil)
+}
+
+// usageStatusFailed stands for every status but success in the 'status' filter,
+// as failed_requests does in the analytics. No record is written with it.
+const usageStatusFailed UsageStatus = "failed"
+
+// parseUsageStatuses reads a comma-separated list of statuses into dest, each at most once.
+func parseUsageStatuses(raw string, dest *[]UsageStatus) *api.APIError {
+	if raw == "" {
+		return nil
+	}
+	var out []UsageStatus
+	for part := range strings.SplitSeq(raw, ",") {
+		chosen := []UsageStatus{UsageStatus(strings.TrimSpace(part))}
+		if chosen[0] == usageStatusFailed {
+			chosen = slices.DeleteFunc(AllUsageStatuses(), func(s UsageStatus) bool { return s == UsageStatusSuccess })
+		} else if !slices.Contains(usageStatuses, chosen[0]) {
+			return api.BadRequestError("invalid_param", "'status' must be a comma-separated list of: "+
+				joinEnumValues(append(AllUsageStatuses(), usageStatusFailed)), nil)
+		}
+		for _, s := range chosen {
+			if !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	*dest = out
+	return nil
 }
 
 // joinEnumValues returns a comma-separated string of the allowed enum values
@@ -219,6 +264,7 @@ func parsePosIntParam(raw, paramLabel string, defaultVal int) (int, *api.APIErro
 
 // handleGetPersonalBudget handles GET /v1/usage/budget.
 // Returns the caller's current budget status: spend limit, current spend, and whether the limit is reached.
+// Answers 503 budget_unknown when the budget cannot be read, so that nobody takes it for "no limit".
 func (c *Controller) handleGetPersonalBudget(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -229,6 +275,10 @@ func (c *Controller) handleGetPersonalBudget(w http.ResponseWriter, r *http.Requ
 	}
 
 	status, err := c.svc.GetPersonalBudget(ctx, claims.Keelgate.TenantID, claims.Subject)
+	if errors.Is(err, ErrBudgetUnknown) {
+		api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError("budget_unknown", "the spending limits cannot be read now; a limit may apply", nil), err)
+		return
+	}
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to get budget status", nil), err)
 		return
@@ -291,8 +341,9 @@ func (c *Controller) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 
 // handleListUsage handles GET /v1/usage.
 //
-// TenantID and PrincipalID are always sourced from the verified JWT claims;
-// they cannot be overridden by query parameters.
+// TenantID and PrincipalID are always sourced from the verified JWT claims. With
+// scope=tenant a caller who may read the tenant's analytics gets every request of
+// the tenant. The answer's scope names what the caller got.
 func (c *Controller) handleListUsage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -302,19 +353,20 @@ func (c *Controller) handleListUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, hasNextPage, err := c.svc.ListUsage(ctx, filter)
+	page, err := c.svc.ListUsage(ctx, filter)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return
 	}
 
 	// Return an empty slice rather than null when there are no records.
+	records := page.Records
 	if records == nil {
 		records = []InferenceUsageRecord{}
 	}
 
 	var nextCursor *string
-	if hasNextPage && len(records) > 0 {
+	if page.HasNextPage && len(records) > 0 {
 		last := records[len(records)-1]
 		s := last.CreatedAt.Format(time.RFC3339Nano) + "|" + last.ID
 		nextCursor = &s
@@ -322,9 +374,10 @@ func (c *Controller) handleListUsage(w http.ResponseWriter, r *http.Request) {
 
 	api.JSON(ctx, w, c.logger, http.StatusOK, listUsageResponse{
 		Data:        records,
-		HasNextPage: hasNextPage,
+		HasNextPage: page.HasNextPage,
 		NextCursor:  nextCursor,
 		Limit:       filter.Limit,
+		Scope:       page.Scope,
 	})
 }
 

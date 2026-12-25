@@ -195,7 +195,6 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /session", c.handleCreateSession)
 	mux.Handle("POST /session/{runID}/messages", c.handleSendMessage)
 	mux.Handle("GET /session/{runID}/files", c.handleSearchFiles)
-	mux.Handle("POST /session/{runID}/tool-results", c.handleSendToolResult)
 	mux.Handle("POST /session/{runID}/interrupt", c.handleInterruptSession)
 	mux.Handle("DELETE /session/{runID}", c.handleCloseSession)
 	mux.Handle("POST /internal/session/{runID}/provision-sandbox", c.handleProvisionSandbox)
@@ -442,6 +441,10 @@ func (c *Controller) writeCreateError(ctx context.Context, w http.ResponseWriter
 	case errors.Is(err, ErrStartAborted):
 		// Killed for memory or closed while it started: another instance can take the run.
 		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the session was closed while it started", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, errStartTimeout):
+		// A busy host starts a harness slowly. A 500 would fail the run at its first attempt.
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the agent was not ready in time", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 	case errors.Is(err, ErrSessionExists):
 		record, _ := c.registry.startRecord(req.RunID, req.TenantID, req.AgentTypeID)
@@ -700,44 +703,6 @@ func (c *Controller) writeSessionError(ctx context.Context, w http.ResponseWrite
 		return false
 	}
 	return true
-}
-
-// SendToolResultRequest is the body for POST /session/{runID}/tool-results.
-type SendToolResultRequest struct {
-	ToolUseID string `json:"tool_use_id"`
-	Content   string `json:"content"`
-}
-
-// handleSendToolResult answers the agent's pending question or elicitation
-// keyed by tool_use_id. An id with no pending request is accepted and changes nothing.
-func (c *Controller) handleSendToolResult(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	runID := r.PathValue("runID")
-
-	var req SendToolResultRequest
-	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
-		return
-	}
-	if req.ToolUseID == "" {
-		apiErr := api.ValidationError(api.ErrCodeMissingField, "tool_use_id is required", nil)
-		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		return
-	}
-
-	if err := c.registry.SendToolResult(ctx, runID, req.ToolUseID, req.Content); err != nil {
-		if c.writeSessionError(ctx, w, runID, err) {
-			return
-		}
-		if errors.Is(err, ErrNoPendingRequest) {
-			api.NoBody(w, http.StatusAccepted)
-			return
-		}
-		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to send tool result", nil)
-		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
-		return
-	}
-
-	api.NoBody(w, http.StatusAccepted)
 }
 
 // handleInterruptSession stops the subprocess's current in-progress turn. The

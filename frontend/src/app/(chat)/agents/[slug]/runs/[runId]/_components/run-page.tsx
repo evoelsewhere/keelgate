@@ -18,6 +18,7 @@ import {
   TooltipProvider,
 } from '@keelgate/hades';
 import { useHasScope } from '@keelgate/app/(dashboard)/_components/permissions-provider';
+import { useRunQueue } from '@keelgate/components';
 import { useRunContext } from '../_context/run-context';
 import { useFollow } from '../_hooks/use-follow';
 import { useNow } from '../_hooks/use-now';
@@ -33,6 +34,7 @@ import { RunLoadFailure, RunLoading } from './run-load-state';
 import { RunHeader } from './run-header';
 import { RunThread } from './run-thread';
 import { Composer } from './run-composer';
+import { RerunOf } from './run-again';
 import { EndLine } from './run-end-line';
 import { SessionsPane } from './sessions-pane';
 
@@ -67,6 +69,7 @@ export function RunPage({
   const rows = useMemo(() => rowsOf(base.entries), [base.entries]);
   const earlier = useMemo(() => earlierRunsOf(ctx.earlierRuns), [ctx.earlierRuns]);
   const chain = useChainRuns(base.id, ctx.run?.link_chain_id, Boolean(ctx.run?.started_by));
+  const queue = useRunQueue(base.state === 'pending' ? [base.id] : []);
   const handedTo = chain.handedTo.at(-1)?.label;
   const run = useMemo(
     () => ({ ...base, durationMs: elapsedMs(base, now), ...(handedTo && { handedTo }) }),
@@ -145,6 +148,7 @@ export function RunPage({
                 <Stack style={{ boxShadow: EDGE.bottom }}>
                   <RunHeader
                     run={run}
+                    wait={queue.get(run.id)}
                     folded={layout === 'phone' && folded}
                     onSessions={sessionsPane ? undefined : () => setSheet('sessions')}
                     onDetails={railPane ? undefined : () => setSheet('details')}
@@ -169,6 +173,9 @@ export function RunPage({
                         gap="relaxed"
                         style={{ maxWidth: READING_WIDTH, width: '100%', margin: '0 auto' }}
                       >
+                        {ctx.run?.rerun_of && (
+                          <RerunOf slug={run.agent.slug} runId={ctx.run.rerun_of} />
+                        )}
                         <RunThread agentSlug={run.agent.slug} />
                         <HandedOn runs={chain.handedTo} />
                       </Stack>
@@ -210,6 +217,7 @@ export function RunPage({
                     run={run}
                     canRaiseBudget={canRaiseBudget}
                     canRun={!!ctx.agentType?.can_run}
+                    canRunAgain={!!ctx.canSteer}
                   />
                 )}
               </Stack>

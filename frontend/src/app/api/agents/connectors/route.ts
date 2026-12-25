@@ -12,12 +12,14 @@ export const GET = withAuth(async (_req, session) => {
     const connections = await listConnections(session.accessToken);
     return NextResponse.json({ data: connections });
   } catch (err) {
-    // A refusal is passed through so the picker says so. Anything else is
-    // additive: if the upstream is unreachable, degrade to an empty
-    // catalog so the agent form still renders.
+    // A refusal is passed through so the picker says so, and so is an outage: an
+    // empty catalog would say that there are none. The agent form renders either way.
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
       return NextResponse.json({ code: err.code, message: err.message }, { status: err.status });
     }
-    return NextResponse.json({ data: [] });
+    return NextResponse.json(
+      { code: 'upstream_error', message: 'Could not load connections. Try again.' },
+      { status: 502 },
+    );
   }
 });

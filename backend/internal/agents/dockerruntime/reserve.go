@@ -11,7 +11,8 @@ import (
 // with its first command, so one that did not by then most likely needs none.
 const reservationTTL = 5 * time.Minute
 
-// overtakeLimit is how long a queued run lets later ones that need less memory start before it.
+// overtakeLimit is how long a queued run lets later ones that need less memory start before it. One that needs as much
+// never does.
 const overtakeLimit = 5 * time.Minute
 
 // reservation is the host memory kept for a run that was placed and has no sandbox yet.
@@ -25,11 +26,28 @@ type reservation struct {
 
 func runWaiter(runID string) string { return "run/" + runID }
 
+// Ahead is a queued run that stands before another one in line and waits for host memory.
+type Ahead struct {
+	Bytes int64
+	// Since is when it began to wait for memory.
+	Since time.Time
+}
+
+// ShortError is the ErrHostBudget of a request that waits for memory: what it needs, and what the host has free beside
+// what others hold, were promised or come first for. Sandbox is the part of Needed that is for a run's sandbox.
+type ShortError struct{ Needed, Sandbox, Free int64 }
+
+func (e *ShortError) Error() string {
+	return fmt.Sprintf("%v: %d MiB needed, %d MiB free", ErrHostBudget, e.Needed>>20, e.Free>>20)
+}
+
+func (e *ShortError) Unwrap() error { return ErrHostBudget }
+
 // ReserveSandbox keeps host memory for the sandbox a run will ask for, and for its agent's container when the agent has
-// none, so that a run starts only when it can also work. It fails with ErrHostBudget, and the run counts as waiting, when
-// the host has no room beside what others hold, were promised or waited for longer. A sandbox that would not fit an
-// empty host is not waited for.
-func (d *Driver) ReserveSandbox(ctx context.Context, tenantID, agentTypeID, runID string, bytes int64) error {
+// none, so that a run starts only when it can also work. It fails with a ShortError, and the run counts as waiting, when
+// the host has no room beside what others hold, were promised or come first for. ahead are the runs before it in line. A
+// sandbox that would not fit an empty host is not waited for.
+func (d *Driver) ReserveSandbox(ctx context.Context, tenantID, agentTypeID, runID string, bytes int64, ahead []Ahead) error {
 	budget := d.budget()
 	if budget <= 0 || d.checkEverFits(KindSandbox, bytes) != nil {
 		return nil
@@ -56,10 +74,9 @@ func (d *Driver) ReserveSandbox(ctx context.Context, tenantID, agentTypeID, runI
 		}
 	}
 	need := r.sandbox + r.container
-	if promised := d.promised(KindSandbox, runID) + d.waitedLonger(runID); used+promised+need > budget {
+	if free := budget - used - d.promised(KindSandbox, runID) - d.firstInLine(need, ahead); need > free {
 		d.noteWaiter(runWaiter(runID), waiter{kind: KindSandbox, tenantID: tenantID, bytes: need, queued: true})
-		return fmt.Errorf("%w: %d MiB held and %d MiB promised of %d MiB, %d MiB needed for the run and its sandbox",
-			ErrHostBudget, used>>20, promised>>20, budget>>20, need>>20)
+		return &ShortError{Needed: need, Sandbox: r.sandbox, Free: max(free, 0)}
 	}
 	d.mu.Lock()
 	d.reserved[runID] = r
@@ -93,19 +110,18 @@ func (d *Driver) promised(kind Kind, runID string) int64 {
 	return sum
 }
 
-// waitedLonger is the memory the run must leave to others: to the sandboxes of runs that work already, and to queued runs
-// that came first and let others pass for overtakeLimit.
-func (d *Driver) waitedLonger(runID string) int64 {
-	waiting := d.waiters()
-	own, queued := waiting[runWaiter(runID)]
+// firstInLine is the memory a run that needs need bytes must leave to others: to the sandboxes of runs that work already,
+// and to the runs ahead of it that need no more than it does or let others pass for overtakeLimit.
+func (d *Driver) firstInLine(need int64, ahead []Ahead) int64 {
 	var sum int64
-	for key, w := range waiting {
-		switch {
-		case key == runWaiter(runID) || w.kind != KindSandbox:
-		case !w.queued:
+	for _, w := range d.waiters() {
+		if w.kind == KindSandbox && !w.queued {
 			sum += w.bytes
-		case d.now().Sub(w.since) >= overtakeLimit && (!queued || w.since.Before(own.since)):
-			sum += w.bytes
+		}
+	}
+	for _, a := range ahead {
+		if a.Bytes <= need || d.now().Sub(a.Since) >= overtakeLimit {
+			sum += a.Bytes
 		}
 	}
 	return sum

@@ -36,6 +36,7 @@ type options struct {
 	platformOut string
 	secretsDir  string
 	prune       bool
+	allowEmpty  bool
 	watch       bool
 	poll        time.Duration
 	resync      time.Duration
@@ -86,7 +87,9 @@ const usage = `usage: keelgate-config apply [flags] <dir>
 
 apply reads the manifests under <dir>, applies them through the services, deletes
 the items the directory no longer declares and renders the files services read.
-With --watch it applies again when a file changes, and on a timer.
+With --watch it applies again when a file changes, and on a timer. A directory
+that declares nothing is refused while tenants are in service: --allow-empty
+applies it, which removes them all.
 
 validate loads the directory and reports every problem, and contacts no service.
 
@@ -124,6 +127,7 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 	fs.StringVar(&o.platformOut, "platform-out", env("KEELGATE_CONFIG_PLATFORM_OUT", ""), "second directory sync-console writes the platform settings to, for a service that must not read the registry [KEELGATE_CONFIG_PLATFORM_OUT]")
 	fs.StringVar(&o.secretsDir, "secrets", env("KEELGATE_CONFIG_SECRETS_DIR", ""), "directory of Secrets no manifest declares: <namespace>/<name>/<key> files [KEELGATE_CONFIG_SECRETS_DIR]")
 	fs.BoolVar(&o.prune, "prune", env("KEELGATE_CONFIG_PRUNE", "true") != "false", "delete the items the directory no longer declares [KEELGATE_CONFIG_PRUNE]")
+	fs.BoolVar(&o.allowEmpty, "allow-empty", env("KEELGATE_CONFIG_ALLOW_EMPTY", "") == "true", "apply a directory that declares nothing, which removes every tenant [KEELGATE_CONFIG_ALLOW_EMPTY]")
 	fs.BoolVar(&o.watch, "watch", env("KEELGATE_CONFIG_WATCH", "") == "true", "apply again when a file changes [KEELGATE_CONFIG_WATCH]")
 	fs.DurationVar(&o.poll, "poll", 2*time.Second, "how often --watch looks for a change")
 	fs.DurationVar(&o.resync, "resync", 5*time.Minute, "how long --watch waits before it applies again without a change")

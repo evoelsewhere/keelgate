@@ -142,6 +142,13 @@ func (r faultyRegistry) SetState(ctx context.Context, id string, state State) er
 	return r.fakeRegistry.SetState(ctx, id, state)
 }
 
+func (r faultyRegistry) Drain(ctx context.Context, id string, until time.Time) error {
+	if r.f.hit() {
+		return errFault
+	}
+	return r.fakeRegistry.Drain(ctx, id, until)
+}
+
 func (r faultyRegistry) Delete(ctx context.Context, id string) error {
 	if r.f.hit() {
 		return errFault

@@ -14,6 +14,10 @@ import (
 // ErrInvalid reports a string that is not a quantity.
 var ErrInvalid = errors.New("invalid quantity")
 
+// maxUnits is the most base units a quantity has: 1 PiB for memory and disk. Sums of quantities stay far below the
+// end of int64, where one more would turn them negative.
+const maxUnits = 1 << 50
+
 var suffixes = []struct {
 	suffix string
 	mult   float64
@@ -37,7 +41,7 @@ func ParseMilli(s string) (int64, error) {
 	s = strings.TrimSpace(s)
 	if n, ok := strings.CutSuffix(s, "m"); ok {
 		v, err := strconv.ParseFloat(n, 64)
-		if err != nil || v < 0 {
+		if err != nil || v < 0 || v > maxUnits || math.IsNaN(v) {
 			return 0, fmt.Errorf("%w: %q", ErrInvalid, s)
 		}
 		return int64(math.Ceil(v)), nil
@@ -66,7 +70,10 @@ func parse(s string) (float64, error) {
 	if err != nil || v < 0 || math.IsInf(v, 0) || math.IsNaN(v) {
 		return 0, fmt.Errorf("%w: %q", ErrInvalid, orig)
 	}
-	return v * mult, nil
+	if v *= mult; v > maxUnits {
+		return 0, fmt.Errorf("%w: %q is too large", ErrInvalid, orig)
+	}
+	return v, nil
 }
 
 // Bytes is a size in bytes that reads from a configuration string such as "220Mi" or from a number.

@@ -246,6 +246,7 @@ function record(n: number, seed: LogSeed): InferenceUsageRecord {
     failure_details: failureFor(status),
     latency_ms: seed.latency,
     created_at: ago(seed.minutesAgo * MINUTE),
+    ...(seed.principal.type === 'agent' && { agent_slug: seed.principal.id.split('/')[1] }),
   };
 }
 
@@ -441,6 +442,13 @@ export const MANY_LOG_RECORDS: InferenceUsageRecord[] = Array.from({ length: 50 
   });
 });
 
+/** The agents that made the records. */
+export const LOG_AGENTS = [
+  { slug: 'code-reviewer', name: 'Code Reviewer' },
+  { slug: 'coder', name: 'Coder' },
+  { slug: 'security-reviewer', name: 'Security Reviewer' },
+];
+
 /** One record per status, for the detail-modal and filtered stories. */
 export const FAILED_LOG_RECORD: InferenceUsageRecord = LOG_RECORDS[2] as InferenceUsageRecord;
 
@@ -459,9 +467,9 @@ function isoDay(daysBack: number): string {
 }
 
 function buckets(days: number, requestsPerDay: number): AnalyticsBucket[] {
-  // A period of N days reaches back N days from now, so it has a bucket for N days and for today.
-  return Array.from({ length: days + 1 }, (_, i) => {
-    const back = days - i;
+  // A period of N days is N calendar days, the last of them today.
+  return Array.from({ length: days }, (_, i) => {
+    const back = days - 1 - i;
     const dow = new Date(Date.now() - back * DAY).getUTCDay();
     const weekend = dow === 0 || dow === 6;
     const requests = Math.round((weekend ? 0.4 : 1) * requestsPerDay + ((i * 937) % 140));
@@ -528,6 +536,7 @@ export function analyticsResponse(
     scope,
     period_days: days,
     granularity: 'daily',
+    time_zone: 'UTC',
     kpis,
     buckets: bs,
     cost_by_model: COST_BY_MODEL.map((c, i) => ({
@@ -547,6 +556,7 @@ export function emptyAnalytics(
     scope,
     period_days: days,
     granularity: 'daily',
+    time_zone: 'UTC',
     kpis: kpisFor([]),
     buckets: [],
     cost_by_model: [],
@@ -704,6 +714,14 @@ export const BUDGET_STATUS: BudgetStatus = {
       reached: false,
     },
   ],
+};
+
+/** No limit applies. */
+export const BUDGET_STATUS_NONE: BudgetStatus = {
+  monthly_budget_usd: 0,
+  current_spend_usd: 0,
+  spend_limit_reached: false,
+  has_limit: false,
 };
 
 export const BUDGET_STATUS_REACHED: BudgetStatus = {
@@ -895,6 +913,7 @@ export const BUDGET_PRINCIPAL_ROWS: BudgetPrincipalRow[] = [
 
 export const BUDGET_PRINCIPALS: BudgetPrincipalsView = {
   period: new Date().toISOString().slice(0, 7),
+  tenant_spend_usd: 3_287.9,
   tenant_cap: { limit_usd: 6_000, reset_cadence: 'monthly', spend_usd: 3_287.9, reached: false },
   data: BUDGET_PRINCIPAL_ROWS,
 };

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -359,7 +360,8 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		CausedBy:       chain.causedBy,
 		ChainDepth:     chain.depth,
 		TriggerIDs:     chain.triggers,
-		LinkRunID:      added.linkRunID,
+		LinkRunID:      cmp.Or(req.rerunOf, added.linkRunID),
+		RerunOf:        req.rerunOf,
 		References:     req.References,
 
 		ModelID:         chosen.model,
@@ -378,14 +380,9 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		}
 	}
 
-	inserted, linkErr, err := s.repo.CreateRun(ctx, run)
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanCreateRun)
-		return nil, fmt.Errorf("create run: %w", err)
-	}
-	s.recordLinkFailure(ctx, span, run.ID, linkErr)
-	if !inserted {
-		return s.existingRunForDelivery(ctx, span, startedBy, at.ID)
+	existing, err := s.createRun(ctx, span, run)
+	if existing != nil || err != nil {
+		return existing, err
 	}
 	createdRunID, createdRun = run.ID, &run
 
@@ -457,6 +454,51 @@ func (s *RunService) authorizeRunAdditions(ctx context.Context, span trace.Span,
 		return runAdditions{}, err
 	}
 	return runAdditions{linkRunID: linkRunID, tagged: tagged, mentions: mentions}, nil
+}
+
+// createRun stores the run. It returns the run an earlier call created for the same trigger delivery, or the open run
+// that already runs the same run again, instead, unless that one was never queued: a start that a crash or an outage of
+// the database cut short leaves such a run, and nothing would ever start it.
+func (s *RunService) createRun(ctx context.Context, span trace.Span, run Run) (existing *Run, err error) {
+	for discarded := false; ; discarded = true {
+		inserted, linkErr, err := s.repo.CreateRun(ctx, run)
+		if err != nil {
+			observability.RecordFailure(span, err, errSpanCreateRun)
+			return nil, fmt.Errorf("create run: %w", err)
+		}
+		s.recordLinkFailure(ctx, span, run.ID, linkErr)
+		if inserted {
+			return nil, nil
+		}
+		var gone bool
+		if run.RerunOf != "" {
+			existing, gone, err = s.openRerun(ctx, run)
+		} else if existing, err = s.existingRunForDelivery(ctx, span, run.StartedBy, run.AgentTypeID); err == nil && !discarded {
+			gone, err = s.discardCutShort(ctx, existing.ID)
+		}
+		if err != nil {
+			observability.RecordFailure(span, err, errSpanCreateRun)
+			return nil, err
+		}
+		if !gone {
+			return existing, nil
+		}
+		if discarded {
+			return nil, fmt.Errorf("create run: %w", ErrConflict)
+		}
+	}
+}
+
+// discardCutShort ends a run that was never queued and reports whether it did.
+func (s *RunService) discardCutShort(ctx context.Context, runID string) (bool, error) {
+	gone, err := s.repo.DiscardUnqueuedRun(withFailureCode(ctx, events.RunErrorStartFailed), runID)
+	if err != nil {
+		return false, fmt.Errorf("discard the run of a start that was cut short: %w", err)
+	}
+	if gone {
+		s.logger.Warn(ctx, "The start of an earlier run was cut short; starting another one", logging.Field{Key: "run_id", Value: runID})
+	}
+	return gone, nil
 }
 
 // errNoRowWithoutDelivery reports that CreateRun inserted no row for a run that has no trigger delivery.

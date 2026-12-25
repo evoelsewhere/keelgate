@@ -29,13 +29,15 @@ import {
   useTimeZone,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { waitWords } from '@keelgate/lib/run-wait';
+import type { QueuedRun } from '@keelgate/shared/api';
 import { fmtDate, fmtTime } from '@keelgate/utils';
 import { runTitle, type RunRow } from '../../agents/_types';
 import type { TrailStep } from '../_lib/handoffs';
 import { clockTime, groupByDay, stateWords, usedWords } from '../_lib/run-days';
 
 /** A run row, marked fresh when it was created while the page was open, with the agents that went on with its work. */
-export type Row = RunRow & { fresh: boolean; trail: TrailStep[] };
+export type Row = RunRow & { fresh: boolean; trail: TrailStep[]; wait?: QueuedRun | undefined };
 
 /** Joins what is known about a run on one line. */
 function Facts({ children, color = 'muted' }: { children: string; color?: 'muted' | 'subtle' }) {
@@ -59,6 +61,17 @@ function State({ run }: { run: Row }) {
         {stateWords(run, now, handedOn)}
       </Text>
     </Stack>
+  );
+}
+
+/** What a queued run waits for. Nothing for any other run, and until it is known. */
+function Wait({ run }: { run: Row }) {
+  const timeZone = useTimeZone();
+  if (run.state !== 'pending' || !run.wait) return null;
+  return (
+    <Text size="caption" color="muted">
+      {waitWords(run.wait, (iso) => clockTime(iso, timeZone))}
+    </Text>
   );
 }
 
@@ -137,6 +150,7 @@ function OpenRunCard({ run, query }: { run: Row; query: string }) {
             <Agents run={run} query={query} />
           </Stack>
         </Stack>
+        <Wait run={run} />
         <Stack
           direction="horizontal"
           align="center"
@@ -267,6 +281,7 @@ function TimelineRow({ run, query }: { run: Row; query: string }) {
             )}
           </>
         )}
+        <Wait run={run} />
       </Stack>
       {wide && <Stack shrink>{about}</Stack>}
       <Stack shrink align="end" style={{ minWidth: 40 }}>

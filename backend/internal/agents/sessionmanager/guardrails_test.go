@@ -345,6 +345,10 @@ func (r *guardRunner) Send(_ context.Context, text string) error {
 	return nil
 }
 
+func (r *guardRunner) Prompt(ctx context.Context, text string) error { return r.Send(ctx, text) }
+
+func (r *guardRunner) Pause(Event, string) (bool, error) { return false, r.Interrupt() }
+
 func (r *guardRunner) Interrupt() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -412,6 +416,27 @@ func TestLoopGuard_RepeatedCallWithChangingResultIsNotALoop(t *testing.T) {
 	}
 }
 
+// A server's question between two calls is not the agent's doing, so it does not hide that the calls repeat.
+func TestLoopGuard_QuestionOfAServerDoesNotBreakTheStreak(t *testing.T) {
+	g := &loopGuard{}
+	in := map[string]string{"wall": "1"}
+	var got []loopVerdict
+	for i := range 5 {
+		id, q := fmt.Sprintf("t%d", i), fmt.Sprintf("%s%d", mcpQuestionID, i)
+		for _, ev := range []Event{
+			toolUse(t, id, "paint", in), toolUse(t, q, mcpQuestionTool, map[string]string{"question": "Which colour?"}),
+			toolResult(t, q, true), toolResult(t, id, false),
+		} {
+			if v, _ := g.observe(ev, testLimits, "Acme"); v != loopOK {
+				got = append(got, v)
+			}
+		}
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]loopVerdict{loopWarn, loopPause}) {
+		t.Errorf("verdicts = %v, want warn then pause", got)
+	}
+}
+
 // Filler between re-arms that only looks (echo, tail, notes) is not progress.
 func TestLoopGuard_LookOnlyFillerDoesNotResetWaits(t *testing.T) {
 	g := &loopGuard{}
@@ -469,6 +494,8 @@ type sendRecorder struct {
 	*stubRunner
 	sent []string
 }
+
+func (r *sendRecorder) Prompt(ctx context.Context, text string) error { return r.Send(ctx, text) }
 
 func (r *sendRecorder) Send(_ context.Context, text string) error {
 	r.sent = append(r.sent, text)

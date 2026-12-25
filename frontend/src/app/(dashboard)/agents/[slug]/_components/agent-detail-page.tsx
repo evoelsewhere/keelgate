@@ -207,7 +207,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
           </PermissionHint>
         }
         actions={
-          <Button variant="outline" onClick={() => openConfigure()}>
+          <Button variant="secondary" onClick={() => openConfigure()}>
             <Icon name="sliders-horizontal" size="xs" />
             Configure
           </Button>

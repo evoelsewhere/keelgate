@@ -21,7 +21,6 @@ import { DeleteTriggerDialog } from './delete-trigger-dialog';
 import { deleteUnusedSource } from '../_services/delete-unused-source';
 import type { TriggerNotice } from './use-trigger-actions';
 import { DeliveryDetailPanel, runHrefFor } from './delivery-detail-panel';
-import { RunTriggerModal } from './run-trigger-modal';
 import { TriggerWizard } from './trigger-wizard';
 import type { TriggerCreateResult, TriggerDraft } from './trigger-wizard';
 import { TriggerStatsStrip } from './trigger-stats-strip';
@@ -89,6 +88,23 @@ const PERIOD: Record<StatsRange, { label: string; suffix: string }> = {
 
 /** The address key that limits the list to what needs attention. */
 const ATTENTION = 'attention';
+/** The address keys of the other filters: the triggers' kind, and the deliveries' status and person. */
+const KIND = 'kind';
+const STATUS = 'status';
+const PERSON = 'person';
+
+/** The kinds the list can always be narrowed to. An event trigger's is offered once there is one. */
+const KIND_OPTIONS: { value: ConsoleKind; label: string }[] = [
+  { value: 'webhook', label: 'Webhook' },
+  { value: 'chat', label: 'Chat' },
+  { value: 'scheduled', label: 'Schedule' },
+  { value: 'manual', label: 'Manual' },
+];
+const EVENT_OPTION = { value: 'event', label: 'Event' } as const;
+
+/** What the address asks for when it is one of the choices; `all` for anything else. */
+const choiceIn = (options: { value: string }[], asked: string | null) =>
+  options.find((o) => o.value === asked)?.value ?? 'all';
 
 /** Changes some keys of the address and leaves the rest, without a navigation. */
 function editAddress(changes: Record<string, string | null>) {
@@ -176,29 +192,22 @@ export function TriggersPage({
   // its own panel rather than the owning trigger's modal: the question being
   // asked is "what did this delivery do", not "how is that trigger set up".
   const [detailDelivery, setDetailDelivery] = useState<DeliveryRow | null>(null);
-  const [kindFilter, setKindFilter] = useState<ConsoleKind | 'all'>('all');
+
+  // The address holds every filter, so another period, a reload, back and forward, and a shared
+  // link keep them.
   // `?source=<name>` lists only the triggers on that source, as an Integration's page links it.
-  const [sourceFilter, setSourceFilter] = useState(() => searchParams.get(TRIGGER_LINK.source));
-  const [attention, setAttention] = useState(() => searchParams.get(ATTENTION) === '1');
+  const sourceFilter = searchParams.get(TRIGGER_LINK.source);
+  const attention = searchParams.get(ATTENTION) === '1';
   const onSource = useMemo(() => {
     const ids = new Set(sources.filter((s) => s.name === sourceFilter).map((s) => s.id));
     return (t: TriggerRow) => sourceFilter === null || ids.has(t.sourceId);
   }, [sources, sourceFilter]);
-  const clearSourceFilter = () => {
-    setSourceFilter(null);
-    editAddress({ [TRIGGER_LINK.source]: null });
-  };
-  const toggleAttention = () => {
-    setAttention(!attention);
-    // The figure is over both pages; what it filters is the trigger list.
+  const clearSourceFilter = () => editAddress({ [TRIGGER_LINK.source]: null });
+  // The figure is over both pages; what it filters is the trigger list.
+  const toggleAttention = () =>
     editAddress({ [ATTENTION]: attention ? null : '1', [TRIGGER_LINK.tab]: null });
-  };
-  const clearFilters = () => {
-    setKindFilter('all');
-    setSourceFilter(null);
-    setAttention(false);
-    editAddress({ [TRIGGER_LINK.source]: null, [ATTENTION]: null });
-  };
+  const clearFilters = () =>
+    editAddress({ [KIND]: null, [TRIGGER_LINK.source]: null, [ATTENTION]: null });
 
   // Filter by how a trigger starts. Triggers are the front door for starting
   // work, so the kind is the primary way to slice them, and the counts are part
@@ -209,6 +218,14 @@ export function TriggersPage({
     () => triggers.filter((t) => onSource(t) && (!attention || needsAttention(t))),
     [triggers, onSource, attention],
   );
+  const kinds = useMemo(
+    () =>
+      triggers.some((t) => consoleKindOf(t, sourceCategory) === 'event')
+        ? [...KIND_OPTIONS, EVENT_OPTION]
+        : KIND_OPTIONS,
+    [triggers, sourceCategory],
+  );
+  const kindFilter = choiceIn(kinds, searchParams.get(KIND));
   const kindCount = (kind: ConsoleKind) =>
     scopedTriggers.filter((t) => consoleKindOf(t, sourceCategory) === kind).length;
   const visibleTriggers = useMemo(
@@ -218,19 +235,24 @@ export function TriggersPage({
         : scopedTriggers.filter((t) => consoleKindOf(t, sourceCategory) === kindFilter),
     [scopedTriggers, kindFilter, sourceCategory],
   );
-  const hasEvents = triggers.some((t) => consoleKindOf(t, sourceCategory) === 'event');
 
-  // ── Deliveries: status filter ─────────────────────────────────────────────────
-  const [deliveryStatus, setDeliveryStatus] = useState('all');
-  // `me` or a person's id; empty for deliveries from anyone.
-  const [deliverySender, setDeliverySender] = useState('');
+  // ── Deliveries: status and person filters ─────────────────────────────────────
+  const { user } = useSession();
+  const deliveryStatus = choiceIn(DELIVERY_STATUS_OPTIONS, searchParams.get(STATUS));
+  // `me` or a person's id; empty for deliveries from anyone. A link can name the viewer by id.
+  const askedPerson = searchParams.get(PERSON) ?? '';
+  const deliverySender = askedPerson !== '' && askedPerson === user?.sub ? 'me' : askedPerson;
   const feed = useTriggerDeliveries({
     status: deliveryStatus,
-    ...(deliverySender !== '' && { senderUser: deliverySender }),
+    ...(askedPerson !== '' && { senderUser: askedPerson }),
     window: range,
   });
-  const { user } = useSession();
   const people = useSenderPeople(feed.deliveries, user?.sub);
+  // A person from the address has no name here until a delivery of theirs is loaded.
+  const personUnnamed =
+    deliverySender !== '' &&
+    deliverySender !== 'me' &&
+    !people.some((p) => p.id === deliverySender);
 
   // A delivery's run has a page only where its trigger runs one agent.
   const deliveryRunHref = useCallback(
@@ -240,10 +262,7 @@ export function TriggersPage({
         : runHrefFor(triggers.find((t) => t.id === d.triggerId))?.(d.runId),
     [triggers],
   );
-  const clearDeliveryFilters = () => {
-    setDeliveryStatus('all');
-    setDeliverySender('');
-  };
+  const clearDeliveryFilters = () => editAddress({ [STATUS]: null, [PERSON]: null });
 
   // A linked delivery is fetched by id, so it opens whatever the page range.
   const linked = useLinkedDelivery(linkedDelivery);
@@ -259,7 +278,7 @@ export function TriggersPage({
     forgetLinkKeys();
   }, []);
 
-  const [fireResult, setFireResult] = useState<TriggerNotice | null>(null);
+  const [notice, setNotice] = useState<TriggerNotice | null>(null);
 
   // Every mutation this page can perform, shared with the agent page's
   // Triggers tab so the two surfaces drive the same modal identically.
@@ -270,22 +289,18 @@ export function TriggersPage({
   }, [router, reloadFeed]);
   const {
     fireManualTrigger,
-    startManualRun,
     rotateSecret,
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
     redeliver,
-    firingId,
-    runFormTrigger,
-    setRunFormTrigger,
     deleteCandidate,
     setDeleteCandidate,
     deleting,
     deleteError,
     confirmDelete,
     closeDeleteDialog,
-  } = useTriggerActions({ refresh, notify: setFireResult });
+  } = useTriggerActions({ refresh, notify: setNotice });
 
   /**
    * Executes the wizard's draft: the source first when one was asked for, then
@@ -317,6 +332,12 @@ export function TriggersPage({
     [canWrite, triggers, router],
   );
 
+  // What an earlier action said is not about the trigger opened now.
+  const openTrigger = (t: TriggerRow) => {
+    setNotice(null);
+    setModalTrigger(t);
+  };
+
   // Read the open trigger back out of the live list rather than trusting the
   // row captured when the modal opened: saving a setting inside the panel
   // refreshes the page data, and a snapshot would leave the control showing
@@ -326,11 +347,7 @@ export function TriggersPage({
 
   const kindOptions = [
     { value: 'all', label: 'All', count: scopedTriggers.length },
-    { value: 'webhook', label: 'Webhook', count: kindCount('webhook') },
-    { value: 'chat', label: 'Chat', count: kindCount('chat') },
-    { value: 'scheduled', label: 'Schedule', count: kindCount('scheduled') },
-    { value: 'manual', label: 'Manual', count: kindCount('manual') },
-    ...(hasEvents ? [{ value: 'event', label: 'Event', count: kindCount('event') }] : []),
+    ...kinds.map((k) => ({ ...k, count: kindCount(k.value) })),
   ];
 
   // A tenant managed in git authors its triggers in the repository, so there is no action.
@@ -361,7 +378,10 @@ export function TriggersPage({
       {linkedError !== null && (
         <Alert variant="error">The linked delivery could not be opened: {linkedError}</Alert>
       )}
-      {fireResult && <Alert variant={fireResult.ok ? 'info' : 'error'}>{fireResult.message}</Alert>}
+      {/* An open trigger's dialog covers the page and says it itself. */}
+      {notice && modalRow === null && (
+        <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>
+      )}
 
       {error !== null ? (
         // A failed load shows only itself: figures of zero or "no triggers" would not be true.
@@ -446,7 +466,7 @@ export function TriggersPage({
                       <SegmentedControl
                         aria-label="Filter triggers by kind"
                         value={kindFilter}
-                        onChange={(v) => setKindFilter(v as ConsoleKind | 'all')}
+                        onChange={(v) => editAddress({ [KIND]: v === 'all' ? null : v })}
                         options={kindOptions}
                       />
                     </ScrollRow>
@@ -459,8 +479,8 @@ export function TriggersPage({
                 triggers={visibleTriggers}
                 sourceName={sourceName}
                 sourceCategory={sourceCategory}
-                onOpen={setModalTrigger}
-                onToggle={(t) => void toggleTrigger(t)}
+                onOpen={openTrigger}
+                onToggle={(t) => void toggleTrigger(t, !t.enabled)}
                 canRunAgent={canRunAgent}
                 emptyMessage="No triggers yet"
               />
@@ -476,31 +496,41 @@ export function TriggersPage({
                     gap="snug"
                     maxWidth="full"
                   >
-                    <NativeSelect
-                      aria-label="Filter deliveries by status"
-                      value={deliveryStatus}
-                      onChange={(e) => setDeliveryStatus(e.target.value)}
-                    >
-                      <option value="all">All statuses</option>
-                      {DELIVERY_STATUS_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                    <NativeSelect
-                      aria-label="Filter deliveries by person"
-                      value={deliverySender}
-                      onChange={(e) => setDeliverySender(e.target.value)}
-                    >
-                      <option value="">From anyone</option>
-                      <option value="me">From me</option>
-                      {people.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          From {p.name}
-                        </option>
-                      ))}
-                    </NativeSelect>
+                    {/* Each in a box of its own, so that it is as wide as its longest choice. */}
+                    <Stack>
+                      <NativeSelect
+                        aria-label="Filter deliveries by status"
+                        value={deliveryStatus}
+                        onChange={(e) =>
+                          editAddress({
+                            [STATUS]: e.target.value === 'all' ? null : e.target.value,
+                          })
+                        }
+                      >
+                        <option value="all">All statuses</option>
+                        {DELIVERY_STATUS_OPTIONS.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Stack>
+                    <Stack>
+                      <NativeSelect
+                        aria-label="Filter deliveries by person"
+                        value={deliverySender}
+                        onChange={(e) => editAddress({ [PERSON]: e.target.value || null })}
+                      >
+                        <option value="">From anyone</option>
+                        <option value="me">From me</option>
+                        {personUnnamed && <option value={deliverySender}>From this person</option>}
+                        {people.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            From {p.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Stack>
                   </Stack>
                 }
                 resetKey={`${deliveryStatus}/${deliverySender}/${range}`}
@@ -547,7 +577,7 @@ export function TriggersPage({
             const owner = triggers.find((t) => t.id === triggerId);
             setDetailDelivery(null);
             forgetLink();
-            if (owner !== undefined) setModalTrigger(owner);
+            if (owner !== undefined) openTrigger(owner);
           }}
         />
       )}
@@ -562,10 +592,7 @@ export function TriggersPage({
           setModalTrigger(null);
           forgetLink();
         }}
-        onToggleEnabled={(t) => {
-          setModalTrigger(null);
-          void toggleTrigger(t);
-        }}
+        onToggleEnabled={toggleTrigger}
         onDelete={(t) => {
           setModalTrigger(null);
           setDeleteCandidate(t);
@@ -574,10 +601,8 @@ export function TriggersPage({
         onRedeliver={redeliver}
         onRotateSecret={rotateSecret}
         onSaveAttribution={saveAttribution}
-        onFire={startManualRun}
-        // Scoped to the trigger on screen: firing one trigger must not make
-        // another one's panel claim it is queueing.
-        firing={firingId === modalRow?.id}
+        onFire={fireManualTrigger}
+        notice={notice}
         agents={agents}
         window={range}
       />
@@ -594,14 +619,6 @@ export function TriggersPage({
           onCreate={createFromWizard}
           sourceRemoval={sourceRemoval}
           onClose={() => setWizardOpen(false)}
-        />
-      )}
-
-      {runFormTrigger !== null && (
-        <RunTriggerModal
-          trigger={runFormTrigger}
-          onClose={() => setRunFormTrigger(null)}
-          onFire={(variables) => fireManualTrigger(runFormTrigger, variables)}
         />
       )}
 

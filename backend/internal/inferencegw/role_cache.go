@@ -85,21 +85,20 @@ func (c *roleCache) set(key string, roles []string, now time.Time) {
 
 // resolveRolesCached returns the principal's current roles, resolved from the
 // user_profiles snapshot (the single source of truth — credentials never carry
-// roles) and cached for roleCacheTTL. Fails open: any lookup error resolves to
-// no roles so that role-resolution problems never block inference. An empty
-// result is cached too, so unbudgeted principals don't re-query every request.
+// roles) and cached for roleCacheTTL. An empty result is cached too, so
+// unbudgeted principals don't re-query every request.
 //
 // Agents (agent principal IDs) are skipped entirely — role budgets do not apply
 // to them and they have no user_profiles row, so the lookup would always be an
 // empty, wasted query on the hot path.
-func (s *Service) resolveRolesCached(ctx context.Context, tenantID, principalID string) []string {
+func (s *Service) resolveRolesCached(ctx context.Context, tenantID, principalID string) ([]string, error) {
 	if s.usage == nil || principalID == "" || token.IsAgentPrincipalID(principalID) {
-		return nil
+		return nil, nil
 	}
 	now := time.Now()
 	key := roleCacheKey(tenantID, principalID)
 	if roles, ok := s.roleCache.get(key, now); ok {
-		return roles
+		return roles, nil
 	}
 	roles, err := s.usage.GetPrincipalRoles(ctx, tenantID, principalID)
 	if err != nil {
@@ -108,8 +107,8 @@ func (s *Service) resolveRolesCached(ctx context.Context, tenantID, principalID 
 			logging.Field{Key: "error", Value: err.Error()},
 			logging.Field{Key: "principal_id", Value: principalID},
 		)
-		return nil
+		return nil, err
 	}
 	s.roleCache.set(key, roles, now)
-	return roles
+	return roles, nil
 }

@@ -181,6 +181,62 @@ func TestRemoveAgentShortensARunningDrain(t *testing.T) {
 	assertRemoved(t, eng, reg, inst.ID)
 }
 
+// restarted is the driver of a keelgate-agents that restarted after elapsed, on the same engine and registry.
+func restarted(t *testing.T, eng *failingEngine, reg *fakeRegistry, elapsed time.Duration) *Driver {
+	t.Helper()
+	d, err := New(eng, reg, testConfig(), nopLogger{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.probe = func(context.Context, netip.Addr, int) bool { return true }
+	d.now = func() time.Time { return time.Now().Add(elapsed) }
+	return d
+}
+
+func TestARestartedServiceContinuesADrain(t *testing.T) {
+	short := testConfig().DeleteGrace
+	for name, tc := range map[string]struct {
+		elapsed  time.Duration
+		deleted  bool
+		min, max time.Duration
+		finish   func(*Driver, context.Context) error
+	}{
+		"with the time left":                    {20 * time.Minute, false, 39 * time.Minute, 40 * time.Minute, (*Driver).Reconcile},
+		"with the time left, by a repair":       {20 * time.Minute, false, 39 * time.Minute, 40 * time.Minute, (*Driver).Repair},
+		"with the delete grace once it is over": {2 * time.Hour, false, short, short, (*Driver).Reconcile},
+		"with the delete grace of its agent":    {0, true, short, short, (*Driver).Reconcile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, eng, reg, inst := boundInstance(t)
+			ctx := context.Background()
+			gate := make(chan struct{})
+			eng.stopGate = gate
+			if err := d.Remove(ctx, inst.ID, time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			if tc.deleted {
+				if err := d.RemoveAgent(ctx, "acme", "agent-1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again := &failingEngine{fakeEngine: eng.fakeEngine}
+			next := restarted(t, again, reg, tc.elapsed)
+			if err := tc.finish(next, ctx); err != nil {
+				t.Fatal(err)
+			}
+			next.Wait()
+			close(gate)
+			d.Wait()
+
+			// The restart may also replace the pool instance, with the delete grace.
+			if got := slices.Max(append(again.stopGraces(), 0)); got < tc.min || got > tc.max {
+				t.Errorf("stop grace after the restart = %s, want %s to %s", got, tc.min, tc.max)
+			}
+			assertRemoved(t, again, reg, inst.ID)
+		})
+	}
+}
+
 func TestLaunchThatCannotRemoveItsContainerLeavesItToRepair(t *testing.T) {
 	d, eng, reg := newTestDriver(t, func(c *Config) { c.PoolSize = 1 })
 	failing := &failingEngine{fakeEngine: eng}
@@ -273,5 +329,67 @@ func TestRepairGoesOnWithoutAMissingControlContainer(t *testing.T) {
 		if _, ok := ends["proxy"]; ok {
 			t.Errorf("%s: a missing proxy was attached", name)
 		}
+	}
+}
+
+var errRegistryDown = errors.New("dial tcp postgres:5432: connection refused")
+
+// failingRegistry is a fake registry whose writes and listings fail while it is down.
+type failingRegistry struct {
+	*fakeRegistry
+	down atomic.Bool
+}
+
+func (r *failingRegistry) Drain(ctx context.Context, id string, until time.Time) error {
+	if r.down.Load() {
+		return errRegistryDown
+	}
+	return r.fakeRegistry.Drain(ctx, id, until)
+}
+
+func (r *failingRegistry) Delete(ctx context.Context, id string) error {
+	if r.down.Load() {
+		return errRegistryDown
+	}
+	return r.fakeRegistry.Delete(ctx, id)
+}
+
+func (r *failingRegistry) List(ctx context.Context, tenantID string) ([]Record, error) {
+	if r.down.Load() {
+		return nil, errRegistryDown
+	}
+	return r.fakeRegistry.List(ctx, tenantID)
+}
+
+// A pool instance that fails while the database is away keeps a row that says it is still coming up. The row counts
+// toward the pool, so the pool would stay short of one until a restart.
+func TestRepairRemovesACreationThatFailedWhileTheDatabaseWasAway(t *testing.T) {
+	d, eng, fake := newTestDriver(t, func(c *Config) { c.PoolSize = 1; c.PoolReadyWait = 50 * time.Millisecond })
+	reg := &failingRegistry{fakeRegistry: fake}
+	d.reg = reg
+	d.probe = func(context.Context, netip.Addr, int) bool {
+		reg.down.Store(true) // the database goes away while the instance starts
+		return false
+	}
+	ctx := t.Context()
+	if err := d.EnsureTenant(ctx, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	if n := len(eng.containers); n != 0 {
+		t.Fatalf("containers = %d, want the failed one removed", n)
+	}
+	reg.down.Store(false)
+	d.probe = func(context.Context, netip.Addr, int) bool { return true }
+
+	repair(t, d)
+	d.Wait()
+	if err := d.SizePool(ctx, "acme", 0); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+
+	if rows := fake.list("acme"); len(rows) != 1 || rows[0].State != StateReady {
+		t.Errorf("rows = %+v, want one ready pool instance", rows)
 	}
 }

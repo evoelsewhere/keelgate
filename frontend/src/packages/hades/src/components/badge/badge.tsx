@@ -35,10 +35,10 @@ const badgeVariants = cva(
     variants: {
       variant: {
         /** Default — a neutral label with no status meaning */
-        default: 'bg-surface text-foreground border border-border-subtle font-medium',
+        default: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /** Secondary — neutral surface */
-        secondary: 'bg-surface-elevated text-muted border border-border-subtle font-medium',
+        secondary: 'bg-foreground/[0.05] text-muted border border-transparent font-medium',
 
         /**
          * Outline — transparent with a hairline border and full-weight text.
@@ -55,7 +55,7 @@ const badgeVariants = cva(
          * <Badge variant="elevated" size="sm" mono>resource:read</Badge>
          * ```
          */
-        elevated: 'bg-surface-elevated text-foreground border border-border-subtle font-normal',
+        elevated: 'bg-foreground/[0.05] text-foreground border border-transparent font-normal',
 
         /**
          * Dim — transparent with a subtle border and muted text at normal weight.
@@ -69,7 +69,7 @@ const badgeVariants = cva(
         dim: 'bg-transparent text-subtle border border-border-subtle font-normal',
 
         /** Destructive — error intent, carried by the dot */
-        destructive: 'bg-surface text-foreground border border-border-subtle font-medium',
+        destructive: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /**
          * Muted — for inactive / disabled states.
@@ -80,26 +80,26 @@ const badgeVariants = cva(
          * <Badge variant="muted" shape="pill" dot>Disabled</Badge>
          * ```
          */
-        muted: 'bg-surface text-muted border border-border-subtle font-medium',
+        muted: 'bg-foreground/[0.05] text-muted border border-transparent font-medium',
 
         /* ── Status variants (agent operational states) ──
          * The chip is neutral and always draws a dot in the status colour (DESIGN.md: status
          * colours are dots, never fills), so a table full of failures does not turn red. */
 
         /** Agent is operating normally */
-        healthy: 'bg-surface text-foreground border border-border-subtle font-medium',
+        healthy: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /** Agent is running but degraded */
-        degraded: 'bg-surface text-foreground border border-border-subtle font-medium',
+        degraded: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /** Agent has encountered an error */
-        error: 'bg-surface text-foreground border border-border-subtle font-medium',
+        error: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /** Agent is inactive / not scheduled */
-        idle: 'bg-surface text-foreground border border-border-subtle font-medium',
+        idle: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /** Agent is starting up or awaiting a decision */
-        pending: 'bg-surface text-foreground border border-border-subtle font-medium',
+        pending: 'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /* ── Provider identity variants: neutral chips whose dot is the provider's colour ── */
 
@@ -107,24 +107,28 @@ const badgeVariants = cva(
          * AWS Bedrock — uses the `--color-provider-bedrock` token (AWS Orange).
          * For use in ProviderBadge and anywhere AWS Bedrock is identified visually.
          */
-        'provider-bedrock': 'bg-surface text-foreground border border-border-subtle font-medium',
+        'provider-bedrock':
+          'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /**
          * Google Vertex AI — uses the `--color-provider-vertexai` token (Google Blue).
          */
-        'provider-vertexai': 'bg-surface text-foreground border border-border-subtle font-medium',
+        'provider-vertexai':
+          'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /**
          * Azure OpenAI — uses the `--color-provider-azure` token (Azure Blue).
          */
-        'provider-azure': 'bg-surface text-foreground border border-border-subtle font-medium',
+        'provider-azure':
+          'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /* ── Strategy identity variants ── */
 
         /**
          * Weighted split strategy — uses the `--color-strategy-weighted` token (purple).
          */
-        'strategy-weighted': 'bg-surface text-foreground border border-border-subtle font-medium',
+        'strategy-weighted':
+          'bg-foreground/[0.05] text-foreground border border-transparent font-medium',
 
         /* ── Semantic role variants ── */
 
@@ -199,7 +203,7 @@ const badgeVariants = cva(
       interactive: {
         true: [
           TOUCH_MARGIN_Y,
-          'cursor-pointer min-w-0 max-w-full hover:bg-surface-overlay hover:text-foreground focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-background),0_0_0_4px_var(--color-accent)]',
+          'cursor-pointer min-w-0 max-w-full hover:bg-foreground/[0.09] hover:text-foreground focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-background),0_0_0_4px_var(--color-accent)]',
         ],
         false: '',
       },

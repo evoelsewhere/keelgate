@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '@keelgate/hades';
 import type * as Hades from '@keelgate/hades';
-import type { EnvironmentSizeReport, SandboxImage } from '@keelgate/shared/api';
+import type {
+  ConnectionCatalogEntry,
+  EnvironmentSizeReport,
+  SandboxImage,
+} from '@keelgate/shared/api';
 import { EnvironmentWizard, nameFromImage, stepForError } from './environment-wizard';
 import type { EnvironmentRow } from '../_types';
 import { MOCK_SIZE_REPORT, MOCK_SOFTWARE } from './software-mock-data';
@@ -114,22 +118,24 @@ function renderWizard(
     sizes = SIZES,
     environments = [REVIEW_ROW],
     catalog = MOCK_SOFTWARE,
+    connections = [],
     mayChangeSettings = false,
   }: {
     images?: SandboxImage[] | null;
     sizes?: EnvironmentSizeReport | null;
     environments?: EnvironmentRow[];
     catalog?: typeof MOCK_SOFTWARE | null;
+    connections?: ConnectionCatalogEntry[] | null;
     mayChangeSettings?: boolean;
   } = {},
 ) {
   const onSaved = vi.fn();
-  render(
+  const { unmount } = render(
     <TooltipProvider>
       <EnvironmentWizard
         environment={environment}
         environments={environments}
-        connections={[]}
+        connections={connections}
         images={images}
         sizes={sizes}
         catalog={catalog}
@@ -139,7 +145,7 @@ function renderWizard(
       />
     </TooltipProvider>,
   );
-  return { dialog: within(screen.getByRole('dialog')), onSaved };
+  return { dialog: within(screen.getByRole('dialog')), onSaved, unmount };
 }
 
 type Dialog = ReturnType<typeof within>;
@@ -287,6 +293,31 @@ describe('EnvironmentWizard create', () => {
     ).toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Remove *' }));
     expect(dialog.getByText('Agents can reach 1 host.')).toBeInTheDocument();
+  });
+
+  it('leaves a connection that is gone out of what agents can reach, but only when it knows', () => {
+    const github = {
+      name: 'github',
+      adapter: 'github_app',
+      actions: ['issues:read'],
+      baseline: [],
+    };
+    const environment = {
+      ...REVIEW_ROW,
+      egressHosts: [],
+      connectors: [
+        { connection: 'github', actions: ['issues:read'] },
+        { connection: 'jira', actions: ['read'] },
+      ],
+    };
+    const { dialog, unmount } = renderWizard(environment, { connections: [github] });
+    onward(dialog, TO_ACCESS);
+    expect(dialog.getByText('Agents can reach 1 connection.')).toBeInTheDocument();
+    unmount();
+
+    const failed = renderWizard(environment, { connections: null }).dialog;
+    onward(failed, TO_ACCESS);
+    expect(failed.getByText('Agents can reach 2 connections.')).toBeInTheDocument();
   });
 
   it('names the two lists of the review for what they hold', () => {
@@ -868,5 +899,32 @@ describe('EnvironmentWizard suggestions', () => {
     };
     expect(sent.sandbox_image).toBe('acme-go');
     expect(sent.software.map((s) => s.name)).toEqual(['postgresql', 'redis']);
+  });
+});
+
+describe('repositories of a connection', () => {
+  it('does not save while Selected has no repository', () => {
+    render(
+      <TooltipProvider>
+        <EnvironmentWizard
+          environment={{
+            ...REVIEW_ROW,
+            connectors: [{ connection: 'github', actions: ['contents:read'], resources: [] }],
+          }}
+          environments={[]}
+          connections={[]}
+          images={IMAGES}
+          sizes={null}
+          catalog={null}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Review/ }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(
+      screen.getByText('Add a repository under github, or choose all of them.'),
+    ).toBeInTheDocument();
   });
 });

@@ -48,7 +48,7 @@ export function AgentSpendCard({ models, trend, total, budget }: AgentSpendCardP
   }));
 
   return (
-    <Card column>
+    <Card plain column>
       <CardHeader
         compact
         title="Spend"

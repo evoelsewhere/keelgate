@@ -104,6 +104,7 @@ func TestHandleRunStats(t *testing.T) {
 		want             int
 	}{
 		{"a bad period", "/api/v1/run-stats/helper?period=1y", "helper", nil, http.StatusBadRequest},
+		{"an unknown time zone", "/api/v1/run-stats/helper?time_zone=Mars/Olympus", "helper", nil, http.StatusBadRequest},
 		{"an unknown agent", "/api/v1/run-stats/missing", "missing", nil, http.StatusNotFound},
 		{"a lookup failure", "/api/v1/run-stats/helper", "helper", errors.New("connection reset"), http.StatusInternalServerError},
 		{"a known agent", "/api/v1/run-stats/helper?period=24h", "helper", nil, http.StatusOK},

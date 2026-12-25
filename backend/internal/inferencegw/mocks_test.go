@@ -32,9 +32,11 @@ type mockInferenceUsageRepository struct {
 	principalsResp    AnalyticsPrincipalsResponse
 	principalsErr     error
 	periodSpends      []PrincipalPeriodSpend
+	tenantSpend       float64
 	windowSpends      map[string]float64
 	activeRoleHolders map[string][]string
 	principalRoles    map[string][]string // key: tenantID+"\x00"+principalID
+	principalRolesErr error
 	runSpend          float64
 	runTokens         int64
 	runUsageErr       error
@@ -52,7 +54,10 @@ type mockInferenceUsageRepository struct {
 	agentPrevious float64
 	agentBuckets  []float64
 	agentSpend    []AgentBudgetSpend
-	agentTenant   string   // tenant of the last rollup read
+	agentCreated  map[string]time.Time // GetAgentCreatedAt answers, by slug
+	agentTenant   string               // tenant of the last rollup read
+	agentRuns     map[string]string    // open runs AgentHasRun knows: run ID to slug
+	agentRunsErr  error
 	agentSpendFor []string // slugs of the last budget spend read
 }
 
@@ -149,8 +154,16 @@ func (m *mockInferenceUsageRepository) GetSpendSince(_ context.Context, _, _ str
 	return 0, nil
 }
 
+func (m *mockInferenceUsageRepository) GetAgentCreatedAt(_ context.Context, _, slug string) (time.Time, error) {
+	return m.agentCreated[slug], nil
+}
+
+func (m *mockInferenceUsageRepository) AgentHasRun(_ context.Context, _, slug, runID string) (bool, error) {
+	return m.agentRuns[runID] == slug, m.agentRunsErr
+}
+
 func (m *mockInferenceUsageRepository) GetTenantSpendSince(_ context.Context, _ string, _ time.Time) (float64, error) {
-	return 0, nil
+	return m.tenantSpend, nil
 }
 
 func (m *mockInferenceUsageRepository) GetPoolSpendSince(_ context.Context, _, _ string, _ time.Time) (float64, error) {
@@ -196,6 +209,9 @@ func (m *mockInferenceUsageRepository) GetActiveRoleHolders(_ context.Context, _
 // GetPrincipalRoles keys on the composite (tenantID, principalID) — matching the
 // real implementation's scoping — so cross-tenant isolation tests can't false-pass.
 func (m *mockInferenceUsageRepository) GetPrincipalRoles(_ context.Context, tenantID, principalID string) ([]string, error) {
+	if m.principalRolesErr != nil {
+		return nil, m.principalRolesErr
+	}
 	if m.principalRoles == nil {
 		return []string{}, nil
 	}
@@ -216,10 +232,7 @@ type mockPricingCatalogRepository struct {
 	// captured args
 	lastSetProvider   ProviderName
 	lastSetModelID    string
-	lastSetInput      *float64
-	lastSetOutput     *float64
-	lastSetCacheRead  *float64
-	lastSetCacheWrite *float64
+	lastSet           PricingOverrideChange
 	lastClearProvider ProviderName
 	lastClearModelID  string
 }
@@ -228,13 +241,10 @@ func (m *mockPricingCatalogRepository) UpsertSynced(_ context.Context, _ []Model
 	return m.upsertSyncedErr
 }
 
-func (m *mockPricingCatalogRepository) SetOverride(_ context.Context, provider ProviderName, modelID string, input, output, cacheRead, cacheWrite *float64) error {
+func (m *mockPricingCatalogRepository) SetOverride(_ context.Context, provider ProviderName, modelID string, change PricingOverrideChange) error {
 	m.lastSetProvider = provider
 	m.lastSetModelID = modelID
-	m.lastSetInput = input
-	m.lastSetOutput = output
-	m.lastSetCacheRead = cacheRead
-	m.lastSetCacheWrite = cacheWrite
+	m.lastSet = change
 	return m.setOverrideErr
 }
 

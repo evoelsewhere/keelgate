@@ -41,6 +41,7 @@ import { useAgentDetailContext } from '../_context/agent-detail-context';
 import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  capacityError,
   idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
@@ -48,7 +49,16 @@ import {
   type AgentTypeRow,
   type LoopGuardrailValues,
 } from '../../_types';
+import {
+  agentBudgetErrors,
+  agentBudgetPayload,
+  agentBudgetValues,
+  sameAgentBudget,
+  sameRunBudget,
+  type AgentBudgetValues,
+} from '../../_lib/budgets';
 import { removesAccess } from '../../_lib/removes-access';
+import { connectorProblem } from '@keelgate/lib/connectors';
 
 // Debounce window for the live effective-access preview as the user edits.
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -60,9 +70,8 @@ function normalizeConnectors(connectors: Connector[]): string {
       .map((c) => ({
         connection: c.connection,
         actions: c.actions.slice().sort(),
-        // Resource qualifiers participate in dirty-checking; absent and empty
-        // both mean "all resources" and normalize identically.
-        resources: (c.resources ?? []).slice().sort(),
+        // Absent is all resources; empty is "Selected" with nothing added yet.
+        resources: c.resources?.slice().sort() ?? null,
       }))
       .sort((a, b) => a.connection.localeCompare(b.connection)),
   );
@@ -98,9 +107,7 @@ interface ConfigurationBaseline {
   /** Null is the platform default. */
   idleTimeoutSecs: string | null;
   loopGuardrails: LoopGuardrailValues;
-  budgetLimitUSD: string;
-  budgetCadence: string;
-  budgetPerRunUSD: string;
+  budgets: AgentBudgetValues;
 }
 
 function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
@@ -122,9 +129,7 @@ function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
     maxConcurrentRuns: String(agent?.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS),
     idleTimeoutSecs: agent?.idleTimeoutSecs ? String(agent.idleTimeoutSecs) : null,
     loopGuardrails: loopGuardrailValues(agent?.guardrails),
-    budgetLimitUSD: agent?.budget?.limit_usd ? String(agent.budget.limit_usd) : '',
-    budgetCadence: agent?.budget?.reset_cadence ?? 'monthly',
-    budgetPerRunUSD: agent?.budget?.per_run_limit_usd ? String(agent.budget.per_run_limit_usd) : '',
+    budgets: agentBudgetValues(agent?.budget),
   };
 }
 
@@ -164,16 +169,23 @@ export function useAgentConfiguration() {
       setLoopGuardrails((prev) => ({ ...prev, [key]: value })),
     [],
   );
-  const [budgetLimitUSD, setBudgetLimitUSD] = useState(initial.budgetLimitUSD);
-  const [budgetCadence, setBudgetCadence] = useState(initial.budgetCadence);
-  const [budgetPerRunUSD, setBudgetPerRunUSD] = useState(initial.budgetPerRunUSD);
+  const [budgets, setBudgets] = useState<AgentBudgetValues>(initial.budgets);
+  const setBudget = useCallback(
+    <K extends keyof AgentBudgetValues>(key: K, value: AgentBudgetValues[K]) =>
+      setBudgets((prev) => ({ ...prev, [key]: value })),
+    [],
+  );
 
   const [savedBaseline, setSavedBaseline] = useState<ConfigurationBaseline>(initial);
 
   // ── Catalogues (same no-throw fetchers the builder uses) ────────────────────
   const [models, setModels] = useState<ModelObject[]>([]);
   const [modelsError, setModelsError] = useState<string | null>(null);
-  const [availableConnections, setAvailableConnections] = useState<ConnectionCatalogEntry[]>([]);
+  // Null until they load: an empty list says that the tenant has none.
+  const [availableConnections, setAvailableConnections] = useState<ConnectionCatalogEntry[] | null>(
+    null,
+  );
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [mcpCatalog, setMcpCatalog] = useState<McpCatalogTool[]>([]);
   const [mcpError, setMcpError] = useState<string | null>(null);
@@ -199,7 +211,10 @@ export function useAgentConfiguration() {
   );
   useEffect(() => {
     void reloadModels();
-    void fetchConnections().then(({ data }) => setAvailableConnections(data));
+    void fetchConnections().then(({ data, error }) => {
+      setAvailableConnections(error ? null : data);
+      setConnectionsError(error);
+    });
     void fetchMcpCatalogue().then(({ data, error }) => {
       setMcpServers(data.servers);
       setMcpCatalog(data.catalog);
@@ -259,10 +274,8 @@ export function useAgentConfiguration() {
     idleTimeoutSecs !== savedBaseline.idleTimeoutSecs && 'the idle timeout',
     JSON.stringify(loopGuardrails) !== JSON.stringify(savedBaseline.loopGuardrails) &&
       'the loop limits',
-    (budgetLimitUSD !== savedBaseline.budgetLimitUSD ||
-      budgetCadence !== savedBaseline.budgetCadence) &&
-      'the agent budget',
-    budgetPerRunUSD !== savedBaseline.budgetPerRunUSD && 'the run budget',
+    !sameAgentBudget(budgets, savedBaseline.budgets) && 'the agent budget',
+    !sameRunBudget(budgets, savedBaseline.budgets) && 'the run budget',
   ].filter((change): change is string => change !== false);
   const isDirty = changes.length > 0;
   const lostAccess = removesAccess(
@@ -275,7 +288,7 @@ export function useAgentConfiguration() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The section holding the value the save was refused for, when the console knows it.
-  const [saveErrorSection, setSaveErrorSection] = useState<'guardrails' | null>(null);
+  const [saveErrorSection, setSaveErrorSection] = useState<'guardrails' | 'tools' | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -283,10 +296,25 @@ export function useAgentConfiguration() {
   const handleSave = useCallback(async (): Promise<boolean> => {
     if (!agent) return false;
     setSaveErrorSection(null);
-    const maxRuns = parseInt(maxConcurrentRuns, 10);
-    if (isNaN(maxRuns) || maxRuns < 1 || maxRuns > 50) {
+    const accessProblem = connectorProblem(connectors);
+    if (accessProblem) {
       setSaveSuccess(false);
-      setSaveError('Max concurrent runs must be between 1 and 50.');
+      setSaveError(accessProblem);
+      setSaveErrorSection('tools');
+      return false;
+    }
+    const capacityProblem = capacityError(maxConcurrentRuns);
+    if (capacityProblem) {
+      setSaveSuccess(false);
+      setSaveError(capacityProblem);
+      setSaveErrorSection('guardrails');
+      return false;
+    }
+    const budgetErrors = agentBudgetErrors(budgets);
+    const budgetError = budgetErrors.agentBudget ?? budgetErrors.runBudget;
+    if (budgetError) {
+      setSaveSuccess(false);
+      setSaveError(budgetError);
       setSaveErrorSection('guardrails');
       return false;
     }
@@ -316,15 +344,14 @@ export function useAgentConfiguration() {
       .filter(Boolean);
     // Budget: omit = unchanged; both limits zero = remove (see UpdateAgentTypeRequest).
     const budgetChanged =
-      budgetLimitUSD !== savedBaseline.budgetLimitUSD ||
-      budgetCadence !== savedBaseline.budgetCadence ||
-      budgetPerRunUSD !== savedBaseline.budgetPerRunUSD;
+      !sameAgentBudget(budgets, savedBaseline.budgets) ||
+      !sameRunBudget(budgets, savedBaseline.budgets);
     const result = await updateAgentType(agent.id, {
       name: trimmedName,
       description: trimmedDescription,
       framework,
       system_prompt: trimmedSystemPrompt,
-      max_concurrent_runs: maxRuns,
+      max_concurrent_runs: Number(maxConcurrentRuns),
       // Sent only when changed: zero returns to the platform default.
       ...(idleTimeoutSecs !== savedBaseline.idleTimeoutSecs
         ? { idle_timeout_secs: Number(idleTimeoutSecs) }
@@ -347,11 +374,7 @@ export function useAgentConfiguration() {
         : {}),
       ...(budgetChanged
         ? {
-            budget: {
-              reset_cadence: budgetCadence,
-              limit_usd: budgetLimitUSD ? parseFloat(budgetLimitUSD) : 0,
-              per_run_limit_usd: budgetPerRunUSD ? parseFloat(budgetPerRunUSD) : 0,
-            },
+            budget: { limit_usd: 0, per_run_limit_usd: 0, ...agentBudgetPayload(budgets) },
           }
         : {}),
     });
@@ -395,9 +418,7 @@ export function useAgentConfiguration() {
       maxConcurrentRuns,
       idleTimeoutSecs,
       loopGuardrails,
-      budgetLimitUSD,
-      budgetCadence,
-      budgetPerRunUSD,
+      budgets,
     });
     setSaveSuccess(true);
     if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
@@ -424,9 +445,7 @@ export function useAgentConfiguration() {
     idleTimeoutInput,
     idleTimeoutSecs,
     loopGuardrails,
-    budgetLimitUSD,
-    budgetCadence,
-    budgetPerRunUSD,
+    budgets,
     savedBaseline,
     applyAgent,
   ]);
@@ -450,9 +469,7 @@ export function useAgentConfiguration() {
     setIdleTimeoutOn(savedBaseline.idleTimeoutSecs !== null);
     setIdleTimeoutInput(savedBaseline.idleTimeoutSecs ?? String(DEFAULT_IDLE_TIMEOUT_SECS));
     setLoopGuardrails(savedBaseline.loopGuardrails);
-    setBudgetLimitUSD(savedBaseline.budgetLimitUSD);
-    setBudgetCadence(savedBaseline.budgetCadence);
-    setBudgetPerRunUSD(savedBaseline.budgetPerRunUSD);
+    setBudgets(savedBaseline.budgets);
     setSaveError(null);
     setSaveErrorSection(null);
   }, [savedBaseline]);
@@ -515,17 +532,14 @@ export function useAgentConfiguration() {
     setIdleTimeoutInput,
     loopGuardrails,
     setLoopGuardrail,
-    budgetLimitUSD,
-    setBudgetLimitUSD,
-    budgetCadence,
-    setBudgetCadence,
-    budgetPerRunUSD,
-    setBudgetPerRunUSD,
+    budgets,
+    setBudget,
     // catalogues
     models,
     modelsError,
     reloadModels,
     availableConnections,
+    connectionsError,
     mcpServers,
     mcpCatalog,
     mcpError,

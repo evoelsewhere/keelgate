@@ -107,14 +107,10 @@ func TestHandoffs_RunsOfOneEvent(t *testing.T) {
 	run := func(id, delivery string, minutes int) Run {
 		return Run{ID: id, CreatedAt: start.Add(time.Duration(minutes) * time.Minute), HandedOver: true, StartedBy: &StartedByTrigger{DeliveryID: delivery}}
 	}
-	chain := []Run{run("build", "d1", 0), run("verify", "d2", 1), run("risk", "d2", 1), run("qa", "d3", 2)}
-	for id, want := range map[int][]string{0: {"verify", "risk", "qa"}, 1: {"qa"}, 2: {"qa"}} {
-		if id == 1 {
-			// They start in the same moment, so the id decides their order.
-			slices.Reverse(chain[1:3])
-		}
-		if got := handoffIDs(handoffsAfter(&chain[id], chain)); !slices.Equal(got, want) {
-			t.Errorf("%s handed to %v, want %v", chain[id].ID, got, want)
+	chain := []Run{run("build", "d1", 0), run("risk", "d2", 1), run("verify", "d2", 1), run("qa", "d3", 2)}
+	for i, want := range [][]string{{"risk", "verify", "qa"}, {"qa"}, {"qa"}, {}} {
+		if got := handoffIDs(handoffsAfter(&chain[i], chain)); !slices.Equal(got, want) {
+			t.Errorf("%s handed to %v, want %v", chain[i].ID, got, want)
 		}
 	}
 }

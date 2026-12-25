@@ -200,6 +200,24 @@ type FailureDetails struct {
 	ProviderErrorMessage *string `json:"provider_error_message,omitempty"`
 }
 
+// UsageScope says whose requests a usage list holds.
+type UsageScope string
+
+const (
+	// UsageScopePersonal is the caller's own requests and those of agents that
+	// acted for them.
+	UsageScopePersonal UsageScope = "personal"
+	// UsageScopeTenant is every request of the tenant.
+	UsageScopeTenant UsageScope = "tenant"
+)
+
+// UsagePage is one page of the usage list with the scope the caller got.
+type UsagePage struct {
+	Records     []InferenceUsageRecord
+	HasNextPage bool
+	Scope       UsageScope
+}
+
 // InferenceUsageFilter is used to query usage records.
 // TenantID is required — List and Get both reject an empty value to guarantee
 // tenant isolation. Callers must populate it from the verified principal, never
@@ -211,6 +229,11 @@ type FailureDetails struct {
 type InferenceUsageFilter struct {
 	TenantID    string
 	PrincipalID *string
+	// Scope is the scope the caller asked for, nil for their own requests. The
+	// service decides what they get.
+	Scope *UsageScope
+	// AgentSlug, when set, keeps the requests of agents with this slug.
+	AgentSlug *string
 	// IncludeDelegated widens the PrincipalID predicate to also match rows
 	// where delegator_id = PrincipalID, so the personal usage view includes
 	// the caller's delegated agent runs (rows remain distinguishable: a
@@ -223,7 +246,7 @@ type InferenceUsageFilter struct {
 	ModelID          *string // filter by model_id column value
 	ModelFamily      *string // filter by model_family column value
 	APIDialect       *APIDialect
-	Status           *UsageStatus
+	Statuses         []UsageStatus // rows with any of these statuses; empty returns all
 	From             *time.Time
 	To               *time.Time
 	Limit            int
@@ -248,8 +271,10 @@ type AnalyticsFilter struct {
 	PrincipalID    *string // nil → tenant-wide
 	TokenID        *string // optional PAT filter (personal path only)
 	VirtualModelID *string // optional virtual model filter, e.g. "anthropic/claude-sonnet-4-6" (tenant-wide path only)
-	Days           int     // lookback window: 7, 30, or 90
+	Days           int     // calendar days in Location, today included: 7, 30, or 90
 	Granularity    string  // "daily", "weekly", or "monthly"
+	// Location is the time zone whose days the buckets are. Nil is UTC.
+	Location *time.Location
 	// IncludeDelegated widens the PrincipalID predicate to also match rows
 	// where delegator_id = PrincipalID, so a person's view includes their
 	// delegated agent runs (delegated-agent-identity ADR, Decision 5). Set on
@@ -312,6 +337,7 @@ type AnalyticsResponse struct {
 	Scope         string                      `json:"scope"`
 	PeriodDays    int                         `json:"period_days"`
 	Granularity   string                      `json:"granularity"`
+	TimeZone      string                      `json:"time_zone"` // IANA zone whose days, weeks or months the buckets are
 	KPIs          AnalyticsKPIs               `json:"kpis"`
 	Buckets       []AnalyticsBucket           `json:"buckets"`
 	CostByModel   []AnalyticsCostByModel      `json:"cost_by_model"`
@@ -340,11 +366,12 @@ type PrincipalUsageSummary struct {
 // AnalyticsPrincipalsFilter controls the principal usage aggregation query.
 type AnalyticsPrincipalsFilter struct {
 	TenantID  string
-	Days      int    // lookback window: 7, 30, or 90
-	Page      int    // 1-based page number
-	Limit     int    // page size (default 20, max 100)
-	SortBy    string // allowlisted key; resolved to a SQL column inside the repository. defaults to "cost"
-	SortOrder string // "asc" or "desc"; defaults to "desc"
+	Days      int            // calendar days in Location, today included: 7, 30, or 90
+	Location  *time.Location // nil is UTC
+	Page      int            // 1-based page number
+	Limit     int            // page size (default 20, max 100)
+	SortBy    string         // allowlisted key; resolved to a SQL column inside the repository. defaults to "cost"
+	SortOrder string         // "asc" or "desc"; defaults to "desc"
 }
 
 // AnalyticsPrincipalsResponse is the payload returned by GET /v1/analytics/principals.
@@ -395,6 +422,8 @@ var (
 	ErrModelPricingNotFound   = errors.New("model pricing not found")
 	ErrIncompleteOverride     = errors.New("a regional pricing row needs input and output prices")
 	ErrBudgetExceeded         = errors.New("budget exceeded")
+	// ErrBudgetUnknown is a budget that cannot be read now. A limit may apply.
+	ErrBudgetUnknown = errors.New("the spending limits cannot be read")
 	// ErrNoReachedBudget is a run whose principal has reached no spending ceiling.
 	ErrNoReachedBudget = errors.New("no spending ceiling of the run has been reached")
 )
@@ -524,9 +553,13 @@ type BudgetPrincipalStatus struct {
 
 // BudgetPrincipalsResponse is the payload returned by GET /v1/budgets/principals.
 type BudgetPrincipalsResponse struct {
-	Period    string                  `json:"period"` // e.g. "2026-06"
-	TenantCap *TenantCapStatus        `json:"tenant_cap,omitempty"`
-	Data      []BudgetPrincipalStatus `json:"data"`
+	Period string `json:"period"` // e.g. "2026-06"
+	// TenantSpendUSD is the tenant's spend in Period, each request counted once.
+	// The rows of Data add up to more: a delegated request is in the agent's row
+	// and in the person's.
+	TenantSpendUSD float64                 `json:"tenant_spend_usd"`
+	TenantCap      *TenantCapStatus        `json:"tenant_cap,omitempty"`
+	Data           []BudgetPrincipalStatus `json:"data"`
 }
 
 // PrincipalPeriodSpend is a per-principal calendar-month spend aggregate.

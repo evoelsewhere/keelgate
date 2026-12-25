@@ -908,6 +908,15 @@
       ],
       "derived": false
     },
+    "--color-canvas": {
+      "group": "surfaces",
+      "label": "canvas",
+      "tokens": [
+        "--hades-raw-700",
+        "--hades-raw-black"
+      ],
+      "derived": true
+    },
     "--color-chart-1": {
       "group": "charts",
       "label": "series 1",

@@ -202,3 +202,18 @@ describe('BundleWizard', () => {
     });
   });
 });
+
+describe('closing the bundle wizard', () => {
+  it('asks before it drops a plugin that was added', async () => {
+    server.use(
+      http.get('/api/skills/plugins', () => HttpResponse.json({ data: PLUGIN_SUMMARIES })),
+    );
+    const onClose = vi.fn();
+    renderWizard({ editing: BUNDLE_FIXTURES[0], onClose });
+    await next();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Code Review' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close Edit bundle' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await screen.findByText('Discard your changes?')).toBeInTheDocument();
+  });
+});

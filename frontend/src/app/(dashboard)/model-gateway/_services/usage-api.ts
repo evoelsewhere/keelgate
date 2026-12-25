@@ -4,13 +4,14 @@
 // the Go backend directly (which is server-only via keelgateClient).
 
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { InferenceUsageRecord } from '../_types';
+import type { InferenceUsageRecord, UsageScope } from '../_types';
 import type { PAT } from '@keelgate/shared/api';
 
 export interface FetchUsageResult {
   records: InferenceUsageRecord[];
   hasNextPage: boolean;
   nextCursor: string | null;
+  scope: UsageScope;
   pats: PAT[];
   error: string | null;
 }
@@ -18,17 +19,26 @@ export interface FetchUsageResult {
 /**
  * Fetch usage records from the BFF proxy route.
  *
- * Pass an optional `key` (PAT UUID) to filter by a specific API key and an
- * optional `cursor` for cursor-based pagination.
+ * Pass an optional `key` (PAT UUID) to filter by a specific API key, an optional
+ * `agent` (slug), an optional `status` (results, comma-separated) and an optional `cursor` for
+ * cursor-based pagination.
  *
  * Returns a normalised result object — never throws — so callers can
  * pattern-match on `error` without a try/catch at every call site.
  */
 export async function fetchUsage(params?: {
   key?: string;
+  agent?: string;
+  status?: string;
   cursor?: string;
 }): Promise<FetchUsageResult> {
-  const empty = { records: [], hasNextPage: false, nextCursor: null, pats: [] };
+  const empty = {
+    records: [],
+    hasNextPage: false,
+    nextCursor: null,
+    scope: 'personal' as const,
+    pats: [],
+  };
 
   let res: Response;
   try {
@@ -52,12 +62,14 @@ export async function fetchUsage(params?: {
     records: InferenceUsageRecord[];
     hasNextPage: boolean;
     nextCursor: string | null;
+    scope?: UsageScope;
     pats: PAT[];
   };
   return {
     records: data.records ?? [],
     hasNextPage: data.hasNextPage ?? false,
     nextCursor: data.nextCursor ?? null,
+    scope: data.scope ?? 'personal',
     pats: data.pats ?? [],
     error: null,
   };

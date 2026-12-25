@@ -17,6 +17,7 @@ import type {
   EffectiveAccess,
   EffectiveAccessPreviewRequest,
   GraderDetail,
+  QueuedRun,
   RunGradesResponse,
   RunLinkChainResponse,
   RunsPage,
@@ -202,10 +203,24 @@ export async function fetchAgentGrader(
   );
 }
 
-/** Run stats across every agent type whose runs the caller may read. */
+/** The queued runs the caller may read, in line; only those named when any are. */
+export async function fetchQueuedRuns(
+  accessToken: string,
+  runIds: readonly string[],
+): Promise<{ runs: QueuedRun[] } | undefined> {
+  const query = new URLSearchParams(runIds.map((id) => ['run_id', id])).toString();
+  return request<{ runs: QueuedRun[] }>(
+    `/api/v1/runs/queue${query ? `?${query}` : ''}`,
+    accessToken,
+  );
+}
+
+/** Run stats across every agent type whose runs the caller may read, over days of `timeZone`. */
 export async function fetchTenantRunStats(
   accessToken: string,
   period: AgentInsightsPeriod,
+  timeZone?: string,
 ): Promise<AgentRunStats | undefined> {
-  return request<AgentRunStats>(`/api/v1/runs/stats?period=${period}`, accessToken);
+  const zone = timeZone ? `&time_zone=${encodeURIComponent(timeZone)}` : '';
+  return request<AgentRunStats>(`/api/v1/runs/stats?period=${period}${zone}`, accessToken);
 }

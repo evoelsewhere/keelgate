@@ -49,7 +49,7 @@ function wordsFor(provider: IntegrationProvider, kind: CredentialKind): Words {
       return {
         title: 'Set comment account',
         label: 'Token of the account',
-        help: 'Agents post new issue and pull request comments as the account this token belongs to. Sign in to GitHub as that account and make a fine-grained token for the same repositories, with write access to Issues and Pull requests. It is checked before it is saved. When it expires, comments fail until you save a new one.',
+        help: 'Agents post new issue and pull request comments, and the pictures in them, as the account this token belongs to. Sign in to GitHub as that account and make a fine-grained token for the same repositories, with write access to Issues and Pull requests. It is checked before it is saved. When it expires, comments fail until you save a new one.',
         save: 'Save token',
         link: 'Make a fine-grained token on GitHub',
         problem: (value) =>

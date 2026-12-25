@@ -467,39 +467,37 @@ func TestGetPersonalBudget_SpendThreadedIntoCheckBudget(t *testing.T) {
 	}
 }
 
-func TestGetPersonalBudget_CounterError_FailsOpen(t *testing.T) {
+// A limit that cannot be read is not the same as none: the person must not hear
+// that nothing holds them.
+func TestGetPersonalBudget_SaysThatTheLimitsAreNotKnown(t *testing.T) {
 	t.Parallel()
-	// Counter error → fail-open: empty BudgetStatus, no error returned.
-	eval := &stubEvaluator{}
-	counter := &mockSpendCounter{getSpendErr: errors.New("redis down")}
-	svc := newBudgetService(eval, counter)
-
-	status, err := svc.GetPersonalBudget(ctxWithClaims(t), "tenant-1", "user-1")
-	if err != nil {
-		t.Fatalf("counter error should not propagate, got: %v", err)
+	down := errors.New("down")
+	tests := []struct {
+		name    string
+		eval    *stubEvaluator
+		counter *mockSpendCounter
+		usage   *mockInferenceUsageRepository
+	}{
+		{name: "the counters cannot be read", eval: &stubEvaluator{}, counter: &mockSpendCounter{getSpendErr: down}},
+		{name: "the policy cannot be read", eval: &stubEvaluator{budgetErr: down}, counter: &mockSpendCounter{spends: monthlySpends(10)}},
+		{name: "the person's roles cannot be read", eval: &stubEvaluator{}, counter: &mockSpendCounter{}, usage: &mockInferenceUsageRepository{principalRolesErr: down}},
 	}
-	if status.HasLimit || status.SpendLimitReached || status.CurrentSpendUSD != 0 {
-		t.Errorf("fail-open should return empty status, got: %+v", status)
-	}
-	// CheckBudget must not have been called when GetSpends failed.
-	if eval.lastBudgetReq != nil {
-		t.Error("CheckBudget should not be called when GetSpends errors")
-	}
-}
-
-func TestGetPersonalBudget_OPAError_FailsOpen(t *testing.T) {
-	t.Parallel()
-	// OPA error → fail-open: empty BudgetStatus, no error returned.
-	eval := &stubEvaluator{budgetErr: errors.New("OPA unavailable")}
-	counter := &mockSpendCounter{spends: monthlySpends(10)}
-	svc := newBudgetService(eval, counter)
-
-	status, err := svc.GetPersonalBudget(ctxWithClaims(t), "tenant-1", "user-1")
-	if err != nil {
-		t.Fatalf("OPA error should not propagate, got: %v", err)
-	}
-	if status.HasLimit || status.SpendLimitReached || status.CurrentSpendUSD != 0 {
-		t.Errorf("fail-open should return empty status, got: %+v", status)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc := newBudgetService(tt.eval, tt.counter)
+			if tt.usage != nil {
+				svc.usage = tt.usage
+			}
+			status, err := svc.GetPersonalBudget(ctxWithClaims(t), "tenant-1", "user-1")
+			if !errors.Is(err, ErrBudgetUnknown) || !errors.Is(err, down) {
+				t.Errorf("err = %v with status %+v, want ErrBudgetUnknown and its cause", err, status)
+			}
+			// A call to a model still passes.
+			if err := svc.checkBudget(ctxWithClaims(t), principal{TenantID: "tenant-1", PrincipalID: "user-1", PrincipalType: "HUMAN"}); err != nil {
+				t.Errorf("a model call must pass while the budget cannot be read: %v", err)
+			}
+		})
 	}
 }
 
@@ -687,6 +685,27 @@ func TestListBudgetPrincipals_SpendJoinedByTypeAndID(t *testing.T) {
 		default:
 			t.Errorf("unexpected row type %q", r.PrincipalType)
 		}
+	}
+}
+
+// A delegated request is in the agent's row and in the person's, so only the
+// tenant total says what was spent.
+func TestListBudgetPrincipals_TenantSpendCountsARequestOnce(t *testing.T) {
+	t.Parallel()
+	usage := &mockInferenceUsageRepository{
+		tenantSpend: 5,
+		periodSpends: []PrincipalPeriodSpend{
+			{PrincipalID: "agent:t/coder", PrincipalType: "AGENT", SpendUSD: 5},
+			{PrincipalID: "alice", PrincipalType: "HUMAN", SpendUSD: 5},
+		},
+	}
+	svc := NewService(&stubEvaluator{}, buildTestRouter(nil), NewNopPricingCache(), usage, &mockSpendCounter{}, logging.NewLoggerWithOutput(io.Discard))
+	resp, err := svc.ListBudgetPrincipals(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.TenantSpendUSD != 5 || len(resp.Data) != 2 {
+		t.Errorf("tenant spend %v over %d rows, want 5 and both rows", resp.TenantSpendUSD, len(resp.Data))
 	}
 }
 

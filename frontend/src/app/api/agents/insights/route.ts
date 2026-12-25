@@ -1,6 +1,7 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { DEFAULT_PERIOD, isPeriod } from '../../../(dashboard)/agents/_lib/spend';
 import { loadInsights } from '../../../(dashboard)/agents/_services/agents-insights-server';
 
@@ -17,7 +18,7 @@ export const GET = withAuth(async (req: NextRequest, session) => {
       { status: 400 },
     );
   }
-  const result = await loadInsights(session.accessToken, period);
+  const result = await loadInsights(session.accessToken, period, timeZoneOf(req.cookies));
   if (!result.ok) {
     return NextResponse.json(
       { code: 'insights_unavailable', message: 'Failed to load agent insights' },

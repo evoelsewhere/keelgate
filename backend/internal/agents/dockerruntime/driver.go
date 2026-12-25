@@ -57,7 +57,7 @@ type Driver struct {
 
 	// probe reports whether something accepts a connection at addr:port. Tests replace it.
 	probe func(ctx context.Context, addr netip.Addr, port int) bool
-	// now is the clock of the volume sweep. Tests replace it.
+	// now is the clock of the volume sweep and of the drains. Tests replace it.
 	now func() time.Time
 
 	// mu guards the maps below. netMu serializes tenant network creation and budgetMu the budget check
@@ -205,14 +205,14 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 		observability.RecordFailure(span, err, errSpanLaunch)
 		return Record{}, err
 	}
-	lock := d.tenantLock(p.tenantID)
-	lock.Lock()
-	defer lock.Unlock()
-
 	if err = d.engine.EnsureImage(ctx, p.spec.Image); err != nil {
 		observability.RecordFailure(span, err, errSpanLaunch)
 		return Record{}, fmt.Errorf("image %s: %w", p.spec.Image, err)
 	}
+	lock := d.tenantLock(p.tenantID)
+	lock.Lock()
+	defer lock.Unlock()
+
 	// Until the container exists nothing mounts the volumes: no sweep runs meanwhile.
 	d.volumeUse.RLock()
 	defer d.volumeUse.RUnlock()
@@ -349,9 +349,8 @@ func (d *Driver) checkBudget(ctx context.Context, p launchPlan) error {
 	if err != nil {
 		return err
 	}
-	if want, promised := p.memory(), d.promised(p.kind, p.runID); used+promised+want > budget {
-		return fmt.Errorf("%w: %d MiB held and %d MiB promised of %d MiB, %d MiB requested", ErrHostBudget,
-			used>>20, promised>>20, budget>>20, want>>20)
+	if want, free := p.memory(), budget-used-d.promised(p.kind, p.runID); want > free {
+		return fmt.Errorf("%w (%d MiB held of %d MiB)", &ShortError{Needed: want, Free: max(free, 0)}, used>>20, budget>>20)
 	}
 	return nil
 }

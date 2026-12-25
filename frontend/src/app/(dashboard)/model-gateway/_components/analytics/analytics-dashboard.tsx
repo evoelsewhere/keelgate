@@ -10,7 +10,8 @@ import type { Metric } from '@keelgate/hades';
 import type { AnalyticsDays, AnalyticsGranularity, AnalyticsResponse } from '../../_types';
 import type { AnalyticsLoadStatus } from '../../_hooks/use-analytics';
 import type { PeriodPrefKey } from '../../../_preferences/period';
-import { fillDays, utcDay } from '../../_utils/fill-days';
+import { dayIn, daysBefore } from '@keelgate/lib/time-zone';
+import { fillDays } from '../../_utils/fill-days';
 import { AnalyticsSpendChart } from './analytics-spend-chart';
 import { AnalyticsTokensChart } from './analytics-tokens-chart';
 import { AnalyticsRequestsChart } from './analytics-requests-chart';
@@ -39,8 +40,6 @@ export interface AnalyticsDashboardProps {
   /** Changes which figures the strip holds, where a page has one of its own. */
   figures?: (usage: Metric[]) => Metric[];
 }
-
-const DAY_MS = 86_400_000;
 
 /** The longest period there is, offered when a shorter one holds nothing. */
 const LONGEST: AnalyticsDays = 90;
@@ -93,12 +92,12 @@ function QuietPeriod({ days, onSetDays }: { days: number; onSetDays: (d: Analyti
 
 function UsageCharts({ data }: { data: AnalyticsResponse }) {
   const { granularity, kpis, tokens_by_model: tokensByModel } = data;
-  const now = useNow();
+  const today = dayIn(useNow(), data.time_zone);
   // Every day of the period: the gateway sends none for a day without requests.
   const buckets = fillDays(
     data.buckets,
-    utcDay(now - data.period_days * DAY_MS),
-    utcDay(now),
+    daysBefore(today, data.period_days - 1),
+    today,
     granularity,
   );
   return (

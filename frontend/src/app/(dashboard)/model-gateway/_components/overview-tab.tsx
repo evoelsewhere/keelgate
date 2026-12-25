@@ -18,7 +18,8 @@ import type {
   InferenceUsageRecord,
   ModelRow,
 } from '../_types';
-import { fillDays, utcDay } from '../_utils/fill-days';
+import { dayIn, daysBefore } from '@keelgate/lib/time-zone';
+import { fillDays } from '../_utils/fill-days';
 import type { FilledBucket } from '../_utils/fill-days';
 import { fmtDuration, fmtSpend } from './analytics/chart-format';
 import { StatusLabel } from './analytics/status-label';
@@ -28,13 +29,14 @@ import { OverviewCharts } from './overview-charts';
 // ── Overview data shape ───────────────────────────────────────────────────────
 
 export interface OverviewData {
+  /** The time zone whose days the buckets are. */
+  timeZone: string;
   /** The last 30 days: the charts, the week before and the spend per model. */
   month: { buckets: AnalyticsBucket[]; costByModel: AnalyticsCostByModel[] } | null;
   /** The last 7 days, with what daily buckets cannot give: latency and the share from cache. */
   week: { buckets: AnalyticsBucket[]; kpis: AnalyticsKPIs } | null;
 }
 
-const DAY_MS = 86_400_000;
 const NOT_AVAILABLE = 'Not available';
 
 /** From this share of failed requests on, the gateway reads as degraded. */
@@ -42,10 +44,10 @@ const DEGRADED_FROM = 0.1;
 
 // ── Figures ───────────────────────────────────────────────────────────────────
 
-/** Every UTC day from `back` days ago to today, the gateway's days without requests included. */
-function lastDays(buckets: AnalyticsBucket[], now: number, back: number): FilledBucket[] {
-  const from = utcDay(now - back * DAY_MS);
-  return fillDays(buckets, from, utcDay(now)).filter((b) => b.date >= from);
+/** Every day from `back` days ago to today, the gateway's days without requests included. */
+function lastDays(buckets: AnalyticsBucket[], today: string, back: number): FilledBucket[] {
+  const from = daysBefore(today, back);
+  return fillDays(buckets, from, today).filter((b) => b.date >= from);
 }
 
 interface Span {
@@ -94,15 +96,14 @@ function pointChange(now: Span, before: Span): string | undefined {
 }
 
 /**
- * The last 7 complete UTC days against the 7 before them. Today is not over, so it is left out, and
+ * The last 7 complete days against the 7 before them. Today is not over, so it is left out, and
  * nothing is compared unless the data reaches back over all 14.
  */
-function changes(month: AnalyticsBucket[], now: number): Changes {
+function changes(month: AnalyticsBucket[], today: string): Changes {
   const first = month.map((b) => b.date).sort()[0];
-  if (first === undefined || first > utcDay(now - 14 * DAY_MS)) return {};
-  const days = lastDays(month, now, 14);
-  const today = utcDay(now);
-  const split = utcDay(now - 7 * DAY_MS);
+  if (first === undefined || first > daysBefore(today, 14)) return {};
+  const days = lastDays(month, today, 14);
+  const split = daysBefore(today, 7);
   const recent = sum(days.filter((b) => b.date >= split && b.date < today));
   const earlier = sum(days.filter((b) => b.date < split));
   return {
@@ -122,7 +123,7 @@ interface Figures {
 }
 
 /** One window for all five: the seven-day call, or the last 7 days of the month without it. */
-function figuresOf(data: OverviewData, now: number): Figures {
+function figuresOf(data: OverviewData, today: string): Figures {
   const kpis = data.week?.kpis ?? null;
   if (kpis !== null) {
     return {
@@ -133,7 +134,7 @@ function figuresOf(data: OverviewData, now: number): Figures {
       kpis,
     };
   }
-  const span = sum(lastDays(data.month?.buckets ?? [], now, 6));
+  const span = sum(lastDays(data.month?.buckets ?? [], today, 6));
   return {
     requests: span.requests,
     errorRate: rate(span),
@@ -225,7 +226,7 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ models, data, recentRecords }: OverviewTabProps) {
-  const today = useNow();
+  const today = dayIn(useNow(), data?.timeZone ?? 'UTC');
   const month = data?.month ?? null;
   const figures = data === null ? null : figuresOf(data, today);
   // Without requests nothing shows that the gateway works, so no status is given.
@@ -233,7 +234,7 @@ export function OverviewTab({ models, data, recentRecords }: OverviewTabProps) {
   const degraded = (figures?.errorRate ?? 0) >= DEGRADED_FROM;
   // Without the month the charts draw the week they have.
   const chartDays = month === null ? 7 : 14;
-  const charted = lastDays(month?.buckets ?? data?.week?.buckets ?? [], today, chartDays);
+  const charted = lastDays(month?.buckets ?? data?.week?.buckets ?? [], today, chartDays - 1);
 
   return (
     <Stack gap="comfortable">

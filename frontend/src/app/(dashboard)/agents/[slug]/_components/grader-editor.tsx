@@ -15,6 +15,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  ConfirmDialog,
   Form,
   FormField,
   Icon,
@@ -167,6 +168,13 @@ export function GraderEditor({
   const [busy, setBusy] = useState(false);
 
   const set = (patch: Partial<GraderDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  // Closing throws away what differs from what is saved, or from the blank form.
+  const [blank] = useState(draft);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const requestClose = () => {
+    if (JSON.stringify(draft) === JSON.stringify(saved?.draft ?? blank)) onClose();
+    else setConfirmingDiscard(true);
+  };
   const newVersion = saved !== null && makesNewVersion(saved.draft, draft);
 
   async function load() {
@@ -215,7 +223,12 @@ export function GraderEditor({
   const title = grader ? 'Edit Grader' : 'New Grader';
 
   return (
-    <Modal open onClose={onClose} size="xl" dismissOnOutsideClick={false}>
+    <Modal
+      open
+      onClose={busy ? () => undefined : requestClose}
+      size="xl"
+      dismissOnOutsideClick={false}
+    >
       <ModalHeader title={title} {...(grader && { description: grader.name })} />
       <ModalBody>
         <Form
@@ -381,13 +394,21 @@ export function GraderEditor({
         </Form>
       </ModalBody>
       <ModalFooter>
-        <Button variant="ghost" size={size} onClick={onClose} disabled={busy}>
+        <Button variant="ghost" size={size} onClick={requestClose} disabled={busy}>
           Cancel
         </Button>
         <Button type="submit" form={formId} size={size} disabled={busy}>
           {busy ? 'Saving…' : grader ? 'Save changes' : 'Create Grader'}
         </Button>
       </ModalFooter>
+      <ConfirmDialog
+        open={confirmingDiscard}
+        title="Discard unsaved changes?"
+        description="What you entered in this Grader is lost."
+        confirmLabel="Discard changes"
+        onConfirm={onClose}
+        onClose={() => setConfirmingDiscard(false)}
+      />
     </Modal>
   );
 }

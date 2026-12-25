@@ -239,13 +239,13 @@ type DeliveryStore interface {
 	// delivery ids, scoped to the tenant, keyed by delivery id.
 	ListDeliveryKeysForDeliveries(ctx context.Context, tenantID string, deliveryIDs []string) (map[string][]DeliveryKey, error)
 
-	// ClaimReplayKey records a body fingerprint against a source and reports
-	// whether the source may take that body under this provider delivery id.
-	// False means the same bytes have already been handled under a DIFFERENT
-	// id, which is the replay of a captured, correctly-signed delivery that a
+	// ClaimReplayKey records a body fingerprint against a source and returns
+	// the provider delivery id the body is known by. A DIFFERENT id than the
+	// given one means the same bytes were handled under that one within the
+	// window: the replay of a captured, correctly-signed delivery that a
 	// rewritten delivery-id header would otherwise disguise as a fresh arrival.
-	// A retry under the same id stays true: that is an ordinary duplicate.
-	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (fresh bool, err error)
+	// A retry gets its own id back: that is an ordinary duplicate.
+	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (known string, err error)
 
 	// CountRedeliveries is how many replays a person asked for of a delivery,
 	// so replaying can be bounded per original.

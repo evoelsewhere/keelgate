@@ -1,20 +1,42 @@
+import { Fragment } from 'react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 
-const nav = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn(), search: '' }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: nav.refresh, replace: nav.replace }),
-  usePathname: () => '/triggers',
-  useSearchParams: () => new URLSearchParams(nav.search),
+const nav = vi.hoisted(() => ({
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  listeners: new Set<() => void>(),
 }));
+// The page reads the address and writes it through the history API, which Next syncs into
+// `useSearchParams`, as it does going back and forward.
+vi.mock('next/navigation', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    nav.listeners.add(listener);
+    window.addEventListener('popstate', listener);
+    return () => {
+      nav.listeners.delete(listener);
+      window.removeEventListener('popstate', listener);
+    };
+  };
+  return {
+    useRouter: () => ({ refresh: nav.refresh, replace: nav.replace }),
+    usePathname: () => '/triggers',
+    useSearchParams: () =>
+      new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)),
+  };
+});
 const api = vi.hoisted(() => ({
   listDeliveryPage: vi.fn(),
   getDelivery: vi.fn(),
   listTriggers: vi.fn(),
   deleteTrigger: vi.fn(),
   deleteSource: vi.fn(),
+  fireTrigger: vi.fn(),
+  redeliverDelivery: vi.fn(),
+  updateTrigger: vi.fn(),
 }));
 vi.mock('../_services/triggers-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../_services/triggers-api')>()),
@@ -25,6 +47,7 @@ api.listDeliveryPage.mockResolvedValue({ deliveries: [], nextCursor: null, error
 import { TriggersPage } from './triggers-page';
 import type { SourceRow } from '../_types';
 import { makeTrigger } from '../_types/fixtures';
+import { PermissionsProvider } from '../../_components/permissions-provider';
 import { mockViewport } from './viewport-test-support';
 
 const SOURCE: Omit<SourceRow, 'id' | 'name' | 'provider' | 'category'> = {
@@ -45,9 +68,18 @@ const TRIGGERS = [
   makeTrigger({ id: 'c2', name: 'dm-helper', sourceId: 'sl', eventType: 'direct_message' }),
 ];
 
+/** Opens the page's address with this query, as a link or a reload does. */
+const visit = (query: string) => window.history.replaceState(null, '', `/triggers?${query}`);
+
 beforeEach(() => {
   mockViewport(true);
-  nav.search = '';
+  for (const method of ['pushState', 'replaceState'] as const) {
+    const write = window.history[method].bind(window.history);
+    vi.spyOn(window.history, method).mockImplementation((...args) => {
+      write(...args);
+      nav.listeners.forEach((listener) => listener());
+    });
+  }
   api.listDeliveryPage.mockReset();
   api.listDeliveryPage.mockResolvedValue({ deliveries: [], nextCursor: null, error: null });
   api.getDelivery.mockReset();
@@ -130,7 +162,7 @@ describe('the kind filter', () => {
 
 describe('the source filter from a link', () => {
   it('lists only the triggers on the named source, and clears', () => {
-    nav.search = 'source=slack-example-org';
+    visit('source=slack-example-org');
     renderPage();
     expect(screen.getByText('answer-mentions')).toBeTruthy();
     expect(screen.getByText('dm-helper')).toBeTruthy();
@@ -242,8 +274,7 @@ describe('the attention filter', () => {
   });
 
   it('is on when the address says so, and keeps the rest of the address', () => {
-    window.history.replaceState(null, '', '/triggers?window=7d&attention=1');
-    nav.search = 'window=7d&attention=1';
+    visit('window=7d&attention=1');
     renderWithProviders(page({ triggers: FAILING, range: '7d' }));
     expect(screen.queryByText('on-push')).toBeNull();
     press();
@@ -251,8 +282,7 @@ describe('the attention filter', () => {
   });
 
   it('goes from the deliveries to the triggers it lists', () => {
-    window.history.replaceState(null, '', '/triggers?window=7d&tab=deliveries');
-    nav.search = 'window=7d&tab=deliveries';
+    visit('window=7d&tab=deliveries');
     renderWithProviders(page({ triggers: FAILING, range: '7d' }));
     expect(screen.getByRole('heading', { name: 'Deliveries' })).toBeInTheDocument();
     press();
@@ -260,8 +290,7 @@ describe('the attention filter', () => {
   });
 
   it('closes a linked delivery to the deliveries, and forgets the link', async () => {
-    window.history.replaceState(null, '', '/triggers?delivery=dlv-1');
-    nav.search = 'delivery=dlv-1';
+    visit('delivery=dlv-1');
     api.getDelivery.mockResolvedValue({ delivery: null, error: 'Not found.' });
     renderWithProviders(page({ triggers: FAILING }));
     await waitFor(() => expect(window.location.search).toBe('?tab=deliveries'));
@@ -322,7 +351,7 @@ describe('the person filter on deliveries', () => {
   };
 
   it('asks for my deliveries, and offers the people the loaded deliveries came from', async () => {
-    nav.search = 'tab=deliveries';
+    visit('tab=deliveries');
     api.listDeliveryPage.mockResolvedValue({
       deliveries: [fromPerson],
       nextCursor: null,
@@ -368,9 +397,118 @@ describe('choosing a filter', () => {
   });
 });
 
+describe('the filters in the address', () => {
+  const status = () => screen.getByRole('combobox', { name: 'Filter deliveries by status' });
+  const person = () => screen.getByRole('combobox', { name: 'Filter deliveries by person' });
+  const kind = (name: RegExp) =>
+    within(screen.getByRole('group', { name: 'Filter triggers by kind' })).getByRole('button', {
+      name,
+    });
+  /** The page under another key, which is how the route shows another period. */
+  const inPeriod = (range: '24h' | '7d') => <Fragment key={range}>{page({ range })}</Fragment>;
+
+  it('keep the kind when the period changes', () => {
+    const { rerender } = renderWithProviders(inPeriod('24h'));
+    fireEvent.click(kind(/^Chat/));
+    rerender(inPeriod('7d'));
+    expect(kind(/^Chat/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('on-push')).toBeNull();
+  });
+
+  it('keep the status and the person when the period changes', async () => {
+    visit('tab=deliveries');
+    const { rerender } = renderWithProviders(inPeriod('24h'));
+    fireEvent.change(status(), { target: { value: 'failed' } });
+    fireEvent.change(person(), { target: { value: 'me' } });
+    rerender(inPeriod('7d'));
+    expect(status()).toHaveValue('failed');
+    expect(person()).toHaveValue('me');
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'failed', senderUser: 'me' }),
+      ),
+    );
+  });
+
+  it('leave the rest of the address, and leave it when they are cleared', async () => {
+    visit('window=7d&tab=deliveries');
+    renderWithProviders(page({ range: '7d' }));
+    fireEvent.change(status(), { target: { value: 'failed' } });
+    fireEvent.change(person(), { target: { value: 'me' } });
+    expect(window.location.search).toBe('?window=7d&tab=deliveries&status=failed&person=me');
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(window.location.search).toBe('?window=7d&tab=deliveries');
+    expect(status()).toHaveValue('all');
+    expect(person()).toHaveValue('');
+  });
+
+  it('come back with the page when the viewer goes back and forward', async () => {
+    visit('kind=chat');
+    renderWithProviders(page());
+    act(() => window.history.pushState(null, '', '/triggers?kind=webhook'));
+    expect(kind(/^Webhook/)).toHaveAttribute('aria-pressed', 'true');
+    act(() => window.history.back());
+    await waitFor(() => expect(kind(/^Chat/)).toHaveAttribute('aria-pressed', 'true'));
+    act(() => window.history.forward());
+    await waitFor(() => expect(kind(/^Webhook/)).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('go back with the attention and the source filter too', async () => {
+    visit('attention=1&source=acme%2Fwidgets');
+    renderWithProviders(page({ triggers: FAILING }));
+    expect(screen.queryByText('on-push')).toBeNull();
+    act(() => window.history.pushState(null, '', '/triggers'));
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByText('on-push')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Clear source filter' })).toBeInTheDocument();
+  });
+
+  it('are off for a value the page does not know', () => {
+    visit('kind=carrier-pigeon');
+    const { unmount } = renderWithProviders(page());
+    expect(kind(/^All/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+    unmount();
+
+    visit('tab=deliveries&status=lost&person=');
+    renderWithProviders(page());
+    expect(status()).toHaveValue('all');
+    expect(person()).toHaveValue('');
+    const query = api.listDeliveryPage.mock.lastCall?.[0];
+    expect(query.status).toBeUndefined();
+    expect(query.senderUser).toBeUndefined();
+  });
+
+  it('are off for a kind that no trigger has a choice for', () => {
+    visit('kind=event');
+    renderWithProviders(page());
+    expect(kind(/^All/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+  });
+
+  it('show that a person is chosen before their name is known', async () => {
+    visit('tab=deliveries&person=usr_9');
+    renderWithProviders(page());
+    expect(person()).toHaveDisplayValue('From this person');
+    expect(
+      await screen.findByText('No deliveries from this person in the last 24 hours'),
+    ).toBeInTheDocument();
+  });
+
+  it('call the viewer "me" in a link that someone else shared', async () => {
+    visit('tab=deliveries&person=usr_me');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(Response.json({ user: { sub: 'usr_me' }, permissions: { scopes: [] } })),
+    );
+    renderWithProviders(<PermissionsProvider>{page()}</PermissionsProvider>);
+    await waitFor(() => expect(person()).toHaveDisplayValue('From me'));
+  });
+});
+
 describe('the delivery filters', () => {
   it('offer a way back when they leave no delivery', async () => {
-    nav.search = 'tab=deliveries';
+    visit('tab=deliveries');
     renderWithProviders(page());
     const status = screen.getByRole('combobox', { name: 'Filter deliveries by status' });
     fireEvent.change(status, { target: { value: 'failed' } });
@@ -382,7 +520,7 @@ describe('the delivery filters', () => {
   });
 
   it('link a delivery to its run where the trigger runs one agent', async () => {
-    nav.search = 'tab=deliveries';
+    visit('tab=deliveries');
     api.listDeliveryPage.mockResolvedValue({
       deliveries: [
         {
@@ -419,19 +557,19 @@ describe('links from the Events page', () => {
   });
 
   it('opens the trigger named by ?trigger=', () => {
-    nav.search = 'trigger=c1';
+    visit('trigger=c1');
     renderPage();
     expect(screen.getByRole('dialog')).toHaveTextContent('answer-mentions');
   });
 
   it('opens nothing for a trigger it does not know', () => {
-    nav.search = 'trigger=gone';
+    visit('trigger=gone');
     renderPage();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('opens the delivery named by ?delivery= by id, whatever the page range', async () => {
-    nav.search = 'tab=deliveries&delivery=dlv-old';
+    visit('tab=deliveries&delivery=dlv-old');
     api.getDelivery.mockResolvedValue({ delivery: raw('dlv-old'), error: null });
     renderPage();
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Delivery dlv-old'));
@@ -441,7 +579,7 @@ describe('links from the Events page', () => {
   });
 
   it('says so when the linked delivery cannot be fetched', async () => {
-    nav.search = 'tab=deliveries&delivery=dlv-gone';
+    visit('tab=deliveries&delivery=dlv-gone');
     api.getDelivery.mockResolvedValue({ delivery: null, error: 'Not found.' });
     renderPage();
     expect(
@@ -607,5 +745,167 @@ describe('deleting a source from the new trigger wizard', () => {
     await openStep([{ ...HOOK, ...override }], []);
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete source' })).toBeNull();
+  });
+});
+
+/** A promise the test settles itself, to hold a request in flight. */
+function held<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
+
+describe('running and redelivering in the dialog', () => {
+  const coder = {
+    id: 'at-1',
+    slug: 'coder',
+    name: 'Coder',
+    identityMode: 'autonomous' as const,
+    canRun: true,
+  };
+  const manual = makeTrigger({ id: 'm1', name: 'run-by-hand', kind: 'manual', sourceId: '' });
+  /** A delivery of the trigger as the API answers it. */
+  const wireDelivery = (id: string, status: string) => ({
+    id,
+    kind: 'manual',
+    status,
+    received_at: '2026-07-29T04:00:00Z',
+    trigger_id: 'm1',
+    runs: [{ trigger_id: 'm1', trigger_name: 'run-by-hand', status, error: 'pool exhausted' }],
+  });
+  const listed = (...rows: ReturnType<typeof wireDelivery>[]) => ({
+    deliveries: rows,
+    nextCursor: null,
+    error: null,
+  });
+  /** What the dialog's own history answers; the page's feed stays empty. */
+  let history: () => unknown;
+
+  beforeEach(() => {
+    api.fireTrigger.mockReset().mockResolvedValue({ deliveryId: 'dlv-new', error: null });
+    api.redeliverDelivery.mockReset().mockResolvedValue({ deliveryId: 'dlv-new', error: null });
+    history = () => listed();
+    api.listDeliveryPage.mockImplementation((q: { triggerId?: string }) =>
+      Promise.resolve(q.triggerId === 'm1' ? history() : listed()),
+    );
+  });
+
+  async function open(trigger = manual) {
+    renderWithProviders(page({ triggers: [trigger], agents: [coder] }));
+    fireEvent.click(screen.getByText('run-by-hand'));
+    return screen.findByRole('dialog');
+  }
+
+  it('says that the run is queued and shows its delivery, busy until then', async () => {
+    const dialog = await open();
+    expect(await within(dialog).findByText(/^No deliveries/)).toBeInTheDocument();
+    const reload = held<unknown>();
+    history = () => reload.promise;
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    expect(
+      await within(dialog).findByText('run-by-hand: queued. The run starts shortly.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Queueing…' })).toBeDisabled();
+
+    reload.settle(listed(wireDelivery('dlv-new', 'verified')));
+    expect(
+      await within(dialog).findByRole('row', { name: 'Show payload for delivery dlv-new' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(api.fireTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  it('says in the dialog that the run was not queued', async () => {
+    api.fireTrigger.mockResolvedValue({ deliveryId: null, error: 'the queue is full' });
+    const dialog = await open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    expect(await within(dialog).findByText('run-by-hand: the queue is full')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled(),
+    );
+  });
+
+  it('runs a trigger with inputs from its form, then says so in the dialog', async () => {
+    const dialog = await open({
+      ...manual,
+      manualInputs: [{ name: 'version', type: 'text', label: 'Version', default: 'v2' }],
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run agent' }));
+    expect(await within(dialog).findByText(/^run-by-hand: queued/)).toBeInTheDocument();
+    expect(api.fireTrigger).toHaveBeenCalledWith('m1', { version: 'v2' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Run agent' })).toBeNull());
+  });
+
+  it('shows the delivery a redeliver made, busy until then', async () => {
+    history = () => listed(wireDelivery('dlv-old', 'failed'));
+    const dialog = await open();
+    const old = { name: 'Show payload for delivery dlv-old' };
+    fireEvent.click(await within(dialog).findByRole('row', old));
+    const reload = held<unknown>();
+    history = () => reload.promise;
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Redeliver' }));
+    await waitFor(() => expect(api.redeliverDelivery).toHaveBeenCalledWith('dlv-old', 'm1'));
+    expect(within(dialog).getByRole('button', { name: 'Replaying…' })).toBeDisabled();
+
+    reload.settle(listed(wireDelivery('dlv-new', 'verified'), wireDelivery('dlv-old', 'failed')));
+    expect(
+      await within(dialog).findByRole('row', { name: 'Show payload for delivery dlv-new' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Replayed as a new delivery.')).toBeInTheDocument();
+  });
+});
+
+describe('turning a trigger on or off in its dialog', () => {
+  const coder = {
+    id: 'at-1',
+    slug: 'coder',
+    name: 'Coder',
+    identityMode: 'autonomous' as const,
+    canRun: true,
+  };
+  const props = { agents: [coder] };
+
+  /** Opens a trigger and types a new name, unsaved. */
+  async function openAndEdit() {
+    const view = renderWithProviders(page(props));
+    fireEvent.click(screen.getByText('on-push'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(within(dialog).getByRole('tab', { name: 'Configuration' }), { button: 0 });
+    fireEvent.change(await within(dialog).findByLabelText(/Trigger name/), {
+      target: { value: 'on-push-main' },
+    });
+    return { ...view, dialog };
+  }
+
+  it('keeps the dialog open with the unsaved edit, and the switch follows', async () => {
+    api.updateTrigger.mockReset().mockResolvedValue({ trigger: null, error: null });
+    const { dialog, rerender } = await openAndEdit();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Disable on-push' }));
+    await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
+
+    expect(api.updateTrigger).toHaveBeenCalledWith('w1', { enabled: false });
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('switch', { name: 'Enable on-push' })).not.toBeChecked();
+
+    // The refreshed page brings the stored row.
+    const stored = TRIGGERS.map((t) => (t.id === 'w1' ? { ...t, enabled: false } : t));
+    rerender(page({ ...props, triggers: stored }));
+    expect(within(dialog).getByRole('switch', { name: 'Enable on-push' })).not.toBeChecked();
+    expect(within(dialog).getByText('Unsaved changes')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('on-push-main');
+  });
+
+  it('puts the switch back and says why when the change is refused', async () => {
+    api.updateTrigger.mockReset().mockResolvedValue({ trigger: null, error: 'not allowed' });
+    const { dialog } = await openAndEdit();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Disable on-push' }));
+    expect(await within(dialog).findByText('on-push: not allowed')).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: 'Disable on-push' })).toBeChecked();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('on-push-main');
   });
 });

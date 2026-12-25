@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -117,8 +118,8 @@ func (g *emptyTurnGuard) observe(ev Event) emptyTurnVerdict {
 // input is empty until its result says whether the input was lost.
 func (g *emptyTurnGuard) observeToolUse(ev Event) {
 	var p ToolUsePayload
-	// A subagent's calls are not the main model's response.
-	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" {
+	// A subagent's calls and an MCP server's questions are not the main model's response.
+	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" || isMCPQuestion(p.ID) {
 		return
 	}
 	g.output = true
@@ -156,7 +157,7 @@ func (g *emptyTurnGuard) observeMessageComplete(ev Event) {
 // next response.
 func (g *emptyTurnGuard) observeToolResult(ev Event) {
 	var p ToolResultPayload
-	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" {
+	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" || isMCPQuestion(p.ToolUseID) {
 		return
 	}
 	g.output = false
@@ -241,8 +242,14 @@ func isEmptyToolInput(raw json.RawMessage) bool {
 // failed one closes.
 func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 	if !isStatusEvent(ev.Type) {
-		s.held.Store(false)
+		// A subagent that works on in the background starts no turn.
+		if !fromSubagent(ev) {
+			s.held.Store(false)
+		}
 		s.activity.Add(1)
+	}
+	if ev.Type != EventTypeToolProgress {
+		s.lastActive.Store(time.Now().UnixNano())
 	}
 	s.emptyTurns.blankIsEmpty = s.triggered.Load()
 	verdict := s.emptyTurns.observe(ev)
@@ -294,6 +301,17 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 	return reg.mayIdle(ctx, s)
 }
 
+// fromSubagent reports a tool call, or its result, of a subagent.
+func fromSubagent(ev Event) bool {
+	if ev.Type != EventTypeToolUse && ev.Type != EventTypeToolResult {
+		return false
+	}
+	var p struct {
+		ParentToolUseID string `json:"parent_tool_use_id"`
+	}
+	return json.Unmarshal(ev.Payload, &p) == nil && p.ParentToolUseID != ""
+}
+
 // retryTruncatedTurn asks the agent to retry the tool call whose input was lost.
 // It reports whether the prompt was sent.
 func (reg *Registry) retryTruncatedTurn(ctx context.Context, s *session, tool string) bool {
@@ -305,7 +323,7 @@ func (reg *Registry) retryTruncatedTurn(ctx context.Context, s *session, tool st
 	if tool != "" {
 		msg = fmt.Sprintf("Your last tool call (%s) arrived without its arguments and failed. Retry that tool call with the complete arguments.", tool)
 	}
-	if err := s.runner.Send(ctx, msg); err != nil {
+	if err := s.runner.Prompt(ctx, msg); err != nil {
 		reg.logger.Warn(ctx, "Failed to retry a turn whose tool call lost its input",
 			logging.Field{Key: "run_id", Value: s.runID},
 			logging.Field{Key: "error", Value: err.Error()},
@@ -321,7 +339,7 @@ func (reg *Registry) repromptEmptyTurn(ctx context.Context, s *session) bool {
 	reg.logger.Warn(ctx, "Agent turn ended empty, re-prompting",
 		logging.Field{Key: "run_id", Value: s.runID},
 	)
-	if err := s.runner.Send(ctx, emptyTurnPrompt); err != nil {
+	if err := s.runner.Prompt(ctx, emptyTurnPrompt); err != nil {
 		reg.logger.Warn(ctx, "Failed to re-prompt after an empty turn",
 			logging.Field{Key: "run_id", Value: s.runID},
 			logging.Field{Key: "error", Value: err.Error()},

@@ -13,7 +13,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("Parse(%q) = %d, %v; want %d", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "Gi", "-1", "abc", "1Xi", "1..5"} {
+	for _, bad := range []string{"", "Gi", "-1", "abc", "1Xi", "1..5", "9000000T", "1e300", "1e300Gi"} {
 		if _, err := Parse(bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Parse(%q) err = %v, want ErrInvalid", bad, err)
 		}
@@ -26,8 +26,10 @@ func TestParseMilli(t *testing.T) {
 			t.Errorf("ParseMilli(%q) = %d, %v; want %d", in, got, err, want)
 		}
 	}
-	if _, err := ParseMilli("x"); err == nil {
-		t.Error("ParseMilli accepted x")
+	for _, bad := range []string{"x", "1e300", "1e300m"} {
+		if _, err := ParseMilli(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ParseMilli(%q) err = %v, want ErrInvalid", bad, err)
+		}
 	}
 }
 

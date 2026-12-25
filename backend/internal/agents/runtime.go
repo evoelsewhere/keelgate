@@ -144,7 +144,7 @@ type runtimeDriver interface {
 	SetupKeys(ctx context.Context) ([]string, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
 	MemoryShortage(ctx context.Context) ([]int64, error)
-	ReserveSandbox(ctx context.Context, tenantID, agentTypeID, runID string, bytes int64) error
+	ReserveSandbox(ctx context.Context, tenantID, agentTypeID, runID string, bytes int64, ahead []dockerruntime.Ahead) error
 	ReleaseSandbox(runID string)
 	NoteQueuedRun(ctx context.Context, tenantID, agentTypeID string) error
 	SandboxMemory(ctx context.Context) (map[string]int64, error)
@@ -223,6 +223,11 @@ func (p *RuntimeProvisioner) EnsureAgentGrant(ctx context.Context, at AgentType)
 	return p.grants.ensureAgentGrant(ctx, at)
 }
 
+// UnknownScopes returns the scopes that the policy service would refuse the agent's grant for.
+func (p *RuntimeProvisioner) UnknownScopes(ctx context.Context, at AgentType) ([]string, error) {
+	return p.grants.unknownScopes(ctx, at)
+}
+
 // GetAgentBudget returns the budget currently carried by the agent's grant.
 func (p *RuntimeProvisioner) GetAgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error) {
 	return p.grants.getAgentBudget(ctx, at)
@@ -276,7 +281,7 @@ func (p *RuntimeProvisioner) BindInstance(ctx context.Context, at AgentType, bus
 			return "", err
 		}
 		if errors.Is(err, dockerruntime.ErrHostBudget) && !errors.Is(err, dockerruntime.ErrNeverFits) {
-			return "", fmt.Errorf("%w for tenant %s: %w", empty, at.TenantID, errHostFull)
+			return "", fmt.Errorf("%w for tenant %s: %w: %w", empty, at.TenantID, errHostFull, err)
 		}
 		return "", fmt.Errorf("%w for tenant %s", empty, at.TenantID)
 	}
@@ -338,11 +343,12 @@ func (p *RuntimeProvisioner) MemoryShortage(ctx context.Context) ([]int64, error
 	return p.driver.MemoryShortage(ctx)
 }
 
-// ReserveSandbox keeps host memory for the sandbox the run will ask for. It fails with errHostFull while the host has none.
-func (p *RuntimeProvisioner) ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64) error {
-	err := p.driver.ReserveSandbox(ctx, at.TenantID, at.ID, runID, bytes)
+// ReserveSandbox keeps host memory for the sandbox the run will ask for. It fails with errHostFull while the host has none
+// beside what the runs ahead of it in line come first for.
+func (p *RuntimeProvisioner) ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64, ahead []dockerruntime.Ahead) error {
+	err := p.driver.ReserveSandbox(ctx, at.TenantID, at.ID, runID, bytes, ahead)
 	if errors.Is(err, dockerruntime.ErrHostBudget) {
-		return fmt.Errorf("%w: %w", errNoReadyInstance, errHostFull)
+		return fmt.Errorf("%w: %w: %w", errNoReadyInstance, errHostFull, err)
 	}
 	return err
 }

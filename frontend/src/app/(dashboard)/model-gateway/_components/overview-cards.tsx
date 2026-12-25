@@ -20,10 +20,11 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import { LocalTime, useIsDesktop } from '@keelgate/components';
+import { useIsDesktop, useNow, useTimeZone } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtTime } from '@keelgate/utils';
 import { fmtDuration, fmtSpend } from './analytics/chart-format';
+import { dayUnlessToday } from './log-words';
 import type { AnalyticsCostByModel, InferenceUsageRecord, ModelRow } from '../_types';
 
 function CardLink({ href, children }: { href: string; children: string }) {
@@ -96,6 +97,8 @@ export function TopModelsCard({
 // ── Recent requests ───────────────────────────────────────────────────────────
 
 export function RecentRequestsCard({ records }: { records: InferenceUsageRecord[] }) {
+  const now = useNow();
+  const timeZone = useTimeZone();
   return (
     <Card column>
       <CardHeader compact>
@@ -132,7 +135,12 @@ export function RecentRequestsCard({ records }: { records: InferenceUsageRecord[
                   {/* The time is secondary; below 640 px the model name gets the room. */}
                   <Show above="sm">
                     <Text size="caption" color="subtle" mono tabular>
-                      <LocalTime at={record.created_at} format={fmtTime} />
+                      {[
+                        dayUnlessToday(record.created_at, now, timeZone),
+                        fmtTime(record.created_at, timeZone),
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
                     </Text>
                   </Show>
                 </Stack>

@@ -135,6 +135,12 @@ describe('budgetLimitProblem', () => {
     ['spend on, zero', 'grant', { spendOn: true, spendUsd: '0' }, 'Enter a spend limit above 0.'],
     ['spend on, text', 'grant', { spendOn: true, spendUsd: 'abc' }, 'Enter a spend limit above 0.'],
     [
+      'spend on, infinite',
+      'grant',
+      { spendOn: true, spendUsd: '1e999' },
+      'Enter a spend limit above 0.',
+    ],
+    [
       'per-run on, negative',
       'grant',
       { perRunOn: true, perRunUsd: '-2' },

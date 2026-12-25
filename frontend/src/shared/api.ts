@@ -854,6 +854,8 @@ export interface Run {
   sources?: RunSource[];
   /** The link chain the run belongs to; absent when it shares no object with another run. */
   link_chain_id?: string;
+  /** The failed run this run runs again. */
+  rerun_of?: string;
   /** An agent's work started the run through a trigger, and no person did. */
   handed_over?: boolean;
   /** The runs that went on with this run's work, oldest first. On run list rows and a chain's open run. */
@@ -921,13 +923,15 @@ export interface AgentBudgetStatus {
  */
 export interface AgentInsightsResponse {
   period: AgentInsightsPeriod;
+  /** The time zone whose calendar days the window and its trend hold. */
+  time_zone: string;
   usage: AgentTypeUsage[];
   total_cost_usd: number;
-  /** Total for the window of the same length that ends where this one starts. */
+  /** Total for the same stretch one period earlier, up to the same time of day. */
   previous_total_usd: number;
   models: { model_id: string; estimated_cost_usd: number }[];
-  /** Spend per bucket, oldest first, each with where it starts. */
-  trend: { start: string; cost_usd: number }[];
+  /** Spend per bucket, oldest first, each from `start` until just before `end`. The last holds today. */
+  trend: { start: string; end: string; cost_usd: number }[];
   /** Absent when the policy bundle could not be read. */
   budgets?: AgentBudgetStatus[];
   /** Absent when keelgate-agents could not count runs. */
@@ -1000,6 +1004,38 @@ export interface RunStreamMessage {
   type: string;
   matches: boolean;
   run: RunWithAttribution;
+}
+
+/**
+ * Mirrors Go: agents.QueuedRun, a run of GET /api/v1/runs/queue and what it waits for.
+ * The figures belong to the reason: memory to `memory`, runs to `agent_limit`, tries to `retry`.
+ */
+export interface QueuedRun {
+  run_id: string;
+  agent: RunAgentRef;
+  /** A newer service may name one the console does not know. */
+  reason: 'memory' | 'agent_limit' | 'agent_full' | 'container' | 'agent_setup' | 'retry' | 'turn';
+  /** Since when it waits for this. */
+  since: string;
+  needed_bytes?: number;
+  free_bytes?: number;
+  /** The agents that hold memory and whose runs the caller may read; `held_by_others` is all other work. */
+  held_by?: RunAgentRef[];
+  held_by_others?: boolean;
+  running?: number;
+  limit?: number;
+  /** From 1, among the organization's runs that wait for the same; absent where there is no line. */
+  place?: number;
+  /** Work of others on the host waits before it. */
+  others_ahead?: boolean;
+  failures?: number;
+  retry_at?: string;
+}
+
+export interface RunAgentRef {
+  id: string;
+  slug: string;
+  name: string;
 }
 
 // ── Graders ──────────────────────────────────────────────────────────────────

@@ -4,7 +4,7 @@
  * shows the expression it derives, plus timezone and catch-up. */
 
 import { Card, CardContent, Icon, Stack, Text } from '@keelgate/hades';
-import { cronFor, humanFor } from '../cron';
+import { cronBreakdown, cronFor, humanFor } from '../cron';
 import { VALID, validateNamedPromptStep } from '../wizard-state';
 import { PromptField, TriggerNameField } from '../../trigger-fields';
 import { ScheduleBuilder } from '../../schedule-builder';
@@ -44,6 +44,8 @@ function validateSchedule(state: WizardState) {
   return validateNamedPromptStep(state, (s) => {
     if (!cronFor(s).trim())
       return { valid: false, hint: 'The schedule does not resolve to a cron expression.' };
+    const { problem } = cronBreakdown(cronFor(s));
+    if (problem !== undefined) return { valid: false, hint: problem };
     return VALID;
   });
 }

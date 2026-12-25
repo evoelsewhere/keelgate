@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -34,6 +34,7 @@ function serve() {
       runQueries.push(new URL(request.url).searchParams);
       return HttpResponse.json({ data: [], next_cursor: null });
     }),
+    http.get('/api/agents/types/:id/effective-access', () => HttpResponse.json({ data: null })),
     http.get('/api/agents/types/overview/:slug', ({ params }) =>
       HttpResponse.json(mockOverview(String(params.slug), '7d')),
     ),
@@ -182,5 +183,50 @@ describe('AgentDetailPage header', () => {
       screen.getByText('It may have been deleted, or you may not have access.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to agents' })).toHaveAttribute('href', '/agents');
+  });
+});
+
+describe('Configure with a connection that is gone', () => {
+  const stored = { ...CODE_REVIEWER, connectors: [{ connection: 'jira', actions: ['read'] }] };
+
+  async function openTools() {
+    serve();
+    nav.search = '';
+    renderWithProviders(
+      <AgentDetailShell
+        initialAgent={rowFor(stored)}
+        initialRuns={runRowsFor(stored)}
+        initialNextCursor={null}
+        initialError={null}
+        initialStatus="success"
+        initialOverview={mockOverview(stored.slug, '7d')}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: /^Tools & access/ }));
+    return dialog;
+  }
+
+  it('says so, and its removal is an unsaved change', async () => {
+    server.use(http.get('/api/agents/connectors', () => HttpResponse.json({ data: [] })));
+    const dialog = await openTools();
+    expect(await dialog.findByText('1 granted connection no longer exists.')).toBeInTheDocument();
+    expect(dialog.queryByText(/unsaved change/)).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove it' }));
+    expect(dialog.queryByText(/no longer exists/)).toBeNull();
+    expect(dialog.getByText('1 unsaved change')).toBeInTheDocument();
+  });
+
+  it('does not say so when the connections did not load, and keeps what is granted', async () => {
+    server.use(
+      http.get('/api/agents/connectors', () =>
+        HttpResponse.json({ message: 'Could not load connections.' }, { status: 502 }),
+      ),
+    );
+    const dialog = await openTools();
+    expect(await dialog.findByText(/Connections failed to load/)).toBeInTheDocument();
+    expect(dialog.queryByText(/no longer exists/)).toBeNull();
+    expect(dialog.queryByText(/unsaved change/)).toBeNull();
   });
 });

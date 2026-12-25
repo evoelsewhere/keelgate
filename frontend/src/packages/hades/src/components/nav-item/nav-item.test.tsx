@@ -43,6 +43,17 @@ describe('NavItem', () => {
     expect(screen.getByRole('link', { name: 'B' })).toHaveAttribute('data-size', 'sm');
   });
 
+  it('draws a larger icon on request, in a row of the same height', () => {
+    render(
+      <NavItem iconSize="lg" asChild>
+        <a href="#a">A</a>
+      </NavItem>,
+    );
+    const link = screen.getByRole('link', { name: 'A' });
+    expect(link).toHaveClass('min-h-8', '[&_svg]:size-[18px]');
+    expect(link).not.toHaveClass('[&_svg]:size-4');
+  });
+
   it('draws the double-ring focus pattern', () => {
     render(
       <NavItem asChild>

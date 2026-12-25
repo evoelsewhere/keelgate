@@ -2,7 +2,6 @@ package sessionmanager
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,10 +21,12 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
+// acpInitializeTimeout bounds the harness's answer to initialize. Tests shorten it.
+var acpInitializeTimeout = 30 * time.Second
+
 const (
-	acpInitializeTimeout = 30 * time.Second
-	acpCloseGrace        = 5 * time.Second
-	acpSteeringMethod    = "_session/steering"
+	acpCloseGrace     = 5 * time.Second
+	acpSteeringMethod = "_session/steering"
 	// acpUnhandledSystemPrefix starts the stderr line claude-agent-acp writes
 	// for a system SDK message it does not handle and drops, such as
 	// ui_invalidate. Other "Unexpected case:" lines can mean a failed turn.
@@ -36,12 +37,10 @@ const (
 )
 
 var (
-	errACPNotRunning       = errors.New("acp runner is not running")
-	errACPNoSessionID      = errors.New("session/new returned no session id")
-	errACPCannotResume     = errors.New("agent advertises neither session/resume nor loadSession")
-	errACPNoMatchingOpt    = errors.New("answer matches no option of the question")
-	errACPRequestCancelled = errors.New("acp request cancelled before it was answered")
-	errACPRequestTooLarge  = errors.New("acp request exceeded the line cap")
+	errACPNotRunning      = errors.New("acp runner is not running")
+	errACPNoSessionID     = errors.New("session/new returned no session id")
+	errACPCannotResume    = errors.New("agent advertises neither session/resume nor loadSession")
+	errACPRequestTooLarge = errors.New("acp request exceeded the line cap")
 )
 
 // acpProc is the adapter subprocess as the runner sees it.
@@ -121,11 +120,10 @@ type acpRunnerConfig struct {
 	CloseGrace time.Duration
 }
 
-// acpPending is an agent request waiting for a human's answer.
-type acpPending struct {
-	answer    func(content string) (any, error)
-	cancelled any
-	reply     chan any
+// acpMessage waits for the turn in flight to end. own marks a prompt of the platform, which no Pause keeps.
+type acpMessage struct {
+	text string
+	own  bool
 }
 
 // acpRunner is the Runner for every ACP harness. It drives the adapter through
@@ -136,6 +134,10 @@ type acpRunner struct {
 	log logging.Logger
 	tr  *acpTranslator
 	out *acpOutbox
+
+	// turn counts the prompts begun. It moves on, under mu, as soon as a turn is over and the next one has its
+	// message. Every event carries it, so that a Pause for a turn that is over does not stop the next.
+	turn atomic.Int64
 
 	workChanged  chan struct{}
 	inFlightWork atomic.Int64
@@ -148,6 +150,10 @@ type acpRunner struct {
 	exitOnce  sync.Once
 	// stderrRead tracks logStderr. Close lets it reach EOF before Wait closes the pipe, to keep a crash trace's last lines.
 	stderrRead sync.WaitGroup
+
+	// cancelMu is held while a turn is cancelled. A prompt waits for it, so that a cancel does not reach the adapter
+	// after the prompt that follows and stop that one. It is taken before mu.
+	cancelMu sync.Mutex
 
 	mu        sync.Mutex
 	proc      acpProc
@@ -171,10 +177,9 @@ type acpRunner struct {
 	answered   bool
 	turnResult bool
 	lateResult bool
-	queue      []string
+	queue      []acpMessage
 	closing    bool
 	gone       bool
-	pending    map[string]*acpPending
 }
 
 func newACPRunner(cfg acpRunnerConfig) *acpRunner {
@@ -190,7 +195,6 @@ func newACPRunner(cfg acpRunnerConfig) *acpRunner {
 		out:         newACPOutbox(),
 		workChanged: make(chan struct{}, 1),
 		ctx:         context.Background(),
-		pending:     make(map[string]*acpPending),
 	}
 	r.tr = newACPTranslator(r.emit, cfg.Profile.ClassifyError)
 	r.tr.view = cfg.Profile.ToolView
@@ -201,10 +205,11 @@ func newACPRunner(cfg acpRunnerConfig) *acpRunner {
 
 func (r *acpRunner) emit(t EventType, payload any) {
 	if payload == nil {
-		r.out.push(Event{Type: t})
+		r.out.push(Event{Type: t, turn: r.turn.Load()})
 		return
 	}
 	if ev, err := newEvent(t, payload); err == nil {
+		ev.turn = r.turn.Load()
 		r.out.push(ev)
 	}
 }
@@ -327,21 +332,9 @@ func (r *acpRunner) watchConn(conn *acp.Connection, proc acpProc) {
 // one being resumed, then applies the profile's mode. Only initialize has a
 // deadline: a session/load replays the whole history.
 func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
-	caps := map[string]any{
-		"fs":          map[string]bool{"readTextFile": false, "writeTextFile": false},
-		"terminal":    false,
-		"elicitation": map[string]any{"form": map[string]any{}},
-	}
-	maps.Copy(caps, r.cfg.Profile.ClientCapabilities())
-	ictx, cancel := context.WithTimeout(ctx, acpInitializeTimeout)
-	init, err := acp.SendRequest[acp.InitializeResponse](r.conn, ictx, acp.AgentMethodInitialize, map[string]any{
-		"protocolVersion":    acp.ProtocolVersionNumber,
-		"clientCapabilities": caps,
-		"clientInfo":         map[string]string{"name": "session-manager", "version": "1"},
-	})
-	cancel()
+	init, err := r.initialize(ctx)
 	if err != nil {
-		return fmt.Errorf("initialize: %w", err)
+		return err
 	}
 	agentCaps := init.AgentCapabilities
 	sp := r.cfg.Profile.SessionParams(workDir)
@@ -400,18 +393,44 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	return nil
 }
 
+// initialize tells the adapter what the platform can do and returns what the adapter can. It names no elicitation:
+// nobody can answer an MCP server's question, so the adapter answers it itself instead of asking here.
+func (r *acpRunner) initialize(ctx context.Context) (acp.InitializeResponse, error) {
+	caps := map[string]any{
+		"fs":       map[string]bool{"readTextFile": false, "writeTextFile": false},
+		"terminal": false,
+	}
+	maps.Copy(caps, r.cfg.Profile.ClientCapabilities())
+	ictx, cancel := context.WithTimeout(ctx, acpInitializeTimeout)
+	init, err := acp.SendRequest[acp.InitializeResponse](r.conn, ictx, acp.AgentMethodInitialize, map[string]any{
+		"protocolVersion":    acp.ProtocolVersionNumber,
+		"clientCapabilities": caps,
+		"clientInfo":         map[string]string{"name": "session-manager", "version": "1"},
+	})
+	slow := ictx.Err() != nil && ctx.Err() == nil
+	cancel()
+	if err != nil && slow {
+		// The SDK's error does not say that the time was up.
+		return init, fmt.Errorf("%w: initialize: %w", errStartTimeout, err)
+	}
+	if err != nil {
+		return init, fmt.Errorf("initialize: %w", err)
+	}
+	return init, nil
+}
+
 // handle answers everything the adapter sends. Notifications run in order on
 // one SDK goroutine whose queue closes the connection on overflow, so they only
-// translate and enqueue; requests run on their own goroutines and may wait.
-func (r *acpRunner) handle(ctx context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+// translate and enqueue; requests run on their own goroutines.
+func (r *acpRunner) handle(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
 	switch method {
 	case acp.ClientMethodSessionUpdate:
 		r.onUpdate(params)
 		return nil, nil
 	case acp.ClientMethodSessionRequestPermission:
-		return r.onPermission(ctx, params)
+		return r.onPermission(params)
 	case acp.ClientMethodElicitationCreate:
-		return r.onElicitation(ctx, params)
+		return r.onElicitation(params)
 	case acpEOFMethod:
 		if r.filter.ended.Load() {
 			r.onExit()
@@ -492,6 +511,8 @@ func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 			logging.Field{Key: "tasks", Value: sig.Tasks},
 		)...)
 		r.inFlightWork.Store(int64(*sig.InFlightWork))
+	}
+	if sig.InFlightWork != nil || sig.WorkGoesOn {
 		select {
 		case r.workChanged <- struct{}{}:
 		default:
@@ -532,30 +553,14 @@ func (r *acpRunner) exit() {
 	r.mu.Lock()
 	r.inFlight, r.ending, r.queue, r.gone = false, false, nil, true
 	r.mu.Unlock()
-	r.cancelPending()
 	r.out.close()
 }
 
-// onPermission auto-allows (D7), except a question, which waits for SendToolResult.
-func (r *acpRunner) onPermission(ctx context.Context, params json.RawMessage) (any, *acp.RequestError) {
+// onPermission auto-allows (D7).
+func (r *acpRunner) onPermission(params json.RawMessage) (any, *acp.RequestError) {
 	var req acp.RequestPermissionRequest
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, acp.NewInvalidParams(err.Error())
-	}
-	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
-	if r.cfg.Profile.IsQuestion(req.ToolCall) {
-		return r.awaitAnswer(ctx, string(req.ToolCall.ToolCallId), &acpPending{
-			cancelled: cancelled,
-			answer: func(content string) (any, error) {
-				answer := strings.TrimSpace(content)
-				for _, o := range req.Options {
-					if string(o.OptionId) == answer || strings.EqualFold(o.Name, answer) {
-						return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(o.OptionId)}, nil
-					}
-				}
-				return nil, fmt.Errorf("%w: %q", errACPNoMatchingOpt, content)
-			},
-		})
 	}
 	title := ""
 	if v, ok := req.ToolCall.Title.Value(); ok {
@@ -570,104 +575,46 @@ func (r *acpRunner) onPermission(ctx context.Context, params json.RawMessage) (a
 		}
 	}
 	r.log.Warn(r.ctx, "ACP permission request has no allow option", r.fields(logging.Field{Key: "tool", Value: title})...)
-	return cancelled, nil
+	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
 }
 
-// onElicitation waits for SendToolResult on the tool call that asked. A plain
-// answer goes under the schema's first property; a JSON object is the whole form.
-func (r *acpRunner) onElicitation(ctx context.Context, params json.RawMessage) (any, *acp.RequestError) {
+// onElicitation declines an MCP server's question at once, since nobody can answer it: the server's tool call would
+// wait until the run is taken for silent and failed. The run records what was asked.
+func (r *acpRunner) onElicitation(params json.RawMessage) (any, *acp.RequestError) {
 	var req struct {
-		Mode            string `json:"mode"`
-		ToolCallID      string `json:"toolCallId"`
-		RequestedSchema struct {
-			Properties json.RawMessage `json:"properties"`
-		} `json:"requestedSchema"`
+		Mode       string `json:"mode"`
+		ToolCallID string `json:"toolCallId"`
+		Message    string `json:"message"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, acp.NewInvalidParams(err.Error())
 	}
-	key := firstJSONKey(req.RequestedSchema.Properties)
-	if req.Mode != "form" || req.ToolCallID == "" || key == "" {
+	if r.recordQuestion(req.ToolCallID, req.Message) {
 		r.log.Warn(r.ctx, "ACP elicitation declined", r.fields(logging.Field{Key: "mode", Value: req.Mode})...)
-		return map[string]string{"action": "decline"}, nil
 	}
-	return r.awaitAnswer(ctx, req.ToolCallID, &acpPending{
-		cancelled: map[string]string{"action": "cancel"},
-		answer: func(content string) (any, error) {
-			var obj map[string]any
-			if json.Unmarshal([]byte(content), &obj) != nil || obj == nil {
-				obj = map[string]any{key: content}
-			}
-			return map[string]any{"action": "accept", "content": obj}, nil
-		},
-	})
+	return map[string]string{"action": "decline"}, nil
 }
 
-// firstJSONKey is the first key of a JSON object in document order.
-func firstJSONKey(raw json.RawMessage) string {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return ""
-	}
-	tok, _ := dec.Token()
-	key, _ := tok.(string)
-	return key
-}
-
-func (r *acpRunner) awaitAnswer(ctx context.Context, toolUseID string, p *acpPending) (any, *acp.RequestError) {
-	p.reply = make(chan any, 1)
-	r.mu.Lock()
-	if r.closing {
-		r.mu.Unlock()
-		return p.cancelled, nil
-	}
-	r.pending[toolUseID] = p
-	r.mu.Unlock()
-	select {
-	case resp := <-p.reply:
-		return resp, nil
-	case <-ctx.Done():
-		r.mu.Lock()
-		if r.pending[toolUseID] == p {
-			delete(r.pending, toolUseID)
-		}
-		r.mu.Unlock()
-		return nil, acp.NewRequestCancelled(errACPRequestCancelled.Error())
-	}
-}
-
-// cancelPending answers every waiting request cancelled.
-func (r *acpRunner) cancelPending() {
-	r.mu.Lock()
-	pend := r.pending
-	r.pending = make(map[string]*acpPending)
-	r.mu.Unlock()
-	for _, p := range pend {
-		p.reply <- p.cancelled
-	}
-}
-
-// SendToolResult answers a pending question or elicitation. An answer that
-// matches no option leaves the request pending.
-func (r *acpRunner) SendToolResult(_ context.Context, toolUseID, content string) error {
+// recordQuestion records a declined question while a turn runs, and reports whether it did. It holds mu, so that the
+// record comes before the turn's message_stop: an event after it would mark an idle run active, with no turn to end.
+func (r *acpRunner) recordQuestion(callID, question string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	p, ok := r.pending[toolUseID]
-	if !ok {
-		return fmt.Errorf("%w: %q", ErrNoPendingRequest, toolUseID)
-	}
-	resp, err := p.answer(content)
-	if err != nil {
-		return err
-	}
-	delete(r.pending, toolUseID)
-	p.reply <- resp
-	return nil
+	return (r.inFlight || r.ownTurn) && r.tr.questionDeclined(callID, question)
 }
 
 // Send starts a turn. Mid-turn it steers when the adapter advertises steering
 // and otherwise queues the message for the next turn (D3).
 func (r *acpRunner) Send(ctx context.Context, text string) error {
+	return r.send(ctx, acpMessage{text: text})
+}
+
+// Prompt is Send for the platform's own prompts; see Runner.
+func (r *acpRunner) Prompt(ctx context.Context, text string) error {
+	return r.send(ctx, acpMessage{text: text, own: true})
+}
+
+func (r *acpRunner) send(ctx context.Context, msg acpMessage) error {
 	r.mu.Lock()
 	conn, steering, sid := r.conn, r.steering, r.sessionID
 	switch {
@@ -675,16 +622,15 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 		r.mu.Unlock()
 		return errACPNotRunning
 	case r.ending:
-		r.queue = append(r.queue, text)
+		r.queue = append(r.queue, msg)
 		r.mu.Unlock()
 		return nil
 	case !r.inFlight:
-		r.inFlight = true
+		r.startTurn(msg)
 		r.mu.Unlock()
-		go r.runTurns(text)
 		return nil
 	case !steering:
-		r.queue = append(r.queue, text)
+		r.queue = append(r.queue, msg)
 		r.mu.Unlock()
 		return nil
 	}
@@ -693,7 +639,7 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 		Outcome string `json:"outcome"`
 	}](conn, ctx, acpSteeringMethod, map[string]any{
 		"sessionId": sid,
-		"prompt":    []acp.ContentBlock{acp.TextBlock(text)},
+		"prompt":    []acp.ContentBlock{acp.TextBlock(msg.text)},
 		// Both adapters read the opt-in from _meta. Without it a steer that
 		// arrives after the turn ended starts a turn keelgate never sees.
 		"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
@@ -706,24 +652,38 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 	case "promptRequired", "failed":
 		// failed is a steer the adapter could not apply: the message still runs,
 		// as the next prompt.
-		r.queueOrStart(text)
+		r.queueOrStart(msg)
 	default:
 		r.log.Warn(r.ctx, "ACP steer outcome not understood", r.fields(logging.Field{Key: "outcome", Value: res.Outcome})...)
 	}
 	return nil
 }
 
-// queueOrStart queues text behind the turn in flight, or starts a turn with it
+// startTurn starts a turn with msg. The caller holds mu, and no turn is in flight.
+func (r *acpRunner) startTurn(msg acpMessage) {
+	r.inFlight = true
+	r.turn.Add(1)
+	go r.runTurns(msg.text)
+}
+
+// nextQueued takes the message that the next turn starts with. The caller holds mu, and the queue is not empty.
+func (r *acpRunner) nextQueued() string {
+	next := r.queue[0]
+	r.queue = r.queue[1:]
+	r.turn.Add(1)
+	return next.text
+}
+
+// queueOrStart queues msg behind the turn in flight, or starts a turn with it
 // when the turn ended while the steering request was answered.
-func (r *acpRunner) queueOrStart(text string) {
+func (r *acpRunner) queueOrStart(msg acpMessage) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.inFlight || r.ending {
-		r.queue = append(r.queue, text)
+		r.queue = append(r.queue, msg)
 		return
 	}
-	r.inFlight = true
-	go r.runTurns(text)
+	r.startTurn(msg)
 }
 
 // exited reports whether the adapter has exited. The event stream can close
@@ -747,6 +707,7 @@ func (r *acpRunner) runTurns(text string) {
 		sid := r.sessionID
 		r.answered, r.turnResult, r.lateResult = false, false, false
 		r.mu.Unlock()
+		r.awaitCancel()
 		res, err := acp.SendRequest[acp.PromptResponse](r.conn, r.ctx, acp.AgentMethodSessionPrompt,
 			acp.PromptRequest{SessionId: sid, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
 		r.mu.Lock()
@@ -788,14 +749,20 @@ func (r *acpRunner) runTurns(text string) {
 				return
 			}
 			r.inFlight = true
-			text, r.queue = r.queue[0], r.queue[1:]
+			text = r.nextQueued()
 			r.mu.Unlock()
 			continue
 		}
-		text, r.queue = r.queue[0], r.queue[1:]
+		text = r.nextQueued()
 		r.mu.Unlock()
 		r.tr.endTurn(res.StopReason, rpcErr)
 	}
+}
+
+// awaitCancel returns once no cancel of an earlier turn is on its way to the adapter.
+func (r *acpRunner) awaitCancel() {
+	r.cancelMu.Lock()
+	defer r.cancelMu.Unlock()
 }
 
 // recordSkillReads records, before a turn ends, the skill reads the profile
@@ -814,11 +781,39 @@ func (r *acpRunner) recordSkillReads() {
 // or Close is called.
 func (r *acpRunner) Events() <-chan Event { return r.out.out }
 
-// Interrupt cancels the prompt in flight, or the agent's own turn, and answers
-// pending requests cancelled. The process stays alive. With neither it sends
-// nothing and returns ErrNoPromptInFlight.
+// Interrupt cancels the prompt in flight, or the agent's own turn. The process
+// stays alive. With neither it sends nothing and returns ErrNoPromptInFlight.
 func (r *acpRunner) Interrupt() error {
+	r.cancelMu.Lock()
+	defer r.cancelMu.Unlock()
 	r.mu.Lock()
+	return r.stopTurn(nil)
+}
+
+// Pause stops the turn of ev and keeps the messages that wait; see Runner.
+func (r *acpRunner) Pause(ev Event, note string) (bool, error) {
+	r.cancelMu.Lock()
+	defer r.cancelMu.Unlock()
+	r.mu.Lock()
+	if r.inFlight && ev.turn != r.turn.Load() {
+		r.mu.Unlock()
+		return false, ErrNoPromptInFlight
+	}
+	var kept []acpMessage
+	for _, msg := range r.queue {
+		if !msg.own {
+			kept = append(kept, msg)
+		}
+	}
+	if len(kept) > 0 {
+		kept[0].text = note + kept[0].text
+	}
+	return len(kept) > 0, r.stopTurn(kept)
+}
+
+// stopTurn cancels the turn in flight and leaves queue to wait for its end. The caller holds cancelMu, and mu, which it
+// releases.
+func (r *acpRunner) stopTurn(queue []acpMessage) error {
 	switch {
 	case r.inFlight:
 	case r.ownTurn && !r.ownStopped:
@@ -828,11 +823,9 @@ func (r *acpRunner) Interrupt() error {
 		return ErrNoPromptInFlight
 	}
 	conn, sid := r.conn, r.sessionID
-	r.queue = nil
+	r.queue = queue
 	r.mu.Unlock()
-	err := conn.SendNotification(r.ctx, acp.AgentMethodSessionCancel, acp.CancelNotification{SessionId: sid})
-	r.cancelPending()
-	if err != nil {
+	if err := conn.SendNotification(r.ctx, acp.AgentMethodSessionCancel, acp.CancelNotification{SessionId: sid}); err != nil {
 		return fmt.Errorf("session/cancel: %w", err)
 	}
 	return nil
@@ -867,7 +860,6 @@ func (r *acpRunner) Close() error {
 		proc, conn, sid, canClose := r.proc, r.conn, r.sessionID, r.canClose
 		gone := proc != nil && r.exited()
 		r.mu.Unlock()
-		r.cancelPending()
 		defer r.out.close()
 		if proc == nil {
 			return
@@ -944,7 +936,7 @@ func (r *acpRunner) NewResumeRunner() Runner {
 // InFlightWork is the background task count the profile last read.
 func (r *acpRunner) InFlightWork() int { return int(r.inFlightWork.Load()) }
 
-// WorkChanged signals that InFlightWork was reported.
+// WorkChanged signals that InFlightWork, or the work's progress, was reported.
 func (r *acpRunner) WorkChanged() <-chan struct{} { return r.workChanged }
 
 var (

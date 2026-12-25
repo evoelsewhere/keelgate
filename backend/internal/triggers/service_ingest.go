@@ -118,14 +118,9 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	// Failing OPEN on a storage error is deliberate: this is a second line behind
 	// signature verification, and losing every genuine delivery because one dedup
 	// table is unavailable is the larger outage.
-	if fresh, replayErr := s.repo.ClaimReplayKey(ctx, src.ID, bodyFingerprint(body), deliveryID, replayWindow); replayErr != nil {
-		s.logger.Error(ctx, "replay check failed; accepting the delivery",
-			logging.Field{Key: "source_id", Value: src.ID},
-			logging.Field{Key: "error", Value: replayErr.Error()},
-		)
-	} else if !fresh {
-		s.recordSourceRejection(ctx, src.ID, "payload already delivered under a different delivery id")
-		return IngestResult{}, ErrReplayedPayload
+	deliveryID, err = s.claimBody(ctx, src.ID, adapter, deliveryID, body)
+	if err != nil {
+		return IngestResult{}, err
 	}
 
 	eventType := adapter.EventType(headers, body)
@@ -189,6 +184,41 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 	s.captureOrigin(ctx, delivery, plan, queued)
 
 	return IngestResult{Outcome: IngestAccepted}, nil
+}
+
+// bodyNamedEvents is an adapter whose sender gives events no id, so that the
+// body stands for the event during a window. 0 means that they have one.
+type bodyNamedEvents interface{ RepeatWindow() time.Duration }
+
+// deliveryIDSigner is an adapter that can cover the delivery id by the signature.
+type deliveryIDSigner interface{ SignsDeliveryID() bool }
+
+// claimBody records the body for the replay defense and returns the id the
+// delivery is known by. Where the body stands for the event, a repeat within
+// the window gets the id of the first arrival, and a later one is a new event.
+func (s *Service) claimBody(ctx context.Context, sourceID string, adapter SourceAdapter, deliveryID string, body []byte) (string, error) {
+	window, fingerprint, named := replayWindow, bodyFingerprint(body), true
+	if a, ok := adapter.(bodyNamedEvents); ok && a.RepeatWindow() > 0 {
+		window, named = a.RepeatWindow(), false
+		deliveryID += "." + uuid.NewString()
+	}
+	if a, ok := adapter.(deliveryIDSigner); ok && a.SignsDeliveryID() {
+		// Two events with one body are both genuine when the sender signed their ids.
+		fingerprint = bodyFingerprint(append([]byte(deliveryID+"\n"), body...))
+	}
+	known, err := s.repo.ClaimReplayKey(ctx, sourceID, fingerprint, deliveryID, window)
+	switch {
+	case err != nil:
+		s.logger.Error(ctx, "replay check failed; accepting the delivery",
+			logging.Field{Key: "source_id", Value: sourceID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return deliveryID, nil
+	case known != deliveryID && named:
+		s.recordSourceRejection(ctx, sourceID, "payload already delivered under a different delivery id")
+		return "", ErrReplayedPayload
+	}
+	return known, nil
 }
 
 // verifyRejection is the reason a source records for a failed Verify. An

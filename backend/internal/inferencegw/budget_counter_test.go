@@ -126,6 +126,14 @@ func (s *stubUsageRepo) GetSpendSince(_ context.Context, _, _ string, _ time.Tim
 	return s.principalSpend, s.err
 }
 
+func (s *stubUsageRepo) GetAgentCreatedAt(_ context.Context, _, _ string) (time.Time, error) {
+	return time.Time{}, nil
+}
+
+func (s *stubUsageRepo) AgentHasRun(_ context.Context, _, _, _ string) (bool, error) {
+	return true, nil
+}
+
 func (s *stubUsageRepo) GetTenantSpendSince(_ context.Context, _ string, _ time.Time) (float64, error) {
 	return s.tenantSpend, s.err
 }
@@ -255,7 +263,7 @@ func TestKeys_Formats(t *testing.T) {
 	if got, want := poolKey("t1", "engineering", "weekly", ts), "budget:rolepool:t1:engineering:2026-W24"; got != want {
 		t.Errorf("poolKey = %q, want %q", got, want)
 	}
-	if got, want := runKey("run-42"), "budget:run:run-42"; got != want {
+	if got, want := runKey("t1", "run-42"), "budget:run:t1:run-42"; got != want {
 		t.Errorf("runKey = %q, want %q", got, want)
 	}
 	cat := policy.BudgetCategory{Source: "role", ID: "engineer", ResetCadence: "monthly"}
@@ -274,7 +282,7 @@ func TestGetSpends_ReadsAllScopes(t *testing.T) {
 		principalKey("t1", "pid-1", "weekly", now):  "3.25",
 		tenantKey("t1", "monthly", now):             "1800",
 		poolKey("t1", "engineering", "weekly", now): "240",
-		runKey("run-42"):                            "1.5",
+		runKey("t1", "run-42"):                      "1.5",
 	}}
 	c := newBudgetCounter(rdb, &stubUsageRepo{})
 
@@ -423,7 +431,7 @@ func TestIncrementSpends_WritesEveryApplicableCounter(t *testing.T) {
 		principalKey("t1", "pid-1", "weekly", now),
 		tenantKey("t1", "monthly", now),
 		poolKey("t1", "engineering", "weekly", now),
-		runKey("run-42"),
+		runKey("t1", "run-42"),
 		categoryKey("t1", "pid-1", cats[0], now),
 	}
 	for _, k := range want {

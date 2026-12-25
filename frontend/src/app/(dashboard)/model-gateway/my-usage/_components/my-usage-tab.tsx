@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Anchor, Button, Icon, NativeSelect, Stack } from '@keelgate/hades';
 import type { Metric } from '@keelgate/hades';
 import { PageHeader } from '@keelgate/components';
@@ -9,11 +10,12 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAnalyticsMeContext } from '../../_context/analytics-context';
 import { AnalyticsDashboard } from '../../_components/analytics/analytics-dashboard';
 import type { BudgetStatus } from '../../_types';
-import { BlockedNotice, BudgetCard } from './budget-section';
+import { BlockedNotice, BudgetCard, LimitsNotLoaded } from './budget-section';
 import { useStartedRuns } from './use-started-runs';
 
 interface MyUsageTabProps {
   pats: PAT[];
+  /** Null when it could not be read, which is not the same as a person without a limit. */
   initialBudget: BudgetStatus | null;
 }
 
@@ -34,6 +36,7 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
     refresh,
   } = useAnalyticsMeContext();
   const runs = useStartedRuns(days);
+  const router = useRouter();
 
   // The person's own strip: the runs they started take the place of latency.
   const figures = (usage: Metric[]): Metric[] => [
@@ -81,8 +84,14 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
         title="My usage"
         description="What you and the agents you start use, and how much of your budget is left."
       />
-      {initialBudget && <BlockedNotice budget={initialBudget} />}
-      {initialBudget && <BudgetCard budget={initialBudget} />}
+      {initialBudget ? (
+        <>
+          <BlockedNotice budget={initialBudget} />
+          <BudgetCard budget={initialBudget} />
+        </>
+      ) : (
+        <LimitsNotLoaded onRetry={() => router.refresh()} />
+      )}
       <AnalyticsDashboard
         data={data}
         status={status}

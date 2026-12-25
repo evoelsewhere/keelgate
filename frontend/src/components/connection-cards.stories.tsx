@@ -109,6 +109,25 @@ export const Options: Story = {
             ]}
           />
         </Option>
+        <Option
+          name="selected, none added"
+          use="Selected with nothing added. The card says what is missing, and the forms do not save it."
+        >
+          <Controlled
+            initialValue={[{ connection: 'github', actions: ['issues:read'], resources: [] }]}
+          />
+        </Option>
+        <Option
+          name="granted, gone"
+          use="A granted connection was deleted since. It is named above the cards, with a way to remove it."
+        >
+          <Controlled
+            initialValue={[
+              { connection: 'slack', actions: ['chat:write'] },
+              { connection: 'jira', actions: ['read'] },
+            ]}
+          />
+        </Option>
         <Option name="available: []" use="No connections exist yet, so the empty state shows.">
           <Controlled available={[]} />
         </Option>

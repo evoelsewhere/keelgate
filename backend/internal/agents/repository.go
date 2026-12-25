@@ -41,11 +41,15 @@ type AgentTypeRepository interface {
 type RunRepository interface {
 	// CreateRun inserts a pending run. When the run carries a trigger and delivery id
 	// and a run with the same (tenant, trigger, delivery) exists, it inserts nothing
-	// and reports inserted=false.
+	// and reports inserted=false. The same goes for a run with RerunOf while another run with the same one is open.
 	// A run with sources is linked, and a failed link is returned as linkErr with the run still created.
 	CreateRun(ctx context.Context, r Run) (inserted bool, linkErr error, err error)
 	// GetRunByDelivery returns the run of the agent type started for a trigger delivery, or ErrNotFound.
 	GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error)
+	// OpenRerun returns the open run that runs the run again, or ErrNotFound.
+	OpenRerun(ctx context.Context, tenantID, runID string) (*Run, error)
+	// FirstMessage returns what the run was started with.
+	FirstMessage(ctx context.Context, runID string) (firstMessage, error)
 	GetRun(ctx context.Context, id string) (*Run, error)
 	// ListRuns returns up to q.Limit runs in q.Scope, newest first, after q.After.
 	ListRuns(ctx context.Context, tenantID string, q RunListQuery) ([]Run, error)
@@ -64,6 +68,8 @@ type RunRepository interface {
 	RunStats(ctx context.Context, tenantID string, scope RunScope, from, to time.Time) (RunStats, error)
 	// SetRunState does a compare-and-swap on runs.state.
 	SetRunState(ctx context.Context, id string, from, to RunState) error
+	// RunLine reads the tenant's queued runs in line, and what holds the host's memory.
+	RunLine(ctx context.Context, tenantID string) (line, error)
 	// AssignInstance sets instance_id and transitions pending→starting atomically,
 	// only while the run is still held under the claim taken at claimedAt.
 	AssignInstance(ctx context.Context, runID string, claimedAt time.Time, instanceID string) error
@@ -75,6 +81,9 @@ type RunRepository interface {
 	// ReleaseRunDelivery clears the delivery id of a run whose start failed, so a retry
 	// of the same delivery can start a new run instead of resolving to the failed one.
 	ReleaseRunDelivery(ctx context.Context, id string) error
+	// DiscardUnqueuedRun fails a run that was never queued and clears its delivery id, and reports whether it did. A
+	// call that is about to queue the run then finds it ended.
+	DiscardUnqueuedRun(ctx context.Context, id string) (bool, error)
 	// SetRunDelegationJTI stamps the delegation issuance minted for a delegated
 	// run at start,
 	// so terminal-state transitions can revoke it.

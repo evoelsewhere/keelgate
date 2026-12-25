@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
@@ -119,13 +121,16 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 		shell = "/bin/bash"
 	}
 
-	cmd := exec.CommandContext(stream.Context(), shell, "-c", req.Command) //nolint:gosec
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell, "-c", req.Command) //nolint:gosec
 	if req.WorkingDir != "" {
 		if _, err := os.Stat(req.WorkingDir); err == nil {
 			cmd.Dir = req.WorkingDir
 		}
 	}
 	cmd.Env = sandboxCommandEnv(req.Env)
+	killGroupOnCancel(cmd)
 
 	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
 	out := &lockedSender{send: stream.Send}
@@ -141,42 +146,59 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	// Only the command's own output counts toward the size that holds the next announcement.
 	out.written = 0
 
-	stdout, err := cmd.StdoutPipe()
+	stdout, stdoutEnd, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("stdout pipe: %w", err)
 	}
-	stderr, err := cmd.StderrPipe()
+	stderr, stderrEnd, err := os.Pipe()
 	if err != nil {
+		closeAll(stdout, stdoutEnd)
 		return fmt.Errorf("stderr pipe: %w", err)
 	}
-
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout, cmd.Stderr = stdoutEnd, stderrEnd
+	err = cmd.Start()
+	closeAll(stdoutEnd, stderrEnd)
+	if err != nil {
+		closeAll(stdout, stderr)
 		return fmt.Errorf("start: %w", err)
 	}
+	// An empty answer tells the caller that the command runs, also one that prints nothing for long. From here it must
+	// not be run a second time. A failed send shows at the next one.
+	_ = out.Send(&execpb.ExecuteResponse{})
 
 	done := make(chan error, 2)
-	go streamPipe(out, stdout, func(b []byte) *execpb.ExecuteResponse {
-		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: b}}
-	}, done)
-	go streamPipe(out, stderr, func(b []byte) *execpb.ExecuteResponse {
-		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stderr{Stderr: b}}
-	}, done)
-
-	// wait for both pipe readers to finish
-	for range 2 {
-		if err := <-done; err != nil {
-			return err
+	forward := func(r *os.File, wrap func([]byte) *execpb.ExecuteResponse) {
+		err := streamPipe(out, r, wrap)
+		if err != nil {
+			// The caller is gone, so the command goes too.
+			cancel()
 		}
+		done <- err
+		discardRest(r)
+	}
+	go forward(stdout, func(b []byte) *execpb.ExecuteResponse {
+		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: b}}
+	})
+	go forward(stderr, func(b []byte) *execpb.ExecuteResponse {
+		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stderr{Stderr: b}}
+	})
+
+	waitErr := cmd.Wait()
+	// A process the command left in the background can hold the pipes for as long as it lives.
+	deadline := time.Now().Add(outputDrain)
+	_ = stdout.SetReadDeadline(deadline)
+	_ = stderr.SetReadDeadline(deadline)
+	if err := errors.Join(<-done, <-done); err != nil {
+		return err
 	}
 
 	exitCode := 0
-	if err := cmd.Wait(); err != nil {
+	if waitErr != nil {
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			return err
+		if !errors.As(waitErr, &exitErr) {
+			return waitErr
 		}
+		exitCode = exitErr.ExitCode()
 	}
 
 	// Repository skills the command brought in follow its output.
@@ -297,23 +319,49 @@ func (l *lockedSender) sendText(text string) error {
 	return l.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: []byte(text)}})
 }
 
-func streamPipe(stream *lockedSender, r interface{ Read([]byte) (int, error) }, wrap func([]byte) *execpb.ExecuteResponse, done chan<- error) {
+// pipeCapacity is the most a pipe holds by default.
+const pipeCapacity = 64 << 10
+
+// streamPipe sends what the command writes to r until no process holds the pipe, or its read deadline passes. Only a
+// failed send is an error.
+func streamPipe(stream *lockedSender, r *os.File, wrap func([]byte) *execpb.ExecuteResponse) error {
 	buf := make([]byte, 4096)
-	for {
+	late, left := false, pipeCapacity
+	for left > 0 {
 		n, err := r.Read(buf)
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
 			if sendErr := stream.Send(wrap(chunk)); sendErr != nil {
-				done <- sendErr
-				return
+				return sendErr
 			}
+		}
+		switch {
+		case late:
+			left -= n
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			// With a slow caller the pipe can still hold output of the command itself.
+			late, err = true, r.SetReadDeadline(time.Now().Add(50*time.Millisecond))
 		}
 		if err != nil {
 			break
 		}
 	}
-	done <- nil
+	return nil
+}
+
+// discardRest reads r until no process holds the pipe. A process left in the background would die of a closed one at
+// its next line of output.
+func discardRest(r *os.File) {
+	_ = r.SetReadDeadline(time.Time{})
+	_, _ = io.Copy(io.Discard, r)
+	_ = r.Close()
+}
+
+func closeAll(files ...*os.File) {
+	for _, f := range files {
+		_ = f.Close()
+	}
 }
 
 // sandboxTmpDir is the sandbox's TMPDIR. The container mounts its local disk there.

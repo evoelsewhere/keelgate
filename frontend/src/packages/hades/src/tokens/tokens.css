@@ -49,24 +49,24 @@
 
 :root {
   /* Neutral scale — background, three surface steps, then a border-to-text ramp. */
-  --hades-raw-black: #0a0a0a;
-  --hades-raw-950: #111111;
-  --hades-raw-900: #171717;
-  --hades-raw-800: #1f1f1f;
-  --hades-raw-700: #2e2e2e;
-  --hades-raw-600: #404040;
-  --hades-raw-500: #5c5c5c;
-  --hades-raw-400: #7d7d7d;
-  --hades-raw-300: #a1a1a1;
-  --hades-raw-200: #d4d4d4;
-  --hades-raw-100: #e8e8e8;
-  --hades-raw-white: #ededed;
+  --hades-raw-black: #090a0d;
+  --hades-raw-950: #0f1115;
+  --hades-raw-900: #15171b;
+  --hades-raw-800: #1c1f26;
+  --hades-raw-700: #2b2e35;
+  --hades-raw-600: #3d4048;
+  --hades-raw-500: #585c64;
+  --hades-raw-400: #797d86;
+  --hades-raw-300: #9da1aa;
+  --hades-raw-200: #d2d4d8;
+  --hades-raw-100: #e6e8ec;
+  --hades-raw-white: #ebedf1;
 
   /* Accent scale — vivid steps from dark border through hover */
-  --hades-raw-accent-600: #0072f5;
-  --hades-raw-accent-500: #0072f5;
-  --hades-raw-accent-400: #3291ff;
-  --hades-raw-accent-300: #52a8ff;
+  --hades-raw-accent-600: #3c77f5;
+  --hades-raw-accent-500: #3c77f5;
+  --hades-raw-accent-400: #6497ff;
+  --hades-raw-accent-300: #88b0ff;
 
   /* Accent foreground — dark enough to be legible on any accent background */
   --hades-raw-accent-fg: #0a0a0a;
@@ -75,7 +75,7 @@
   --hades-raw-healthy: #6fa98a;
   --hades-raw-degraded: #c9a45c;
   --hades-raw-error: #e48a82;
-  --hades-raw-pending: #52a8ff;
+  --hades-raw-pending: #88b0ff;
 
   /* Provider brand colours — used only for provider identity badges.           */
   /* Raw hex values kept as-is; cloud providers own these brand colours and they */
@@ -100,10 +100,10 @@
   /* Data visualisation: the greys after the accent, lightest first on dark, so a chart reads in   */
   /* greyscale (DESIGN.md, Data Visualisation). Series 2-4 clear 3:1 on background and surface;    */
   /* rest is for the unranked remainder, which the legend names.                                   */
-  --hades-raw-viz-2: #ededed;
-  --hades-raw-viz-3: #a8a8a8;
-  --hades-raw-viz-4: #737373;
-  --hades-raw-viz-rest: #4a4a4a;
+  --hades-raw-viz-2: #ebedf1;
+  --hades-raw-viz-3: #a4a8b1;
+  --hades-raw-viz-4: #6f737c;
+  --hades-raw-viz-rest: #464a52;
 
   /* Agent avatars: the body colour an agent's slug picks (DESIGN.md, Agent avatars). Cool hues  */
   /* around the accent, equal in lightness, so none looks more important. Each clears 3:1 on background and surface, and    */
@@ -131,39 +131,39 @@
   /* Declared here, not inline in @theme — @theme inline bakes literals into    */
   /* utilities, and only var() references can be re-themed at runtime.           */
   /* subtle: L=63% is the minimum clearing WCAG AA 4.5:1 on every dark layer.    */
-  --hades-raw-subtle: #a1a1a1;
+  --hades-raw-subtle: #9da1aa;
   /* control: the outline that alone shows a radio, a checkbox or a step. 3:1     */
   /* is the minimum of WCAG 1.4.11.                                              */
-  --hades-raw-control: #7d7d7d;
+  --hades-raw-control: #797d86;
   /* border: the edge of a field, a panel or a button. Its fill, label or text   */
   /* tells what it is, so the line stays quiet.                                  */
-  --hades-raw-border: #3d3d3d;
+  --hades-raw-border: #3a3d45;
   /* border-subtle: decorative separators only — WCAG-exempt.                    */
-  --hades-raw-border-subtle: #ffffff1a;
+  --hades-raw-border-subtle: #dfe6ff1a;
 }
 
 /* ─── Light mode ─────────────────────────────────────────────────────────── */
 /* All values clear the same WCAG thresholds as their dark counterparts.       */
 [data-theme='light'] {
   color-scheme: light;
-  --hades-raw-white: #171717;
-  --hades-raw-300: #4d4d4d;
+  --hades-raw-white: #15171b;
+  --hades-raw-300: #494d55;
 
-  --hades-raw-accent-400: #006ce8;
-  --hades-raw-accent-300: #005fcc;
+  --hades-raw-accent-400: #2161f0;
+  --hades-raw-accent-300: #114dd4;
   --hades-raw-accent-fg: #ffffff;
 
   --hades-raw-healthy: #2c654b;
   --hades-raw-degraded: #72561a;
   --hades-raw-error: #873c34;
-  --hades-raw-pending: #0062d1;
+  --hades-raw-pending: #1f57d3;
 
-  --hades-raw-subtle: #666666;
-  --hades-raw-control: #8f8f8f;
-  --hades-raw-border: #8f8f8f;
-  --hades-raw-border-subtle: #00000014;
+  --hades-raw-subtle: #62666e;
+  --hades-raw-control: #8b8f98;
+  --hades-raw-border: #8b8f98;
+  --hades-raw-border-subtle: #0f1a3a17;
 
-  --hades-raw-black: #fafafa;
+  --hades-raw-black: #f9fafc;
 
   --hades-raw-950: #ffffff;
 
@@ -171,21 +171,21 @@
 
   --hades-raw-800: #ffffff;
 
-  --hades-raw-700: #e5e5e5;
+  --hades-raw-700: #e3e5e9;
 
-  --hades-raw-600: #c7c7c7;
+  --hades-raw-600: #c3c7d1;
 
-  --hades-raw-500: #8f8f8f;
+  --hades-raw-500: #8b8f98;
 
-  --hades-raw-400: #666666;
+  --hades-raw-400: #62666e;
 
-  --hades-raw-200: #262626;
+  --hades-raw-200: #23262d;
 
-  --hades-raw-100: #171717;
+  --hades-raw-100: #15171b;
 
-  --hades-raw-accent-600: #005fcc;
+  --hades-raw-accent-600: #114dd4;
 
-  --hades-raw-accent-500: #006ce8;
+  --hades-raw-accent-500: #2161f0;
 
   --hades-raw-provider-bedrock: #824e00;
 
@@ -212,10 +212,10 @@
   --hades-raw-chart-8: oklch(54.2% 0.114 165);
 
   /* Data visualisation: the same steps, darkest first on light */
-  --hades-raw-viz-2: #262626;
-  --hades-raw-viz-3: #5c5c5c;
-  --hades-raw-viz-4: #8f8f8f;
-  --hades-raw-viz-rest: #c4c4c4;
+  --hades-raw-viz-2: #23262d;
+  --hades-raw-viz-3: #585c64;
+  --hades-raw-viz-4: #8b8f98;
+  --hades-raw-viz-rest: #c0c4ce;
 
   /* Agent avatars: the same hues, deeper for the light surface */
   --hades-raw-avatar-1: #4c8edf; /* azure */
@@ -231,6 +231,12 @@
 
 @theme inline {
   /* Backgrounds — depth via lightness progression, no shadows (ADR SD-3) */
+  /* The canvas behind the console's sheet of content, one step darker than the sheet in both    */
+  /* modes. Mixed from the theme's greys, so a tinted theme tints it too.                        */
+  --color-canvas: light-dark(
+    color-mix(in srgb, var(--hades-raw-black) 62%, var(--hades-raw-700)),
+    var(--hades-raw-black)
+  );
   --color-background: var(--hades-raw-black);
   --color-surface: var(--hades-raw-950);
   --color-surface-elevated: var(--hades-raw-900);

@@ -6,6 +6,7 @@
 import type { Decorator } from '@storybook/react';
 import type {
   AgentType,
+  QueuedRun,
   RunEventSummary,
   RunGrade,
   RunLinkChainResponse,
@@ -35,6 +36,8 @@ export interface MockRun {
   grades?: RunGrade[];
   /** The body of GET /api/agents/runs/{id}/chain, or the status it fails with. */
   chain?: RunLinkChainResponse | { status: number };
+  /** What the run waits for while it is queued. */
+  wait?: QueuedRun;
 }
 
 /** Wraps a payload in the stream's envelope, `seconds` after `start`. */
@@ -210,6 +213,32 @@ export const runningRun = (): MockRun => ({
   events: [...OPENING, JOIN],
 });
 
+/** Queued: the host's memory is held by other work. */
+export const queuedRun = (over: Partial<QueuedRun> = {}): MockRun => ({
+  ...runningRun(),
+  body: {
+    ...runningRun().body,
+    data: {
+      ...reviewerRun({ state: 'pending', started_at: null }),
+      usage: { cost_usd: 0, input_tokens: 0, output_tokens: 0, request_count: 0 },
+    },
+    trace_url: null,
+  },
+  usage: { spend_usd: 0 },
+  events: [t(0, 'human_message', { content: PROMPT, event: FIRED })],
+  wait: {
+    run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
+    agent: { id: 'at-code-reviewer', slug: 'code-reviewer', name: 'Code Reviewer' },
+    reason: 'memory',
+    since: START,
+    needed_bytes: 5.6 * 2 ** 30,
+    free_bytes: 1.6 * 2 ** 30,
+    held_by: [{ id: 'at-builder', slug: 'builder', name: 'Builder' }],
+    place: 2,
+    ...over,
+  },
+});
+
 /** The agent asked a question and waits: `canSteer` false is a person who may only read. */
 export const waitingRun = (canSteer = true): MockRun => ({
   ...runningRun(),
@@ -234,6 +263,28 @@ export const failedRun = (): MockRun => ({
     ...OPENING,
     t(111, 'run_error', { error: 'The model did not answer after 5 attempts.' }),
     t(112, 'run_state', { state: 'failed' }),
+  ],
+});
+
+/** The failed review, run again by a person: the event the trigger got is folded under the message. */
+export const rerunRun = (): MockRun => ({
+  ...runningRun(),
+  body: {
+    ...runningRun().body,
+    data: reviewerRun({
+      started_by: undefined,
+      created_by: 'usr_9d51a3',
+      created_by_name: 'Maya Chen',
+      rerun_of: 'a4c1d2e3-0000-4000-8000-000000000001',
+    }),
+  },
+  events: [
+    OPENING[0],
+    t(0, 'human_message', {
+      content: PROMPT,
+      sender: { type: 'HUMAN', id: 'usr_9d51a3', name: 'Maya Chen' },
+    }),
+    ...OPENING.slice(2),
   ],
 });
 
@@ -606,6 +657,7 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
       </StaticPermissionsProvider>
     ),
     mockApi({
+      'GET /api/agents/runs/queue': { data: runs.flatMap((r) => r.wait ?? []) },
       'GET /api/agents/runs/:id': ({ url }: MockRequest) => byId(url.pathname)?.body,
       'GET /api/agents/runs/:id/usage': ({ url }: MockRequest) => byId(url.pathname)?.usage,
       'GET /api/agents/runs/:id/grades': ({ url }: MockRequest) => ({
@@ -619,6 +671,8 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
       'GET /api/agents/types/:slug/runs': { data: earlier, next_cursor: null },
       'POST /api/agents/runs/:id/messages': {},
       'POST /api/agents/runs/:id/interrupt': {},
+      'POST /api/agents/runs/:id/run-again': () =>
+        Response.json({ message: 'the agent of this run no longer exists' }, { status: 409 }),
     }),
     mockEventSource((url) => byId(url)?.events ?? []),
   ];

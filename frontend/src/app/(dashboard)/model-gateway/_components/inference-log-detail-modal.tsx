@@ -108,6 +108,7 @@ export function InferenceLogDetailModal({
                     value:
                       record.principal_type === 'human' ? 'Person' : words(record.principal_type),
                   },
+                  ...(record.agent_slug ? [{ label: 'Agent', value: record.agent_slug }] : []),
                   record.token_id
                     ? { label: 'Key', value: keyName ?? 'Unknown key', copy: record.token_id }
                     : { label: 'Key', value: 'None' },

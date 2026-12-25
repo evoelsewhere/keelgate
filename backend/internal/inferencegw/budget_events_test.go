@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 func TestCrossedLevels(t *testing.T) {
@@ -84,6 +86,18 @@ func TestPostgres_BudgetEventsRecordOncePerPeriod(t *testing.T) {
 		svc.recordExceeded(ctx, tenant, reached)
 		if n := count(ctx, events.BudgetExceeded); n != 1 {
 			t.Errorf("exceeded events = %d, want 1 per period", n)
+		}
+
+		// A new agent with the id of a deleted one crosses its own budget.
+		usage := newMockUsageRepo()
+		svc.usage = usage
+		reached[0].ID = token.AgentPrincipalID(tenant, "coder")
+		svc.recordExceeded(ctx, tenant, reached)
+		usage.agentCreated = map[string]time.Time{"coder": periodStart(cadenceMonthly, time.Now()).Add(time.Microsecond)}
+		svc.recordExceeded(ctx, tenant, reached)
+		svc.recordExceeded(ctx, tenant, reached)
+		if n := count(ctx, events.BudgetExceeded); n != 3 {
+			t.Errorf("exceeded events = %d, want one more for each of the two agents", n)
 		}
 		return errDiscard
 	})

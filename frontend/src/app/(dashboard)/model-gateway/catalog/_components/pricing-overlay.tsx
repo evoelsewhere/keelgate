@@ -25,10 +25,10 @@ import type { Fact } from '@keelgate/hades';
 import { LocalTime, PermissionHint, useIsDesktop, Branded } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing';
 import { priceLines } from '../../_components/price-format';
-import type { ProviderModel } from '../_types/catalog';
+import type { PricingEntry, ProviderModel } from '../_types/catalog';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { providerTitle } from '../_utils/catalog-constants';
-import { syncedPricing } from '../_utils/entry-pricing';
+import { syncedPricing, withOwnPrices } from '../_utils/entry-pricing';
 
 // ── Detail overlay ────────────────────────────────────────────────────────────
 
@@ -36,7 +36,8 @@ interface PricingOverlayProps {
   model: ProviderModel;
   open: boolean;
   onClose: () => void;
-  onModelChange: (m: ProviderModel) => void;
+  /** The model's price after a save, for the list. */
+  onPricing: (pricing: PricingEntry | undefined) => void;
   onToggleEnabled: (provider: string, modelId: string, enabled: boolean) => Promise<void>;
 }
 
@@ -44,7 +45,7 @@ export function PricingOverlay({
   model,
   open,
   onClose,
-  onModelChange,
+  onPricing,
   onToggleEnabled,
 }: PricingOverlayProps) {
   const isDesktop = useIsDesktop();
@@ -65,14 +66,22 @@ export function PricingOverlay({
   const [error, setError] = useState<string | null>(null);
 
   const handleSaveOverride = useCallback(async () => {
-    const inp = inputOverride.trim() !== '' ? parseFloat(inputOverride) : undefined;
-    const out = outputOverride.trim() !== '' ? parseFloat(outputOverride) : undefined;
+    const inp = inputOverride.trim() !== '' ? parseFloat(inputOverride) : null;
+    const out = outputOverride.trim() !== '' ? parseFloat(outputOverride) : null;
 
-    if ((inp !== undefined && isNaN(inp)) || (out !== undefined && isNaN(out))) {
+    if ((inp !== null && isNaN(inp)) || (out !== null && isNaN(out))) {
       setError('Enter each price as a number.');
       return;
     }
-    if (inp === undefined && out === undefined) {
+    // An emptied field clears its price. One that was empty before is not sent.
+    const body: Record<string, number | null> = {};
+    if (inp !== null || model.pricing?.override_input_cost_per_1m != null) {
+      body.input_cost_per_1m = inp;
+    }
+    if (out !== null || model.pricing?.override_output_cost_per_1m != null) {
+      body.output_cost_per_1m = out;
+    }
+    if (Object.keys(body).length === 0) {
       setError('Enter an input or an output price.');
       return;
     }
@@ -80,10 +89,6 @@ export function PricingOverlay({
     setSaving(true);
     setError(null);
     try {
-      const body: Record<string, number> = {};
-      if (inp !== undefined) body.input_cost_per_1m = inp;
-      if (out !== undefined) body.output_cost_per_1m = out;
-
       const res = await fetch(ApiRoute.catalogPricingOverride.PUT(model.provider, model.modelId), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -93,26 +98,14 @@ export function PricingOverlay({
         const b = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(b.message ?? `Request failed (${res.status})`);
       }
-      onModelChange({
-        ...model,
-        pricing: model.pricing
-          ? {
-              ...model.pricing,
-              override_input_cost_per_1m: inp ?? model.pricing.override_input_cost_per_1m,
-              override_output_cost_per_1m: out ?? model.pricing.override_output_cost_per_1m,
-              effective_input_cost_per_1m: inp ?? model.pricing.effective_input_cost_per_1m,
-              effective_output_cost_per_1m: out ?? model.pricing.effective_output_cost_per_1m,
-              has_override: true,
-            }
-          : undefined,
-      });
+      onPricing(model.pricing && withOwnPrices(model.pricing, inp, out));
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The price was not saved.');
     } finally {
       setSaving(false);
     }
-  }, [inputOverride, outputOverride, model, onModelChange, onClose]);
+  }, [inputOverride, outputOverride, model, onPricing, onClose]);
 
   const handleClearOverride = useCallback(async () => {
     setClearing(true);
@@ -128,28 +121,25 @@ export function PricingOverlay({
       }
       setInputOverride('');
       setOutputOverride('');
-      onModelChange({
-        ...model,
-        pricing: model.pricing
-          ? {
+      onPricing(
+        model.pricing &&
+          withOwnPrices(
+            {
               ...model.pricing,
-              override_input_cost_per_1m: null,
-              override_output_cost_per_1m: null,
               override_cache_read_cost_per_1m: null,
               override_cache_write_cost_per_1m: null,
-              effective_input_cost_per_1m: model.pricing.synced_input_cost_per_1m,
-              effective_output_cost_per_1m: model.pricing.synced_output_cost_per_1m,
-              has_override: false,
-            }
-          : undefined,
-      });
+            },
+            null,
+            null,
+          ),
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The price was not removed.');
     } finally {
       setClearing(false);
     }
-  }, [model, onModelChange, onClose]);
+  }, [model, onPricing, onClose]);
 
   const p = model.pricing;
   // The switch applies at once, so it stands with the facts and not between the fields and Save.
@@ -215,6 +205,9 @@ export function PricingOverlay({
           <Stack gap="snug">
             <Text size="supporting" weight="emphasis">
               Price set by an admin
+            </Text>
+            <Text size="caption" color="muted">
+              Leave a field empty to use its synced price.
             </Text>
             <FormField id="input-price" label="Input, USD per 1M tokens">
               <Input

@@ -31,6 +31,7 @@ import type {
   SkillBundle,
 } from '@keelgate/shared/api';
 import { effortForModel } from '@keelgate/shared/reasoning-effort';
+import { connectorProblem } from '@keelgate/lib/connectors';
 import {
   createAgentType,
   createDraft,
@@ -43,8 +44,15 @@ import {
   updateDraft,
 } from '../_services/agents-api';
 import {
+  agentBudgetErrors,
+  agentBudgetPayload,
+  agentBudgetValues,
+  type AgentBudgetValues,
+} from '../_lib/budgets';
+import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  capacityError,
   idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
@@ -76,7 +84,7 @@ export const BUILDER_STEPS = [
   },
 ] as const;
 
-export interface BuilderFields extends LoopGuardrailValues {
+export interface BuilderFields extends LoopGuardrailValues, AgentBudgetValues {
   name: string;
   slug: string;
   slugEdited: boolean;
@@ -100,11 +108,6 @@ export interface BuilderFields extends LoopGuardrailValues {
   connectivityHosts: string;
   /** Attached environments. One is the default. Empty means the keelgate base image. */
   environments: AgentEnvironment[];
-  agentBudgetOn: boolean;
-  agentBudgetUsd: string;
-  agentBudgetCadence: 'weekly' | 'monthly';
-  runBudgetOn: boolean;
-  runBudgetUsd: string;
   capacityOn: boolean;
   capacity: string;
   idleTimeoutOn: boolean;
@@ -145,6 +148,9 @@ export interface AgentBuilderStateShape {
   reloadModels: () => Promise<void>;
   identityModeAccess: IdentityModeAccess;
   draftId: string | null;
+  /** Why the draft to resume did not load, until it is read again. */
+  draftError: string | null;
+  reloadDraft: () => void;
   saveStatus: SaveStatus;
   submitting: boolean;
   submitError: string | null;
@@ -181,11 +187,7 @@ const EMPTY_FIELDS: BuilderFields = {
   connectivityMode: 'none',
   connectivityHosts: '',
   environments: [],
-  agentBudgetOn: false,
-  agentBudgetUsd: '500.00',
-  agentBudgetCadence: 'monthly',
-  runBudgetOn: false,
-  runBudgetUsd: '5.00',
+  ...agentBudgetValues(null),
   capacityOn: false,
   capacity: String(DEFAULT_MAX_CONCURRENT_RUNS),
   idleTimeoutOn: false,
@@ -194,7 +196,13 @@ const EMPTY_FIELDS: BuilderFields = {
 };
 
 /** The draft payload: a partial create request plus builder-only resume state. */
-type DraftPayload = Partial<CreateAgentTypeRequest> & { _builder?: { step?: number } };
+type DraftPayload = Partial<CreateAgentTypeRequest> & {
+  _builder?: {
+    step?: number;
+    /** As typed: an amount that is not a number yet has no place in `budget`. */
+    budgets?: AgentBudgetValues;
+  };
+};
 
 /**
  * The API's agent slug rule. The slug is part of names and addresses, so
@@ -218,14 +226,6 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     .split('\n')
     .map((h) => h.trim())
     .filter(Boolean);
-  const budget: CreateAgentTypeRequest['budget'] = {};
-  if (fields.agentBudgetOn && Number(fields.agentBudgetUsd) > 0) {
-    budget.limit_usd = Number(fields.agentBudgetUsd);
-    budget.reset_cadence = fields.agentBudgetCadence;
-  }
-  if (fields.runBudgetOn && Number(fields.runBudgetUsd) > 0) {
-    budget.per_run_limit_usd = Number(fields.runBudgetUsd);
-  }
   const payload: DraftPayload = {
     name: fields.name,
     slug: fields.slug,
@@ -244,9 +244,19 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     connectors: fields.connectors,
     connectivity: { mode: fields.connectivityMode, hosts },
     environments: fields.environments,
-    _builder: { step },
+    _builder: {
+      step,
+      budgets: {
+        agentBudgetOn: fields.agentBudgetOn,
+        agentBudgetUsd: fields.agentBudgetUsd,
+        agentBudgetCadence: fields.agentBudgetCadence,
+        runBudgetOn: fields.runBudgetOn,
+        runBudgetUsd: fields.runBudgetUsd,
+      },
+    },
   };
-  if (Object.keys(budget).length > 0) payload.budget = budget;
+  const budget = agentBudgetPayload(fields);
+  if (budget) payload.budget = budget;
   if (fields.capacityOn && Number(fields.capacity) > 0) {
     payload.max_concurrent_runs = Number(fields.capacity);
   }
@@ -278,13 +288,7 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     connectivityMode: payload.connectivity?.mode ?? 'none',
     connectivityHosts: (payload.connectivity?.hosts ?? []).join('\n'),
     environments: payload.environments ?? [],
-    agentBudgetOn: (payload.budget?.limit_usd ?? 0) > 0,
-    agentBudgetUsd: payload.budget?.limit_usd ? String(payload.budget.limit_usd) : '500.00',
-    agentBudgetCadence: payload.budget?.reset_cadence === 'weekly' ? 'weekly' : 'monthly',
-    runBudgetOn: (payload.budget?.per_run_limit_usd ?? 0) > 0,
-    runBudgetUsd: payload.budget?.per_run_limit_usd
-      ? String(payload.budget.per_run_limit_usd)
-      : '5.00',
+    ...(payload._builder?.budgets ?? agentBudgetValues(payload.budget)),
     capacityOn: (payload.max_concurrent_runs ?? 0) > 0,
     capacity: payload.max_concurrent_runs
       ? String(payload.max_concurrent_runs)
@@ -317,6 +321,8 @@ export function useAgentBuilder(params: {
   const [step, setStep] = useState(0);
   const [maxVisited, setMaxVisited] = useState(0);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [draftReads, setDraftReads] = useState(0);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('unsaved');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -470,8 +476,12 @@ export function useAgentBuilder(params: {
   useEffect(() => {
     if (!initialDraftId || draftId) return;
     let cancelled = false;
-    void fetchDraft(initialDraftId).then(({ draft }) => {
-      if (cancelled || !draft) return;
+    void fetchDraft(initialDraftId).then(({ draft, error }) => {
+      if (cancelled) return;
+      if (!draft) {
+        setDraftError(error ?? 'The draft could not be read.');
+        return;
+      }
       const { fields: restored, step: restoredStep } = fromPayload(draft.payload as DraftPayload);
       setFields(restored);
       setStep(restoredStep);
@@ -482,7 +492,11 @@ export function useAgentBuilder(params: {
     return () => {
       cancelled = true;
     };
-  }, [initialDraftId, draftId]);
+  }, [initialDraftId, draftId, draftReads]);
+  const reloadDraft = useCallback(() => {
+    setDraftError(null);
+    setDraftReads((n) => n + 1);
+  }, []);
 
   // ── Debounced draft persistence ────────────────────────────────────────────
   const write = useCallback(async () => {
@@ -617,8 +631,9 @@ export function useAgentBuilder(params: {
       if (!fields.modelId) return 'Choose a model before continuing.';
       if (!fields.systemPrompt.trim()) return 'Add system instructions before continuing.';
     }
+    if (step === 3) return connectorProblem(fields.connectors);
     return undefined;
-  }, [step, fields.name, fields.slug, fields.modelId, fields.systemPrompt]);
+  }, [step, fields.name, fields.slug, fields.modelId, fields.systemPrompt, fields.connectors]);
 
   const createBlockers = useMemo(() => {
     const blockers: string[] = [];
@@ -626,8 +641,16 @@ export function useAgentBuilder(params: {
     if (!SLUG_RE.test(fields.slug)) blockers.push('Identity needs a valid slug.');
     if (!fields.modelId) blockers.push('Behaviour needs a model.');
     if (!fields.systemPrompt.trim()) blockers.push('Behaviour needs system instructions.');
+    const access = connectorProblem(fields.connectors);
+    if (access)
+      blockers.push(`Tools & access: ${access.charAt(0).toLowerCase()}${access.slice(1)}`);
+    const budgets = agentBudgetErrors(fields);
+    if (budgets.agentBudget) blockers.push('Guardrails need a valid agent budget.');
+    if (budgets.runBudget) blockers.push('Guardrails need a valid run budget.');
     if (Object.keys(loopGuardrailErrors(fields)).length > 0)
       blockers.push('Guardrails need valid loop thresholds.');
+    if (fields.capacityOn && capacityError(fields.capacity))
+      blockers.push('Guardrails need a valid capacity.');
     if (fields.idleTimeoutOn && idleTimeoutError(fields.idleTimeoutSecs))
       blockers.push('Guardrails need a valid idle timeout.');
     return blockers;
@@ -705,6 +728,8 @@ export function useAgentBuilder(params: {
     reloadModels,
     identityModeAccess,
     draftId,
+    draftError,
+    reloadDraft,
     saveStatus,
     submitting,
     submitError,

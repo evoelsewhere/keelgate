@@ -20,6 +20,10 @@ func awaitFirst[T any](ctx context.Context, upstream <-chan T, openErr error, er
 	select {
 	case first, ok := <-upstream:
 		if !ok {
+			// A connector also closes its stream when the client leaves.
+			if ctx.Err() != nil {
+				return nil, awaitEnded(ctx)
+			}
 			return upstream, nil
 		}
 		if err := errOf(first); err != nil {
@@ -29,8 +33,12 @@ func awaitFirst[T any](ctx context.Context, upstream <-chan T, openErr error, er
 		return relay(ctx, first, upstream), nil
 	case <-ctx.Done():
 		go discard(upstream)
-		return nil, fmt.Errorf("await the first event: %w", ctx.Err())
+		return nil, awaitEnded(ctx)
 	}
+}
+
+func awaitEnded(ctx context.Context) error {
+	return fmt.Errorf("await the first event: %w", ctx.Err())
 }
 
 // relay is upstream with first put back in front of it.

@@ -23,10 +23,9 @@ type Runner interface {
 	// turn runs (ACP ADR, D3).
 	Send(ctx context.Context, text string) error
 
-	// SendToolResult answers the pending question or elicitation keyed by
-	// toolUseID, the id from its tool_use event. It returns ErrNoPendingRequest
-	// when none is pending.
-	SendToolResult(ctx context.Context, toolUseID, content string) error
+	// Prompt is Send for what the platform tells the agent on its own, such as
+	// a loop warning. A Pause drops one that still waits.
+	Prompt(ctx context.Context, text string) error
 
 	// Events returns a read-only channel of the run's keelgate events. The channel
 	// is closed when the subprocess exits or Close is called.
@@ -34,8 +33,15 @@ type Runner interface {
 
 	// Interrupt stops the current in-progress turn without killing the process.
 	// The subprocess should remain alive and ready for the next message. It
-	// returns ErrNoPromptInFlight when no turn is running.
+	// returns ErrNoPromptInFlight when no turn is running. Messages that wait
+	// for the end of the turn are dropped.
 	Interrupt() error
+
+	// Pause stops the turn that ev belongs to, as Interrupt does, but keeps the
+	// messages that wait: the next turn starts with them, note before the first.
+	// It reports whether there are any. Without one nothing runs until the next
+	// Send. It returns ErrNoPromptInFlight when that turn is over.
+	Pause(ev Event, note string) (goesOn bool, err error)
 
 	// Close sends EOF to stdin and waits for the subprocess to exit.
 	// Safe to call more than once; subsequent calls are no-ops.
@@ -172,10 +178,6 @@ func (t *turnText) wasTaken() bool {
 	defer t.mu.Unlock()
 	return t.taken
 }
-
-// ErrNoPendingRequest is returned by SendToolResult when the ACP agent has no
-// pending question or elicitation under that tool-use id.
-var ErrNoPendingRequest = errors.New("no pending request for tool use id")
 
 // ErrNoPromptInFlight is returned by an ACP runner's Interrupt when no turn is
 // running, so nothing will end it and the session must not wait for a restart.

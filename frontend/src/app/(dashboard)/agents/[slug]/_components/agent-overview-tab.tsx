@@ -17,7 +17,8 @@ import { useTenantLocked } from '../../../_components/permissions-provider';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { AgentFigures } from './agent-figures';
 import { AgentInstructionsCard } from './agent-instructions-card';
-import { AboutCard, AccessCard, DurationCard, RecentRunsCard } from './agent-overview-cards';
+import { AccessCard } from './agent-access-card';
+import { AboutCard, DurationCard, RecentRunsCard } from './agent-overview-cards';
 import { AgentSpendCard } from './agent-spend-card';
 
 /** The width from which the Overview has two columns. */
@@ -86,21 +87,21 @@ export function AgentOverviewTab({
     <Stack gap="comfortable">
       <PeriodRow period={period} onChange={onPeriodChange} />
       <Stack
-        gap="comfortable"
+        gap="loose"
         aria-busy={loading}
         style={{ opacity: loading && overview ? 0.6 : 1, transition: 'opacity 150ms' }}
       >
         <AgentFigures overview={overview} status={status} />
         {twoColumns ? (
-          <SidebarLayout sidebarWidth="22rem" gap="comfortable">
+          <SidebarLayout sidebarWidth="22rem" gap="loose">
             <SidebarLayout.Main>
-              <Stack gap="comfortable" style={{ minWidth: 0 }}>
+              <Stack gap="loose" style={{ minWidth: 0 }}>
                 {recent}
                 {instructions}
               </Stack>
             </SidebarLayout.Main>
             <SidebarLayout.Sidebar>
-              <Stack gap="comfortable" style={{ minWidth: 0 }}>
+              <Stack gap="loose" style={{ minWidth: 0 }}>
                 {access}
                 {spend}
                 {duration}
@@ -109,7 +110,7 @@ export function AgentOverviewTab({
             </SidebarLayout.Sidebar>
           </SidebarLayout>
         ) : (
-          <Stack gap="comfortable" minWidth="none">
+          <Stack gap="loose" minWidth="none">
             {recent}
             {access}
             {spend}

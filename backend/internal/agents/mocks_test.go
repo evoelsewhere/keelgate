@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -75,6 +77,10 @@ type mockRepository struct {
 	sandboxDeleted         []string
 	// notBefore is when each failed start may be tried again.
 	notBefore []time.Time
+	// waits holds what each release stored, ahead what RunsAhead returns and line what RunLine does.
+	waits []*RunWait
+	ahead []runAhead
+	line  line
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
@@ -335,12 +341,52 @@ func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID
 	return nil, ErrNotFound
 }
 
+func (m *mockRepository) OpenRerun(_ context.Context, tenantID, runID string) (*Run, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.openRerunLocked(tenantID, runID); r != nil {
+		cp := *r
+		return &cp, nil
+	}
+	return nil, ErrNotFound
+}
+
+func (m *mockRepository) openRerunLocked(tenantID, runID string) *Run {
+	for _, r := range m.runs {
+		if runID != "" && r.TenantID == tenantID && r.RerunOf == runID && !r.State.Terminal() {
+			return r
+		}
+	}
+	return nil
+}
+
+func (m *mockRepository) FirstMessage(_ context.Context, runID string) (firstMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.runs[runID]
+	if !ok {
+		return firstMessage{}, ErrNotFound
+	}
+	first := firstMessage{Content: r.InitialMessage, Tagged: r.InitialTagged != ""}
+	if evs := m.events[runID]; len(evs) > 0 {
+		var p humanMessagePayload
+		if err := json.Unmarshal(evs[0].Payload, &p); err != nil {
+			return firstMessage{}, err
+		}
+		first.Mentions = p.Mentions
+	}
+	return first, nil
+}
+
 func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error) {
 	if m.createRunErr != nil {
 		return false, nil, m.createRunErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.openRerunLocked(r.TenantID, r.RerunOf) != nil {
+		return false, nil, nil
+	}
 	if r.StartedBy != nil && r.StartedBy.TriggerID != "" && r.StartedBy.DeliveryID != "" {
 		for _, e := range m.runs {
 			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID && e.AgentTypeID == r.AgentTypeID {
@@ -530,7 +576,7 @@ func (m *mockRepository) QueueRun(_ context.Context, runID string, _ time.Time) 
 }
 
 // ReleaseRunClaim returns the run to pending and counts the release.
-func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time) error {
+func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time, wait *RunWait) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.runs[id]
@@ -539,11 +585,18 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	}
 	r.State, r.InstanceID = RunStatePending, ""
 	m.released++
+	m.waits = append(m.waits, wait)
 	return nil
 }
 
+// RunsAhead returns the runs the test put before every run.
+func (m *mockRepository) RunsAhead(context.Context, string) ([]runAhead, error) { return m.ahead, nil }
+
+// RunLine returns the line the test set.
+func (m *mockRepository) RunLine(context.Context, string) (line, error) { return m.line, nil }
+
 func (m *mockRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error {
-	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore, &RunWait{Reason: WaitRetry}); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -584,6 +637,18 @@ func (m *mockRepository) ReleaseRunDelivery(_ context.Context, id string) error 
 		r.StartedBy = &sb
 	}
 	return nil
+}
+
+// DiscardUnqueuedRun fails a run that is not among the queued ones and frees its delivery.
+func (m *mockRepository) DiscardUnqueuedRun(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	r, ok := m.runs[id]
+	unqueued := ok && !slices.Contains(m.queued, id) && (r.State == RunStatePending || r.State == RunStateFailed)
+	m.mu.Unlock()
+	if !unqueued {
+		return false, nil
+	}
+	return true, errors.Join(m.MarkRunFailed(ctx, id), m.ReleaseRunDelivery(ctx, id))
 }
 
 func (m *mockRepository) MarkRunFailed(ctx context.Context, id string) error {
@@ -998,6 +1063,11 @@ func (m *mockRepository) SetRunSummary(_ context.Context, runID, summary string)
 // ── mockRuntime ───────────────────────────────────────────────────────────────────
 
 type mockRuntime struct {
+	// unknownScopes are the scopes no service has registered, and unknownErr makes the question fail.
+	unknownScopes []string
+	unknownErr    error
+	// noted holds the agents whose queued run was noted.
+	noted []string
 	// reserveErr makes ReserveSandbox fail. reserved holds the bytes kept per run.
 	reserveErr error
 	reserved   map[string]int64
@@ -1019,9 +1089,11 @@ type mockRuntime struct {
 	deprovisionAgentTypeErr error
 	// coldLive is what Instances reports from its second read on while noReady is set. bound records the pool instances BindInstance bound. bindErr fails every
 	// bind, and a nil bindErr with bindOK unset reports a tenant with no pool.
-	coldLive  []agentInstance
-	coldReads int
-	bound     []string
+	coldLive []agentInstance
+	// memoryLimit is the memory of one instance, as those reads report it.
+	memoryLimit int64
+	coldReads   int
+	bound       []string
 	// boundBusy records whether each bind marked the instance busy, and markedBusy the instances MarkBusy marked.
 	boundBusy  []bool
 	markedBusy []string
@@ -1104,7 +1176,7 @@ func (m *mockRuntime) Instances(_ context.Context, _ AgentType) (agentInstances,
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.coldReads++; m.coldReads > 1 {
-			return agentInstances{Live: m.coldLive}, nil
+			return agentInstances{Live: m.coldLive, MemoryLimitBytes: m.memoryLimit}, nil
 		}
 		return agentInstances{}, nil
 	}
@@ -1177,7 +1249,7 @@ func (m *mockRuntime) BindInstance(_ context.Context, _ AgentType, busy bool) (s
 	return id, nil
 }
 
-func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID string, bytes int64) error {
+func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID string, bytes int64, _ []dockerruntime.Ahead) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.reserveErr != nil {
@@ -1187,6 +1259,13 @@ func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID strin
 		m.reserved = map[string]int64{}
 	}
 	m.reserved[runID] = bytes
+	return nil
+}
+
+func (m *mockRuntime) NoteQueuedRun(_ context.Context, at AgentType) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.noted = append(m.noted, at.ID)
 	return nil
 }
 
@@ -1293,6 +1372,16 @@ func (m *mockRuntime) GetAgentBudget(_ context.Context, _ AgentType) (*AgentBudg
 
 func (m *mockRuntime) EnsureAgentGrant(_ context.Context, _ AgentType) error {
 	return m.ensureAgentGrantErr
+}
+
+func (m *mockRuntime) UnknownScopes(_ context.Context, at AgentType) ([]string, error) {
+	var unknown []string
+	for _, scope := range at.EffectiveGrantScopes() {
+		if slices.Contains(m.unknownScopes, scope) {
+			unknown = append(unknown, scope)
+		}
+	}
+	return unknown, m.unknownErr
 }
 
 // ── mockSMClient ──────────────────────────────────────────────────────────────

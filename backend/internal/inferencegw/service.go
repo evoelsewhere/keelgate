@@ -22,6 +22,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
@@ -421,6 +422,10 @@ func (s *Service) ChatCompletionStream(
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
+		if !tally.usageSeen {
+			c := tally.settle(params, tokenCounts{})
+			promptTokens, completionTokens, totalTokens = c.prompt, c.completion, 0
+		}
 		if totalTokens == 0 {
 			totalTokens = promptTokens + completionTokens
 		}
@@ -750,18 +755,11 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 // attribution categories. Limits come from bundle data; role membership and
 // run identity come from request context. Every lookup fails open.
 func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID string) (SpendScopes, []policy.BudgetCategory, []string) {
-	// Live JWT roles (interactive browser sessions) win. When the credential
-	// carries none — every PAT and agent token — fall back to the principal's
-	// current role snapshot from user_profiles, so role budgets attribute and
-	// enforce against non-interactive inference too.
-	roles := rolesFromContext(ctx)
-	if len(roles) == 0 {
-		roles = s.resolveRolesCached(ctx, p.TenantID, p.PrincipalID)
+	// Without its roles the call passes: a failed lookup never blocks inference.
+	roles, err := s.budgetRoles(ctx, p)
+	if err != nil {
+		roles = nil
 	}
-	// De-duplicate before anything downstream consumes roles: the login flow
-	// merges OIDC roles + groups, so the same role can appear twice and would
-	// otherwise double-count a pooled role budget's per-category attribution.
-	roles = dedupeRoles(roles)
 
 	grantCats, err := s.policy.GetBudgetCategories(ctx, p.TenantID, budgetPrincipalType(p.PrincipalType), p.PrincipalID)
 	if err != nil {
@@ -806,6 +804,7 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	scopes := SpendScopes{
 		TenantID:         p.TenantID,
 		PrincipalID:      p.PrincipalID,
+		AgentCreatedAt:   s.agentCreatedAt(ctx, p.TenantID, p.PrincipalID),
 		PrincipalWindows: windows,
 		PoolWindows:      pools,
 	}
@@ -823,8 +822,47 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	// the delegator's); the write path sets RunID unconditionally so per-run
 	// cost is always attributed.
 	scopes.RunID = runCounterID(ctx, perRunLimit, delegatorPerRunLimit)
+	scopes.PerRunLimited = perRunLimit > 0 || delegatorPerRunLimit > 0
 
 	return scopes, append(grantCats, roleCats...), roles
+}
+
+// budgetRoles returns the roles whose budgets hold the principal.
+func (s *Service) budgetRoles(ctx context.Context, p principal) ([]string, error) {
+	// Live JWT roles (interactive browser sessions) win. When the credential
+	// carries none — every PAT and agent token — fall back to the principal's
+	// current role snapshot from user_profiles, so role budgets attribute and
+	// enforce against non-interactive inference too.
+	roles := rolesFromContext(ctx)
+	if len(roles) == 0 {
+		var err error
+		if roles, err = s.resolveRolesCached(ctx, p.TenantID, p.PrincipalID); err != nil {
+			return nil, err
+		}
+	}
+	// De-duplicate before anything downstream consumes roles: the login flow
+	// merges OIDC roles + groups, so the same role can appear twice and would
+	// otherwise double-count a pooled role budget's per-category attribution.
+	return dedupeRoles(roles), nil
+}
+
+// agentCreatedAt is when the present agent of an agent principal was created, and
+// zero for any other principal. It is not cached: a stale answer would hold a new
+// agent to the spend of the one before it. On a failed lookup it is zero too, and
+// the counter without a creation time is filled from the usage log, which knows it.
+func (s *Service) agentCreatedAt(ctx context.Context, tenantID, principalID string) time.Time {
+	_, slug, ok := token.ParseAgentPrincipalID(principalID)
+	if !ok || s.usage == nil {
+		return time.Time{}
+	}
+	at, err := s.usage.GetAgentCreatedAt(ctx, tenantID, slug)
+	if err != nil {
+		s.logger.Warn(ctx, "budget.agent_lookup_failed",
+			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "principal_id", Value: principalID},
+		)
+	}
+	return at
 }
 
 // verifiedDelegator is the delegator of the verified delegation the request
@@ -889,6 +927,8 @@ func (s *Service) evaluateBudget(ctx context.Context, p principal, delegatorID, 
 	scopes, _, roles := s.budgetScopesFor(ctx, p, delegatorID)
 	if runID != "" {
 		scopes.RunID = runID
+	} else if err := s.requireRun(ctx, p, scopes); err != nil {
+		return policy.BudgetResult{}, err
 	}
 	spends, err := s.budgetCounter.GetSpends(ctx, scopes)
 	if err != nil {
@@ -907,6 +947,37 @@ func (s *Service) evaluateBudget(ctx context.Context, p principal, delegatorID, 
 	}
 	return result, nil
 }
+
+// requireRun refuses a call of an agent under a ceiling on each run unless it
+// names an open run of that agent: without one the ceiling has nothing to count,
+// and with another's it counts for the wrong run. Every harness sends its calls
+// under its run. Like the rest of the budget check, it lets the call pass when
+// the runs cannot be read.
+func (s *Service) requireRun(ctx context.Context, p principal, scopes SpendScopes) error {
+	_, slug, isAgent := token.ParseAgentPrincipalID(p.PrincipalID)
+	if !scopes.PerRunLimited || !isAgent || s.usage == nil {
+		return nil
+	}
+	if scopes.RunID == "" {
+		return errRunNotNamed
+	}
+	open, err := s.usage.AgentHasRun(ctx, p.TenantID, slug, scopes.RunID)
+	if err != nil {
+		s.logger.Error(ctx, "budget.fail_open",
+			logging.Field{Key: "reason", Value: "run lookup failed"},
+			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "principal_id", Value: p.PrincipalID},
+		)
+		return nil
+	}
+	if !open {
+		return errRunNotNamed
+	}
+	return nil
+}
+
+// errRunNotNamed refuses as a reached ceiling does, so a client does not retry.
+var errRunNotNamed = fmt.Errorf("%w: a limit applies to each run, and the call names no open run of this agent", ErrBudgetExceeded)
 
 // Steps of evaluateBudget that can fail, as checkBudget logs them.
 const (
@@ -945,6 +1016,14 @@ func (s *Service) checkBudget(ctx context.Context, p principal) error {
 	defer span.End()
 
 	result, err := s.evaluateBudget(ctx, p, verifiedDelegator(ctx), "")
+	if errors.Is(err, errRunNotNamed) {
+		s.logger.Warn(ctx, "budget.run_not_named",
+			logging.Field{Key: "principal_id", Value: p.PrincipalID},
+			logging.Field{Key: "tenant_id", Value: p.TenantID},
+		)
+		observability.RecordFailure(span, err, ErrBudgetExceeded)
+		return err
+	}
 	if err != nil {
 		// A counter failure is an infrastructure fault and logs at error; a policy failure at warn.
 		log := s.logger.Warn
@@ -1029,8 +1108,9 @@ func (s *Service) incrementSpend(ctx context.Context, tenantID, principalID stri
 // GetPersonalBudget returns the caller's budget status: every applicable
 // ceiling with its limit and current spend. This is the same gather + evaluate
 // path enforcement takes, so the reported status always agrees with what the
-// gateway will block. Fails open on Redis or OPA errors: returns an empty
-// BudgetStatus rather than propagating infrastructure errors to the caller.
+// gateway will block. When a limit or a spend cannot be read it returns
+// ErrBudgetUnknown: a call to a model passes then, but the caller must not be
+// told that no limit applies.
 func (s *Service) GetPersonalBudget(ctx context.Context, tenantID, principalID string) (BudgetStatus, error) {
 	if s.budgetCounter == nil {
 		return BudgetStatus{}, nil
@@ -1040,16 +1120,15 @@ func (s *Service) GetPersonalBudget(ctx context.Context, tenantID, principalID s
 	if claims, ok := token.ClaimsFromContext(ctx); ok && claims != nil {
 		p.PrincipalType = string(claims.Keelgate.PrincipalType)
 	}
+	// budgetScopesFor goes on without roles it cannot read, and their limits would be missing here.
+	if _, err := s.budgetRoles(ctx, p); err != nil {
+		return BudgetStatus{}, fmt.Errorf("%w: read the roles: %w", ErrBudgetUnknown, err)
+	}
 	scopes, _, roles := s.budgetScopesFor(ctx, p, verifiedDelegator(ctx))
 
 	spends, err := s.budgetCounter.GetSpends(ctx, scopes)
 	if err != nil {
-		s.logger.Error(ctx, "budget.fail_open",
-			logging.Field{Key: "reason", Value: "spend counter get failed"},
-			logging.Field{Key: "error", Value: err.Error()},
-			logging.Field{Key: "principal_id", Value: principalID},
-		)
-		return BudgetStatus{}, nil
+		return BudgetStatus{}, fmt.Errorf("%w: read the spend counters: %w", ErrBudgetUnknown, err)
 	}
 
 	result, err := s.policy.CheckBudget(ctx, tenantID, policy.BudgetCheckRequest{
@@ -1060,12 +1139,7 @@ func (s *Service) GetPersonalBudget(ctx context.Context, tenantID, principalID s
 		Spends:        spends,
 	})
 	if err != nil {
-		s.logger.Warn(ctx, "budget.fail_open",
-			logging.Field{Key: "reason", Value: "OPA budget check failed"},
-			logging.Field{Key: "error", Value: err.Error()},
-			logging.Field{Key: "principal_id", Value: principalID},
-		)
-		return BudgetStatus{}, nil
+		return BudgetStatus{}, fmt.Errorf("%w: %w", ErrBudgetUnknown, err)
 	}
 
 	status := BudgetStatus{
@@ -1144,6 +1218,11 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 				Reached:      capSpend >= tb.LimitUSD,
 			}
 		}
+	}
+
+	resp.TenantSpendUSD, err = s.usage.GetTenantSpendSince(ctx, tenantID, periodStart(cadenceMonthly, now))
+	if err != nil {
+		return resp, fmt.Errorf("list budget principals: %w", err)
 	}
 
 	// Per-principal period spend — the DB is authoritative.
@@ -2260,6 +2339,10 @@ func (s *Service) ResponsesStream(
 
 		span.SetStatus(codes.Ok, "")
 
+		if !tally.usageSeen {
+			c := tally.settle(params, tokenCounts{})
+			inputTokens, outputTokens = c.prompt, c.completion
+		}
 		totalTokens := inputTokens + outputTokens
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		uncachedInputTokens := disjointPromptTokens(inputTokens, cacheReadTokens, cacheCreationTokens)
@@ -2634,6 +2717,11 @@ func (s *Service) AnthropicMessagesStream(
 		completionTokens := int(accumulated.Usage.OutputTokens)
 		cacheReadTokens := int(accumulated.Usage.CacheReadInputTokens)
 		cacheCreationTokens := int(accumulated.Usage.CacheCreationInputTokens)
+		if !tally.usageSeen {
+			// message_start holds a placeholder output count.
+			c := tally.settle(params, tokenCounts{prompt: promptTokens, cacheRead: cacheReadTokens, cacheWrite: cacheCreationTokens})
+			promptTokens, completionTokens = c.prompt, c.completion
+		}
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2683,31 +2771,58 @@ func (s *Service) AnthropicMessagesStream(
 
 // ─── ListUsage ───────────────────────────────────────────────────────────────
 
-// ListUsage returns a page of inference usage records for the authenticated
-// principal. TenantID and PrincipalID are always sourced from the verified JWT
-// claims — callers cannot supply their own values. TokenID, when provided,
-// must already belong to the authenticated principal; the compound
-// (tenant_id, principal_id, token_id) predicate prevents cross-user reads
-// without any additional pre-validation.
-func (s *Service) ListUsage(ctx context.Context, filter InferenceUsageFilter) ([]InferenceUsageRecord, bool, error) {
+// ListUsage returns a page of inference usage records: the caller's own, or the
+// whole tenant's when they ask for it and may read the tenant's analytics. A
+// caller who may not gets their own, and the page says which it holds. TenantID
+// and PrincipalID are always sourced from the verified JWT claims, so TokenID
+// and AgentSlug only narrow what the caller may read.
+func (s *Service) ListUsage(ctx context.Context, filter InferenceUsageFilter) (UsagePage, error) {
 	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
+		return UsagePage{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
 
-	// Always enforce tenant and principal scoping from verified claims.
+	page := UsagePage{Scope: UsageScopePersonal}
+	if filter.Scope != nil && *filter.Scope == UsageScopeTenant {
+		allowed, checkErr := s.mayReadTenantUsage(ctx)
+		if checkErr != nil {
+			return UsagePage{}, checkErr
+		}
+		if allowed {
+			page.Scope = UsageScopeTenant
+		}
+	}
+
 	filter.TenantID = p.TenantID
-	filter.PrincipalID = &p.PrincipalID
-	// The personal view includes rows a delegated agent run attributed to the
-	// caller as delegator; each such row stays distinguishable (delegator_id
-	// set, principal_id = the agent). Delegated-agent-identity ADR, Decision 5.
-	filter.IncludeDelegated = true
-
-	records, hasNextPage, err := s.usage.List(ctx, filter)
-	if err != nil {
-		return nil, false, fmt.Errorf("list usage: %w", err)
+	if page.Scope == UsageScopeTenant {
+		filter.PrincipalID, filter.IncludeDelegated = nil, false
+	} else {
+		filter.PrincipalID = &p.PrincipalID
+		// The personal view includes rows a delegated agent run attributed to the
+		// caller as delegator; each such row stays distinguishable (delegator_id
+		// set, principal_id = the agent). Delegated-agent-identity ADR, Decision 5.
+		filter.IncludeDelegated = true
 	}
-	return records, hasNextPage, nil
+
+	page.Records, page.HasNextPage, err = s.usage.List(ctx, filter)
+	if err != nil {
+		return UsagePage{}, fmt.Errorf("list usage: %w", err)
+	}
+	return page, nil
+}
+
+// mayReadTenantUsage reports whether the caller holds platform:analytics:read,
+// the scope of the tenant-wide analytics routes.
+func (s *Service) mayReadTenantUsage(ctx context.Context) (bool, error) {
+	claims, _ := token.ClaimsFromContext(ctx)
+	r, err := s.policy.Check(ctx, policy.CheckInput{
+		Claims: claims, Delegation: policy.DelegationFromContext(ctx),
+		ResourceType: "platform", PathSegments: []string{"analytics"}, Action: "read",
+	})
+	if err != nil {
+		return false, fmt.Errorf("authz check tenant usage: %w", err)
+	}
+	return r.Allow, nil
 }
 
 // UsageStats returns per-PAT aggregates (request count, last used) for the
@@ -2782,14 +2897,14 @@ func (s *Service) AnalyticsPrincipals(ctx context.Context, filter AnalyticsPrinc
 }
 
 // AnalyticsStartedBy returns the usage of trigger-started runs per person whose
-// event started them, over the last days. The tenant comes from the verified
+// event started them, over the last days in loc, today included. The tenant comes from the verified
 // token. Requires the platform:analytics:read scope, enforced at the route.
-func (s *Service) AnalyticsStartedBy(ctx context.Context, days int) (AnalyticsStartedByResponse, error) {
+func (s *Service) AnalyticsStartedBy(ctx context.Context, days int, loc *time.Location) (AnalyticsStartedByResponse, error) {
 	p, err := principalFromClaims(ctx)
 	if err != nil {
 		return AnalyticsStartedByResponse{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
-	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, time.Now().UTC().AddDate(0, 0, -days))
+	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, usagewindow.Day(time.Now().In(loc), 1-days))
 	if err != nil {
 		return AnalyticsStartedByResponse{}, fmt.Errorf("analytics started-by: %w", err)
 	}

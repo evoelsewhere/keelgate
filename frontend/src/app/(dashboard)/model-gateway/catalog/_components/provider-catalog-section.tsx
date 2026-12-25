@@ -14,6 +14,7 @@ import { BadgeList } from '../../_components/badge-list';
 import { NarrowRecordList } from '../../_components/narrow-record-list';
 import { priceLine } from '../../_components/price-format';
 import { PriceCell } from '../../_components/price-summary';
+import type { ProviderModelChange } from '../_hooks/use-catalog-providers';
 import type { ProviderModel } from '../_types/catalog';
 import { providerTitle } from '../_utils/catalog-constants';
 import { DECISION_MODEL_SENTENCE } from '../_utils/providers';
@@ -24,10 +25,17 @@ import { cellPricing } from '../_utils/entry-pricing';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ProviderCatalogSectionProps {
+  /** Held by the page: this section goes away while another tab is open. */
   models: ProviderModel[];
+  /** Shows a change of one model in `models`. */
+  onChange: (provider: string, modelId: string, change: ProviderModelChange) => void;
+  /** A price was saved or removed. */
+  onPriced: () => void;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+const keyOf = (m: ProviderModel) => `${m.provider}/${m.modelId}`;
 
 function providerModelMatchesSearch(m: ProviderModel, q: string): boolean {
   return (
@@ -60,71 +68,59 @@ function distinctOptions(
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ProviderCatalogSection({ models: initialModels }: ProviderCatalogSectionProps) {
+export function ProviderCatalogSection({
+  models,
+  onChange,
+  onPriced,
+}: ProviderCatalogSectionProps) {
   const canWrite = useHasScope('platform:catalog:write');
   const fitsTable = useFitsTable();
-  const [localModels, setLocalModels] = useState(initialModels);
-  const [detailModel, setDetailModel] = useState<ProviderModel | null>(null);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
+  const detailModel = models.find((m) => keyOf(m) === detailKey);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
   const statusCounts = useMemo(
     () => ({
-      all: localModels.length,
-      enabled: localModels.filter((m) => m.enabled).length,
-      disabled: localModels.filter((m) => !m.enabled).length,
+      all: models.length,
+      enabled: models.filter((m) => m.enabled).length,
+      disabled: models.filter((m) => !m.enabled).length,
     }),
-    [localModels],
+    [models],
   );
 
   const filteredModels = useMemo(() => {
-    if (statusFilter === 'all') return localModels;
-    return localModels.filter((m) => (statusFilter === 'enabled') === m.enabled);
-  }, [localModels, statusFilter]);
+    if (statusFilter === 'all') return models;
+    return models.filter((m) => (statusFilter === 'enabled') === m.enabled);
+  }, [models, statusFilter]);
 
   const providerOptions = useMemo(
-    () => distinctOptions(localModels, (m) => [m.provider], providerTitle),
-    [localModels],
+    () => distinctOptions(models, (m) => [m.provider], providerTitle),
+    [models],
   );
-  const familyOptions = useMemo(
-    () => distinctOptions(localModels, (m) => [m.family]),
-    [localModels],
-  );
-  const capabilityOptions = useMemo(
-    () => distinctOptions(localModels, (m) => m.capabilities),
-    [localModels],
-  );
+  const familyOptions = useMemo(() => distinctOptions(models, (m) => [m.family]), [models]);
+  const capabilityOptions = useMemo(() => distinctOptions(models, (m) => m.capabilities), [models]);
 
-  const toggle = useCallback(async (provider: string, modelId: string, enabled: boolean) => {
-    const setEnabled = (value: boolean) =>
-      setLocalModels((prev) =>
-        prev.map((m) =>
-          m.provider === provider && m.modelId === modelId ? { ...m, enabled: value } : m,
-        ),
-      );
-    setEnabled(enabled);
-    try {
-      const res = await fetch(
-        `/api/catalog/provider-models/${encodeURIComponent(provider)}/${encodeURIComponent(modelId)}`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled }),
-        },
-      );
-      if (!res.ok) setEnabled(!enabled);
-    } catch {
-      setEnabled(!enabled);
-    }
-  }, []);
-
-  const handleModelChange = useCallback((updated: ProviderModel) => {
-    setLocalModels((prev) =>
-      prev.map((m) =>
-        m.provider === updated.provider && m.modelId === updated.modelId ? updated : m,
-      ),
-    );
-    setDetailModel(updated);
-  }, []);
+  const toggle = useCallback(
+    async (provider: string, modelId: string, enabled: boolean) => {
+      const setEnabled = (value: boolean) => onChange(provider, modelId, { enabled: value });
+      setEnabled(enabled);
+      try {
+        const res = await fetch(
+          `/api/catalog/provider-models/${encodeURIComponent(provider)}/${encodeURIComponent(modelId)}`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled }),
+          },
+        );
+        // Also when it worked: the lists may have been read again in between.
+        setEnabled(res.ok ? enabled : !enabled);
+      } catch {
+        setEnabled(!enabled);
+      }
+    },
+    [onChange],
+  );
 
   /** The switch that enables a model. Clicking it must not also open the model's detail. */
   const enabledToggle = useCallback(
@@ -288,7 +284,7 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
 
   return (
     <Stack gap="snug">
-      {localModels.some((m) => m.capabilities.includes('decision')) && (
+      {models.some((m) => m.capabilities.includes('decision')) && (
         <Text size="supporting" color="muted">
           {DECISION_MODEL_SENTENCE}
         </Text>
@@ -298,7 +294,7 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           tableId="catalogProviders"
           data={filteredModels}
           columns={columns}
-          getRowKey={(m) => `${m.provider}/${m.modelId}`}
+          getRowKey={keyOf}
           noun="provider models"
           searchPlaceholder="Search models…"
           searchFn={providerModelMatchesSearch}
@@ -306,14 +302,14 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           defaultSortDir="asc"
           emptyMessage="No provider models yet"
           filteredEmptyMessage="No provider models match"
-          onRowClick={setDetailModel}
+          onRowClick={(m) => setDetailKey(keyOf(m))}
           rowLabel={(m) => `View pricing for ${m.modelId}`}
           quickFilters={quickFilters}
         />
       ) : (
         <NarrowRecordList
           items={filteredModels}
-          getKey={(m) => `${m.provider}/${m.modelId}`}
+          getKey={keyOf}
           noun="provider models"
           searchPlaceholder="Search models…"
           searchFn={providerModelMatchesSearch}
@@ -331,7 +327,7 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
                 ) : undefined
               }
               label={`View pricing for ${m.modelId}`}
-              onClick={() => setDetailModel(m)}
+              onClick={() => setDetailKey(keyOf(m))}
               fields={[
                 { label: 'Price', value: priceLine(cellPricing(m.pricing)) },
                 { label: 'Family', value: m.family || 'None' },
@@ -357,8 +353,11 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
         <PricingOverlay
           model={detailModel}
           open
-          onClose={() => setDetailModel(null)}
-          onModelChange={handleModelChange}
+          onClose={() => setDetailKey(null)}
+          onPricing={(pricing) => {
+            onChange(detailModel.provider, detailModel.modelId, { pricing });
+            onPriced();
+          }}
           onToggleEnabled={toggle}
         />
       )}

@@ -13,20 +13,17 @@ import {
   Text,
   Toggle,
 } from '@keelgate/hades';
+import { agentBudgetErrors, type AgentBudgetValues } from '../../_lib/budgets';
 import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   idleTimeoutError,
   LOOP_GUARDRAIL_DEFAULTS,
+  capacityError,
   loopGuardrailErrors,
   type LoopGuardrailValues,
 } from '../../_types';
 
-export interface GuardrailValues extends LoopGuardrailValues {
-  agentBudgetOn: boolean;
-  agentBudgetUsd: string;
-  agentBudgetCadence: 'weekly' | 'monthly';
-  runBudgetOn: boolean;
-  runBudgetUsd: string;
+export interface GuardrailValues extends LoopGuardrailValues, AgentBudgetValues {
   capacity: string;
   idleTimeoutOn: boolean;
   idleTimeoutSecs: string;
@@ -85,6 +82,7 @@ export function GuardrailsFields({
   onChange: <K extends keyof GuardrailValues>(key: K, value: GuardrailValues[K]) => void;
 }) {
   const loopErrors = loopGuardrailErrors(values);
+  const budgetErrors = agentBudgetErrors(values);
   return (
     <Stack gap="snug">
       <Text size="caption" color="muted">
@@ -97,6 +95,7 @@ export function GuardrailsFields({
             onToggle={(on) => onChange('agentBudgetOn', on)}
             title="Agent budget"
             desc="Total spend cap per period."
+            error={budgetErrors.agentBudget}
           >
             <Stack direction="horizontal" align="center" gap="snug" shrink={false} wrap>
               <Stack maxWidth="form-field-sm">
@@ -105,6 +104,7 @@ export function GuardrailsFields({
                   compact
                   inputMode="decimal"
                   startAdornment="$"
+                  hasError={Boolean(budgetErrors.agentBudget)}
                   value={values.agentBudgetUsd}
                   onChange={(e) => onChange('agentBudgetUsd', e.target.value)}
                   aria-label="Agent budget in USD"
@@ -137,6 +137,7 @@ export function GuardrailsFields({
             onToggle={(on) => onChange('runBudgetOn', on)}
             title="Run budget"
             desc="Most a single run may spend."
+            error={budgetErrors.runBudget}
           >
             <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
               <Stack maxWidth="form-field-sm">
@@ -145,6 +146,7 @@ export function GuardrailsFields({
                   compact
                   inputMode="decimal"
                   startAdornment="$"
+                  hasError={Boolean(budgetErrors.runBudget)}
                   value={values.runBudgetUsd}
                   onChange={(e) => onChange('runBudgetUsd', e.target.value)}
                   aria-label="Run budget in USD"
@@ -154,13 +156,19 @@ export function GuardrailsFields({
           </GuardrailRow>
           <Separator />
 
-          <GuardrailRow on title="Capacity" desc="Most runs at the same time.">
+          <GuardrailRow
+            on
+            title="Capacity"
+            desc="Most runs at the same time."
+            error={capacityError(values.capacity)}
+          >
             <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
               <Stack maxWidth="form-field-sm">
                 <Input
                   mono
                   compact
                   inputMode="numeric"
+                  hasError={Boolean(capacityError(values.capacity))}
                   value={values.capacity}
                   onChange={(e) => onChange('capacity', e.target.value)}
                   aria-label="Max concurrent runs"

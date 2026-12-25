@@ -1516,12 +1516,12 @@ func (r *postgresRepository) RecordAccepted(ctx context.Context, sourceID string
 	return nil
 }
 
-// ClaimReplayKey records a body fingerprint for a source and says whether this
-// source may take that body under this delivery id.
+// ClaimReplayKey records a body fingerprint for a source and returns the
+// delivery id that body is known by.
 //
 // One statement, so concurrent copies of a replayed body race each other in the
 // database rather than in the process: the insert either wins or conflicts, and
-// exactly one caller is told the body is fresh.
+// exactly one caller gets its own id back.
 //
 // Keyed per source, which is what makes the same body legitimately fresh for a
 // different source. Sources are separate trust boundaries with separate signing
@@ -1530,31 +1530,29 @@ func (r *postgresRepository) RecordAccepted(ctx context.Context, sourceID string
 // refuse another's. Reading a cross-source sequence as a replay failure is a
 // misreading of that boundary, not a hole in it.
 //
-// Two ON CONFLICT escapes, both deliberate. A key older than the window is
+// Two cases hand the caller its own id, both deliberate. A key older than the window is
 // refreshed and accepted, because the window is the whole point of not keeping
 // this ledger forever. A key whose delivery id matches is accepted, because that
 // is a provider retrying an unacknowledged delivery — an ordinary duplicate the
 // delivery history already records as one, not the attack. The attack is the
 // same body under a delivery id the sender chose freshly, and that is the only
-// case left refused.
-func (r *postgresRepository) ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (bool, error) {
-	var seenAt time.Time
+// case that gets the id of the first arrival.
+func (r *postgresRepository) ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (string, error) {
+	var known string
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO trigger_delivery_replay_keys (source_id, body_hash, provider_delivery_id)
+		INSERT INTO trigger_delivery_replay_keys AS k (source_id, body_hash, provider_delivery_id)
 		VALUES ($1, $2, $4)
-		ON CONFLICT (source_id, body_hash) DO UPDATE
-		    SET seen_at = now(), provider_delivery_id = EXCLUDED.provider_delivery_id
-		    WHERE trigger_delivery_replay_keys.seen_at < now() - make_interval(secs => $3)
-		       OR trigger_delivery_replay_keys.provider_delivery_id = EXCLUDED.provider_delivery_id
-		RETURNING seen_at
-	`, sourceID, bodyHash, window.Seconds(), providerDeliveryID).Scan(&seenAt)
+		ON CONFLICT (source_id, body_hash) DO UPDATE SET
+		    provider_delivery_id = CASE WHEN k.seen_at < now() - make_interval(secs => $3)
+		        THEN EXCLUDED.provider_delivery_id ELSE k.provider_delivery_id END,
+		    seen_at = CASE WHEN k.seen_at < now() - make_interval(secs => $3) OR k.provider_delivery_id = EXCLUDED.provider_delivery_id
+		        THEN now() ELSE k.seen_at END
+		RETURNING provider_delivery_id
+	`, sourceID, bodyHash, window.Seconds(), providerDeliveryID).Scan(&known)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-		return false, fmt.Errorf("claim replay key: %w", err)
+		return "", fmt.Errorf("claim replay key: %w", err)
 	}
-	return true, nil
+	return known, nil
 }
 
 // PruneReplayKeys drops fingerprints past the replay window, keeping the table a

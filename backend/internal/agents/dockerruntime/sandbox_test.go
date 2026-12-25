@@ -108,6 +108,32 @@ func TestProvisionSandboxReusesALiveSandboxAndChecksItsEnvironment(t *testing.T)
 	}
 }
 
+func TestASandboxThatServesLateIsMarkedReady(t *testing.T) {
+	d, eng, reg := newTestDriver(t, func(c *Config) { c.SandboxReadyWait = 20 * time.Millisecond })
+	host := boundHost(t, d)
+	ctx := context.Background()
+	d.probe = func(context.Context, netip.Addr, int) bool { return false }
+	if _, err := d.ProvisionSandbox(ctx, sandboxRequest(host.ID)); err == nil {
+		t.Fatal("a sandbox that does not serve was handed out")
+	}
+	d.probe = func(context.Context, netip.Addr, int) bool { return true }
+
+	res, err := d.ProvisionSandbox(ctx, sandboxRequest(host.ID))
+	if err != nil || res.Created {
+		t.Fatalf("reuse = %+v, %v", res, err)
+	}
+	if rec, _ := reg.Get(ctx, res.ID); rec.State != StateReady {
+		t.Errorf("state = %q, want ready", rec.State)
+	}
+	if err = d.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	if _, err = eng.InspectContainer(ctx, res.ID); err != nil {
+		t.Errorf("a restart removed the sandbox in use: %v", err)
+	}
+}
+
 func TestProvisionSandboxReplacesADeadSandboxAndReportsOutOfMemory(t *testing.T) {
 	d, eng, _ := newTestDriver(t, nil)
 	host := boundHost(t, d)

@@ -43,9 +43,10 @@ function data(week: Traffic, since = 29): OverviewData {
     return { ...bucket, date: daysAgo(back), requests, failed_requests: failed };
   });
   return {
+    timeZone: 'UTC',
     month: { buckets: days, costByModel: base.cost_by_model },
     week: {
-      buckets: days.slice(-8),
+      buckets: days.slice(-7),
       kpis: {
         ...base.kpis,
         total_requests: week.requests * 7,
@@ -129,6 +130,20 @@ describe('OverviewTab figures', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Usage did not load');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.queryByText('Operational')).not.toBeInTheDocument();
+  });
+});
+
+describe('OverviewTab recent requests', () => {
+  it('dates a request that is not from today', () => {
+    const at = new Date(Date.now() - 2 * DAY_MS);
+    const old = { ...RECENT_USAGE[0]!, created_at: at.toISOString() };
+    render(
+      <OverviewTab models={[]} data={data({ requests: 150, failed: 3 })} recentRecords={[old]} />,
+    );
+    const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(
+      screen.getByText(new RegExp(`^${day}.*, \\d\\d:\\d\\d:\\d\\d [AP]M$`)),
+    ).toBeInTheDocument();
   });
 });
 

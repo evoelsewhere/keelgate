@@ -377,6 +377,29 @@ func TestAccounting_AReportedPromptIsNotEstimated(t *testing.T) {
 	f.charged(t, rec)
 }
 
+// Some providers end an answer without its token counts.
+func TestAccounting_AStreamThatEndsWithoutUsageIsCharged(t *testing.T) {
+	for name, tc := range streamCases() {
+		t.Run(name, func(t *testing.T) {
+			f := newAccountingFixture(tc.connector(t, nil))
+			next := tc.open(t, ctxWithClaims(t), f.svc)
+			for next() {
+			}
+			checkEstimate(t, f, UsageStatusSuccess)
+		})
+	}
+	t.Run("a finished response with no counts", func(t *testing.T) {
+		tc := streamCases()["responses"]
+		connector := tc.connector(t, nil)
+		connector.responses = append(connector.responses, responseEvent(t, `{"type":"response.completed","response":{"id":"r"}}`))
+		f := newAccountingFixture(connector)
+		next := tc.open(t, ctxWithClaims(t), f.svc)
+		for next() {
+		}
+		checkEstimate(t, f, UsageStatusSuccess)
+	})
+}
+
 func TestAccounting_ARefusedStreamIsFree(t *testing.T) {
 	refused := &ConnectorError{Provider: "bedrock", Code: "PROVIDER_UNAVAILABLE", Underlying: errors.New("503")}
 	f := newAccountingFixture(&scriptedConnector{chat: []OpenAIStreamResult{{Err: refused}}})

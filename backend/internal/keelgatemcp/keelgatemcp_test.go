@@ -1170,6 +1170,10 @@ func TestIntegrationAndPersonTools(t *testing.T) {
 		{"integrations.get", map[string]any{"name": "github-example-org"}, "/api/v1/integrations/github-example-org", ""},
 		{"analytics.started_by", map[string]any{"days": 7}, "/v1/analytics/started-by", "days=7"},
 		{"analytics.started_by", map[string]any{}, "/v1/analytics/started-by", ""},
+		{"analytics.overview", map[string]any{"time_zone": "Asia/Tokyo"}, "/v1/analytics", "time_zone=Asia%2FTokyo"},
+		{"runs.outcomes", map[string]any{"time_zone": "Asia/Tokyo"}, "/api/v1/run-outcomes", "time_zone=Asia%2FTokyo"},
+		{"analytics.requests", map[string]any{"scope": "tenant", "agent_slug": "coder"}, "/v1/usage", "agent_slug=coder&scope=tenant"},
+		{"analytics.requests", map[string]any{"status": "failed"}, "/v1/usage", "status=failed"},
 	} {
 		gotPath, gotQuery = "", nil
 		call("tools/call", map[string]any{"name": tc.tool, "arguments": tc.args})
@@ -1300,6 +1304,30 @@ func TestVirtualModelWriteRefusalsSurfaceTheMessage(t *testing.T) {
 				t.Errorf("text = %q, want it to contain %q", text, tc.want)
 			}
 		})
+	}
+}
+
+// A budget the gateway cannot read reaches the caller as an error, not as a budget without a limit.
+func TestMyBudgetSaysThatTheLimitsAreNotKnown(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"budget_unknown","message":"the spending limits cannot be read now; a limit may apply"}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Inference: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	result, _ := call("tools/call", map[string]any{"name": "analytics.my_budget", "arguments": map[string]any{}})["result"].(map[string]any)
+	content := asSlice(result["content"])
+	if result["isError"] != true || len(content) != 1 {
+		t.Fatalf("result = %v, want one error content", result)
+	}
+	if text, _ := content[0].(map[string]any)["text"].(string); !strings.Contains(text, "a limit may apply") {
+		t.Errorf("text = %q, want the platform's words", text)
 	}
 }
 

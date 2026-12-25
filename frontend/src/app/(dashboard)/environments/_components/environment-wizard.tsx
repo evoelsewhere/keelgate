@@ -33,6 +33,7 @@ import type {
 } from '@keelgate/shared/api';
 import { ConnectionCards, SoftwareChips, softwareName } from '@keelgate/components';
 import { BASE_IMAGE_NAME, imageProblem, slugProblem, sizeLabel } from '@keelgate/lib/environments';
+import { connectorProblem } from '@keelgate/lib/connectors';
 import { deriveSlug, slugInput } from '@keelgate/lib/slug';
 import {
   createEnvironment,
@@ -75,7 +76,8 @@ interface EnvironmentWizardProps {
   environment: EnvironmentRow | null;
   /** The tenant's environments, offered for copying. */
   environments: EnvironmentRow[];
-  connections: ConnectionCatalogEntry[];
+  /** The connection catalog, or null when it did not load. */
+  connections: ConnectionCatalogEntry[] | null;
   /** Registered sandbox images, or null when the list did not load. */
   images: SandboxImage[] | null;
   /** The sizes, presets and server figures, or null when they did not load. */
@@ -338,15 +340,16 @@ export function EnvironmentWizard({
   const imageHint = problem ? 'Choose a valid image.' : undefined;
   const softwareHint = badSoftware ? 'Fix the software before you continue.' : undefined;
   const sizeHint = badSize ? 'Fix the size before you continue.' : undefined;
+  const accessHint = connectorProblem(connectors);
   const setupHint = namelessVariable ? 'Give every variable a name.' : undefined;
   const copyHint = copyMissing ? 'Choose an environment to copy.' : undefined;
-  const otherHint = copyHint ?? imageHint ?? softwareHint ?? sizeHint ?? setupHint;
+  const otherHint = copyHint ?? imageHint ?? softwareHint ?? sizeHint ?? accessHint ?? setupHint;
   const hints: (string | undefined)[] = [
     isEdit ? identityHint : copyHint,
     imageHint,
     softwareHint,
     sizeHint,
-    undefined,
+    accessHint,
     setupHint,
     identityHint ?? otherHint,
   ];
@@ -487,6 +490,10 @@ export function EnvironmentWizard({
   // What the draft can reach, with the hosts its connections open once the preview answers.
   const reachable = access && !accessError ? access.hosts : egressHosts;
   const anyHost = opensAnyHost(egressHosts);
+  // One that is gone opens nothing. Without the list, which those are is not known.
+  const usable = connections
+    ? connectors.filter((c) => connections.some((conn) => conn.name === c.connection))
+    : connectors;
 
   const body = (() => {
     switch (step) {
@@ -583,7 +590,7 @@ export function EnvironmentWizard({
               <Alert variant="warning">{ANY_HOST_WARNING}</Alert>
             ) : (
               <Text size="supporting" role="status">
-                {reachSentence(egressHosts.length, connectors.length)}
+                {reachSentence(egressHosts.length, usable.length)}
               </Text>
             )}
             <Stack gap="snug">
@@ -592,11 +599,17 @@ export function EnvironmentWizard({
             </Stack>
             <Stack gap="snug">
               <SectionLabel>Connections</SectionLabel>
-              <ConnectionCards
-                available={connections}
-                value={connectors}
-                onChange={setConnectors}
-              />
+              {connections ? (
+                <ConnectionCards
+                  available={connections}
+                  value={connectors}
+                  onChange={setConnectors}
+                />
+              ) : (
+                <Text size="caption" color="muted">
+                  Could not load the connections. What is already chosen is kept.
+                </Text>
+              )}
             </Stack>
           </SectionHeading>
         );

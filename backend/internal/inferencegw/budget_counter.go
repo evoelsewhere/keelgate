@@ -37,6 +37,10 @@ const (
 type SpendScopes struct {
 	TenantID    string
 	PrincipalID string
+	// AgentCreatedAt is when the present agent of an agent principal was
+	// created, and zero for any other principal. A new agent has the principal
+	// ID of a deleted one with its slug, and must not go on with its counters.
+	AgentCreatedAt time.Time
 	// PrincipalWindows are the windows ("weekly"/"monthly") with configured
 	// principal ceilings. The monthly counter is always written on increment
 	// regardless (it feeds reporting), but only listed windows are read.
@@ -48,6 +52,9 @@ type SpendScopes struct {
 	PoolWindows map[string]string
 	// RunID is the request's run identity ("" = none).
 	RunID string
+	// PerRunLimited reports a ceiling on each run, the agent's or, under
+	// delegation, the delegator's.
+	PerRunLimited bool
 	// DelegatorID is the person a delegated request acts on behalf of, from
 	// the VERIFIED delegation context ("" = not delegated). Their canonical
 	// window counters are read and written alongside the agent's
@@ -102,9 +109,10 @@ return redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])`
 // Key layout:
 //
 //	budget:principal:{tenant_id}:{principal_id}:{period}   canonical principal, per window
+//	budget:principal:{tenant_id}:{principal_id}@{created}:{period}   the same for an agent, with its creation in microseconds
 //	budget:tenant:{tenant_id}:{period}                     tenant rollup (all principals)
 //	budget:rolepool:{tenant_id}:{role}:{period}            shared role pool
-//	budget:run:{run_id}                                    per-run
+//	budget:run:{tenant_id}:{run_id}                        per-run
 //	budget:category:{tenant_id}:{principal_id}:{source}:{id}:{period}   attribution (never enforced)
 //
 // Period strings are window-specific and collision-free: "2026-06" (monthly),
@@ -167,6 +175,14 @@ func principalKey(tenantID, principalID, window string, t time.Time) string {
 	return fmt.Sprintf("budget:principal:%s:%s:%s", tenantID, principalID, periodForCadence(window, t))
 }
 
+// counterOwner is the principal part of the caller's own counter keys.
+func (s SpendScopes) counterOwner() string {
+	if s.AgentCreatedAt.IsZero() {
+		return s.PrincipalID
+	}
+	return fmt.Sprintf("%s@%d", s.PrincipalID, s.AgentCreatedAt.UnixMicro())
+}
+
 func tenantKey(tenantID, window string, t time.Time) string {
 	return fmt.Sprintf("budget:tenant:%s:%s", tenantID, periodForCadence(window, t))
 }
@@ -175,8 +191,8 @@ func poolKey(tenantID, role, window string, t time.Time) string {
 	return fmt.Sprintf("budget:rolepool:%s:%s:%s", tenantID, role, periodForCadence(window, t))
 }
 
-func runKey(runID string) string {
-	return fmt.Sprintf("budget:run:%s", runID)
+func runKey(tenantID, runID string) string {
+	return fmt.Sprintf("budget:run:%s:%s", tenantID, runID)
 }
 
 // categoryKey builds the per-category attribution key for a single budget assignment.
@@ -201,7 +217,7 @@ func (c *RedisBudgetCounter) spendReads(scopes SpendScopes, now time.Time) []spe
 	for _, w := range scopes.PrincipalWindows {
 		window := w
 		reads = append(reads, spendRead{
-			key: principalKey(scopes.TenantID, scopes.PrincipalID, window, now),
+			key: principalKey(scopes.TenantID, scopes.counterOwner(), window, now),
 			rehydrate: func(ctx context.Context) (float64, error) {
 				return c.usage.GetSpendSince(ctx, scopes.TenantID, scopes.PrincipalID, periodStart(window, now))
 			},
@@ -251,7 +267,7 @@ func (c *RedisBudgetCounter) spendReads(scopes SpendScopes, now time.Time) []spe
 	}
 	if scopes.RunID != "" {
 		reads = append(reads, spendRead{
-			key: runKey(scopes.RunID),
+			key: runKey(scopes.TenantID, scopes.RunID),
 			rehydrate: func(ctx context.Context) (float64, error) {
 				return c.usage.GetRunSpend(ctx, scopes.TenantID, scopes.RunID)
 			},

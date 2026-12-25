@@ -57,7 +57,7 @@ func newRunEntity(r Run) events.RunPayload {
 	if r.EnvironmentID != nil {
 		e.EnvironmentID = *r.EnvironmentID
 	}
-	e.LinkChainID = r.LinkChainID
+	e.LinkChainID, e.RerunOf = r.LinkChainID, r.RerunOf
 	return e
 }
 
@@ -245,8 +245,10 @@ var recordsActivity = map[string]bool{
 }
 
 // runErrorsWithOwnEvent are run_error codes another event records. The session ends the run on
-// subprocess_exit, empty_turn and budget_exhausted, and loop_detected precedes the guardrail pause.
-var runErrorsWithOwnEvent = []string{events.RunErrorBudgetExhausted, events.RunErrorLoopDetected, events.RunErrorSubprocessExit, events.RunErrorEmptyTurn}
+// subprocess_exit, empty_turn and budget_exhausted, and loop_detected precedes the guardrail pause. After
+// background_tasks_ended the run goes idle and has not failed.
+var runErrorsWithOwnEvent = []string{events.RunErrorBudgetExhausted, events.RunErrorLoopDetected, events.RunErrorSubprocessExit, events.RunErrorEmptyTurn,
+	events.RunErrorTasksEnded}
 
 // activityEvent is the spine event that run_events row e of run r records, if any.
 func activityEvent(r Run, e RunEvent) (events.Event, bool) {

@@ -287,14 +287,13 @@ func (a *fakeACPAgent) count(method string) int {
 
 // fakeACPProfile is a minimal profile that records what the runner asks of it.
 type fakeACPProfile struct {
-	caps     map[string]any
-	mode     string
-	meta     map[string]any
-	question func(acp.ToolCallUpdate) bool
-	signal   func(acpAdapterMessage) acpSignal
-	verdict  func(acpTurnEnd) acpTurnVerdict
-	view     func(*acpToolCall, acp.ToolCallUpdate) acpToolView
-	prepErr  error
+	caps    map[string]any
+	mode    string
+	meta    map[string]any
+	signal  func(acpAdapterMessage) acpSignal
+	verdict func(acpTurnEnd) acpTurnVerdict
+	view    func(*acpToolCall, acp.ToolCallUpdate) acpToolView
+	prepErr error
 
 	mu    sync.Mutex
 	turns []acpTurnEnd
@@ -336,10 +335,6 @@ func (p *fakeACPProfile) classify(turn acpTurnEnd) string {
 }
 
 func (p *fakeACPProfile) IsNotice(string) bool { return false }
-
-func (p *fakeACPProfile) IsQuestion(t acp.ToolCallUpdate) bool {
-	return p.question != nil && p.question(t)
-}
 
 func (p *fakeACPProfile) AdapterSignal(m acpAdapterMessage) acpSignal {
 	if p.signal == nil {

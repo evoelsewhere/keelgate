@@ -5,6 +5,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
@@ -17,13 +18,18 @@ type provisioner interface {
 	ProvisionAgentType(ctx context.Context, at AgentType) error
 	DeprovisionAgentType(ctx context.Context, at AgentType) error
 	EnsureAgentGrant(ctx context.Context, at AgentType) error
+	// UnknownScopes returns the scopes of the agent's grant that no service has registered.
+	UnknownScopes(ctx context.Context, at AgentType) ([]string, error)
 	GetAgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error)
 	// Instances returns the agent's bound instances that are not draining, oldest first, with each Ready instance's address.
 	Instances(ctx context.Context, at AgentType) (agentInstances, error)
 	// BindInstance binds a pool instance to the agent and returns its id, marked busy when busy is set.
 	BindInstance(ctx context.Context, at AgentType, busy bool) (string, error)
-	// ReserveSandbox keeps host memory for the sandbox the run will ask for, and ReleaseSandbox gives it back.
-	ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64) error
+	// ReserveSandbox keeps host memory for the sandbox the run will ask for, and ReleaseSandbox gives it back. ahead are
+	// the runs before it in line.
+	ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64, ahead []dockerruntime.Ahead) error
+	// NoteQueuedRun makes a run that waits for one more instance of its agent count as waiting for memory.
+	NoteQueuedRun(ctx context.Context, at AgentType) error
 	ReleaseSandbox(runID string)
 	// InstanceAddr returns the address of the bound instance id, Ready or draining.
 	InstanceAddr(ctx context.Context, id string) (string, error)
@@ -178,6 +184,9 @@ type StartRunRequest struct {
 	// Sender is who caused the delivery that starts the run. Only a trigger
 	// principal may set it, with the trigger it names.
 	Sender *RunSender `json:"sender,omitempty"`
+
+	// rerunOf is the failed run this one runs again. RunAgain sets it, never a request.
+	rerunOf string
 }
 
 // SendMessageRequest is the body of POST /api/v1/runs/{id}/messages.

@@ -256,3 +256,37 @@ describe('Agents page permissions', () => {
     expect(screen.getAllByText('Managed in git')).toHaveLength(1);
   });
 });
+
+describe('Deleting a draft', () => {
+  beforeEach(() => setViewportWidth(VIEWPORT.desktop));
+
+  it('asks first, says why it failed, and leaves the list when it worked', async () => {
+    let drafts = [
+      { id: 'd1', payload: { name: 'Docs Writer' }, updated_at: '2026-10-25T00:00:00Z' },
+    ];
+    let answer = () =>
+      HttpResponse.json({ code: 'x', message: 'The service is down' }, { status: 502 });
+    const asked = vi.fn();
+    server.use(
+      http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: drafts })),
+      http.delete('/api/agents/types/drafts/d1', () => {
+        asked();
+        return answer();
+      }),
+    );
+    renderAgents();
+    await userEvent.click(await screen.findByRole('button', { name: /Drafts/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft Docs Writer' }));
+    expect(asked).not.toHaveBeenCalled();
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete draft' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete draft' }));
+    expect(await dialog.findByText('The service is down')).toBeInTheDocument();
+
+    drafts = [];
+    answer = () => HttpResponse.json({ data: { deleted: true } }) as never;
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete draft' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Docs Writer')).toBeNull());
+  });
+});

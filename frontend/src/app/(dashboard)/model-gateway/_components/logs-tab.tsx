@@ -30,23 +30,24 @@ import {
 import type { DataTableColumn } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { fmtCost, fmtDate, fmtNum } from '@keelgate/utils';
+import { fmtCost, fmtNum } from '@keelgate/utils';
 import { keyStatus } from '../keys/_components/key-words';
 import { useLogsContext } from '../_context/logs-context';
 import type { InferenceUsageRecord } from '../_types';
 import { getInferenceStatusVariant } from '../_utils';
 import { InferenceLogDetailModal } from './inference-log-detail-modal';
 import {
+  chosenResults,
   clockTime,
+  dayUnlessToday,
   durationWords,
+  FAILED,
   RESULT_OPTIONS,
+  resultFilter,
   resultWords,
-  shortDay,
   tokenSplit,
 } from './log-words';
 import { StatusLabel } from './status-label';
-
-type Outcome = 'all' | 'success' | 'error';
 
 const modelOf = (r: InferenceUsageRecord) => r.virtual_model_id ?? r.model_id;
 
@@ -78,6 +79,12 @@ function Figure({ children, title }: { children: string; title?: string }) {
   );
 }
 
+/** An agent, for the filter and the column. */
+export interface NamedAgent {
+  slug: string;
+  name: string;
+}
+
 /** A column of figures: right-aligned and sortable. */
 function figures(
   id: string,
@@ -106,59 +113,105 @@ function figures(
 export interface LogsTabProps {
   /** Pre-selected PAT UUID from the URL `?key=` param; passed by the shell. */
   selectedKeyId?: string;
+  /** Pre-selected agent slug from the URL `?agent=` param. */
+  selectedAgent?: string;
+  /** Pre-selected results from the URL `?status=` param, as `resultFilter` writes them. */
+  selectedStatus?: string;
+  /** The tenant's agents. Empty when the person may not read them; the slugs stand in. */
+  agents?: NamedAgent[];
 }
 
-export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
-  const { records, hasNextPage, hasPrevPage, pats, error, status, refresh, goNext, goPrev } =
+const NO_AGENTS: NamedAgent[] = [];
+
+export function LogsTab({
+  selectedKeyId = '',
+  selectedAgent = '',
+  selectedStatus = '',
+  agents = NO_AGENTS,
+}: LogsTabProps) {
+  const { records, hasNextPage, hasPrevPage, scope, pats, error, status, refresh, goNext, goPrev } =
     useLogsContext();
+  const ofTenant = scope === 'tenant';
   const fitsTable = useFitsTable();
   const wide = useIsWide();
   const timeZone = useTimeZone();
   const now = useNow();
   const searchParams = useSearchParams();
 
-  // Local state so the key select stays in step after a change: `replaceState` does not update the
+  // Local state so the selects stay in step after a change: `replaceState` does not update the
   // router, so it cannot be read back from `searchParams`.
   const [activeKeyId, setActiveKeyId] = useState(selectedKeyId);
+  const [activeAgent, setActiveAgent] = useState(selectedAgent);
+  const [activeStatus, setActiveStatus] = useState(selectedStatus);
   const [selected, setSelected] = useState<InferenceUsageRecord | null>(null);
-  const [outcome, setOutcome] = useState<Outcome>('all');
+
+  const reload = () =>
+    void refresh({
+      key: activeKeyId || undefined,
+      agent: activeAgent || undefined,
+      status: activeStatus || undefined,
+    });
 
   // The address is updated for sharing, and the records are fetched from the client, so choosing a
-  // key does not flash the loading screen.
-  const chooseKey = useCallback(
-    (keyId: string) => {
+  // filter does not flash the loading screen.
+  const choose = useCallback(
+    (key: string, agent: string, status: string) => {
       const params = new URLSearchParams(searchParams.toString());
-      if (keyId) params.set('key', keyId);
-      else params.delete('key');
+      for (const [name, value] of [
+        ['key', key],
+        ['agent', agent],
+        ['status', status],
+      ] as const) {
+        if (value) params.set(name, value);
+        else params.delete(name);
+      }
       window.history.replaceState(null, '', `?${params.toString()}`);
-      setActiveKeyId(keyId);
-      void refresh(keyId || undefined);
+      setActiveKeyId(key);
+      setActiveAgent(agent);
+      setActiveStatus(status);
+      void refresh({
+        key: key || undefined,
+        agent: agent || undefined,
+        status: status || undefined,
+      });
     },
     [searchParams, refresh],
   );
 
   const patById = useMemo(() => new Map<string, PAT>(pats.map((p) => [p.id, p])), [pats]);
+  // The person's own keys are all that is known by name.
+  const unknownKey = ofTenant ? 'Another caller’s key' : 'Unknown key';
   const keyName = (r: InferenceUsageRecord) =>
-    r.token_id ? (patById.get(r.token_id)?.name ?? 'Unknown key') : 'None';
+    r.token_id ? (patById.get(r.token_id)?.name ?? unknownKey) : 'None';
+  const agentNames = useMemo(() => new Map(agents.map((a) => [a.slug, a.name])), [agents]);
+  const agentName = (slug: string) => agentNames.get(slug) ?? slug;
+  // An agent deleted since is no longer in the list, and is found by its requests.
+  const agentSlugs = [
+    ...new Set([
+      ...agentNames.keys(),
+      ...records.flatMap((r) => r.agent_slug ?? []),
+      ...(activeAgent ? [activeAgent] : []),
+    ]),
+  ].sort((a, b) => agentName(a).localeCompare(agentName(b)));
   const keyState = (r: InferenceUsageRecord) => {
     const pat = r.token_id ? patById.get(r.token_id) : undefined;
     if (!pat) return r.token_id ? 'Unknown' : 'None';
     return keyStatus(pat, now).label;
   };
 
-  const counts = useMemo(() => {
-    const success = records.filter((r) => r.status === 'success').length;
-    return { all: records.length, success, error: records.length - success };
-  }, [records]);
-  const shown = useMemo(
-    () =>
-      outcome === 'all'
-        ? records
-        : records.filter((r) => (r.status === 'success') === (outcome === 'success')),
-    [records, outcome],
-  );
+  const chooseStatus = (status: string) => choose(activeKeyId, activeAgent, status);
+  const results = chosenResults(activeStatus);
+  // One failure chosen in the header is a part of "Failed"; success with a failure is no segment.
+  const segment =
+    results.size === 0
+      ? ''
+      : activeStatus === 'success'
+        ? 'success'
+        : results.has('success')
+          ? 'mixed'
+          : FAILED;
 
-  const today = shortDay(new Date(now).toISOString(), timeZone);
+  const day = (r: InferenceUsageRecord) => dayUnlessToday(r.created_at, now, timeZone);
 
   const columns: DataTableColumn<InferenceUsageRecord>[] = [
     {
@@ -174,9 +227,9 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
           <Text size="supporting" color="muted" mono tabular>
             {clockTime(r.created_at, timeZone)}
           </Text>
-          {shortDay(r.created_at, timeZone) !== today && (
+          {day(r) !== null && (
             <Text size="caption" color="subtle">
-              {shortDay(r.created_at, timeZone)}
+              {day(r)}
             </Text>
           )}
         </Stack>
@@ -188,9 +241,15 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       gridWidth: '8rem',
       minWidth: '8rem',
       filter: {
-        mode: 'client',
+        mode: 'server',
         options: RESULT_OPTIONS,
-        filterFn: (r, chosen) => chosen.has(r.status),
+        selected: results,
+        onToggle: (status) => {
+          const next = new Set(results);
+          if (!next.delete(status)) next.add(status);
+          chooseStatus(resultFilter(next));
+        },
+        onClear: () => chooseStatus(''),
       },
       cell: (r) => <Result record={r} />,
     },
@@ -214,6 +273,28 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
         </Stack>
       ),
     },
+    ...(ofTenant
+      ? [
+          {
+            id: 'agent',
+            header: 'Agent',
+            gridWidth: 'minmax(0, 1fr)',
+            minWidth: '9rem',
+            sortable: true,
+            sortAccessor: (r: InferenceUsageRecord) => agentName(r.agent_slug ?? ''),
+            cell: (r: InferenceUsageRecord) => (
+              <Text
+                size="supporting"
+                color={r.agent_slug ? 'foreground' : 'subtle'}
+                truncate
+                title={r.agent_slug}
+              >
+                {r.agent_slug ? agentName(r.agent_slug) : 'None'}
+              </Text>
+            ),
+          },
+        ]
+      : []),
     {
       id: 'providerModel',
       header: 'Provider model',
@@ -247,6 +328,8 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       minWidth: '12.25rem',
       sortable: true,
       sortAccessor: keyName,
+      // Beside the agent it takes the room of the latency and the cost at 1280 pixels.
+      defaultVisible: !ofTenant,
       cell: (r) => (
         <Text
           size="supporting"
@@ -328,10 +411,10 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
 
   const loading = status === 'loading';
   const keyGone = !!activeKeyId && !loading && !patById.has(activeKeyId);
-  const filtered = outcome !== 'all' || activeKeyId !== '';
+  const narrowed = activeKeyId !== '' || activeAgent !== '';
+  const filtered = narrowed || activeStatus !== '';
   const clearFilters = () => {
-    setOutcome('all');
-    if (activeKeyId) chooseKey('');
+    if (filtered) choose('', '', '');
   };
 
   const filters = (
@@ -339,20 +422,36 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       <ScrollRow>
         <SegmentedControl
           aria-label="Filter logs by result"
-          value={outcome}
-          onChange={(v) => setOutcome(v as Outcome)}
+          value={segment}
+          onChange={chooseStatus}
           options={[
-            { value: 'all', label: 'All', count: counts.all },
-            { value: 'success', label: 'Succeeded', count: counts.success },
-            { value: 'error', label: 'Failed', count: counts.error },
+            { value: '', label: 'All' },
+            { value: 'success', label: 'Succeeded' },
+            { value: FAILED, label: 'Failed' },
           ]}
         />
       </ScrollRow>
+      {ofTenant && (
+        <Stack style={{ width: fitsTable ? '12rem' : '100%' }}>
+          <NativeSelect
+            aria-label="Filter logs by agent"
+            value={activeAgent}
+            onChange={(e) => choose(activeKeyId, e.target.value, activeStatus)}
+          >
+            <option value="">All agents and people</option>
+            {agentSlugs.map((slug) => (
+              <option key={slug} value={slug}>
+                {agentName(slug)}
+              </option>
+            ))}
+          </NativeSelect>
+        </Stack>
+      )}
       <Stack style={{ width: fitsTable ? '14rem' : '100%' }}>
         <NativeSelect
           aria-label="Filter logs by API key"
           value={activeKeyId}
-          onChange={(e) => chooseKey(e.target.value)}
+          onChange={(e) => choose(e.target.value, activeAgent, activeStatus)}
         >
           <option value="">All keys</option>
           {pats.map((p) => (
@@ -363,7 +462,7 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
           {keyGone && <option value={activeKeyId}>Unknown key</option>}
         </NativeSelect>
       </Stack>
-      {activeKeyId !== '' && (
+      {narrowed && (
         <Button variant="ghost" size="sm" onClick={clearFilters}>
           Clear filters
         </Button>
@@ -381,13 +480,13 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
           title="Logs did not load"
           description={error}
           action={
-            <Button variant="outline" onClick={() => void refresh(activeKeyId || undefined)}>
+            <Button variant="outline" onClick={reload}>
               Try again
             </Button>
           }
         />
       </Stack>
-    ) : !activeKeyId ? (
+    ) : !filtered ? (
       <Stack gap="snug" align="center">
         <EmptyState
           bare
@@ -403,12 +502,14 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
 
   const shared = {
     noun: 'requests',
-    searchPlaceholder: 'Search request id or model…',
+    // The gateway has no text search: this one reads the loaded page.
+    searchPlaceholder: 'Search this page…',
     searchFn: matchesSearch,
     filtered,
     onClearFilters: clearFilters,
     emptyMessage: 'No requests yet',
-    filteredEmptyMessage: 'No requests match',
+    filteredEmptyMessage:
+      records.length > 0 ? 'No request on this page matches' : 'No requests match',
     bodyState: nothing,
   };
 
@@ -416,12 +517,16 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
     <Stack gap="comfortable">
       <PageHeader
         title="Inference logs"
-        description="Every request that went through the gateway. Open one for its tokens, cost and routing."
+        description={`${
+          ofTenant
+            ? 'Every request of the tenant that went through the gateway.'
+            : 'Your own requests through the gateway, and those of agents that acted for you.'
+        } Open one for its tokens, cost and routing.`}
         actions={
           <Button
             variant="outline"
             {...(wide && { size: 'icon' as const, 'aria-label': 'Refresh', title: 'Refresh' })}
-            onClick={() => void refresh(activeKeyId || undefined)}
+            onClick={reload}
             disabled={loading}
           >
             <Icon name="refresh-cw" size="2xs" spin={loading} label="" />
@@ -448,7 +553,7 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
         <SmartTable
           {...shared}
           tableId="inferenceLogs"
-          data={shown}
+          data={records}
           columns={columns}
           getRowKey={(r) => r.id}
           defaultSortId="time"
@@ -460,9 +565,10 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       ) : (
         <RecordList
           {...shared}
-          data={shown}
+          data={records}
           getRowKey={(r) => r.id}
           toolbar={filters}
+          showCount={!hasPrevPage && !hasNextPage}
           renderItem={(r) => (
             <RecordCard
               title={modelOf(r)}
@@ -472,9 +578,8 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
                   <Result record={r} size="caption" />
                   <Text size="caption" color="muted">
                     {[
-                      shortDay(r.created_at, timeZone) === today
-                        ? clockTime(r.created_at, timeZone)
-                        : fmtDate(r.created_at, timeZone),
+                      day(r) ?? clockTime(r.created_at, timeZone),
+                      ofTenant && r.agent_slug ? agentName(r.agent_slug) : null,
                       r.token_id ? keyName(r) : null,
                       `${fmtNum(r.total_tokens)} tokens`,
                       durationWords(r.latency_ms),
@@ -505,7 +610,7 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
 
       <InferenceLogDetailModal
         record={selected}
-        keyName={selected?.token_id ? patById.get(selected.token_id)?.name : undefined}
+        keyName={selected ? keyName(selected) : undefined}
         onClose={() => setSelected(null)}
       />
     </Stack>

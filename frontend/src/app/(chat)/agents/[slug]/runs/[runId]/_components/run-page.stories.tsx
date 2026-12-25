@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
 import {
   BUDGETS,
   budgetRun,
@@ -7,6 +8,8 @@ import {
   eventStartedRun,
   failedRun,
   joinedByPersonRun,
+  queuedRun,
+  rerunRun,
   runStory,
   runningRun,
   setupRun,
@@ -67,6 +70,25 @@ export const FromRunsPage: Story = {
   },
 };
 
+/** Queued: the header says that it waits for memory, what it needs, who holds it and its place. */
+export const Queued: Story = { args: args(queuedRun()), decorators: runStory([queuedRun()]) };
+
+/** Queued behind the limit of its agent. */
+export const QueuedForItsAgent: Story = {
+  args: args(queuedRun()),
+  decorators: runStory([
+    queuedRun({ reason: 'agent_limit', running: 2, limit: 2, place: 1, needed_bytes: 0 }),
+  ]),
+};
+
+/** Queued behind work that the reader may not see. */
+export const QueuedBehindOthers: Story = {
+  args: args(queuedRun()),
+  decorators: runStory([
+    queuedRun({ held_by: [], held_by_others: true, others_ahead: true, place: 1 }),
+  ]),
+};
+
 /** The agent waits for an answer: the composer says so, and takes the focus on a wide screen. */
 export const Waiting: Story = { args: args(waitingRun()), decorators: runStory([waitingRun()]) };
 
@@ -78,6 +100,19 @@ export const WaitingWithoutPermission: Story = {
 
 /** Stopped by an error: the end line says so and offers a new run. */
 export const Failed: Story = { args: args(failedRun()), decorators: runStory([failedRun()]) };
+
+/** The failed run's new run, started by a person: a line above the thread names the first. */
+export const RunAgain: Story = { args: args(rerunRun()), decorators: runStory([rerunRun()]) };
+
+/** Running it again was refused: the end line says why. */
+export const RunAgainRefused: Story = {
+  args: args(failedRun()),
+  decorators: runStory([failedRun()]),
+  play: async ({ canvasElement }) => {
+    const button = await within(canvasElement).findByRole('button', { name: 'Run again' });
+    await userEvent.click(button);
+  },
+};
 
 /** Before the run is read: its shape, and no text that looks like data. */
 export const Loading: Story = { args: args(runningRun()), decorators: unreadRunStory('never') };

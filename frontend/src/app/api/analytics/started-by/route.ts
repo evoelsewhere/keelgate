@@ -12,12 +12,14 @@ import 'server-only';
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchStartedByFromGateway } from '../../../(dashboard)/model-gateway/_services/analytics-server';
 
 export const GET = withAuth(async (req: NextRequest, session) => {
   const result = await fetchStartedByFromGateway(
     session.accessToken,
     req.nextUrl.searchParams.get('days'),
+    timeZoneOf(req.cookies),
   );
   if (!result.ok) {
     return NextResponse.json(

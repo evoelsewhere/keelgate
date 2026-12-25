@@ -71,9 +71,11 @@ import { DeliveryList, FAILED_OUTCOMES, outcomeOf, outcomeResult } from './deliv
 import { TriggerAttention } from './trigger-attention';
 import type { DeliveryFilter } from './delivery-list';
 import type { RedeliverAction } from './delivery-detail';
+import type { TriggerNotice } from './use-trigger-actions';
 import { useTriggerDeliveries } from './use-trigger-deliveries';
 import { PlainRow } from './plain-row';
 import { RoutedTarget } from './routed-target';
+import { RunTriggerModal } from './run-trigger-modal';
 import { TryRouter } from './try-router';
 import { toRoutingRequest } from '../_types';
 import { DeliverySection, deliveryBlocker, sameDelivery } from './delivery-section';
@@ -169,7 +171,8 @@ interface TriggerDetailModalProps {
   /** Public base URL webhook senders post to. */
   ingestHost: string;
   onClose: () => void;
-  onToggleEnabled: (t: TriggerRow, enabled: boolean) => void;
+  /** Turns the trigger on or off, resolving with whether that was saved. The dialog stays open. */
+  onToggleEnabled: (t: TriggerRow, enabled: boolean) => Promise<boolean>;
   onDelete: (t: TriggerRow) => void;
   /**
    * Persists a correction to the trigger's configuration, resolving with the
@@ -195,9 +198,10 @@ interface TriggerDetailModalProps {
    * error or null. `{}` removes it. Absent for read-only callers.
    */
   onSaveAttribution?: (t: TriggerRow, attribution: GenericAttribution) => Promise<string | null>;
-  /** Fire a manual trigger now. Absent for kinds that fire on their own. */
-  onFire?: (t: TriggerRow) => void;
-  firing?: boolean;
+  /** Queues a run of a manual trigger, resolving with the error or null. */
+  onFire?: (t: TriggerRow, variables?: Record<string, string>) => Promise<string | null>;
+  /** How the last action went. The dialog covers the page, so it is said here. */
+  notice?: TriggerNotice | null;
   /**
    * Whether the caller may run the bound agent, or every candidate of a
    * routed trigger. Changing what a trigger runs or when (prompt, filters,
@@ -389,11 +393,11 @@ function TriggerDetailModalBody({
   onToggleEnabled,
   onDelete,
   onEdit: editAction,
-  onRedeliver: redeliverAction,
+  onRedeliver,
   onRotateSecret: rotateSecretAction,
   onSaveAttribution: saveAttributionAction,
   onFire: fireAction,
-  firing = false,
+  notice: actionNotice = null,
   canRunAgent,
   agents = [],
   window: range,
@@ -438,10 +442,41 @@ function TriggerDetailModalBody({
   const history = useTriggerDeliveries(
     trigger === null ? null : { triggerId: trigger.id, status: deliveryFilter, window: range },
   );
+  // The switch shows what was asked for until the refreshed row arrives, and goes back on a failure.
+  const [asked, setAsked] = useState<{ row: TriggerRow; enabled: boolean } | null>(null);
+  const [turning, setTurning] = useState(false);
+  const turn = async (enabled: boolean) => {
+    if (trigger === null || turning) return;
+    setTurning(true);
+    setAsked({ row: trigger, enabled });
+    const saved = await onToggleEnabled(trigger, enabled);
+    if (!saved) setAsked(null);
+    setTurning(false);
+  };
+  const { reload } = history;
+  // Both stay busy until the history shows the new delivery, so nobody presses again to see it.
+  const [firing, setFiring] = useState(false);
+  const [runFormOpen, setRunFormOpen] = useState(false);
+  const fire = async (variables?: Record<string, string>): Promise<string | null> => {
+    if (trigger === null || fireAction === undefined) return null;
+    setFiring(true);
+    const error = await fireAction(trigger, variables);
+    // A refused fire can leave a delivery too, with the reason on it.
+    await reload();
+    setFiring(false);
+    return error;
+  };
+  const redeliverAction: RedeliverAction | undefined =
+    onRedeliver &&
+    (async (delivered, triggerId) => {
+      const result = await onRedeliver(delivered, triggerId);
+      if (result.error === null) await reload();
+      return result;
+    });
   // Rotation is destructive (the provider's configured secret stops working the
   // moment it lands), so the button opens a confirmation before doing it.
   const [rotateOpen, setRotateOpen] = useState(false);
-  const [rotateError, setRotateError] = useState<string | null>(null);
+  const [rotateFailed, setRotateFailed] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
 
@@ -754,6 +789,7 @@ function TriggerDetailModalBody({
           ? `Platform event, ${firesOn}`
           : 'Manual, run on demand';
 
+  const enabled = asked?.row === trigger ? asked.enabled : trigger.enabled;
   const canTurn = canShapeRuns && triggerToggleOpen(trigger, tenantLocked);
 
   // The newest failure in the history in hand, for the callout: the trigger carries no reason.
@@ -1002,19 +1038,24 @@ function TriggerDetailModalBody({
             )}
             <Stack direction="horizontal" align="center" gap="snug">
               <Text as="span" size="supporting" color="muted">
-                {trigger.enabled ? 'On' : 'Off'}
+                {enabled ? 'On' : 'Off'}
               </Text>
               <Toggle
-                checked={trigger.enabled}
-                onChange={(next) => onToggleEnabled(trigger, next)}
+                checked={enabled}
+                onChange={(next) => void turn(next)}
                 disabled={!canTurn}
-                aria-label={`${trigger.enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
+                aria-label={`${enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
               />
             </Stack>
           </Stack>
         }
         borderless={false}
       />
+      {actionNotice !== null && (
+        <Stack paddingInline="comfortable" paddingBlock="cozy" shrink={false}>
+          <Alert variant={actionNotice.ok ? 'info' : 'error'}>{actionNotice.message}</Alert>
+        </Stack>
+      )}
 
       {/* Tabs own the modal's vertical space so the strip sits flush under the
           header with its own full-bleed border, and only the body scrolls. */}
@@ -1523,7 +1564,7 @@ function TriggerDetailModalBody({
                   trigger={trigger}
                   failure={lastFailure}
                   canTurnOn={canTurn}
-                  onTurnOn={() => onToggleEnabled(trigger, true)}
+                  onTurnOn={() => void turn(true)}
                   onSeeFailed={seeFailed}
                 />
                 {notice}
@@ -1569,8 +1610,14 @@ function TriggerDetailModalBody({
                           <PermissionHint allowed={canFire} action="fire this trigger">
                             <Button
                               size={actionSize}
-                              disabled={!canFire || !trigger.enabled || firing}
-                              onClick={() => fireAction(trigger)}
+                              disabled={!canFire || !enabled || firing}
+                              // The declared inputs are what the API validates, so a trigger that
+                              // has some is run from their form.
+                              onClick={() =>
+                                (trigger.manualInputs ?? []).length > 0
+                                  ? setRunFormOpen(true)
+                                  : void fire()
+                              }
                             >
                               {firing ? 'Queueing…' : 'Run now'}
                             </Button>
@@ -1633,6 +1680,9 @@ function TriggerDetailModalBody({
           </Stack>
         )}
       </Tabs>
+      {runFormOpen && (
+        <RunTriggerModal trigger={trigger} onClose={() => setRunFormOpen(false)} onFire={fire} />
+      )}
       <ConfirmDialog
         open={confirmingDiscard}
         title="Discard unsaved changes?"
@@ -1647,14 +1697,15 @@ function TriggerDetailModalBody({
         description={`Rotate the signing secret for "${source?.name ?? trigger.name}"? The secret configured in your provider stops working the moment this completes, and deliveries signed with it are rejected until you update the provider.`}
         confirmLabel="Rotate secret"
         confirming={rotating}
-        error={rotateError}
+        // The notice holds the reason, and the dialog covers it.
+        error={rotateFailed ? (actionNotice?.message ?? 'Could not rotate the secret.') : null}
         onConfirm={() => {
           setRotating(true);
-          setRotateError(null);
+          setRotateFailed(false);
           void onRotateSecret?.(trigger).then((secret) => {
             setRotating(false);
             if (secret === null) {
-              setRotateError('Could not rotate the secret.');
+              setRotateFailed(true);
               return;
             }
             setRotateOpen(false);
@@ -1663,7 +1714,7 @@ function TriggerDetailModalBody({
         }}
         onClose={() => {
           setRotateOpen(false);
-          setRotateError(null);
+          setRotateFailed(false);
         }}
       />
     </Modal>

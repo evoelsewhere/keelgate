@@ -307,8 +307,9 @@ func inferenceRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/v1/analytics", Method: "GET", RequiredScope: "platform:analytics:read"},
 		// The /v1/usage tree splits into personal and privileged reads, so each
 		// path is listed explicitly rather than inheriting one prefix entry.
-		// Personal: the response is derived from the caller's own claims and
-		// cannot be widened by a query parameter, so authentication is enough.
+		// Personal: the response is derived from the caller's own claims, or the
+		// service checks what a query parameter asks beyond it, so authentication
+		// is enough.
 		// Privileged: the response aggregates spend across the whole tenant, so
 		// it requires platform:analytics:read, the same scope guarding the
 		// tenant-wide /v1/analytics reads above.
@@ -328,7 +329,8 @@ func inferenceRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/v1/usage/agent-insights", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/v1/usage/agent-type", Method: "GET", RequiredScope: ""},
 		// GET /v1/usage is the caller's own inference usage log; tenant and
-		// principal come from the verified claims.
+		// principal come from the verified claims. Service.ListUsage widens it to the
+		// tenant only for a caller with platform:analytics:read.
 		{PathPrefix: "/v1/usage", Method: "GET", RequiredScope: ""},
 		// GET /v1/budgets/principals is the tenant-wide budget status listing.
 		// The platform:budgets:* scopes are declared by the policy-service.

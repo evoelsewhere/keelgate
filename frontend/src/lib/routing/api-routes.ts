@@ -234,14 +234,19 @@ export const ApiRoute = {
    * `/api/usage`
    *
    * GET — proxies to the Go inference gateway `GET /v1/usage` and returns
-   *       inference usage records for the authenticated user. Accepts an
-   *       optional `key` query param to filter by a specific API key (PAT UUID)
-   *       and an optional `cursor` for cursor-based pagination.
+   *       inference usage records: the tenant's for a caller who may read its
+   *       analytics, the caller's own otherwise. `scope` in the answer says which.
+   *       Accepts an optional `key` query param to filter by a specific API key
+   *       (PAT UUID), an optional `agent` (slug), an optional `status` (results,
+   *       comma-separated, `failed` for all but success) and an optional `cursor`
+   *       for cursor-based pagination.
    */
   usage: {
-    GET: (params?: { key?: string; cursor?: string }): string => {
+    GET: (params?: { key?: string; agent?: string; status?: string; cursor?: string }): string => {
       const qs = new URLSearchParams();
       if (params?.key) qs.set('key', params.key);
+      if (params?.agent) qs.set('agent', params.agent);
+      if (params?.status) qs.set('status', params.status);
       if (params?.cursor) qs.set('cursor', params.cursor);
       const q = qs.toString();
       return q ? `${API_BASE}/usage?${q}` : `${API_BASE}/usage`;
@@ -595,6 +600,11 @@ export const ApiRoute = {
       `${API_BASE}/agents/runs/stream?${params.toString()}`,
     skillUsage: (params: URLSearchParams): `${typeof API_BASE}/agents/runs/skill-usage?${string}` =>
       `${API_BASE}/agents/runs/skill-usage?${params.toString()}`,
+    /** What queued runs wait for: those named, or every one the caller may read. */
+    queue: (runIds: readonly string[]): `${typeof API_BASE}/agents/runs/queue${string}` => {
+      const query = new URLSearchParams(runIds.map((id) => ['run_id', id])).toString();
+      return `${API_BASE}/agents/runs/queue${query ? `?${query}` : ''}`;
+    },
     /** Run stats across every agent the caller may read, for one window. */
     stats: (
       period: AgentInsightsPeriod,
@@ -610,6 +620,9 @@ export const ApiRoute = {
       `${API_BASE}/agents/runs/${runId}`,
     messages: (runId: string): `${typeof API_BASE}/agents/runs/${string}/messages` =>
       `${API_BASE}/agents/runs/${runId}/messages`,
+    /** POST: starts a new run of a failed run's agent with the same first message. */
+    runAgain: (runId: string): `${typeof API_BASE}/agents/runs/${string}/run-again` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/run-again`,
     events: (runId: string): `${typeof API_BASE}/agents/runs/${string}/events` =>
       `${API_BASE}/agents/runs/${runId}/events`,
     /** GET: the run's grade per Grader; none until the run has ended. */
@@ -971,6 +984,7 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['runs']['detail']>
   | ReturnType<(typeof ApiRoute)['runs']['terminate']>
   | ReturnType<(typeof ApiRoute)['runs']['messages']>
+  | ReturnType<(typeof ApiRoute)['runs']['runAgain']>
   | ReturnType<(typeof ApiRoute)['runs']['events']>
   | ReturnType<(typeof ApiRoute)['runs']['grades']>
   | string; // analyticsMe, analytics, analyticsPrincipals, analyticsPrincipalById include dynamic query strings

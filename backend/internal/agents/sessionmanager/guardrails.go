@@ -372,8 +372,10 @@ func commandSteps(command string) []string {
 
 // loopFinding is what the guard reports alongside a warn or pause verdict: the
 // text for the model or the user, and the facts recorded for the audit trail.
+// note is what a pause tells the agent before a message that waited for it.
 type loopFinding struct {
 	text  string
+	note  string
 	kind  string
 	count int
 	tool  string
@@ -418,7 +420,7 @@ func (g *loopGuard) observe(ev Event, limits Guardrails, product string) (loopVe
 	switch ev.Type {
 	case EventTypeToolUse:
 		var p ToolUsePayload
-		if json.Unmarshal(ev.Payload, &p) != nil {
+		if json.Unmarshal(ev.Payload, &p) != nil || isMCPQuestion(p.ID) {
 			return loopOK, loopFinding{}
 		}
 		return g.observeCall(p, limits, product)
@@ -455,10 +457,10 @@ func (g *loopGuard) observeCall(p ToolUsePayload, limits Guardrails, product str
 	// the other still fires on the next.
 	switch {
 	case g.repeats >= limits.RepeatedCallPause:
-		repeated.text = fmt.Sprintf("%s paused this run: the agent made the same %s call %d times in a row, including after a warning. Send a message to continue.", product, p.Name, g.repeats)
+		repeated.text, repeated.note = pauseTexts(product, fmt.Sprintf("made the same %s call %d times in a row", p.Name, g.repeats))
 		return loopPause, repeated
 	case wait && g.waits >= limits.WaitRearmPause:
-		waiting.text = fmt.Sprintf("%s paused this run: the agent re-armed a wait (Monitor, Cron or sleep) %d times with no progress, including after a warning. Send a message to continue.", product, g.waits)
+		waiting.text, waiting.note = pauseTexts(product, fmt.Sprintf("re-armed a wait (Monitor, Cron or sleep) %d times with no progress", g.waits))
 		return loopPause, waiting
 	case g.repeats >= limits.RepeatedCallWarn && !g.warnedRepeat:
 		g.warnedRepeat = true
@@ -470,6 +472,12 @@ func (g *loopGuard) observeCall(p ToolUsePayload, limits Guardrails, product str
 		return loopWarn, waiting
 	}
 	return loopOK, loopFinding{}
+}
+
+// pauseTexts are what a pause tells the user, and what it tells the agent when the user has already written.
+func pauseTexts(product, cause string) (text, note string) {
+	return fmt.Sprintf("%s paused this run: the agent %s. Send a message to continue.", product, cause),
+		fmt.Sprintf("[%s: your previous turn was stopped because you %s. The next message was sent before that.]\n\n", product, cause)
 }
 
 // trackCall records whether the call's result can count as progress and
@@ -496,8 +504,9 @@ func (g *loopGuard) countRepeat(id string, call toolCall, wait bool) {
 
 // applyLoopGuard acts on the guard's verdict for one event. A warning is
 // recorded as a guardrail_warning event and sent to the model as a user
-// message; a pause interrupts the turn, which leaves the run idle for the user,
-// and records a run error.
+// message; a pause stops the turn. Messages that wait for the agent answer the
+// pause, so the next turn starts with them. Without any the run is idle for the
+// user, and a run error asks for a message.
 func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 	verdict, finding := s.guard.observe(ev, reg.limits(s), reg.brand.ProductName())
 	switch verdict {
@@ -513,7 +522,7 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 		}
 		// Every runtime reads a message sent mid-turn at its next step: Claude Code
 		// from stdin, Codex through turn/steer, OpenCode as a queued prompt.
-		if err := s.runner.Send(ctx, finding.text); err != nil {
+		if err := s.runner.Prompt(ctx, finding.text); err != nil {
 			reg.logger.Warn(ctx, "Failed to send loop guard warning",
 				logging.Field{Key: "run_id", Value: s.runID},
 				logging.Field{Key: "error", Value: err.Error()},
@@ -523,7 +532,11 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 		s.guard.reset()
 		s.guardStopped.Store(true)
 		// The turn can have ended while its last events waited here. Only a stopped turn is the guard's stop.
-		stopped, err := reg.interrupt(ctx, s.runID)
+		goesOn := false
+		stopped, err := reg.stopTurn(ctx, s.runID, func(r Runner) (err error) {
+			goesOn, err = r.Pause(ev, finding.note)
+			return err
+		})
 		if err != nil {
 			reg.logger.Warn(ctx, "Failed to pause a looping run",
 				logging.Field{Key: "run_id", Value: s.runID},
@@ -532,6 +545,11 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 		}
 		if !stopped {
 			s.guardStopped.Store(false)
+			return
+		}
+		s.guardGoesOn = goesOn
+		if goesOn {
+			reg.logger.Info(ctx, "A looping run goes on with the messages that waited", logging.Field{Key: "run_id", Value: s.runID})
 			return
 		}
 		// Before the turn_stopped of this stop, which this goroutine pushes next.

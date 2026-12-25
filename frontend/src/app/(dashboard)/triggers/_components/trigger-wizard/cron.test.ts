@@ -245,6 +245,20 @@ describe('cronBreakdown', () => {
   });
 });
 
+describe('a minute step longer than an hour', () => {
+  // The scheduler takes `*/90` and fires it at minute 0 alone, so it runs every hour.
+  it('is refused, with what to do instead', () => {
+    const problem = 'Minutes apart can be at most 59. For longer, repeat hourly or daily.';
+    expect(cronBreakdown(cronFor(spec({ freq: 'minutes', interval: '90' }))).problem).toBe(problem);
+    expect(cronBreakdown('*/60 * * * *').problem).toBe(problem);
+    expect(cronBreakdown('*/59 * * * *').problem).toBeUndefined();
+  });
+
+  it('is not described as an interval it does not keep', () => {
+    expect(describeCron('*/90 * * * *')).toBe('Custom schedule');
+  });
+});
+
 describe('builderPatchFor', () => {
   const current = spec();
   it('fills the builder from an expression it can show', () => {

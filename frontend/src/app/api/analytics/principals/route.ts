@@ -1,6 +1,7 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchAnalyticsPrincipalsFromGateway } from '../../../(dashboard)/model-gateway/_services/analytics-server';
 import { fetchAllTenantUsers } from '../../../(dashboard)/model-gateway/_services/tokens-server';
 import type {
@@ -19,7 +20,14 @@ export const GET = withAuth(async (req: NextRequest, session) => {
 
   // Fetch usage data and all tenant users in parallel.
   const [result, allUsersResult] = await Promise.all([
-    fetchAnalyticsPrincipalsFromGateway(session.accessToken, { days, page, limit, sort_by, order }),
+    fetchAnalyticsPrincipalsFromGateway(session.accessToken, {
+      days,
+      page,
+      limit,
+      sort_by,
+      order,
+      timeZone: timeZoneOf(req.cookies),
+    }),
     fetchAllTenantUsers(session.accessToken),
   ]);
 
@@ -80,7 +88,10 @@ export const GET = withAuth(async (req: NextRequest, session) => {
           })
       : [];
 
-  const allRows = [...usageRows, ...syntheticRows];
+  // Every figure of an added row is zero and its last request the longest ago, so it is on the low
+  // end of each sort. The gateway sorts in descending order unless asked otherwise.
+  const allRows =
+    order === 'asc' ? [...syntheticRows, ...usageRows] : [...usageRows, ...syntheticRows];
 
   const response: AnalyticsPrincipalsPageResponse = {
     data: allRows,

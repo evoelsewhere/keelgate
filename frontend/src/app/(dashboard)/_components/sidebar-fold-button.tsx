@@ -35,11 +35,12 @@ export function SidebarFoldButton() {
         <Button
           id={FOLD_BUTTON_ID}
           variant="muted"
-          size="icon-sm"
+          size="toolbar"
+          shape="soft"
           aria-label={label}
           onClick={press}
         >
-          <Icon name="panel-left" size="2xs" />
+          <Icon name="panel-left" size="md" />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="right">{label}</TooltipContent>

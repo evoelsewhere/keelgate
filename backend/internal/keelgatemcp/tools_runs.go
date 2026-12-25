@@ -66,6 +66,17 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 			return jsonResult(jc.Post(ctx, caller(ctx), base, "", startRunBody{AgentTypeID: id, InitialMessage: a.InitialMessage, ModelID: a.ModelID, ReasoningEffort: a.ReasoningEffort}))
 		})
 
+	addTool(srv, "runs.run_again",
+		"Run a failed run again: start a new run of the same agent with the same first message. The new run belongs to the caller, "+
+			"not to the trigger or person that started the first. Only a person may ask for it, so an agent's own call is refused. "+
+			"While an earlier call's run is still open, that run is returned.",
+		func(ctx context.Context, a runIDArgs) (*sdk.CallToolResult, error) {
+			if a.RunID == "" {
+				return toolError(errors.New("run_id is required")), nil
+			}
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "/{runID}/run-again", nil, a.RunID))
+		})
+
 	addTool(srv, "runs.send_message",
 		"Send a message to an active run (continue the conversation).",
 		func(ctx context.Context, a sendMessageArgs) (*sdk.CallToolResult, error) {
@@ -181,11 +192,20 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/runs/{runID}/link-chain", nil, a.RunID)
 		})
 
+	forward(srv, "runs.queue",
+		"List the queued runs the caller may read, in line, each with what it waits for: `reason` is memory (needed_bytes, "+
+			"free_bytes and the agents that hold the rest), agent_limit (running of limit), agent_full, container, agent_setup, "+
+			"retry (failures and retry_at) or turn. `place` is the run's place among the tenant's runs that wait for the same. "+
+			"Pass run_id for one run. At most 200 are listed, and total counts them all. A run that is not in the answer is not queued any more.",
+		func(ctx context.Context, a runQueueArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/runs/queue", newQuery().str("run_id", a.RunID).values())
+		})
+
 	forward(srv, "runs.stats",
 		"Count the runs of every agent the caller may read, or of one agent with agent_slug: how many, how they ended and "+
 			"how long they took, over a period.",
 		func(ctx context.Context, a agentPeriodArgs) (json.RawMessage, error) {
-			q := newQuery().str("period", a.Period).values()
+			q := newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values()
 			if a.AgentSlug != "" {
 				return jc.Get(ctx, caller(ctx), base, "/run-stats/{slug}", q, a.AgentSlug)
 			}
@@ -195,14 +215,15 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 	forward(srv, "runs.outcomes",
 		"Count how the tenant's runs ended over a period.",
 		func(ctx context.Context, a periodArgs) (json.RawMessage, error) {
-			return jc.Get(ctx, caller(ctx), base, "/run-outcomes", newQuery().str("period", a.Period).values())
+			return jc.Get(ctx, caller(ctx), base, "/run-outcomes", newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values())
 		})
 
 	forward(srv, "runs.skill_usage",
 		"Read how runs used one bundle, or one skill by marketplace and path: which runs had it, and how often each called it.",
 		func(ctx context.Context, a skillUsageArgs) (json.RawMessage, error) {
 			q := newQuery().str("bundle", a.Bundle).str("marketplace", a.Marketplace).str("path", a.Path).
-				str("agent", a.Agent).str("calls", a.Calls).str("period", a.Period).num("page", a.Page)
+				str("agent", a.Agent).str("skill", a.Skill).str("in_bundle", a.InBundle).str("calls", a.Calls).str("q", a.Q).
+				str("period", a.Period).str("sort", a.Sort).str("dir", a.Dir).num("page", a.Page)
 			return jc.Get(ctx, caller(ctx), base, "/runs/skill-usage", q.values())
 		})
 }
@@ -220,17 +241,27 @@ type runIDArgs struct {
 	RunID string `json:"run_id" jsonschema:"the run id"`
 }
 
+type runQueueArgs struct {
+	RunID string `json:"run_id,omitempty" jsonschema:"only this run (optional)"`
+}
+
 type periodArgs struct {
-	Period string `json:"period,omitempty" jsonschema:"24h, 7d, 30d or 90d"`
+	Period   string `json:"period,omitempty" jsonschema:"24h, 7d, 30d or 90d"`
+	TimeZone string `json:"time_zone,omitempty" jsonschema:"IANA time zone whose calendar days count, such as Europe/Paris (default UTC)"`
 }
 
 type skillUsageArgs struct {
 	Bundle      string `json:"bundle,omitempty" jsonschema:"a bundle's slug; pass this or marketplace and path"`
 	Marketplace string `json:"marketplace,omitempty" jsonschema:"a skill's marketplace"`
 	Path        string `json:"path,omitempty" jsonschema:"a skill's path"`
-	Agent       string `json:"agent,omitempty" jsonschema:"only runs of this agent, by slug"`
+	Agent       string `json:"agent,omitempty" jsonschema:"only runs of this agent, by its id or a key from the answer's agents"`
+	Skill       string `json:"skill,omitempty" jsonschema:"with bundle, only runs that called this skill, by a key from the answer's skills"`
+	InBundle    string `json:"in_bundle,omitempty" jsonschema:"with a skill, only runs that had it from this bundle, by the bundle's slug"`
 	Calls       string `json:"calls,omitempty" jsonschema:"only runs that called it: none, one, multiple, repeated, used, unused or undelivered"`
 	Period      string `json:"period,omitempty" jsonschema:"24h, 7d, 30d (default) or 90d"`
+	Q           string `json:"q,omitempty" jsonschema:"only runs whose id contains this text, and for a skill also the agent's name or the run's title"`
+	Sort        string `json:"sort,omitempty" jsonschema:"order the runs by at (their time, default) or calls"`
+	Dir         string `json:"dir,omitempty" jsonschema:"asc or desc (default)"`
 	Page        int    `json:"page,omitempty" jsonschema:"the page of runs, from 0"`
 }
 

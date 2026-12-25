@@ -2,9 +2,11 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/cmd/keelgate-agents/migrations"
 	"github.com/google/uuid"
@@ -69,6 +71,50 @@ func TestPostgres_StartRunDedupesOnDelivery(t *testing.T) {
 	})
 	if ins, _, err := r.CreateRun(ctx, dedupRun(other, atB.ID, "trig-1", "deliv-1")); err != nil || !ins {
 		t.Errorf("other tenant = %v, %v; want inserted", ins, err)
+	}
+}
+
+// Only a run that was never queued gives its delivery up, and a start that is still on its way then cannot queue it.
+func TestPostgres_DiscardUnqueuedRun(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	create := func(delivery string) string {
+		t.Helper()
+		run := dedupRun(tenant, at.ID, "trig-1", delivery)
+		if ins, _, err := r.CreateRun(ctx, run); err != nil || !ins {
+			t.Fatalf("CreateRun = %v, %v; want inserted", ins, err)
+		}
+		return run.ID
+	}
+	unqueued, failed, queued := create("cut-short"), create("failed"), create("queued")
+	if err := r.MarkRunFailed(ctx, failed); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.QueueRun(ctx, queued, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		id, delivery string
+		want         bool
+		state        RunState
+	}{
+		{unqueued, "cut-short", true, RunStateFailed},
+		{failed, "failed", true, RunStateFailed},
+		{queued, "queued", false, RunStatePending},
+	} {
+		if got, err := r.DiscardUnqueuedRun(ctx, tt.id); err != nil || got != tt.want {
+			t.Errorf("%s: discarded = %v, %v; want %v", tt.delivery, got, err, tt.want)
+		}
+		if run, err := r.GetRun(ctx, tt.id); err != nil || run.State != tt.state {
+			t.Errorf("%s: run = %+v, %v; want %s", tt.delivery, run, err, tt.state)
+		}
+		if _, err := r.GetRunByDelivery(ctx, tenant, "trig-1", tt.delivery, at.ID); errors.Is(err, ErrNotFound) != tt.want {
+			t.Errorf("%s: the run of the delivery: err = %v", tt.delivery, err)
+		}
+	}
+	if err := r.QueueRun(ctx, unqueued, time.Now()); !errors.Is(err, ErrConflict) {
+		t.Errorf("QueueRun of a discarded run = %v, want ErrConflict", err)
 	}
 }
 

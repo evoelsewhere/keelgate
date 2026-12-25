@@ -6,10 +6,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -105,6 +106,7 @@ var routesWithoutTool = map[string]string{
 	"GET /v1/budgets/runs/{runID}":                                platformOnly,
 	"POST /v1/policy/check":                                       platformOnly,
 	"POST /v1/policy/query":                                       platformOnly,
+	"POST /api/v1/policy/grants/check":                            platformOnly,
 	"POST /api/v1/policy/routes/register":                         platformOnly,
 	"GET /api/v1/policy/bundles/{tenant_id}":                      platformOnly,
 	"GET /api/v1/policy/bundles/gateway":                          platformOnly,
@@ -155,10 +157,10 @@ func TestEveryRouteHasAToolOrAReason(t *testing.T) {
 	routes := apiRoutes(t)
 	called := map[string]bool{}
 	for _, request := range toolRequests(t) {
-		if route := matchRoute(routes, request); route != "" {
+		if route := matchRoute(routes, request.line()); route != "" {
 			called[route] = true
 		} else {
-			t.Errorf("a tool calls %s, which no service serves", request)
+			t.Errorf("%s calls %s, which no service serves", request.tool, request.line())
 		}
 	}
 	for _, route := range routes {
@@ -180,56 +182,118 @@ func TestEveryRouteHasAToolOrAReason(t *testing.T) {
 // apiRoutes reads the routes from the calls that register them, without the internal ones.
 func apiRoutes(t *testing.T) []string {
 	t.Helper()
-	pattern := regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/.*)$`)
 	found := map[string]bool{}
-	for _, dir := range slices.Sorted(maps.Keys(routedPackages)) {
+	for dir := range routedPackages {
 		if strings.HasSuffix(dir, ".go") {
 			continue
 		}
-		files, err := filepath.Glob(filepath.Join("../../internal", dir, "*.go"))
-		if err != nil || len(files) == 0 {
-			t.Fatalf("no files in %s: %v", dir, err)
-		}
-		for _, name := range files {
-			if strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			prefix := routedPackages[dir]
-			if own, ok := routedPackages[dir+"/"+filepath.Base(name)]; ok {
-				prefix = own
-			}
-			src, err := os.ReadFile(name) //#nosec G304 -- a source file of this repository
-			if err != nil {
-				t.Fatal(err)
-			}
-			file, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
-			if err != nil {
-				t.Fatal(err)
-			}
+		for name, file := range sources(t, dir) {
 			ast.Inspect(file, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok || len(call.Args) < 2 {
-					return true
+				if route, _ := registration(n, routePrefix(dir, name)); managed(route) {
+					found[route] = true
 				}
-				fn, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || !strings.HasPrefix(fn.Sel.Name, "Handle") {
-					return true
-				}
-				lit, ok := call.Args[0].(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				text, _ := strconv.Unquote(lit.Value)
-				m := pattern.FindStringSubmatch(text)
-				if m == nil || strings.HasPrefix(m[2], "/internal/") || strings.Contains(m[2], "/.well-known/") || m[2] == "/health" {
-					return true
-				}
-				found[m[1]+" "+prefix+m[2]] = true
 				return true
 			})
 		}
 	}
 	return slices.Sorted(maps.Keys(found))
+}
+
+var routePattern = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/.*)$`)
+
+// registration returns the route that a call registers, or nothing for another node.
+func registration(n ast.Node, prefix string) (string, *ast.CallExpr) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 {
+		return "", nil
+	}
+	fn, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !strings.HasPrefix(fn.Sel.Name, "Handle") {
+		return "", nil
+	}
+	text, _ := stringOf(call.Args[0])
+	m := routePattern.FindStringSubmatch(text)
+	switch {
+	case m == nil:
+		return "", nil
+	case strings.HasPrefix(m[2], "/internal/"):
+		return m[1] + " " + m[2], call
+	}
+	return m[1] + " " + prefix + m[2], call
+}
+
+// managed reports whether people and agents call a route: not an internal one, a health check or a discovery document.
+func managed(route string) bool {
+	_, path, ok := strings.Cut(route, " ")
+	return ok && !strings.HasPrefix(path, "/internal/") && !strings.Contains(path, "/.well-known/") && !strings.HasSuffix(path, "/health")
+}
+
+// sources parses the files of a package, without its tests.
+func sources(t *testing.T, dir string) map[string]*ast.File {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("../../internal", dir, "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no files in %s: %v", dir, err)
+	}
+	out := map[string]*ast.File{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = file
+	}
+	return out
+}
+
+// unroutedPackages register routes that neither people nor agents call.
+var unroutedPackages = map[string]string{
+	"agents/sessionmanager": "keelgate-agents calls it, in the tenant's network",
+	"example":               "it shows how to write a service",
+}
+
+// A package whose routes nobody looks at would add an API without tools.
+func TestEveryPackageWithRoutesIsKnown(t *testing.T) {
+	found := map[string]bool{}
+	err := filepath.WalkDir("../../internal", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		if files, _ := filepath.Glob(filepath.Join(path, "*.go")); !slices.ContainsFunc(files, func(name string) bool { return !strings.HasSuffix(name, "_test.go") }) {
+			return nil
+		}
+		dir, err := filepath.Rel("../../internal", path)
+		if err != nil {
+			return err
+		}
+		dir = filepath.ToSlash(dir)
+		for _, file := range sources(t, dir) {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if route, _ := registration(n, ""); managed(route) {
+					found[dir] = true
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range slices.Sorted(maps.Keys(found)) {
+		_, routed := routedPackages[dir]
+		if _, unrouted := unroutedPackages[dir]; routed == unrouted {
+			t.Errorf("%s registers routes. Add it to routedPackages, or with a reason to unroutedPackages", dir)
+		}
+	}
+	for dir := range unroutedPackages {
+		if !found[dir] {
+			t.Errorf("unroutedPackages names %s, which registers no route", dir)
+		}
+	}
 }
 
 // matchRoute returns the route a mux would choose: the one with the fewest placeholders.
@@ -244,14 +308,30 @@ func matchRoute(routes []string, request string) string {
 	return best
 }
 
+// toolRequest is a request that a tool sends to an API.
+type toolRequest struct {
+	tool, method, path string
+	query              []string
+	body               bool
+}
+
+// hasFields reports whether a body is more than an empty object.
+func hasFields(body []byte) bool {
+	return !slices.Contains([]string{"", "{}", "null"}, strings.TrimSpace(string(body)))
+}
+
+func (r toolRequest) line() string { return r.method + " " + r.path }
+
 // toolRequests calls every tool with every argument, and as otherCalls says, and returns the requests the APIs got.
-func toolRequests(t *testing.T) []string {
+func toolRequests(t *testing.T) []toolRequest {
 	t.Helper()
 	var mu sync.Mutex
-	seen := map[string]bool{}
+	var seen []toolRequest
+	var calling string
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
-		seen[r.Method+" "+r.URL.EscapedPath()] = true
+		seen = append(seen, toolRequest{calling, r.Method, r.URL.EscapedPath(), slices.Sorted(maps.Keys(r.URL.Query())), hasFields(body)})
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"agent_types":[{"id":"x","slug":"x","state":"active"}],"software":[],"events":[]}`))
@@ -269,29 +349,32 @@ func toolRequests(t *testing.T) []string {
 			maps.Copy(args, change)
 			calls = append(calls, args)
 		}
+		mu.Lock()
+		calling = tool.Name
+		mu.Unlock()
 		for _, args := range calls {
 			if _, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: tool.Name, Arguments: args}); err != nil {
 				t.Errorf("%s: %v", tool.Name, err)
 			}
 		}
 	}
-	return slices.Sorted(maps.Keys(seen))
+	return seen
 }
 
 // otherCalls are what else to call of a tool: one that takes either of two arguments, or refuses the sample. The
 // arguments are added to the required ones.
 var otherCalls = map[string][]map[string]any{
 	"agents.get":                  {{"agent_type_id": "x"}},
-	"agents.list":                 {{}},
+	"agents.list":                 {{"bundle": "x"}},
 	"agents.sandbox_images.check": {{"image": "x"}},
-	"analytics.agents":            {{}},
+	"analytics.agents":            {{"period": "7d", "time_zone": "UTC"}},
 	"catalogs.import.plugin":      {{}},
 	"catalogs.uploads.delete":     {{"kind": "plugin"}},
 	"events.get":                  {{"id": "0f8fad5b-d9cb-469f-a165-70867728950e"}},
 	"events.types":                {{}, {"type": "agents.run.failed.v1"}},
 	"policy.roles.upsert":         {{"remove_budget": true}},
 	"runs.start":                  {{"agent_type_id": "x"}},
-	"runs.stats":                  {{}},
+	"runs.stats":                  {{"period": "7d", "time_zone": "UTC"}},
 	"triggers.create":             {{"agent_type_id": "x"}},
 }
 
@@ -351,6 +434,16 @@ func sample(s schema, every bool) any {
 	return "x"
 }
 
+// runMentions are the things a person tags in the console, from the list its composer offers. In a tool call the text
+// names them.
+var runMentions = []string{"mentions"}
+
+// runCause is what only a trigger may say about the message it sends.
+var runCause = []string{
+	"trigger_id", "trigger_name", "delivery_id", "caused_by", "chain_depth", "link_run_id", "link_run_agent", "sources",
+	"references", "event", "sender",
+}
+
 // writeTools names the API's body of each tool that writes, and the fields the tool leaves out on purpose.
 var writeTools = map[string]struct {
 	file, body string
@@ -398,6 +491,68 @@ var writeTools = map[string]struct {
 	"triggers.sources.update":        {"triggers/models.go", "UpdateSourceRequest", []string{"signing_secret"}},
 	"triggers.routing.preview":       {file: "triggers/service_preview.go", body: "PreviewRoutingRequest"},
 	"policy.simulate":                {file: "policygw/models.go", body: "CheckSimulateRequest"},
+	"agents.defaults.set":            {file: "agents/agent_defaults.go", body: "putAgentDefaultsRequest"},
+	"agents.imports.follow":          {file: "agents/repository_imports_handlers.go", body: "followImportRequest"},
+	"agents.imports.sync":            {file: "agents/repository_imports_handlers.go", body: "applyImportRequest"},
+	"agents.sandbox_images.check": {"agents/sandbox_images_console.go", "ImageRequest", []string{
+		"description", "warm", "version", // agents.sandbox_images.create
+		"username", "password",
+	}},
+	"budgets.tenant.set":           {file: "policyservice/api/models.go", body: "tenantBudgetRequest"},
+	"catalogs.plugins.set_options": {file: "skills/plugins.go", body: "OptionsRequest"},
+	"models.pricing.set_override":  {file: "inferencegw/pricing_catalog.go", body: "PricingOverrideChange"},
+	"models.providers.set_enabled": {file: "inferencegw/handlers_catalog.go", body: "setProviderModelEnabledRequest"},
+	"pats.update_scopes":           {file: "identity/models.go", body: "UpdatePATScopesRequest"},
+	"platform.settings.set":        {file: "identity/handlers_platform_settings.go", body: "putSettingRequest"},
+	"policy.grants.create": {"policyservice/api/models.go", "createGrantRequest", []string{
+		"tenant_id",
+		"delegation_required", // only a component of the platform may set it
+	}},
+	"policy.grants.set_budget": {file: "policyservice/api/models.go", body: "updateGrantBudgetRequest"},
+	"policy.roles.upsert":      {"policyservice/api/models.go", "upsertRoleRequest", []string{"tenant_id"}},
+	"runs.send_message":        {"agents/service.go", "SendMessageRequest", slices.Concat(runMentions, runCause)},
+	"runs.start": {"agents/service.go", "StartRunRequest", slices.Concat(runMentions, runCause, []string{
+		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs",
+	})},
+	"triggers.deliveries.redeliver": {file: "triggers/models.go", body: "RedeliverRequest"},
+	"triggers.fire":                 {file: "triggers/models.go", body: "FireTriggerRequest"},
+	"triggers.retention.set":        {file: "triggers/models.go", body: "UpdateRetentionRequest"},
+	"triggers.schedule_preview":     {file: "triggers/models.go", body: "SchedulePreviewRequest"},
+}
+
+// toolsWithoutBody write through a route that reads no body.
+var toolsWithoutBody = []string{
+	"agents.sandbox_services.check", // of a saved service: POST /sandbox-services/{name}/check
+	"catalogs.sources.check",
+	"models.providers.refresh",
+	"models.providers.test", // the body is a key to try, which a tool does not take
+	"runs.interrupt",
+	"runs.run_again",
+}
+
+// A tool that writes and is not in writeTools could hide a new field of its API.
+func TestEveryToolThatWritesIsChecked(t *testing.T) {
+	writes, sends := map[string]bool{}, map[string]bool{}
+	for _, request := range toolRequests(t) {
+		if request.method != http.MethodGet && request.method != http.MethodDelete {
+			writes[request.tool] = true
+			sends[request.tool] = sends[request.tool] || request.body
+		}
+	}
+	for _, tool := range slices.Sorted(maps.Keys(writes)) {
+		_, checked := writeTools[tool]
+		switch without := slices.Contains(toolsWithoutBody, tool); {
+		case !checked && !without:
+			t.Errorf("%s writes (with a body: %t). Add its body to writeTools, or the tool to toolsWithoutBody", tool, sends[tool])
+		case without && (checked || sends[tool]):
+			t.Errorf("%s has a body, so it does not belong in toolsWithoutBody", tool)
+		}
+	}
+	for _, tool := range toolsWithoutBody {
+		if !writes[tool] {
+			t.Errorf("toolsWithoutBody names %s, which does not write", tool)
+		}
+	}
 }
 
 // A tool that cannot name a field of the API's body hides it, and one that replaces a thing in full loses it.

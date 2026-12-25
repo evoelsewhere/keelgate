@@ -70,12 +70,19 @@ func (d *Driver) shortenDrain(ctx context.Context, id string, grace time.Duratio
 	if !shorter {
 		return
 	}
+	d.markDraining(ctx, id, grace)
 	ctx = storage.Detach(ctx)
 	d.bg.Go(func() {
 		if err := d.engine.StopContainer(ctx, id, grace); err != nil && !errors.Is(err, ErrNotFound) {
 			d.logger.Warn(ctx, "shorten the drain of an instance failed", fieldInstance(id), logging.Field{Key: "error", Value: err.Error()})
 		}
 	})
+}
+
+// graceLeft is what remains of the grace of a draining instance whose removal an earlier process decided. It is at least
+// the delete grace, so that an instance whose time is over can still end its runs in order.
+func (d *Driver) graceLeft(r Record) time.Duration {
+	return max(r.DrainUntil.Sub(d.now()), d.cfg.DeleteGrace)
 }
 
 // Repair finishes what an engine that failed for a while left undone. It removes every draining instance that no removal
@@ -85,27 +92,27 @@ func (d *Driver) Repair(ctx context.Context) error {
 	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx), d.sweepServices(ctx, ""), d.sweepVolumes(ctx), d.SampleUsage(ctx))
 }
 
-// retryRemovals starts the removal of every draining instance that no removal works on.
+// retryRemovals starts the removal of every draining instance that no removal works on, and of every creation this
+// process gave up and could not remove.
 func (d *Driver) retryRemovals(ctx context.Context) error {
 	recs, err := d.reg.ListAll(ctx)
 	if err != nil {
 		return fmt.Errorf("list instances: %w", err)
 	}
 	for _, r := range recs {
-		if r.State != StateDraining {
-			continue
-		}
 		d.mu.Lock()
 		last, decided := d.removals[r.ID]
 		d.mu.Unlock()
-		if last.running {
+		// A creation that failed while the registry was away could not be marked draining. Its row would count toward the
+		// pool for ever.
+		if last.running || r.State != StateDraining && (r.State != StateCreating || !decided) {
 			continue
 		}
 		// A removal that ended since the listing deleted the row.
-		if now, getErr := d.reg.Get(ctx, r.ID); getErr != nil || now.State != StateDraining {
+		if now, getErr := d.reg.Get(ctx, r.ID); getErr != nil || now.State != r.State {
 			continue
 		}
-		grace := d.cfg.DeleteGrace
+		grace := d.graceLeft(r)
 		if decided {
 			grace = last.grace
 		}

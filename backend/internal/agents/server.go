@@ -172,12 +172,14 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/runs/stats", c.handleTenantRunStats)
 	mux.Handle("GET /api/v1/runs/stream", c.handleStreamRuns)
 	mux.Handle("GET /api/v1/runs/skill-usage", c.handleSkillUsage)
+	mux.Handle("GET /api/v1/runs/queue", c.handleRunQueue)
 	mux.Handle("GET /api/v1/run-outcomes", c.handleRunOutcomes)
 	mux.Handle("GET /api/v1/run-stats/{slug}", c.handleRunStats)
 	mux.Handle("GET /api/v1/runs/{id}", c.handleGetRun)
 	mux.Handle("DELETE /api/v1/runs/{id}", c.handleTerminateRun)
 	mux.Handle("POST /api/v1/runs/{id}/messages", c.handleSendMessage)
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
+	mux.Handle("POST /api/v1/runs/{id}/run-again", c.handleRunAgain)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
 	mux.Handle("GET /api/v1/runs/{id}/link-chain", c.handleLinkChain)
@@ -244,6 +246,11 @@ func (c *Controller) handleCreateAgentType(w http.ResponseWriter, r *http.Reques
 		}
 		if errors.Is(err, ErrBundlesUnavailable) {
 			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "Skill bundles are unavailable right now. Try again later.", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+			return
+		}
+		if errors.Is(err, ErrGrantNotWritten) {
+			apiErr := api.ServiceUnavailableError(errCodeGrantNotWritten, "The agent's access could not be checked, so nothing was created. Try again later.", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 			return
 		}
@@ -460,6 +467,11 @@ func (c *Controller) handleDeleteAgentType(w http.ResponseWriter, r *http.Reques
 		if declarative.WriteRefusal(ctx, w, c.logger, err) {
 			return
 		}
+		if errors.Is(err, errDeletionRuns) {
+			apiErr := api.ConflictError(api.ErrCodeConflict, "the agent is being deleted", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found or not in active state", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
@@ -619,25 +631,44 @@ func (c *Controller) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"runs": runs, "next_cursor": next, "limit": p.Limit})
 }
 
-// parsePeriod reads the period query, writing the 400 and reporting false when it is invalid.
-func (c *Controller) parsePeriod(w http.ResponseWriter, r *http.Request) (usagewindow.Period, bool) {
+// handleRunQueue handles GET /api/v1/runs/queue?run_id=: the queued runs the caller may read, in line, and what each waits
+// for. run_id may repeat and narrows the answer, which holds at most maxRunsLimit runs. total is how many there are.
+func (c *Controller) handleRunQueue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	runs, err := c.runs.QueuedRuns(ctx, r.URL.Query()["run_id"])
+	if err != nil {
+		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to read the queue of runs", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"runs": runs[:min(len(runs), maxRunsLimit)], "total": len(runs)})
+}
+
+// parsePeriod reads the period and time_zone queries, writing the 400 and
+// reporting false when one is invalid. It returns the time now in that zone,
+// whose calendar days the period's window holds.
+func (c *Controller) parsePeriod(w http.ResponseWriter, r *http.Request) (usagewindow.Period, time.Time, bool) {
 	period, err := usagewindow.Parse(r.URL.Query().Get("period"))
+	var loc *time.Location
+	if err == nil {
+		loc, err = usagewindow.ParseZone(r.URL.Query().Get("time_zone"))
+	}
 	if err != nil {
 		apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 		api.ErrorResponse(r.Context(), w, c.logger, apiErr, err)
-		return "", false
+		return "", time.Time{}, false
 	}
-	return period, true
+	return period, time.Now().In(loc), true
 }
 
-// handleRunOutcomes handles GET /api/v1/run-outcomes?period=24h|7d|30d|90d.
+// handleRunOutcomes handles GET /api/v1/run-outcomes?period=24h|7d|30d|90d&time_zone=.
 func (c *Controller) handleRunOutcomes(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	period, ok := c.parsePeriod(w, r)
+	period, now, ok := c.parsePeriod(w, r)
 	if !ok {
 		return
 	}
-	window := usagewindow.For(period, time.Now())
+	window := usagewindow.For(period, now)
 	out, err := c.runs.RunOutcomes(ctx, window.Start, window.End)
 	if err != nil {
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to count run outcomes", nil)
@@ -647,14 +678,14 @@ func (c *Controller) handleRunOutcomes(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusOK, out)
 }
 
-// handleRunStats handles GET /api/v1/run-stats/{slug}?period=24h|7d|30d|90d.
+// handleRunStats handles GET /api/v1/run-stats/{slug}?period=24h|7d|30d|90d&time_zone=.
 func (c *Controller) handleRunStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	period, ok := c.parsePeriod(w, r)
+	period, now, ok := c.parsePeriod(w, r)
 	if !ok {
 		return
 	}
-	out, err := c.runs.AgentRunStats(ctx, r.PathValue("slug"), period, time.Now().UTC())
+	out, err := c.runs.AgentRunStats(ctx, r.PathValue("slug"), period, now)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
@@ -668,15 +699,15 @@ func (c *Controller) handleRunStats(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusOK, out)
 }
 
-// handleTenantRunStats handles GET /api/v1/runs/stats?period=24h|7d|30d|90d: the
+// handleTenantRunStats handles GET /api/v1/runs/stats?period=24h|7d|30d|90d&time_zone=: the
 // run stats of every agent type whose runs the caller may read.
 func (c *Controller) handleTenantRunStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	period, ok := c.parsePeriod(w, r)
+	period, now, ok := c.parsePeriod(w, r)
 	if !ok {
 		return
 	}
-	out, err := c.runs.TenantRunStats(ctx, period, time.Now().UTC())
+	out, err := c.runs.TenantRunStats(ctx, period, now)
 	if err != nil {
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to get run stats", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
@@ -1376,7 +1407,7 @@ func attachmentDeletedMessage(err error) string {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles, ErrUnknownScope} {
 		if errors.Is(err, target) {
 			return true
 		}

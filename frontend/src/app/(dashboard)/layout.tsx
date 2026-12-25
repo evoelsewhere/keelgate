@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { PermissionsProvider } from './_components';
 import { DashboardShell } from './_components/dashboard-shell';
+import { TimeZoneCookie } from './_components/time-zone-cookie';
 import { AgentBuilderRoot } from './agents/_components/builder/agent-builder-root';
 import { PreferencesProvider } from './_preferences/preferences-context';
 import { getPreferences } from './_preferences/preferences-server';
@@ -33,6 +34,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <PermissionsProvider>
+      <TimeZoneCookie />
       <PreferencesProvider initialPreferences={initialPreferences}>
         <DashboardShell
           version={process.env.KEELGATE_VERSION}

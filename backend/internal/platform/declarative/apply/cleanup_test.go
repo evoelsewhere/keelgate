@@ -42,7 +42,7 @@ func (c *awayClient) Apply(ctx context.Context, kind string, item declarative.It
 func (e *env) withTriggers(c apply.Client) *apply.Reconciler {
 	return apply.New(apply.Options{
 		Clients: apply.Clients{Agents: e.agents, Triggers: c, Policy: e.policy, Inference: e.inference, Skills: e.skills},
-		OutDir:  e.out, Prune: true,
+		OutDir:  e.out, Prune: true, AllowEmpty: true,
 	})
 }
 
@@ -371,7 +371,7 @@ func TestRun_ReportsAFailedRemovalOfAccountLinks(t *testing.T) {
 	var swept []string
 	rec := apply.New(apply.Options{
 		Clients: apply.Clients{Agents: e.agents, Triggers: e.triggers, Policy: e.policy, Inference: e.inference, Skills: e.skills},
-		OutDir:  e.out, Prune: true,
+		OutDir:  e.out, Prune: true, AllowEmpty: true,
 		SweepLinks: func(_ context.Context, tenant string, _ []apply.IntegrationRef) error {
 			swept = append(swept, tenant)
 			return errAway

@@ -87,6 +87,8 @@ const provisionTimeout = 720 * time.Second
 const (
 	errNoSandbox   = "keelgate-shell: this run has no sandbox. Commands run only in a sandbox. Call the provision_sandbox tool, then run the command again."
 	errInteractive = "keelgate-shell: interactive shells are not supported. Pass the command with -c."
+	errLostMidway  = "keelgate-shell: the connection to the sandbox broke while the command ran. It may have done a part of its work, so it was not run again. " +
+		"Look at what it did before you run it again."
 )
 
 // refuse reports why the command did not run and exits non-zero.
@@ -103,14 +105,16 @@ func refuse(reason string) {
 // re-read the freshly written endpoint, and retry once. The endpoint workspace
 // files survive on the shared volume, so a replacement sandbox resumes against
 // the same workspace. A normal non-zero command exit is NOT an infra error and
-// never triggers a retry.
+// never triggers a retry. Neither does a command that had started: a push or a
+// comment would happen twice, and a command that took the sandbox's memory would
+// take it again. The sandbox is replaced for the next command all the same.
 func runRemote(sb sandbox) {
 	command := parseCommand()
 	if command == "" {
 		refuse(errInteractive)
 	}
 
-	exitCode, err := execOne(sb, command)
+	exitCode, started, err := execOne(sb, command)
 	if err == nil {
 		os.Exit(exitCode)
 	}
@@ -118,10 +122,17 @@ func runRemote(sb sandbox) {
 	// Sandbox unreachable: re-provision once and retry. A replacement has a
 	// new token, so the retry reads the freshly written pair.
 	fresh, reErr := reprovisionSandbox()
+	if started {
+		reason := errLostMidway
+		if reErr != nil {
+			reason += fmt.Sprintf(" The sandbox: %v", reErr)
+		}
+		refuse(reason)
+	}
 	if reErr != nil {
 		log.Fatalf("keelgate-shell: sandbox unreachable (%v) and re-provision failed: %v", err, reErr)
 	}
-	exitCode, err = execOne(fresh, command)
+	exitCode, _, err = execOne(fresh, command)
 	if err != nil {
 		log.Fatalf("keelgate-shell: sandbox unreachable after re-provision: %v", err)
 	}
@@ -132,11 +143,13 @@ func runRemote(sb sandbox) {
 // command's exit code on success. It returns a non-nil error ONLY for
 // infrastructure failures (dial/Execute/Recv) that indicate the sandbox is
 // unreachable — a command that runs and exits non-zero is a success here, with
-// its code returned via exitCode.
-func execOne(sb sandbox, command string) (exitCode int, err error) {
+// its code returned via exitCode. started reports that the sandbox answered, which
+// it does once the command runs. A sandbox of an earlier release answers with the
+// command's first output only.
+func execOne(sb sandbox, command string) (exitCode int, started bool, err error) {
 	conn, err := grpc.NewClient(sb.endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return 0, fmt.Errorf("dial %s: %w", sb.endpoint, err)
+		return 0, false, fmt.Errorf("dial %s: %w", sb.endpoint, err)
 	}
 	defer conn.Close() //nolint:errcheck
 
@@ -148,7 +161,7 @@ func execOne(sb sandbox, command string) (exitCode int, err error) {
 
 	stream, err := client.Execute(execContext(sb.token), req)
 	if err != nil {
-		return 0, fmt.Errorf("execute: %w", err)
+		return 0, false, fmt.Errorf("execute: %w", err)
 	}
 
 	for {
@@ -157,8 +170,9 @@ func execOne(sb sandbox, command string) (exitCode int, err error) {
 			break
 		}
 		if recvErr != nil {
-			return 0, fmt.Errorf("recv: %w", recvErr)
+			return 0, started, fmt.Errorf("recv: %w", recvErr)
 		}
+		started = true
 		switch v := resp.Output.(type) {
 		case *execpb.ExecuteResponse_Stdout:
 			os.Stdout.Write(v.Stdout) //nolint:errcheck
@@ -168,7 +182,7 @@ func execOne(sb sandbox, command string) (exitCode int, err error) {
 			exitCode = int(v.ExitCode)
 		}
 	}
-	return exitCode, nil
+	return exitCode, started, nil
 }
 
 // fetchSandbox asks the session-manager for this run's sandbox. The bool reports

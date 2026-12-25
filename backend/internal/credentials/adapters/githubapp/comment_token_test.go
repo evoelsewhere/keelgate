@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
@@ -73,7 +75,7 @@ func TestMint_CommentTokenPostsNewCommentsOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, url, tokenRef, want string
 	}{
-		{"new comment", "POST", commentURL, "bot", "Bearer " + testCommentToken},
+		{"new comment", "POST", commentURL, "bot", "token " + testCommentToken},
 		{"new comment without a token", "POST", commentURL, "", appValue},
 		{"read comments", "GET", commentURL, "bot", appValue},
 		{"edit a comment", "PATCH", repoURL + "/issues/comments/9", "bot", appValue},
@@ -100,7 +102,7 @@ func TestMint_CommentTokenPostsNewCommentsOnly(t *testing.T) {
 			if cred.Header != "Authorization" || cred.Value != tc.want {
 				t.Errorf("credential is not the expected one (comment token used: %t)", cred.CommentToken)
 			}
-			usesToken := tc.want == "Bearer "+testCommentToken
+			usesToken := tc.want == "token "+testCommentToken
 			if cred.CommentToken != usesToken || (*minted == 0) != usesToken {
 				t.Errorf("CommentToken = %t, App tokens minted = %d", cred.CommentToken, *minted)
 			}
@@ -145,6 +147,47 @@ func TestMint_CommentTokenKeepsTheCeiling(t *testing.T) {
 			}
 			if !tc.ok && (!errors.Is(err, credentials.ErrCredentialScopeRejected) || len(secrets.read) != 0) {
 				t.Errorf("err = %v, secrets read = %v", err, secrets.read)
+			}
+		})
+	}
+}
+
+func TestClassifyResolved_Attachment(t *testing.T) {
+	const upload = "https://uploads.github.com/user-attachments/assets?name=a.png&content_type=image%2Fpng"
+	resolved := map[string]string{"1": "example-org/widgets", "2": "contoso/widgets"}
+	for _, tc := range []struct {
+		name, method, url, tokenRef string
+		wantIDs                     []string
+		ok                          bool
+	}{
+		{"upload for a repository", "POST", upload + "&repository_id=1", "bot", []string{"1"}, true},
+		{"no comment token", "POST", upload + "&repository_id=1", "", []string{"1"}, false},
+		{"another owner's repository", "POST", upload + "&repository_id=2", "bot", []string{"2"}, false},
+		{"unresolved repository", "POST", upload + "&repository_id=3", "bot", []string{"3"}, false},
+		{"no repository", "POST", upload, "bot", nil, false},
+		{"two repositories", "POST", upload + "&repository_id=1&repository_id=2", "bot", nil, false},
+		{"a second one behind a semicolon", "POST", upload + "&repository_id=1;repository_id=2", "bot", nil, false},
+		{"read", "GET", upload + "&repository_id=1", "bot", []string{"1"}, false},
+		{"path below", "POST", "https://uploads.github.com/user-attachments/assets/x?repository_id=1", "bot", nil, false},
+		{"another host", "POST", "https://api.github.com/user-attachments/assets?repository_id=1", "bot", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opened, _ := commentConnector(t, &refSecrets{values: map[string]string{"bot": testCommentToken}}, tc.tokenRef, nil)
+			c := opened.(*connector)
+			req := httptest.NewRequest(tc.method, tc.url, nil)
+			if owners := c.RequestOwners(req); !slices.Equal(owners.RepoIDs, tc.wantIDs) {
+				t.Errorf("repository ids = %v, want %v", owners.RepoIDs, tc.wantIDs)
+			}
+			got, err := c.ClassifyResolved(req, resolved)
+			if !tc.ok {
+				if !errors.Is(err, credentials.ErrUnsupportedAction) {
+					t.Errorf("ClassifyResolved = %+v, %v, want ErrUnsupportedAction", got, err)
+				}
+				return
+			}
+			comment, commentErr := c.Classify(httptest.NewRequest("POST", "https://api.github.com/repos/example-org/widgets/issues/7/comments", nil))
+			if err != nil || commentErr != nil || !got.Comment || !reflect.DeepEqual(got, comment) {
+				t.Errorf("ClassifyResolved = %+v, %v, want the classification of a comment, %+v", got, err, comment)
 			}
 		})
 	}

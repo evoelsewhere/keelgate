@@ -3,21 +3,30 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import LogsLoading from '../logs/loading';
+import { chosenResults } from './log-words';
 import { LogsTabShell } from './logs-tab-shell';
 import {
   FAILED_LOG_RECORD,
   KEY_IDS,
+  LOG_AGENTS,
   LOG_RECORDS,
   MANY_LOG_RECORDS,
   PATS,
 } from './gateway-mock-data';
 
-/** Answers the client-side refetch the logs tab makes when the key filter or Refresh changes. */
+/** Answers the client-side refetch the logs tab makes when a filter or Refresh changes. */
 const usageRoutes: MockRoutes = {
   'GET /api/usage': ({ url }: { url: URL }) => {
     const key = url.searchParams.get('key');
-    const records = key ? LOG_RECORDS.filter((r) => r.token_id === key) : LOG_RECORDS;
-    return { records, hasNextPage: false, nextCursor: null, pats: PATS };
+    const agent = url.searchParams.get('agent');
+    const results = chosenResults(url.searchParams.get('status') ?? '');
+    const records = LOG_RECORDS.filter(
+      (r) =>
+        (!key || r.token_id === key) &&
+        (!agent || r.agent_slug === agent) &&
+        (results.size === 0 || results.has(r.status)),
+    );
+    return { records, hasNextPage: false, nextCursor: null, scope: 'tenant', pats: PATS };
   },
 };
 
@@ -41,9 +50,30 @@ const populated = {
   initialNextCursor: null,
   initialPats: PATS,
   initialError: null,
+  initialScope: 'tenant' as const,
+  agents: LOG_AGENTS,
 };
 
+/** A person who may read the tenant's usage: every request, by agent. */
 export const Default: Story = { args: populated };
+
+/** Anyone else: their own requests, and the page says so. */
+export const OwnRequests: Story = {
+  args: {
+    ...populated,
+    initialScope: 'personal',
+    initialRecords: LOG_RECORDS.filter((r) => !r.agent_slug),
+  },
+};
+
+/** The requests of one agent. */
+export const FilteredToAgent: Story = {
+  args: {
+    ...populated,
+    selectedAgent: 'coder',
+    initialRecords: LOG_RECORDS.filter((r) => r.agent_slug === 'coder'),
+  },
+};
 
 export const Empty: Story = {
   args: { ...populated, initialRecords: [] },
@@ -91,9 +121,14 @@ export const SuccessRequestDetail: Story = {
   play: openRequest(LOG_RECORDS[0]!.id),
 };
 
-/** Narrows the table to failed requests. */
+/** No failure on the loaded page: "Failed" asks the gateway, which finds those of older pages. */
 export const FailedOnly: Story = {
-  args: populated,
+  args: {
+    ...populated,
+    initialRecords: LOG_RECORDS.filter((r) => r.status === 'success'),
+    initialHasNextPage: true,
+    initialNextCursor: 'cur_9f2a41',
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: /^Failed/ }));

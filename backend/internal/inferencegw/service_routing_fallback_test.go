@@ -182,6 +182,23 @@ func TestStreamFallback_AClientThatLeavesDuringTheWaitEndsIt(t *testing.T) {
 	}
 }
 
+// Both the end of the context and the closed stream are ready, so the select
+// takes either. Each must be the canceled wait.
+func TestAwaitFirst_AStreamThatEndsBecauseTheClientLeft(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	closed := make(chan error)
+	close(closed)
+	for range 100 {
+		if _, err := awaitFirst(ctx, closed, nil, func(err error) error { return err }); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want the canceled wait", err)
+		}
+	}
+	if _, err := awaitFirst(context.Background(), closed, nil, func(err error) error { return err }); err != nil {
+		t.Errorf("err = %v for a stream that ended by itself, want none", err)
+	}
+}
+
 func TestRetryTargets_NoAttemptAfterTheClientLeaves(t *testing.T) {
 	ctx, leave := context.WithCancel(context.Background())
 	targets := []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}}

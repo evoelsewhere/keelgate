@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -330,6 +331,36 @@ func TestHandleListUsage_ValidCursor_PassedToRepo(t *testing.T) {
 
 // ── GET /usage — invalid enum parameters ─────────────────────────────────────
 
+func TestHandleListUsage_ScopeAndAgent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		query string
+		code  int
+		body  string
+	}{
+		{"", http.StatusOK, `"scope":"personal"`},
+		{"?scope=tenant&agent_slug=coder", http.StatusOK, `"scope":"tenant"`},
+		{"?scope=everyone", http.StatusBadRequest, "scope"},
+		{"?agent_slug=a%2Fb", http.StatusBadRequest, "agent_slug"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockUsageRepo()
+			c := &Controller{svc: newInsights(repo, fakeBundle{granted: []string{"platform:analytics:read"}}), logger: logging.NewLoggerWithOutput(io.Discard)}
+			req := httptest.NewRequest(http.MethodGet, "/v1/usage"+tc.query, nil)
+			req = req.WithContext(ctxFromClaims(makeClaims("t1", "u1", token.PrincipalTypeHuman, "")))
+			w := httptest.NewRecorder()
+			c.handleListUsage(w, req)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+				t.Errorf("got %d %s, want %d with %s", w.Code, w.Body, tc.code, tc.body)
+			}
+			if f := repo.LastFilter(); tc.query == "?scope=tenant&agent_slug=coder" && (f.AgentSlug == nil || *f.AgentSlug != "coder") {
+				t.Errorf("agent filter = %v, want coder", f.AgentSlug)
+			}
+		})
+	}
+}
+
 func TestHandleListUsage_InvalidProvider_Returns400(t *testing.T) {
 	t.Parallel()
 	repo := newMockUsageRepo()
@@ -369,6 +400,39 @@ func TestHandleListUsage_InvalidStatus_Returns400(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status: got %d, want %d", w.Code, http.StatusBadRequest)
+	}
+}
+
+// Several results are one comma-separated list, and "failed" is every result but success.
+func TestHandleListUsage_StatusTakesSeveralAndFailed(t *testing.T) {
+	t.Parallel()
+	failed := []string{"provider_error", "policy_denied", "model_not_found", "budget_exceeded", "auth_error", "timeout", "routing_failed", "canceled"}
+	for status, want := range map[string][]string{
+		"timeout":                {"timeout"},
+		"timeout,provider_error": {"timeout", "provider_error"},
+		"failed":                 failed,
+		"failed,failed,timeout":  failed, // a repeated result does not make the list longer
+		"timeout,no-such-status": nil,
+		"timeout,":               nil,
+	} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockUsageRepo()
+			w := getUsage(t, newUsageController(t, repo), humanClaimsForHandler("t1", "u1"), map[string]string{"status": status})
+			if want == nil {
+				if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "'status'") {
+					t.Errorf("got %d %s, want 400 naming 'status'", w.Code, w.Body)
+				}
+				return
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("got %d %s, want 200", w.Code, w.Body)
+			}
+			_, args := buildFilter(repo.LastFilter())
+			if got := args[len(args)-1]; !reflect.DeepEqual(got, want) {
+				t.Errorf("asked the database for %v, want %v", got, want)
+			}
+		})
 	}
 }
 
@@ -581,33 +645,22 @@ func TestHandleGetPersonalBudget_LimitReached(t *testing.T) {
 	}
 }
 
-func TestHandleGetPersonalBudget_SpendCounterError(t *testing.T) {
+// An error, not a status without a limit: a console from before this answer says
+// for an error that the limits did not load.
+func TestHandleGetPersonalBudget_NotKnown(t *testing.T) {
 	t.Parallel()
-	// Counter error → GetPersonalBudget fails open: 200 with empty BudgetStatus.
-	eval := &stubEvaluator{}
-	counter := &mockSpendCounter{getSpendErr: errTestInternal}
-	c := newPersonalBudgetController(t, eval, counter)
+	c := newPersonalBudgetController(t, &stubEvaluator{}, &mockSpendCounter{getSpendErr: errTestInternal})
 
 	req := httptest.NewRequest(http.MethodGet, "/usage/budget", nil)
 	req = req.WithContext(token.WithClaims(req.Context(), humanClaimsForHandler("t1", "u1")))
 	w := httptest.NewRecorder()
 	c.handleGetPersonalBudget(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d (fail-open on counter error)", w.Code, http.StatusOK)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusServiceUnavailable, w.Body)
 	}
-	var status BudgetStatus
-	if err := json.NewDecoder(w.Body).Decode(&status); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if status.HasLimit {
-		t.Error("HasLimit = true, want false (fail-open → no limit info)")
-	}
-	if status.SpendLimitReached {
-		t.Error("SpendLimitReached = true, want false (fail-open)")
-	}
-	if status.CurrentSpendUSD != 0 {
-		t.Errorf("CurrentSpendUSD = %v, want 0 (fail-open)", status.CurrentSpendUSD)
+	if body := w.Body.String(); strings.Contains(body, "has_limit") || !strings.Contains(body, `"budget_unknown"`) || strings.Contains(body, errTestInternal.Error()) {
+		t.Errorf("body = %s, want the code budget_unknown, no has_limit and no cause", body)
 	}
 }
 

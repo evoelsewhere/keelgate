@@ -76,7 +76,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			Inference: declared.NewClient(o.inferenceURL, token, logger),
 			Skills:    declared.NewClient(o.skillsURL, token, logger),
 		},
-		OutDir: o.out, Prune: o.prune, PlatformMCP: o.platformMCP, KeelgateMCP: o.keelgateMCP,
+		OutDir: o.out, Prune: o.prune, AllowEmpty: o.allowEmpty, PlatformMCP: o.platformMCP, KeelgateMCP: o.keelgateMCP,
 		SweepLinks: sweepLinks(o, token, logger, ""),
 		Retries:    o.retries, RetryDelay: o.retryDelay, Logger: logger, Out: stdout,
 	})

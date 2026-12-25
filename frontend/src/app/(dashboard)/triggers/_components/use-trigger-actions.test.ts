@@ -37,7 +37,8 @@ describe('rotateSecret', () => {
 
     expect(api.updateSource).toHaveBeenCalledWith('src-slack', { rotate_secret: true });
     expect(secret).toBe('whsec_new');
-    expect(notify).not.toHaveBeenCalled();
+    // An earlier failure is not left standing beside the new secret.
+    expect(notify.mock.calls).toEqual([[null]]);
   });
 
   it('sends a provider-issued secret and resolves empty on success', async () => {
@@ -54,7 +55,7 @@ describe('rotateSecret', () => {
       signing_secret: 'slack-secret',
     });
     expect(secret).toBe('');
-    expect(notify).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toEqual([[null]]);
   });
 
   it('resolves null and reports the error when a provider-issued secret is refused', async () => {
