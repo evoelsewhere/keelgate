@@ -139,6 +139,12 @@ func (r *PostgresInferenceUsageRepository) GetAgentCreatedAt(ctx context.Context
 	return at, nil
 }
 
+// OpenRunStates are the states of a run that has not ended. It names the open ones, so that a state it does not know
+// counts as ended. tests/architecture holds it to the states of the agents package, which this one cannot import.
+func OpenRunStates() []string {
+	return []string{"pending", "starting", "active", "idle", "completing"}
+}
+
 // AgentHasRun reports whether runID is a run of the tenant's present agent with
 // this slug that has not ended.
 func (r *PostgresInferenceUsageRepository) AgentHasRun(ctx context.Context, tenantID, slug, runID string) (bool, error) {
@@ -148,11 +154,11 @@ func (r *PostgresInferenceUsageRepository) AgentHasRun(ctx context.Context, tena
 			FROM   runs r
 			JOIN   agent_types a ON a.id = r.agent_type_id AND a.tenant_id = r.tenant_id
 			WHERE  r.id = $1 AND r.tenant_id = $2
-			  AND  r.state NOT IN ('completed', 'failed', 'budget_exhausted')
+			  AND  r.state = ANY($4)
 			  AND  a.slug = $3 AND a.deleted_at IS NULL
 		)`
 	var found bool
-	if err := r.pool.QueryRow(ctx, q, runID, tenantID, slug).Scan(&found); err != nil {
+	if err := r.pool.QueryRow(ctx, q, runID, tenantID, slug, OpenRunStates()).Scan(&found); err != nil {
 		return false, fmt.Errorf("find the agent's run: %w", err)
 	}
 	return found, nil

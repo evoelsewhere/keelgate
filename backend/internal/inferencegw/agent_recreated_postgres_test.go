@@ -185,7 +185,14 @@ func TestPostgres_AgentHasRun(t *testing.T) {
 		want              bool
 	}{
 		{"an open run", tenant, open, true},
-		{"a run that ended", tenant, add("coder", "completed", true), false},
+		{"a run that waits for its instance", tenant, add("coder", "pending", true), true},
+		{"a run that starts", tenant, add("coder", "starting", true), true},
+		{"a run that waits for a message", tenant, add("coder", "idle", true), true},
+		{"a run that closes", tenant, add("coder", "completing", true), true},
+		{"a run that completed", tenant, add("coder", "completed", true), false},
+		{"a run that failed", tenant, add("coder", "failed", true), false},
+		{"a run that reached its budget", tenant, add("coder", "budget_exhausted", true), false},
+		{"a run that a person stopped", tenant, add("coder", "terminated", true), false},
 		{"a run of another agent", tenant, add("steady", "active", true), false},
 		{"a run of the deleted agent of that name", tenant, add("coder", "active", false), false},
 		{"another tenant", "other-" + tenant, open, false},
