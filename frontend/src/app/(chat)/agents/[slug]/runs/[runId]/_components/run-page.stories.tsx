@@ -8,6 +8,7 @@ import {
   eventStartedRun,
   failedRun,
   joinedByPersonRun,
+  queuedRun,
   rerunRun,
   runStory,
   runningRun,
@@ -67,6 +68,25 @@ export const FromRunsPage: Story = {
       },
     },
   },
+};
+
+/** Queued: the header says that it waits for memory, what it needs, who holds it and its place. */
+export const Queued: Story = { args: args(queuedRun()), decorators: runStory([queuedRun()]) };
+
+/** Queued behind the limit of its agent. */
+export const QueuedForItsAgent: Story = {
+  args: args(queuedRun()),
+  decorators: runStory([
+    queuedRun({ reason: 'agent_limit', running: 2, limit: 2, place: 1, needed_bytes: 0 }),
+  ]),
+};
+
+/** Queued behind work that the reader may not see. */
+export const QueuedBehindOthers: Story = {
+  args: args(queuedRun()),
+  decorators: runStory([
+    queuedRun({ held_by: [], held_by_others: true, others_ahead: true, place: 1 }),
+  ]),
 };
 
 /** The agent waits for an answer: the composer says so, and takes the focus on a wide screen. */

@@ -306,27 +306,29 @@ function Strip({
           tone: 'subtle' as const,
           text: 'You do not have permission to message this run.',
         }
-      : isStarting
-        ? { icon: 'loader' as const, tone: 'accent' as const, text: 'Starting the sandbox' }
-        : working || isPending
-          ? {
-              icon: 'loader' as const,
-              tone: 'accent' as const,
-              text: run.activity ?? (isPending ? 'Sending' : 'Thinking'),
-            }
-          : waiting && run.handedTo
+      : run.state === 'pending'
+        ? { icon: 'clock' as const, tone: 'subtle' as const, text: 'Waiting in the queue' }
+        : isStarting
+          ? { icon: 'loader' as const, tone: 'accent' as const, text: 'Starting the sandbox' }
+          : working || isPending
             ? {
-                icon: 'arrow-right' as const,
-                tone: 'subtle' as const,
-                text: `Handed on to ${run.handedTo}. A reply goes to ${run.agent.name}.`,
+                icon: 'loader' as const,
+                tone: 'accent' as const,
+                text: run.activity ?? (isPending ? 'Sending' : 'Thinking'),
               }
-            : waiting
+            : waiting && run.handedTo
               ? {
-                  icon: 'pause' as const,
-                  tone: 'status-degraded' as const,
-                  text: `${run.agent.name} is waiting for your reply`,
+                  icon: 'arrow-right' as const,
+                  tone: 'subtle' as const,
+                  text: `Handed on to ${run.handedTo}. A reply goes to ${run.agent.name}.`,
                 }
-              : null;
+              : waiting
+                ? {
+                    icon: 'pause' as const,
+                    tone: 'status-degraded' as const,
+                    text: `${run.agent.name} is waiting for your reply`,
+                  }
+                : null;
   if (!state) return null;
   return (
     <Stack

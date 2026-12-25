@@ -699,9 +699,10 @@ func (s *Service) RegisterRoutes(ctx context.Context, service, tenantID string, 
 // declared scopes but does NOT run DeleteOrphans/PurgeScopeFromAll — the
 // tool-gateway uses this to publish newly-discovered tools while its
 // introspection keep-list is still incomplete, so a partial list cannot revoke
-// live mcp scopes from grants and roles. Tenant registrations never prune, so
-// prune is a no-op for them.
-func (s *Service) RegisterRoutesWithPrune(ctx context.Context, service, tenantID string, routeScopes []routes.RouteScope, scopeDecls []routes.ScopeDeclaration, prune bool) error {
+// live mcp scopes from grants and roles. A prune leaves the scopes that start
+// with one of keep. Tenant registrations never prune, so prune is a no-op for
+// them.
+func (s *Service) RegisterRoutesWithPrune(ctx context.Context, service, tenantID string, routeScopes []routes.RouteScope, scopeDecls []routes.ScopeDeclaration, prune bool, keep ...string) error {
 	if err := validateRegistration(tenantID, routeScopes, scopeDecls); err != nil {
 		return err
 	}
@@ -720,7 +721,7 @@ func (s *Service) RegisterRoutesWithPrune(ctx context.Context, service, tenantID
 	}
 
 	if tenantID == "" && prune {
-		pruned, pErr := s.pruneOwnedScopes(ctx, service, incomingScopes)
+		pruned, pErr := s.pruneOwnedScopes(ctx, service, incomingScopes, keep)
 		if pErr != nil {
 			return pErr
 		}
@@ -828,14 +829,14 @@ func (s *Service) upsertDeclaredScopes(ctx context.Context, service string, scop
 }
 
 // pruneOwnedScopes removes the scopes this service previously registered that
-// are no longer in its catalog, from the vocabulary and from the grants and
+// are no longer in its catalog and start with none of keep, from the vocabulary and from the grants and
 // roles that referenced them, and reports whether anything was removed. A
 // virtual model that was deleted is the usual reason one disappears. The
 // removal is all or nothing: a scope left behind in a grant would come back to
 // its holder with a later scope of the same name, and only a scope still in the
 // vocabulary is removed again by the next registration.
-func (s *Service) pruneOwnedScopes(ctx context.Context, service string, incomingScopes []string) (bool, error) {
-	deleted, err := s.vocabRepo.DeleteOrphans(ctx, service, incomingScopes, func(ctx context.Context, scope string) error {
+func (s *Service) pruneOwnedScopes(ctx context.Context, service string, incomingScopes, keep []string) (bool, error) {
+	deleted, err := s.vocabRepo.DeleteOrphans(ctx, service, incomingScopes, keep, func(ctx context.Context, scope string) error {
 		if err := s.grantRepo.PurgeScopeFromAll(ctx, scope); err != nil {
 			return err
 		}

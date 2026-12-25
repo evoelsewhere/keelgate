@@ -71,6 +71,8 @@ type RunRepository interface {
 	RunStats(ctx context.Context, tenantID string, scope RunScope, from, to time.Time) (RunStats, error)
 	// SetRunState does a compare-and-swap on runs.state.
 	SetRunState(ctx context.Context, id string, from, to RunState) error
+	// RunLine reads the tenant's queued runs in line, and what holds the host's memory.
+	RunLine(ctx context.Context, tenantID string) (line, error)
 	// AssignInstance sets instance_id and transitions pending→starting atomically,
 	// only while the run is still held under the claim taken at claimedAt.
 	AssignInstance(ctx context.Context, runID string, claimedAt time.Time, instanceID string) error

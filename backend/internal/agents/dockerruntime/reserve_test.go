@@ -16,8 +16,8 @@ func reserveDriver(t *testing.T) *Driver {
 	return d
 }
 
-func reserve(d *Driver, agent, run string, bytes int64) error {
-	return d.ReserveSandbox(context.Background(), "acme", agent, run, bytes)
+func reserve(d *Driver, agent, run string, bytes int64, ahead ...Ahead) error {
+	return d.ReserveSandbox(context.Background(), "acme", agent, run, bytes, ahead)
 }
 
 // Runs that start together must not take the containers that leave no room for any of their sandboxes.
@@ -79,10 +79,13 @@ func TestAQueuedRunIsNotOvertakenForEver(t *testing.T) {
 		t.Fatal(err)
 	}
 	large := func() error { return reserve(d, "agent-2", "large", 5*gib) }
-	if err := large(); !errors.Is(err, ErrHostBudget) {
-		t.Fatalf("err = %v, want ErrHostBudget", err)
+	short, ok := errors.AsType[*ShortError](large())
+	// The run needs a container of 1 GiB too, and the first one keeps 3 GiB of the 7.
+	if !ok || short.Needed != 6*gib || short.Sandbox != 5*gib || short.Free != 4*gib {
+		t.Fatalf("shortage = %+v, want 6 GiB needed, 5 of them for the sandbox, and 4 GiB free", short)
 	}
-	if err := reserve(d, "agent-3", "early", gib/2); err != nil {
+	ahead := Ahead{Bytes: short.Needed, Since: now}
+	if err := reserve(d, "agent-3", "early", gib/2, ahead); err != nil {
 		t.Fatalf("a small run right after: %v", err)
 	}
 	d.ReleaseSandbox("early")
@@ -94,12 +97,28 @@ func TestAQueuedRunIsNotOvertakenForEver(t *testing.T) {
 		d.reserved["run-1"] = r
 		_ = large()
 	}
-	if err := reserve(d, "agent-4", "late", gib/2); !errors.Is(err, ErrHostBudget) {
+	if err := reserve(d, "agent-4", "late", gib/2, ahead); !errors.Is(err, ErrHostBudget) {
 		t.Fatalf("err = %v, want the small run to wait behind the large one", err)
 	}
 	d.ReleaseSandbox("run-1")
 	if err := large(); err != nil {
 		t.Fatalf("the large run: %v", err)
+	}
+}
+
+// Two runs of the same size take free memory in the order of the line, and not by which is tried first.
+func TestARunLeavesRoomForThoseAheadThatNeedNoMore(t *testing.T) {
+	d := reserveDriver(t)
+	first := Ahead{Bytes: 5 * gib, Since: time.Now()}
+	err := reserve(d, "agent-2", "second", 4*gib, first)
+	if short, ok := errors.AsType[*ShortError](err); !ok || short.Free != 2*gib {
+		t.Fatalf("err = %v, want a shortage with the 2 GiB that the first in line leaves free", err)
+	}
+	if err := reserve(d, "agent-1", "first", 4*gib); err != nil {
+		t.Fatalf("the first in line: %v", err)
+	}
+	if err := reserve(d, "agent-3", "small", gib/2); err != nil {
+		t.Fatalf("a run that fits beside it: %v", err)
 	}
 }
 

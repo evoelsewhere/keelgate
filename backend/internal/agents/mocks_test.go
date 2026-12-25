@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -76,6 +77,10 @@ type mockRepository struct {
 	sandboxDeleted         []string
 	// notBefore is when each failed start may be tried again.
 	notBefore []time.Time
+	// waits holds what each release stored, ahead what RunsAhead returns and line what RunLine does.
+	waits []*RunWait
+	ahead []runAhead
+	line  line
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
@@ -577,7 +582,7 @@ func (m *mockRepository) QueueRun(_ context.Context, runID string, _ time.Time) 
 }
 
 // ReleaseRunClaim returns the run to pending and counts the release.
-func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time) error {
+func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time, wait *RunWait) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.runs[id]
@@ -586,11 +591,18 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	}
 	r.State, r.InstanceID = RunStatePending, ""
 	m.released++
+	m.waits = append(m.waits, wait)
 	return nil
 }
 
+// RunsAhead returns the runs the test put before every run.
+func (m *mockRepository) RunsAhead(context.Context, string) ([]runAhead, error) { return m.ahead, nil }
+
+// RunLine returns the line the test set.
+func (m *mockRepository) RunLine(context.Context, string) (line, error) { return m.line, nil }
+
 func (m *mockRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error {
-	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore, &RunWait{Reason: WaitRetry}); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -1065,6 +1077,8 @@ type mockRuntime struct {
 	// unknownScopes are the scopes no service has registered, and unknownErr makes the question fail.
 	unknownScopes []string
 	unknownErr    error
+	// noted holds the agents whose queued run was noted.
+	noted []string
 	// reserveErr makes ReserveSandbox fail. reserved holds the bytes kept per run.
 	reserveErr error
 	reserved   map[string]int64
@@ -1086,9 +1100,11 @@ type mockRuntime struct {
 	deprovisionAgentTypeErr error
 	// coldLive is what Instances reports from its second read on while noReady is set. bound records the pool instances BindInstance bound. bindErr fails every
 	// bind, and a nil bindErr with bindOK unset reports a tenant with no pool.
-	coldLive  []agentInstance
-	coldReads int
-	bound     []string
+	coldLive []agentInstance
+	// memoryLimit is the memory of one instance, as those reads report it.
+	memoryLimit int64
+	coldReads   int
+	bound       []string
 	// boundBusy records whether each bind marked the instance busy, and markedBusy the instances MarkBusy marked.
 	boundBusy  []bool
 	markedBusy []string
@@ -1173,7 +1189,7 @@ func (m *mockRuntime) Instances(_ context.Context, _ AgentType) (agentInstances,
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.coldReads++; m.coldReads > 1 {
-			return agentInstances{Live: m.coldLive}, nil
+			return agentInstances{Live: m.coldLive, MemoryLimitBytes: m.memoryLimit}, nil
 		}
 		return agentInstances{}, nil
 	}
@@ -1246,7 +1262,7 @@ func (m *mockRuntime) BindInstance(_ context.Context, _ AgentType, busy bool) (s
 	return id, nil
 }
 
-func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID string, bytes int64) error {
+func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID string, bytes int64, _ []dockerruntime.Ahead) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.reserveErr != nil {
@@ -1256,6 +1272,13 @@ func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID strin
 		m.reserved = map[string]int64{}
 	}
 	m.reserved[runID] = bytes
+	return nil
+}
+
+func (m *mockRuntime) NoteQueuedRun(_ context.Context, at AgentType) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.noted = append(m.noted, at.ID)
 	return nil
 }
 

@@ -626,6 +626,29 @@ services:
       identity: {condition: service_healthy}
       agents: {condition: service_healthy}
 
+  # backup.sh runs it: it writes and reads the encrypted backup file on its standard input and output. The image is the one
+  # of `migrate`, since that knows which database this release can read. It needs no network, so it has none.
+  backup:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}migrate:${KEELGATE_TAG:-latest}
+    profiles: [tools]
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    network_mode: none
+    # Its output is the backup, or the database in the clear.
+    logging: {driver: none}
+    entrypoint: ["./keelgate", "backup"]
+    environment:
+      KEELGATE_HOST: ${KEELGATE_HOST:?set KEELGATE_HOST in .env}
+      KEELGATE_TAG: ${KEELGATE_TAG:-latest}
+      # The file holds a text sealed under each, which tells at a restore whether the keys are the same.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      KEELGATE_TRIGGERS_ENCRYPTION_KEY: ${KEELGATE_TRIGGERS_ENCRYPTION_KEY:?set KEELGATE_TRIGGERS_ENCRYPTION_KEY in .env}
+    volumes:
+      - registry:/data/registry
+      - tenant-ca:/data/tenant-ca
+
 networks:
   keelgate-control:
     name: keelgate-control

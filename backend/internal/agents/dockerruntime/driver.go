@@ -351,9 +351,8 @@ func (d *Driver) checkBudget(ctx context.Context, p launchPlan) error {
 	if err != nil {
 		return err
 	}
-	if want, promised := p.memory(), d.promised(p.kind, p.runID); used+promised+want > budget {
-		return fmt.Errorf("%w: %d MiB held and %d MiB promised of %d MiB, %d MiB requested", ErrHostBudget,
-			used>>20, promised>>20, budget>>20, want>>20)
+	if want, free := p.memory(), budget-used-d.promised(p.kind, p.runID); want > free {
+		return fmt.Errorf("%w (%d MiB held of %d MiB)", &ShortError{Needed: want, Free: max(free, 0)}, used>>20, budget>>20)
 	}
 	return nil
 }

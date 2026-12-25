@@ -52,6 +52,9 @@ config/dex/.env
 secrets
 secrets/
 
+# Backups of an install (make backup)
+/deploy/compose/backups/
+
 # Logs
 *.log
 logs/

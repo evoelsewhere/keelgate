@@ -716,6 +716,14 @@ export const BUDGET_STATUS: BudgetStatus = {
   ],
 };
 
+/** No limit applies. */
+export const BUDGET_STATUS_NONE: BudgetStatus = {
+  monthly_budget_usd: 0,
+  current_spend_usd: 0,
+  spend_limit_reached: false,
+  has_limit: false,
+};
+
 export const BUDGET_STATUS_REACHED: BudgetStatus = {
   monthly_budget_usd: 400,
   current_spend_usd: 400,

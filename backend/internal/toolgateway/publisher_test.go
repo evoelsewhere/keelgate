@@ -15,6 +15,7 @@ import (
 type scopeRegistration struct {
 	scopes []routescopes.ScopeDeclaration
 	prune  bool
+	keep   []string
 }
 
 type recordingRegistrar struct {
@@ -23,11 +24,11 @@ type recordingRegistrar struct {
 	fail  atomic.Bool
 }
 
-func (r *recordingRegistrar) RegisterWithPrune(_ context.Context, service string, routes []routescopes.RouteScope, scopes []routescopes.ScopeDeclaration, prune bool) error {
+func (r *recordingRegistrar) RegisterWithPrune(_ context.Context, service string, routes []routescopes.RouteScope, scopes []routescopes.ScopeDeclaration, prune bool, keep ...string) error {
 	if service != ServiceName || !slices.Equal(routes, CoarseRoutes()) {
 		r.t.Errorf("unexpected registration %s %v", service, routes)
 	}
-	r.calls <- scopeRegistration{scopes, prune}
+	r.calls <- scopeRegistration{scopes, prune, keep}
 	if r.fail.Swap(false) {
 		return errors.New("policy service unavailable")
 	}

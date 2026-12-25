@@ -10,6 +10,8 @@ deploy/compose/
 ├── compose.dev.yaml      # development overlay: Dex, glauth, loopback ports, local CA, LGTM profile
 ├── .env.example          # host name, secrets, image tag, engine socket
 ├── gen-component-credentials.sh  # writes the component credentials and the verifier identity reads
+├── Makefile              # make backup and make restore
+├── backup.sh             # what they run
 ├── config/               # one template per config module; render-config fills in the host name
 ├── haproxy/haproxy.cfg   # ingress: TLS termination and routing by host and path
 └── dev/                  # Dex and glauth configuration for the overlay
@@ -23,8 +25,9 @@ deploy/compose/
 | `migrate` | Runs every service's migrations once. The services wait for it. |
 | `egress-gateway` | The enforcement proxy. It sits on the control, egress and every tenant network. It listens on the port of each platform route (`identity`, `inference-gateway`, `tool-gateway`, `keelgate-events`) under that alias on every tenant network, and dials the service as `<alias>.control` on the control network. It loads each tenant's policy bundle from `policy-service` and decides every request itself, reads the instance registry from `agents` and the tenant networks from the `tenant-networks` volume, and drops its cache when `agents` publishes a change on the Redis channel `keelgate:runtime:instances`. |
 | `agents` | Starts agent and sandbox containers through `socket-proxy`, which holds the engine socket and forwards only container, network, volume and image calls. |
-| `config-sync` | `keelgate sync-console`, the image of `config`: reads the integrations added in the console from `agents`, sends their webhook sources to `triggers` and writes their entries to the `registry` volume, with the credentials sealed. A removed connection or MCP server loses its scopes in every grant and role only once both this service and `keelgate apply` have written the `registry` volume, so a new volume beside an existing database takes nothing away. It holds `KEELGATE_SECRETS_ENCRYPTION_KEY` and has no route out. |
+| `config-sync` | `keelgate sync-console`, the image of `config`: reads the integrations added in the console from `agents`, sends their webhook sources to `triggers` and writes their entries to the `registry` volume, with the credentials sealed. A removed connection or MCP server loses its scopes in every grant and role only once both this service and `keelgate apply` have written the `registry` volume, so a new volume beside an existing database takes nothing away. One that is still there and cannot be served, because its Secret is missing or its credential does not open, is out of use and keeps its scopes. It holds `KEELGATE_SECRETS_ENCRYPTION_KEY` and has no route out. |
 | `config` (profile `tools`) | `keelgate apply <dir>`: applies tenants, agents, models and roles from files. It deletes what the files no longer declare. A directory that declares nothing is refused while tenants are in service, since one that was not mounted looks the same; `--allow-empty` applies it. It writes the tenant registry to the `registry` volume, which identity, the policy service, triggers and events read. |
+| `backup` (profile `tools`) | `migrate backup`: writes and reads the encrypted backup file, without a network. `backup.sh` runs it ([Back up and restore](#back-up-and-restore)). |
 | `ingress` | HAProxy. `<host>` goes to the console, the API host (`api.<host>`, or `KEELGATE_API_HOST`) to the platform services by path. |
 
 Tenant networks (`keelgate-t-<id>`) are not in `compose.yaml`: `keelgate-agents` creates them when a tenant is registered.
@@ -43,3 +46,72 @@ docker compose up -d --wait
 ```
 
 `make bundle` validates `compose.yaml` without starting anything.
+
+## Back up and restore
+
+```bash
+make backup                                                    # writes backups/keelgate-<time>.tar.age
+make restore FILE=backups/keelgate-20261225T030000Z.tar.age    # on an install without data
+make restore FILE=... REPLACE=1                                # deletes the data of this install and puts the backup in its place
+```
+
+Run them in this folder. In a clone of the repository they work from the root too, for the development stack. They need Docker and `sh` on the host (`./backup.sh backup` does the same where `make` is missing), and ask for a passphrase of 12 characters or more. The services keep running during a backup, and stop for a restore.
+
+### What the file holds
+
+| In the file | Not in the file |
+|-------------|-----------------|
+| The Postgres database of all services, as it was at one moment | The keys of `.env`, and the passphrase |
+| The `registry` volume: tenants, connections and secrets `keelgate apply` wrote | The signing key and the component credentials |
+| The CA of each tenant | Redis: caches and counters, which fill again, and the registrations of MCP clients, which connect again |
+| The TLS certificate and its key | The workspaces of runs (volumes `kg-*`), and the images |
+
+**Keep these in another place than the backups**, such as a password manager. Without them a backup is lost, or a part of it:
+
+| Keep | Without it |
+|------|------------|
+| The passphrase | Nobody can open the file. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | The credentials saved in the console do not open: model providers, integrations, connections, MCP servers. |
+| `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | The signing secrets of webhook sources do not open. |
+| `KEELGATE_HOST` | Webhook addresses and sign-in redirects name the old host. |
+| The signing key and `BFF_SESSION_SECRET` | New ones work. Everyone signs in again. |
+
+`DB_PASSWORD`, `REDIS_PASSWORD` and the component credentials may be new on another host.
+
+The file is encrypted with [age](https://age-encryption.org), which also finds a changed or cut file. The `age` program opens it without keelgate: `age -d <file> | tar x`, then `sha256sum -c SHA256SUMS` and `cat postgres/*.dump` for `pg_restore`.
+
+### Every night, and on another machine
+
+Write the passphrase to a file only its owner can read, and add a line to the crontab of a user who may use Docker:
+
+```bash
+install -m 600 /dev/null /etc/keelgate/backup.passphrase    # then write the passphrase into it
+```
+
+```cron
+KEELGATE_BACKUP_PASSPHRASE_FILE=/etc/keelgate/backup.passphrase
+0 3 * * * cd /opt/keelgate && make backup >>/var/log/keelgate-backup.log 2>&1 && rsync -a backups/ backup@other-machine:keelgate/
+```
+
+A backup on the same disk is gone with the disk, so **copy it to another machine**, as `rsync` does here. Without `--delete` the other machine keeps files longer than this one. The command ends with an error when there is no new file. Restore a backup on a spare host from time to time: only that shows that it works and that the keys are at hand.
+
+| Setting, in `.env` or the environment | Default |
+|---------|---------|
+| `KEELGATE_BACKUP_PASSPHRASE_FILE` | none: the passphrase is typed |
+| `KEELGATE_BACKUP_DIR` | `backups`, next to `compose.yaml`. Give a full path. |
+| `KEELGATE_BACKUP_KEEP` | `7`. Older files are deleted, and only those listed in `.keelgate-backups` of that folder, which are the ones the command made there. |
+
+**Before an update**, run `make backup` and then change the release. The migrations of a new release run when it starts, and an older release cannot read a newer database.
+
+### Restore
+
+On another host, unpack the same release or a later one, and write `.env` with the encryption keys and the host name of the old install. Add the signing key, and run `gen-component-credentials.sh`. Do not start the install before. Then run `make restore`. It
+
+1. reads the whole file, and refuses a wrong passphrase, a damaged file, a database newer than the release, other encryption keys, an install with data, and a host that lacks a file the services need. Nothing is changed until here.
+2. loads the database beside the one in use. For a time the host needs the space of both.
+3. stops the services, and swaps the database, the registry and the CAs.
+4. writes the TLS certificate if this host has none, and starts the services, which migrate an older database.
+
+If the old encryption keys are lost, `LOST_KEYS=1` restores the rest, and the credentials the command lists must be entered again. A restore that fails says what the install runs on and how to go on. The same command can always be run again, with `REPLACE=1`.
+
+A restore goes back in time. **Access revoked after the backup is valid again**, so revoke it again. Webhooks and events that waited at the time of the backup are handled again, also if they were handled since. Runs that were at work end as failed.

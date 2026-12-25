@@ -23,6 +23,8 @@ import {
 } from '@keelgate/hades';
 import { AgentAvatar, isAgentBusy, RUN_AVATAR_STATE, RunSourceChips } from '@keelgate/components';
 import { useRunLayout } from '../_lib/run-layout';
+import { waitWords } from '@keelgate/lib/run-wait';
+import type { QueuedRun } from '@keelgate/shared/api';
 import { clockOf, formatSpan, type RunView } from '../_lib/run-view';
 import { branchName, TOUCH } from '../_lib/run-styles';
 
@@ -53,6 +55,7 @@ export function stateLabel(run: RunView): {
         ? { label: 'Handed on', icon: 'arrow-right', tone: 'muted' }
         : { label: 'Waiting for a reply', icon: 'pause', tone: 'status-degraded' };
     case 'pending':
+      return { label: 'Queued', icon: 'clock', tone: 'muted' };
     case 'starting':
       return { label: 'Starting', icon: 'loader', tone: 'muted' };
     case 'completing':
@@ -91,11 +94,14 @@ function MoreMenu({ traceUrl }: { traceUrl: string }) {
 
 export function RunHeader({
   run,
+  wait,
   folded = false,
   onSessions,
   onDetails,
 }: {
   run: RunView;
+  /** What a queued run waits for, once it is known. */
+  wait?: QueuedRun | undefined;
   /** A phone reading down the thread keeps one title line. */
   folded?: boolean;
   /** Opens the sessions drawer when the pane is folded away. */
@@ -202,7 +208,11 @@ export function RunHeader({
         </Stack>
       )}
       {!phone && <Fact>{run.agent.name}</Fact>}
-      {!phone && run.startedAt && <Fact>started {clockOf(run.startedAt)}</Fact>}
+      {!phone && run.startedAt && (
+        <Fact>
+          {run.state === 'pending' ? 'since' : 'started'} {clockOf(run.startedAt)}
+        </Fact>
+      )}
       <Fact>{formatSpan(run.durationMs)}</Fact>
       <Fact>{spend}</Fact>
       {run.actingFor && <Fact>acts for {run.actingFor}</Fact>}
@@ -212,6 +222,12 @@ export function RunHeader({
         </Fact>
       )}
     </Stack>
+  );
+
+  const waiting = wait && (
+    <Text size="supporting" color="muted">
+      {waitWords(wait, clockOf)}
+    </Text>
   );
 
   const bar = progress && (
@@ -242,6 +258,7 @@ export function RunHeader({
         </Stack>
         {title}
         {stateLine}
+        {waiting}
         {bar}
       </Stack>
     );
@@ -273,7 +290,10 @@ export function RunHeader({
         </Stack>
       </Stack>
       {/* Under the title, past the mark. */}
-      <Stack style={{ paddingInlineStart: 52 }}>{stateLine}</Stack>
+      <Stack gap="tight" style={{ paddingInlineStart: 52 }}>
+        {stateLine}
+        {waiting}
+      </Stack>
       {bar}
     </Stack>
   );

@@ -876,7 +876,7 @@ func (r *PostgresRepository) AssignInstance(ctx context.Context, runID string, c
 	now := time.Now().UTC()
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		tag, err := r.pool.Exec(ctx, `
-			UPDATE runs SET state=$1, instance_id=$2, started_at=$3, updated_at=$3
+			UPDATE runs SET state=$1, instance_id=$2, started_at=$3, updated_at=$3, wait_for=NULL, waiting_since=NULL
 			WHERE id=$4 AND state=$5 AND claimed_at=$6`,
 			string(RunStateStarting), instanceID, now, runID, string(RunStatePending), claimToken(claimedAt),
 		)
@@ -897,14 +897,18 @@ func (r *PostgresRepository) AssignInstance(ctx context.Context, runID string, c
 // ClaimPendingRuns claims up to limit due pending runs with SKIP LOCKED, the longest due first, then the oldest.
 // The runs are picked in a CTE, which runs once: a subquery may run again for each row, and then locks runs past limit.
 // A released run has a later not_before, so runs that cannot start do not hold the others back.
-// A run of an agent at its total of live runs is left for a later claim.
+// An agent's due runs are claimed in line, and no more of them than its total of live runs has places left.
 // The claim time now is the token that AssignInstance and ReleaseRunClaim check.
 func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error) {
 	rows, err := r.pool.Query(ctx, `
 		WITH due AS MATERIALIZED (
-		    SELECT q.id FROM runs q JOIN agent_types qa ON qa.id = q.agent_type_id
+		    SELECT q.id FROM runs q
+		    JOIN   agent_types qa ON qa.id = q.agent_type_id
+		    JOIN   (SELECT d.id, row_number() OVER (PARTITION BY d.agent_type_id ORDER BY d.created_at, d.id) AS place
+		            FROM   runs d
+		            WHERE  d.state = 'pending' AND d.claimed_at IS NULL AND d.not_before <= $2 AND d.deleted_at IS NULL) l ON l.id = q.id
 		    WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
-		    AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) < qa.max_concurrent_runs
+		    AND    l.place <= qa.max_concurrent_runs - (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`))
 		    ORDER  BY q.not_before, q.created_at
 		    LIMIT  $1
 		    FOR UPDATE OF q SKIP LOCKED),
@@ -948,14 +952,14 @@ func (r *PostgresRepository) QueueRun(ctx context.Context, runID string, notBefo
 	return nil
 }
 
-// ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore.
+// ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore, with what it waits for.
 // Returns ErrConflict when the run is gone, has moved on, or another worker holds it.
-func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
+func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, wait *RunWait) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE runs SET state = 'pending', instance_id = NULL, started_at = NULL,
-		       claimed_at = NULL, not_before = $3, updated_at = $4
+		       claimed_at = NULL, not_before = $3, updated_at = $4, `+setWaitSQL("$5", "$4")+`
 		WHERE  id = $1 AND claimed_at = $2 AND state IN ('pending', 'starting')`,
-		id, claimToken(claimedAt), notBefore, time.Now().UTC(),
+		id, claimToken(claimedAt), notBefore, time.Now().UTC(), wait,
 	)
 	if err != nil {
 		return fmt.Errorf("release run claim: %w", err)
@@ -972,9 +976,9 @@ func (r *PostgresRepository) ReleaseFailedStart(ctx context.Context, id string, 
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE runs SET state = 'pending', instance_id = NULL, started_at = NULL,
 		       claimed_at = NULL, not_before = $3, updated_at = $4, start_failures = start_failures + 1,
-		       start_instance = $5
+		       start_instance = $5, `+setWaitSQL("$6", "$4")+`
 		WHERE  id = $1 AND claimed_at = $2 AND state IN ('pending', 'starting')`,
-		id, claimToken(claimedAt), notBefore, time.Now().UTC(), startInstance,
+		id, claimToken(claimedAt), notBefore, time.Now().UTC(), startInstance, &RunWait{Reason: WaitRetry},
 	)
 	if err != nil {
 		return fmt.Errorf("release failed start: %w", err)

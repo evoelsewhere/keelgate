@@ -83,7 +83,8 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "analytics.my_budget",
-		"Read the caller's own budget: the limits, what is spent and when each period starts again.",
+		"Read the caller's own budget: the limits, what is spent and when each period starts again. "+
+			"An error means that the limits cannot be read now, not that none applies.",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
 			return jc.Get(ctx, caller(ctx), base, "/usage/budget", nil)
 		})
