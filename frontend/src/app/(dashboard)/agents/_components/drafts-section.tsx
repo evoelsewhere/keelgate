@@ -8,7 +8,17 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Badge, Button, Card, CardContent, SectionLabel, Icon, Stack, Text } from '@keelgate/hades';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  SectionLabel,
+  Icon,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import { TimeAgo } from '@keelgate/components';
 import type { AgentTypeDraft } from '@keelgate/shared/api';
 import { deleteDraft, fetchDrafts } from '../_services/agents-api';
@@ -75,6 +85,23 @@ export interface DraftsListProps {
 }
 
 export function DraftsList({ drafts, onChanged }: DraftsListProps) {
+  const [removing, setRemoving] = useState<AgentTypeDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = async (draft: AgentTypeDraft) => {
+    setBusy(true);
+    setError(null);
+    const result = await deleteDraft(draft.id);
+    setBusy(false);
+    if (result.error !== null) {
+      setError(result.error);
+      return;
+    }
+    setRemoving(null);
+    onChanged();
+  };
+
   return (
     <Stack gap="cozy">
       <Stack direction="horizontal" align="baseline" gap="snug">
@@ -112,7 +139,8 @@ export function DraftsList({ drafts, onChanged }: DraftsListProps) {
                   size="icon-sm"
                   aria-label={`Delete draft ${draftName(draft)}`}
                   onClick={() => {
-                    void deleteDraft(draft.id).then(onChanged);
+                    setError(null);
+                    setRemoving(draft);
                   }}
                 >
                   <Icon name="trash" />
@@ -122,6 +150,18 @@ export function DraftsList({ drafts, onChanged }: DraftsListProps) {
           </Card>
         ))}
       </Stack>
+      {removing !== null && (
+        <ConfirmDialog
+          open
+          title="Delete draft"
+          description={`"${draftName(removing)}" and everything entered in it are deleted for good.`}
+          confirmLabel="Delete draft"
+          confirming={busy}
+          error={error}
+          onConfirm={() => void remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </Stack>
   );
 }

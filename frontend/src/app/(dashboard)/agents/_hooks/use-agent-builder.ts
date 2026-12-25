@@ -51,6 +51,7 @@ import {
 import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  capacityError,
   idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
@@ -146,6 +147,9 @@ export interface AgentBuilderStateShape {
   reloadModels: () => Promise<void>;
   identityModeAccess: IdentityModeAccess;
   draftId: string | null;
+  /** Why the draft to resume did not load, until it is read again. */
+  draftError: string | null;
+  reloadDraft: () => void;
   saveStatus: SaveStatus;
   submitting: boolean;
   submitError: string | null;
@@ -316,6 +320,8 @@ export function useAgentBuilder(params: {
   const [step, setStep] = useState(0);
   const [maxVisited, setMaxVisited] = useState(0);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [draftReads, setDraftReads] = useState(0);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('unsaved');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -469,8 +475,12 @@ export function useAgentBuilder(params: {
   useEffect(() => {
     if (!initialDraftId || draftId) return;
     let cancelled = false;
-    void fetchDraft(initialDraftId).then(({ draft }) => {
-      if (cancelled || !draft) return;
+    void fetchDraft(initialDraftId).then(({ draft, error }) => {
+      if (cancelled) return;
+      if (!draft) {
+        setDraftError(error ?? 'The draft could not be read.');
+        return;
+      }
       const { fields: restored, step: restoredStep } = fromPayload(draft.payload as DraftPayload);
       setFields(restored);
       setStep(restoredStep);
@@ -481,7 +491,11 @@ export function useAgentBuilder(params: {
     return () => {
       cancelled = true;
     };
-  }, [initialDraftId, draftId]);
+  }, [initialDraftId, draftId, draftReads]);
+  const reloadDraft = useCallback(() => {
+    setDraftError(null);
+    setDraftReads((n) => n + 1);
+  }, []);
 
   // ── Debounced draft persistence ────────────────────────────────────────────
   const write = useCallback(async () => {
@@ -630,6 +644,8 @@ export function useAgentBuilder(params: {
     if (budgets.runBudget) blockers.push('Guardrails need a valid run budget.');
     if (Object.keys(loopGuardrailErrors(fields)).length > 0)
       blockers.push('Guardrails need valid loop thresholds.');
+    if (fields.capacityOn && capacityError(fields.capacity))
+      blockers.push('Guardrails need a valid capacity.');
     if (fields.idleTimeoutOn && idleTimeoutError(fields.idleTimeoutSecs))
       blockers.push('Guardrails need a valid idle timeout.');
     return blockers;
@@ -707,6 +723,8 @@ export function useAgentBuilder(params: {
     reloadModels,
     identityModeAccess,
     draftId,
+    draftError,
+    reloadDraft,
     saveStatus,
     submitting,
     submitError,

@@ -161,3 +161,34 @@ describe('useAgentBuilder budgets', () => {
     ]);
   });
 });
+
+describe('useAgentBuilder capacity', () => {
+  it.each(['abc', '0', '2.5', ''])('creates nothing with a capacity of "%s"', async (capacity) => {
+    const { result } = await builder();
+    act(() => {
+      result.current.setField('capacity', capacity);
+      result.current.setField('capacityOn', true);
+    });
+    expect(result.current.createBlockers).toEqual(['Guardrails need a valid capacity.']);
+    await act(() => result.current.submit());
+    expect(api.createAgentType).not.toHaveBeenCalled();
+  });
+});
+
+describe('useAgentBuilder draft that does not load', () => {
+  it('says why, and reads it again when asked', async () => {
+    api.fetchDraft.mockResolvedValueOnce({ draft: null, error: 'draft not found' });
+    const { result } = renderHook(() => useAgentBuilder({ initialDraftId: 'd9' }));
+    await wait(0);
+    expect(result.current.draftError).toBe('draft not found');
+
+    api.fetchDraft.mockResolvedValueOnce({
+      draft: { id: 'd9', payload: { name: 'Docs Writer' } },
+      error: null,
+    });
+    act(() => result.current.reloadDraft());
+    await wait(0);
+    expect(result.current.draftError).toBeNull();
+    expect(result.current.fields.name).toBe('Docs Writer');
+  });
+});

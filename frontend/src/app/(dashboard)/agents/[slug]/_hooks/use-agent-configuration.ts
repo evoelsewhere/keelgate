@@ -41,6 +41,7 @@ import { useAgentDetailContext } from '../_context/agent-detail-context';
 import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  capacityError,
   idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
@@ -288,10 +289,10 @@ export function useAgentConfiguration() {
   const handleSave = useCallback(async (): Promise<boolean> => {
     if (!agent) return false;
     setSaveErrorSection(null);
-    const maxRuns = parseInt(maxConcurrentRuns, 10);
-    if (isNaN(maxRuns) || maxRuns < 1 || maxRuns > 50) {
+    const capacityProblem = capacityError(maxConcurrentRuns);
+    if (capacityProblem) {
       setSaveSuccess(false);
-      setSaveError('Max concurrent runs must be between 1 and 50.');
+      setSaveError(capacityProblem);
       setSaveErrorSection('guardrails');
       return false;
     }
@@ -336,7 +337,7 @@ export function useAgentConfiguration() {
       description: trimmedDescription,
       framework,
       system_prompt: trimmedSystemPrompt,
-      max_concurrent_runs: maxRuns,
+      max_concurrent_runs: Number(maxConcurrentRuns),
       // Sent only when changed: zero returns to the platform default.
       ...(idleTimeoutSecs !== savedBaseline.idleTimeoutSecs
         ? { idle_timeout_secs: Number(idleTimeoutSecs) }

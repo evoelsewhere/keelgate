@@ -18,6 +18,7 @@ import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   idleTimeoutError,
   LOOP_GUARDRAIL_DEFAULTS,
+  capacityError,
   loopGuardrailErrors,
   type LoopGuardrailValues,
 } from '../../_types';
@@ -155,13 +156,19 @@ export function GuardrailsFields({
           </GuardrailRow>
           <Separator />
 
-          <GuardrailRow on title="Capacity" desc="Most runs at the same time.">
+          <GuardrailRow
+            on
+            title="Capacity"
+            desc="Most runs at the same time."
+            error={capacityError(values.capacity)}
+          >
             <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
               <Stack maxWidth="form-field-sm">
                 <Input
                   mono
                   compact
                   inputMode="numeric"
+                  hasError={Boolean(capacityError(values.capacity))}
                   value={values.capacity}
                   onChange={(e) => onChange('capacity', e.target.value)}
                   aria-label="Max concurrent runs"

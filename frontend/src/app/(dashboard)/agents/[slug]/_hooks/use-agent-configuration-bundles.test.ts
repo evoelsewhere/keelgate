@@ -143,3 +143,22 @@ describe('useAgentConfiguration budgets', () => {
     expect(sentBodies()[0]?.budget).toEqual({ limit_usd: 0, per_run_limit_usd: 0 });
   });
 });
+
+describe('useAgentConfiguration capacity', () => {
+  it('saves any whole number the API takes, and nothing else', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setMaxConcurrentRuns('5 runs'));
+    await act(() => result.current.handleSave());
+    expect(result.current.saveError).toBe('Capacity must be a whole number of at least 1.');
+    expect(sentBodies()).toHaveLength(0);
+
+    act(() => result.current.setMaxConcurrentRuns('80'));
+    await act(() => result.current.handleSave());
+    expect(result.current.saveError).toBeNull();
+    expect(sentBodies()[0]?.max_concurrent_runs).toBe(80);
+  });
+});
