@@ -191,6 +191,13 @@ type connLister interface {
 	ListByTenant(ctx context.Context, tenantID string) ([]*credentials.Connection, error)
 }
 
+// publishedConnections is the registry the publisher reads.
+type publishedConnections interface {
+	connLister
+	// Loaded reports whether the list of connections was read at least once.
+	Loaded() bool
+}
+
 // ScopePublisher publishes the connection:<name>:<action> vocabulary to the
 // policy service. It is driven by the connection registry:
 //
@@ -199,16 +206,17 @@ type connLister interface {
 //   - on a registry reload, the gateway republishes the same way.
 //
 // The policy service upserts scopes, so republishing never disturbs an
-// unaffected entry.
+// unaffected entry. It also takes the scopes left out from every grant and
+// role, for good, so that is asked for only once the list was read.
 type ScopePublisher struct {
-	conns    connLister
+	conns    publishedConnections
 	registry *AdapterRegistry
 	client   *routescopes.Client
 	logger   logging.Logger
 }
 
 // NewScopePublisher constructs a ScopePublisher.
-func NewScopePublisher(conns connLister, registry *AdapterRegistry, client *routescopes.Client, logger logging.Logger) *ScopePublisher {
+func NewScopePublisher(conns publishedConnections, registry *AdapterRegistry, client *routescopes.Client, logger logging.Logger) *ScopePublisher {
 	return &ScopePublisher{conns: conns, registry: registry, client: client, logger: logger}
 }
 
@@ -216,16 +224,19 @@ func NewScopePublisher(conns connLister, registry *AdapterRegistry, client *rout
 // their connection:<name>:<action> scopes with the policy service. It makes one
 // attempt; routescopes.KeepRegistered owns the retry.
 func (p *ScopePublisher) Publish(ctx context.Context, tenantID string) error {
+	// Read before the list: a list that is read in between only adds scopes.
+	prune := p.conns.Loaded()
 	conns, err := p.conns.ListByTenant(ctx, tenantID)
 	if err != nil {
 		return fmt.Errorf("list connections: %w", err)
 	}
-	if err := p.client.Register(ctx, ServiceName, ReadRoutes(), AllScopes(conns, p.registry)); err != nil {
+	if err := p.client.RegisterWithPrune(ctx, ServiceName, ReadRoutes(), AllScopes(conns, p.registry), prune); err != nil {
 		return fmt.Errorf("register scopes: %w", err)
 	}
 	p.logger.Info(ctx, "connection scope vocabulary registered with policy service",
 		logging.Field{Key: "service", Value: ServiceName},
 		logging.Field{Key: "tenant_id", Value: tenantID},
-		logging.Field{Key: "connections", Value: len(conns)})
+		logging.Field{Key: "connections", Value: len(conns)},
+		logging.Field{Key: "pruned", Value: prune})
 	return nil
 }

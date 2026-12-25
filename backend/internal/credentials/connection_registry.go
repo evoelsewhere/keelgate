@@ -58,6 +58,7 @@ type ConnectionRegistry struct {
 
 	mu       sync.RWMutex
 	conns    []*Connection
+	loaded   bool
 	onReload func(ctx context.Context)
 }
 
@@ -67,16 +68,24 @@ type ConnectionRegistry struct {
 // returns ErrConnectionNotFound for every host until a reload populates it.
 func LoadConnectionRegistry(ctx context.Context, path string, logger logging.Logger) (*ConnectionRegistry, error) {
 	r := &ConnectionRegistry{path: path, logger: logger}
-	conns, err := loadConnections(ctx, path, logger)
+	conns, found, err := loadConnections(ctx, path, logger)
 	if err != nil {
 		return nil, err
 	}
-	r.conns = conns
+	r.conns, r.loaded = conns, found
 	logger.Info(ctx, "connection registry loaded",
 		logging.Field{Key: "path", Value: path},
 		logging.Field{Key: "connections", Value: len(conns)},
 	)
 	return r, nil
+}
+
+// Loaded reports whether a list of connections was read at least once. Until
+// then an empty registry says nothing about which connections exist.
+func (r *ConnectionRegistry) Loaded() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.loaded
 }
 
 // OnReload registers a callback invoked after every successful reload (and not
@@ -225,9 +234,10 @@ func (r *ConnectionRegistry) Watch(ctx context.Context) {
 
 // reload re-reads connections.json and swaps in the new set under a write lock,
 // then fires the OnReload hook. A read error keeps the current set, so a
-// malformed file never blanks the registry.
+// malformed file never blanks the registry, and neither does a file that is
+// empty or gone after a list was read: `keelgate apply` writes [] for none.
 func (r *ConnectionRegistry) reload(ctx context.Context) {
-	conns, err := loadConnections(ctx, r.path, r.logger)
+	conns, found, err := loadConnections(ctx, r.path, r.logger)
 	if err != nil {
 		r.logger.Error(ctx, "connection registry reload failed; keeping current connections",
 			logging.Field{Key: "error", Value: err.Error()},
@@ -235,8 +245,15 @@ func (r *ConnectionRegistry) reload(ctx context.Context) {
 		return
 	}
 
+	if !found && r.Loaded() {
+		r.logger.Warn(ctx, "connection registry file is empty or gone; keeping current connections",
+			logging.Field{Key: "path", Value: r.path})
+		return
+	}
+
 	r.mu.Lock()
 	r.conns = conns
+	r.loaded = r.loaded || found
 	hook := r.onReload
 	r.mu.Unlock()
 
@@ -248,12 +265,13 @@ func (r *ConnectionRegistry) reload(ctx context.Context) {
 	}
 }
 
-// loadConnections reads and parses connections.json into Connection values. An
-// empty path or absent file yields an empty slice, not an error.
-func loadConnections(ctx context.Context, path string, logger logging.Logger) ([]*Connection, error) {
+// loadConnections reads and parses connections.json into Connection values. The
+// bool reports whether a list was read. An empty path, an absent file and a file
+// with nothing in it hold none, which is not an error.
+func loadConnections(ctx context.Context, path string, logger logging.Logger) ([]*Connection, bool, error) {
 	if path == "" {
 		logger.Warn(ctx, "connection registry path is empty; no connections will be brokered")
-		return nil, nil
+		return nil, false, nil
 	}
 
 	data, err := os.ReadFile(path)
@@ -261,19 +279,19 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) ([
 		if os.IsNotExist(err) {
 			logger.Warn(ctx, "connection registry file does not exist; no connections until `keelgate apply` writes it",
 				logging.Field{Key: "path", Value: path})
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, fmt.Errorf("read connection registry %q: %w", path, err)
+		return nil, false, fmt.Errorf("read connection registry %q: %w", path, err)
 	}
 
 	trimmed := strings.TrimSpace(string(data))
 	if trimmed == "" {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	var entries []registryEntry
 	if err := json.Unmarshal([]byte(trimmed), &entries); err != nil {
-		return nil, fmt.Errorf("parse connection registry %q: %w", path, err)
+		return nil, false, fmt.Errorf("parse connection registry %q: %w", path, err)
 	}
 
 	conns := make([]*Connection, 0, len(entries))
@@ -295,7 +313,7 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) ([
 			Origin:          e.Origin,
 		})
 	}
-	return conns, nil
+	return conns, true, nil
 }
 
 // normalizeHost lowercases a host and strips any :port suffix so base_host
