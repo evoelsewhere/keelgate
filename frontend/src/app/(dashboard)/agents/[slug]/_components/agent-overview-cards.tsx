@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 · agents/[slug]-scoped. The Overview tab's cards: the newest runs, what the agent may
- * access, how long its runs take, and the rest about it.
+ * @tier 3 · agents/[slug]-scoped. The Overview tab's cards: the newest runs, how long the agent's
+ * runs take, and the rest about it.
  */
 
 import { useMemo } from 'react';
@@ -17,9 +17,6 @@ import {
   FactList,
   Heading,
   Icon,
-  SectionLabel,
-  Stack,
-  Text,
 } from '@keelgate/hades';
 import type { DataTableColumn, Fact } from '@keelgate/hades';
 import { LocalTime, useIsWide } from '@keelgate/components';
@@ -29,7 +26,6 @@ import { useAgentDetailContext } from '../_context/agent-detail-context';
 import type { AgentTypeRow, RunRow } from '../../_types';
 import { canStartRun } from '../../_components/agent-actions';
 import { RunListRow } from '../../_components/run-row';
-import { groupScopes } from '../../_lib/access';
 import { DurationHistogram } from './duration-histogram';
 
 const RECENT_RUNS = 5;
@@ -114,77 +110,6 @@ export function RecentRunsCard({ onViewAll, onStartRun }: RecentRunsCardProps) {
       }}
       rowLabel={(row) => `Open run ${row.id.slice(0, 8)}`}
     />
-  );
-}
-
-/**
- * A scope on one chip that wraps after a ":" or a "." where it is wider than the card. Each part is
- * a box of its own, so copying the text gives the scope without added characters.
- */
-function ScopeTag({ scope }: { scope: string }) {
-  const parts = scope.split(/(?<=[:.])/);
-  return (
-    <Stack
-      direction="horizontal"
-      wrap
-      gap="none"
-      maxWidth="full"
-      title={scope}
-      style={{
-        borderRadius: 'var(--radius-sm)',
-        background: 'color-mix(in srgb, var(--color-foreground) 5%, transparent)',
-        padding: '1px 6px',
-      }}
-    >
-      {parts.map((part, i) => (
-        <Text
-          key={i}
-          as="span"
-          mono
-          size="caption"
-          style={{ display: 'inline-block', overflowWrap: 'anywhere' }}
-        >
-          {part}
-        </Text>
-      ))}
-    </Stack>
-  );
-}
-
-/** What the agent may access, by what it opens; `onAdd` is given to a person who may change it. */
-export function AccessCard({ agent, onAdd }: { agent: AgentTypeRow; onAdd?: () => void }) {
-  const groups = groupScopes(agent.grantScopes);
-  return (
-    <Card plain column>
-      <CardHeader compact title="Access" divider />
-      <CardContent padded>
-        {groups.length > 0 ? (
-          <Stack gap="cozy">
-            {groups.map((group) => (
-              <Stack key={group.label} gap="tight">
-                <SectionLabel>{group.label}</SectionLabel>
-                <Stack direction="horizontal" align="start" gap="tight" wrap>
-                  {group.scopes.map((scope) => (
-                    <ScopeTag key={scope} scope={scope} />
-                  ))}
-                </Stack>
-              </Stack>
-            ))}
-          </Stack>
-        ) : (
-          <Stack gap="snug" align="start">
-            <Text size="supporting" color="muted">
-              This agent has no access yet
-            </Text>
-            {onAdd && (
-              <Button variant="outline" size="sm" onClick={onAdd}>
-                Add access
-              </Button>
-            )}
-          </Stack>
-        )}
-      </CardContent>
-    </Card>
   );
 }
 

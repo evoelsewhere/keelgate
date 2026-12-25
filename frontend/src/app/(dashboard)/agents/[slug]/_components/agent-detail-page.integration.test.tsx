@@ -34,6 +34,7 @@ function serve() {
       runQueries.push(new URL(request.url).searchParams);
       return HttpResponse.json({ data: [], next_cursor: null });
     }),
+    http.get('/api/agents/types/:id/effective-access', () => HttpResponse.json({ data: null })),
     http.get('/api/agents/types/overview/:slug', ({ params }) =>
       HttpResponse.json(mockOverview(String(params.slug), '7d')),
     ),
