@@ -5,24 +5,31 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 )
 
-// EvoRunnerConfig holds the per-run settings of an Evo session.
+// EvoRunnerConfig holds the per-run settings of an Evo Harness session.
 type EvoRunnerConfig struct {
+	// ShellPath is the keelgate-shell proxy Evo runs every command with, so that
+	// it runs in the run's sandbox. Must be non-empty.
+	ShellPath string
+
 	// ExtraEnv is appended to the subprocess environment (WORKSPACE and the
 	// keelgate-shell callback variables).
 	ExtraEnv []string
 
 	// SystemPrompt is added to Evo's own through an instructions file.
 	SystemPrompt string
+
+	// RepositoryContentOff leaves out the pointer to the checkout's AGENTS.md.
+	RepositoryContentOff bool
 
 	// SessionManagerURL is where keelgate-runtime-mcp calls back to provision a
 	// sandbox. Always http://localhost:{port}, since it runs in this container.
@@ -32,10 +39,14 @@ type EvoRunnerConfig struct {
 	// disables the governed entries.
 	ToolGatewayURL string
 
+	// Brand names the product as the provider Evo shows the agent.
+	Brand brand.Brand
+
 	// MCPServers are the governed MCP servers this agent holds tool grants on.
 	MCPServers []string
 
-	// Model is the agent type's model, served by the inference gateway.
+	// Model is the agent type's model, served by the inference gateway. It is
+	// the only model Evo is given.
 	Model string
 
 	// ReasoningEffort is Evo's thinking level. Empty sends none.
@@ -51,44 +62,39 @@ type EvoRunnerConfig struct {
 	plugins *runPlugins
 }
 
-// evoProfile runs `evo acp` on the acpRunner. Evo's config folder carries the
-// model and the run's skills, and session/new declares the MCP servers.
-//
-// Evo runs commands with /bin/bash and has no setting for another shell. The
-// image links /bin/bash to keelgate-shell, which runs them in the run's sandbox.
+// evoProfile runs `evo-keelgate acp`, the build of Evo made for the platform, on
+// the acpRunner. Its config folder carries the model and the run's skills, and
+// session/new declares the MCP servers. The build itself never trusts the
+// workspace, calls no other host and asks for no approval.
 type evoProfile struct {
 	cfg EvoRunnerConfig
 }
 
 func (p *evoProfile) usePlugins(plugins *runPlugins) { p.cfg.plugins = plugins }
 
-const (
-	// evoBinary is the Evo CLI in the session-manager image. It speaks ACP itself.
-	evoBinary = "evo"
-	// evoProvider is the only provider Evo is given: the inference gateway. It is
-	// a table key and the model id prefix, not the product name.
-	evoProvider = "keelgate"
-)
+// evoBinary is Evo's CLI in the session-manager image. It speaks ACP itself.
+const evoBinary = "evo-keelgate"
 
-// evoExcludedTools are left out of every session. The web tools fetch from this
-// container, outside the sandbox's egress policy, and the others need Evo's own app.
-var evoExcludedTools = []string{
-	"web_search", "web_fetch",
-	"docs", "document_preview", "show_widget", "ui_guide", "visualize_read_me",
-	"ask", "cancel_node", "list_nodes", "message_agent", "reply", "send_message",
-}
+// evoProvider is the only provider Evo is given: the inference gateway. It is
+// the provider's table key and the model id prefix, not the product name.
+const evoProvider = "keelgate"
 
-// evoDir is Evo's config folder, which the agent can read but not change.
-func evoDir(workDir string) string {
-	return filepath.Join(runfs.ConfigDir(workDir), runfs.EvoConfigDir)
-}
+// evoConfigDir is Evo's folder in the run's config dir, which the agent can
+// read but not change.
+const evoConfigDir = "evo"
 
-// Command is `evo acp` with the run's model. The approval mode asks nothing,
-// since policy is enforced outside the harness.
+const evoInstructionsFile = "instructions.md"
+
+// evoAgentsFileNote stands in for Evo's own reading of the workspace's
+// AGENTS.md, which it skips in a folder that is not trusted.
+const evoAgentsFileNote = "If the root of the workspace has an AGENTS.md file, read it before you work there and follow it."
+
+func evoDir(workDir string) string { return filepath.Join(runfs.ConfigDir(workDir), evoConfigDir) }
+
+// Command is `evo-keelgate acp` with the run's model.
 func (p *evoProfile) Command(workDir string) (string, []string) {
 	args := []string{
-		"acp", "--model", evoProvider + "/" + p.cfg.Model, "--approval", "auto", "--no-memory", "--no-mcp",
-		"--exclude-tools", strings.Join(evoExcludedTools, ","),
+		"acp", "--model", evoProvider + "/" + p.cfg.Model,
 		"--append-system-prompt", filepath.Join(evoDir(workDir), evoInstructionsFile),
 	}
 	if p.cfg.ReasoningEffort != "" {
@@ -97,20 +103,16 @@ func (p *evoProfile) Command(workDir string) (string, []string) {
 	return evoBinary, args
 }
 
-const evoInstructionsFile = "instructions.md"
-
-// evoAgentsFileNote stands in for Evo's own reading of the workspace's
-// AGENTS.md, which it skips in a folder that is not trusted.
-const evoAgentsFileNote = "If the root of the workspace has an AGENTS.md file, read it before you work there and follow it."
-
 // Prepare validates the config, writes Evo's config folder and returns the environment.
 func (p *evoProfile) Prepare(workDir string) ([]string, error) {
-	if p.cfg.InferenceGatewayURL == "" {
+	switch {
+	case p.cfg.InferenceGatewayURL == "":
 		return nil, errors.New("InferenceGatewayURL must not be empty")
-	}
-	// Without a model Evo picks one of its own providers.
-	if p.cfg.Model == "" {
+	case p.cfg.Model == "":
 		return nil, errors.New("model must not be empty")
+	case p.cfg.ShellPath == "":
+		// Without it no command runs, which would show only in the middle of a run.
+		return nil, errors.New("ShellPath must not be empty")
 	}
 	if _, err := runHomeDirs(workDir); err != nil {
 		return nil, err
@@ -121,10 +123,9 @@ func (p *evoProfile) Prepare(workDir string) ([]string, error) {
 	home := runfs.HomeDir(workDir)
 	// The platform's values last, so ExtraEnv cannot override them.
 	return append(append([]string{}, p.cfg.ExtraEnv...),
+		"EVO_SHELL_PATH="+p.cfg.ShellPath,
 		"EVO_CODING_AGENT_DIR="+evoDir(workDir),
 		"EVO_CODING_AGENT_SESSION_DIR="+filepath.Join(home, ".evo", "sessions"),
-		// No model catalog download and no update check.
-		"EVO_OFFLINE=1",
 		// Evo reads skills from HOME too. The agent cannot write this one.
 		"HOME="+runfs.ConfigDir(workDir),
 		"XDG_CONFIG_HOME="+runfs.ConfigDir(workDir),
@@ -135,6 +136,31 @@ func (p *evoProfile) Prepare(workDir string) ([]string, error) {
 	), nil
 }
 
+// evoContextWindow is the context size, in tokens, that Evo is told for every
+// model, since the gateway does not say what a model has. Without one Evo never
+// compacts, and a long run ends when the model refuses its input. A model with
+// more compacts earlier than it has to.
+const evoContextWindow = 128_000
+
+// evoModels is models.json: the inference gateway as the only provider, with the run's model.
+func evoModels(c EvoRunnerConfig) map[string]any {
+	model := map[string]any{"id": c.Model, "contextWindow": evoContextWindow}
+	if c.ReasoningEffort != "" {
+		model["reasoning"] = true
+		// Evo lowers xhigh and max to high for a model that does not map them.
+		model["thinkingLevelMap"] = map[string]string{c.ReasoningEffort: c.ReasoningEffort}
+	}
+	return map[string]any{"providers": map[string]any{evoProvider: map[string]any{
+		"name":    c.Brand.ProductName(),
+		"baseUrl": fmt.Sprintf("%s/run/%s/v1", strings.TrimRight(c.InferenceGatewayURL, "/"), c.RunID),
+		// Chat completions serves every gateway model; /messages serves only Anthropic's.
+		"api": "openai-completions",
+		// Placeholder: the enforcement proxy replaces the Authorization header.
+		"apiKey": "keelgate-managed",
+		"models": []any{model},
+	}}}
+}
+
 // writeConfig writes the files of Evo's config folder.
 func (p *evoProfile) writeConfig(workDir string) error {
 	config, err := openConfigDir(workDir)
@@ -142,67 +168,46 @@ func (p *evoProfile) writeConfig(workDir string) error {
 		return err
 	}
 	defer func() { _ = config.Close() }()
-	if err = config.MkdirAll(runfs.EvoConfigDir, 0o700); err != nil {
+	if err = config.MkdirAll(evoConfigDir, 0o700); err != nil {
 		return fmt.Errorf("create evo config folder: %w", err)
 	}
-	model := map[string]any{"id": p.cfg.Model}
-	if p.cfg.ReasoningEffort != "" {
-		model["reasoning"] = true
-		// Evo lowers xhigh and max to high for a model that does not map them.
-		model["thinkingLevelMap"] = map[string]string{p.cfg.ReasoningEffort: p.cfg.ReasoningEffort}
-	}
-	models := map[string]any{"providers": map[string]any{evoProvider: map[string]any{
-		"baseUrl": fmt.Sprintf("%s/run/%s/v1", strings.TrimRight(p.cfg.InferenceGatewayURL, "/"), p.cfg.RunID),
-		// Chat completions serves every gateway model.
-		"api": "openai-completions",
-		// Placeholder: the enforcement proxy replaces the Authorization header.
-		"apiKey": "keelgate-managed",
-		"models": []any{model},
-	}}}
-	settings := map[string]any{
-		"skills":   append([]string{filepath.Join(runfs.SkillsDir(workDir), skillsClaudeDir)}, p.cfg.plugins.skillPaths()...),
-		"webTools": false,
-		// Language servers cannot start here, and each edit would wait 10 seconds for one.
-		"editDiagnostics":            false,
-		"disableSkillShellExecution": true,
-	}
-	// Evo looks a folder up by its real path.
-	folder, err := filepath.EvalSymlinks(workDir)
+	models, err := json.Marshal(evoModels(p.cfg))
 	if err != nil {
-		return fmt.Errorf("resolve workspace: %w", err)
+		return fmt.Errorf("encode models.json: %w", err)
 	}
-	for name, value := range map[string]any{
-		"models.json":   models,
-		"settings.json": settings,
-		// Evo trusts a folder it does not know, and would load native libraries
-		// from its .evo/extensions into this container.
-		"trust.json": map[string]bool{folder: false},
+	settings, err := json.Marshal(map[string]any{
+		// The run's bundle skills, read once when the session starts.
+		"skills": append([]string{filepath.Join(runfs.SkillsDir(workDir), skillsClaudeDir)}, p.cfg.plugins.skillPaths()...),
+		// A skill's text may name commands to run while it loads, which no tool call would show.
+		"disableSkillShellExecution": true,
+	})
+	if err != nil {
+		return fmt.Errorf("encode settings.json: %w", err)
+	}
+	for name, data := range map[string][]byte{
+		"models.json": models, "settings.json": settings, evoInstructionsFile: []byte(p.instructions()),
 	} {
-		data, marshalErr := json.Marshal(value)
-		if marshalErr != nil {
-			return fmt.Errorf("encode %s: %w", name, marshalErr)
-		}
-		if err = config.WriteFile(filepath.Join(runfs.EvoConfigDir, name), data, 0o600); err != nil {
+		if err = config.WriteFile(filepath.Join(evoConfigDir, name), data, 0o600); err != nil {
 			return fmt.Errorf("write %s: %w", name, err)
 		}
 	}
-	instructions := evoAgentsFileNote
-	if p.cfg.SystemPrompt != "" {
-		instructions = p.cfg.SystemPrompt + "\n\n" + instructions
-	}
-	// The plugins' rules follow the platform's and the agent's own.
-	if rules := p.cfg.plugins.instructions(); rules != "" {
-		instructions += "\n\n" + rules
-	}
-	if err = config.WriteFile(filepath.Join(runfs.EvoConfigDir, evoInstructionsFile), []byte(instructions), 0o600); err != nil {
-		return fmt.Errorf("write instructions: %w", err)
-	}
-	// Evo exits when it cannot open this file for writing. It has to exist
-	// before keelgate-session-runner opens it, and only it, to the agent.
-	if err = config.WriteFile(filepath.Join(runfs.EvoConfigDir, runfs.EvoLeaseFile), nil, 0o600); err != nil {
-		return fmt.Errorf("write lease file: %w", err)
-	}
 	return nil
+}
+
+// instructions are the agent's own, the pointer to the checkout's AGENTS.md and the plugins' rules, in that order.
+func (p *evoProfile) instructions() string {
+	parts := []string{p.cfg.SystemPrompt}
+	if !p.cfg.RepositoryContentOff {
+		parts = append(parts, evoAgentsFileNote)
+	}
+	parts = append(parts, p.cfg.plugins.instructions())
+	var out []string
+	for _, s := range parts {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "\n\n")
 }
 
 // ClientCapabilities is empty: Evo runs its subagents inside a tool call.
@@ -216,8 +221,8 @@ func (p *evoProfile) SessionParams(workDir string) acpSessionParams {
 	return acpSessionParams{CWD: workDir, MCPServers: servers}
 }
 
-// ClassifyError reads the budget denial from Evo's internal error, e.g.
-// "http error 403: budget exceeded: ...".
+// ClassifyError reads the budget denial from Evo's internal error, which keeps
+// the gateway's text.
 func (p *evoProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	if e := turn.RPCErr; e != nil && e.Code == acpInternalErrorCode && isBudgetExceededMessage(e.Message) {
 		return acpTurnVerdict{Code: events.RunErrorBudgetExhausted}
@@ -228,53 +233,52 @@ func (p *evoProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 // IsNotice is false: Evo sends no notices as reply text.
 func (p *evoProfile) IsNotice(string) bool { return false }
 
-// IsQuestion is false: Evo asks nothing in its auto mode.
-func (p *evoProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
-
 // AdapterSignal reads nothing: Evo sends no retry or background-work signals.
 func (p *evoProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
 
-var (
-	// evoConnectorTitle is how Evo titles an MCP call: "server: tool".
-	evoConnectorTitle = regexp.MustCompile(`^([^\s:]+): (\S+)$`)
-	// evoFailedCommand is the result of a command that ended with an error.
-	evoFailedCommand = regexp.MustCompile(`(?s)^tool error: (.*?)\s*Command exited with code (\d+)\s*$`)
-	// evoSkillHead starts the result of the skill tool and names the manifest.
-	evoSkillHead = regexp.MustCompile(`^<skill name="([^"]+)" location="([^"]+)">`)
-)
-
-// evoToolName reads the tool's name from the call's title, which is the only
-// place Evo gives it. A command's title is the command itself.
-func evoToolName(title string, kind acp.ToolKind) string {
-	if kind == acp.ToolKindExecute {
-		return "bash"
-	}
-	if m := evoConnectorTitle.FindStringSubmatch(title); m != nil {
-		return "mcp__" + m[1] + "__" + m[2]
-	}
-	name, _, _ := strings.Cut(title, " ")
-	return name
+// evoToolMeta is what Evo says of a tool call in _meta.evo.
+type evoToolMeta struct {
+	ToolName string `json:"toolName"`
+	ExitCode *int   `json:"exitCode"`
+	Skill    *struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	} `json:"skill"`
 }
 
-// ToolView names the call from its title and gives a failed command the
-// "Exit code" line the other harnesses have.
+func evoMeta(u acp.ToolCallUpdate) evoToolMeta {
+	var m evoToolMeta
+	meta, _ := u.Meta.Value()
+	// Meta that does not decode names no tool, exit code or skill.
+	if json.Unmarshal(meta["evo"], &m) != nil {
+		return evoToolMeta{}
+	}
+	return m
+}
+
+// ToolView names the call from its _meta, gives a failed command the "Exit
+// code" line the other harnesses have, and records a loaded skill.
 func (p *evoProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
+	meta := evoMeta(u)
+	if meta.ToolName != "" {
+		c.name = meta.ToolName
+	}
 	view := acpDefaultToolView(c, u)
-	view.Name = evoToolName(c.title, c.kind)
-	switch view.Name {
-	case "bash":
-		if m := evoFailedCommand.FindStringSubmatch(view.Output); m != nil {
-			view.Output, view.IsError = "Exit code "+m[2]+"\n"+m[1], true
-		}
-	case "skill":
-		in, _ := c.input.(map[string]any)
-		name, _ := in["name"].(string)
-		m := evoSkillHead.FindStringSubmatch(view.Output)
-		if m != nil && m[1] == name && filepath.Base(m[2]) == skillFile && c.skills.owns(name, filepath.Dir(m[2])) {
-			view.SkillLoad = &SkillLoad{Name: name, Harness: harnesses.Evo, Kind: harnesses.SkillLoadNative}
-		}
+	if meta.ExitCode != nil && *meta.ExitCode != 0 {
+		view.Output, view.IsError = evoFailedOutput(*meta.ExitCode, view.Output), true
+	}
+	if s := meta.Skill; s != nil && filepath.Base(s.Path) == skillFile && c.skills.owns(s.Name, filepath.Dir(s.Path)) {
+		view.SkillLoad = &SkillLoad{Name: s.Name, Harness: harnesses.Evo, Kind: harnesses.SkillLoadNative}
 	}
 	return view
+}
+
+// evoFailedOutput is a failed command's output below its exit code, without the
+// words Evo puts around it: "tool error: <output>\n\nCommand exited with code <n>".
+func evoFailedOutput(code int, output string) string {
+	output = strings.TrimPrefix(output, "tool error: ")
+	output = strings.TrimSuffix(strings.TrimRight(output, "\n"), fmt.Sprintf("Command exited with code %d", code))
+	return fmt.Sprintf("Exit code %d\n%s", code, strings.TrimRight(output, "\n"))
 }
 
 var _ acpProfile = (*evoProfile)(nil)

@@ -1541,7 +1541,7 @@ func newTestServiceWithEval(t *testing.T, eval policy.Evaluator) (*testServiceFa
 			SandboxGuardrails:      SandboxGuardrails{ProvisionAttempts: 2, ProvisionBackoffSecs: 1, ProvisionBudgetSecs: 60},
 			Brand:                  brand.MustNew("keelgate"),
 			PlacementWatermark:     testWatermark,
-			StartingRunAllowances:  NewStartingRunAllowances(testAllowance, testAllowance, testAllowance, testAllowance),
+			StartingRunAllowances:  NewStartingRunAllowances(testAllowance, testAllowance, testAllowance),
 			StartingRunWindow:      10 * time.Second,
 		},
 		logger,

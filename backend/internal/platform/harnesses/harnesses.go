@@ -24,7 +24,6 @@ type Harness struct {
 const (
 	ClaudeCode = "claude-code"
 	Codex      = "codex"
-	OpenCode   = "opencode"
 	Evo        = "evo"
 	// Default is the harness an agent type gets when none is given on create.
 	Default = ClaudeCode
@@ -39,8 +38,7 @@ const (
 var all = []Harness{
 	{ID: ClaudeCode, Label: "Claude Code", Description: "Anthropic's agentic coding harness."},
 	{ID: Codex, Label: "Codex", Description: "OpenAI's coding agent runtime."},
-	{ID: OpenCode, Label: "OpenCode", Description: "Open-source, model-agnostic agent."},
-	{ID: Evo, Label: "Evo", Description: "Evo's coding agent, for any model."},
+	{ID: Evo, Label: "Evo Harness", Description: "Open-source coding agent, for any model."},
 }
 
 // All returns the supported harnesses in display order.
@@ -57,7 +55,7 @@ func IDs() []string {
 
 // FlatSkills reports whether the harness knows a plugin's skill by its name
 // alone, with no namespace, so that two plugins' skills can collide.
-func FlatSkills(id string) bool { return id == OpenCode || id == Evo }
+func FlatSkills(id string) bool { return id == Evo }
 
 // Valid reports whether id is a supported harness.
 func Valid(id string) bool {

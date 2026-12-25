@@ -38,8 +38,7 @@ const (
 	readWrite = readOnly | landlock.AccessFSSet(llsyscall.AccessFSWriteFile|llsyscall.AccessFSTruncate|
 		llsyscall.AccessFSRemoveDir|llsyscall.AccessFSRemoveFile|llsyscall.AccessFSMakeDir|llsyscall.AccessFSMakeReg|
 		llsyscall.AccessFSMakeSym|llsyscall.AccessFSMakeSock|llsyscall.AccessFSMakeFifo|llsyscall.AccessFSMakeChar|llsyscall.AccessFSMakeBlock)
-	writeFile = landlock.AccessFSSet(llsyscall.AccessFSReadFile | llsyscall.AccessFSWriteFile | llsyscall.AccessFSTruncate)
-	runFile   = landlock.AccessFSSet(llsyscall.AccessFSReadFile | llsyscall.AccessFSExecute)
+	runFile = landlock.AccessFSSet(llsyscall.AccessFSReadFile | llsyscall.AccessFSExecute)
 )
 
 // platformBinaries are the platform executables a harness starts: keelgate-shell is
@@ -48,27 +47,11 @@ const (
 var platformBinaries = []string{"keelgate-shell", "keelgate-runtime-mcp"}
 
 // harnessBinaries are image binaries a harness execs itself, by the harness's
-// command name. OpenCode runs ripgrep for its grep, glob and list tools, and the
-// codex-acp and claude-agent-acp adapters run the pinned codex and claude they wrap.
+// command name: the codex-acp and claude-agent-acp adapters run the pinned codex
+// and claude they wrap.
 var harnessBinaries = map[string][]string{
-	"opencode":         {"/usr/bin/rg"},
 	"codex-acp":        {"/usr/local/bin/codex"},
 	"claude-agent-acp": {"/usr/local/bin/claude"},
-}
-
-// stateFiles are the files in the run's read-only config dir that a harness has
-// to write, by the harness's command name. Evo locks its lease file and exits
-// when it cannot open it for writing.
-var stateFiles = map[string]string{
-	"evo": filepath.Join(runfs.EvoConfigDir, runfs.EvoLeaseFile),
-}
-
-// writableState returns the state file of harness name in the run's config dir, if it has one.
-func writableState(name, workDir string) []string {
-	if f, ok := stateFiles[filepath.Base(name)]; ok {
-		return []string{filepath.Join(runfs.ConfigDir(workDir), f)}
-	}
-	return nil
 }
 
 // procFiles are the /proc files the agent may read. None describes a process:
@@ -105,7 +88,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "keelgate-session-runner: %v\n", err)
 		os.Exit(1)
 	}
-	applyLandlock(workDir, executables(binary, resolved), writableState(binary, workDir))
+	applyLandlock(workDir, executables(binary, resolved))
 	if err = syscall.Exec(resolved, argv, os.Environ()); err != nil {
 		fmt.Fprintf(os.Stderr, "keelgate-session-runner: exec %q: %v\n", resolved, err)
 		os.Exit(1)
@@ -163,7 +146,7 @@ func elfInterpreter(path string) string {
 
 // applyLandlock restricts the current process and everything it execs.
 // BestEffort downgrades to what the kernel supports, down to nothing.
-func applyLandlock(workDir string, execFiles, writeFiles []string) {
+func applyLandlock(workDir string, execFiles []string) {
 	// Only paths that exist: RestrictPaths fails on a missing one, which would
 	// turn an image without /sbin into a failed run.
 	rules := []landlock.Rule{landlock.PathAccess(readWrite, workDir)}
@@ -175,9 +158,6 @@ func applyLandlock(workDir string, execFiles, writeFiles []string) {
 	// The run's config dir holds platform-written files the agent reads but must not change.
 	if ro := existing(true, runfs.ConfigDir(workDir), "/usr", "/bin", "/sbin", "/lib", "/etc", "/run"); len(ro) > 0 {
 		rules = append(rules, landlock.PathAccess(readOnly, ro...))
-	}
-	if rw := existing(false, writeFiles...); len(rw) > 0 {
-		rules = append(rules, landlock.PathAccess(writeFile, rw...))
 	}
 	if ro := existing(false, procFiles...); len(ro) > 0 {
 		rules = append(rules, landlock.PathAccess(landlock.AccessFSSet(llsyscall.AccessFSReadFile), ro...))

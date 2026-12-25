@@ -9,22 +9,22 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
-// Every framework goes through keelgate-session-runner, so Codex and OpenCode runs
+// Every framework goes through keelgate-session-runner, so Codex and Evo runs
 // are confined the same way a Claude run is.
 // See https://github.com/evoelsewhere/keelgate/issues/217.
 func TestWrapExec(t *testing.T) {
 	const (
 		wrapper = "/usr/local/bin/keelgate-session-runner"
 		workDir = "/workspaces/run-1"
-		binary  = "opencode"
+		binary  = "evo-keelgate"
 	)
 
 	t.Run("wrapper set puts workDir then binary ahead of the args", func(t *testing.T) {
-		cmd, args := wrapExec(wrapper, workDir, binary, "acp", "--cwd", workDir)
+		cmd, args := wrapExec(wrapper, workDir, binary, "acp", "--model", "m")
 		if cmd != wrapper {
 			t.Errorf("cmd = %q, want the wrapper %q", cmd, wrapper)
 		}
-		want := []string{workDir, binary, "acp", "--cwd", workDir}
+		want := []string{workDir, binary, "acp", "--model", "m"}
 		if !slices.Equal(args, want) {
 			t.Errorf("args = %v, want %v", args, want)
 		}

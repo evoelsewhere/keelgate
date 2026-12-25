@@ -47,7 +47,7 @@ func TestStartRun_PluginMentions(t *testing.T) {
 	for framework, names := range map[AgentFramework][2]string{
 		AgentFrameworkClaudeCode: {"/review-kit:check", "review-kit:critic"},
 		AgentFrameworkCodex:      {"$review-kit:check", "review-kit-critic"},
-		AgentFrameworkOpenCode:   {"/review-kit/check", "review-kit-critic"},
+		AgentFrameworkEvo:        {"/review-kit:check", "review-kit-critic"},
 	} {
 		m := newMentionFixture(t, mentionScopes...)
 		m.repo.agentTypes[mentionAgentID].Framework = framework
@@ -63,7 +63,7 @@ func TestStartRun_PluginMentions(t *testing.T) {
 			"the command " + names[0] + " of the plugin Review Kit",
 			".runconfig/" + run.ID + "/skills/plugins/review-kit/commands/check.md",
 			"subagent named " + names[1] + ".",
-			"read: a skill of this run" + map[bool]string{false: ", named review-kit:read"}[framework == AgentFrameworkOpenCode],
+			"read: a skill of this run" + map[bool]string{false: ", named review-kit:read"}[framework == AgentFrameworkEvo],
 		} {
 			if !strings.Contains(strings.ReplaceAll(tagged, `\`, "/"), want) {
 				t.Errorf("%s: block lacks %q:\n%s", framework, want, tagged)

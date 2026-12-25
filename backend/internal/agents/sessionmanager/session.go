@@ -1659,8 +1659,7 @@ func (reg *Registry) emitRunError(ctx context.Context, runID, code, message stri
 }
 
 // isDurableEvent returns true for events keelgate-agents records in run_events.
-// Used here to pick a delivery timeout, and by the OpenCode runner to filter a
-// replayed transcript. internal/agents/pubsub.go holds the authoritative copy.
+// Used here to pick a delivery timeout. internal/agents/pubsub.go holds the authoritative copy.
 func isDurableEvent(t EventType) bool {
 	switch t {
 	case EventTypeMessageComplete, EventTypeTextBlock, EventTypeToolUse, EventTypeToolResult, EventTypeRunError,

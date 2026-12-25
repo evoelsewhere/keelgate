@@ -203,28 +203,10 @@ func TestWritePlugins_Codex(t *testing.T) {
 	}
 }
 
-func TestWritePlugins_OpenCode(t *testing.T) {
-	blobs := &fakeBlobs{}
-	plugin, sk := testPlugin(blobs)
-	// A loose skill holds the name of the plugin's.
-	loose := skill(blobs, "a", map[string]string{"SKILL.md": "---\nname: a\n---\nloose\n"})
-	workDir, plan := writeTestPlugins(t, "opencode", []SessionPlugin{plugin}, []SessionSkill{loose, sk}, blobs)
-	config := filepath.Join(runfs.ConfigDir(workDir), "opencode")
-	if got, want := tree(t, config), []string{"agent/tools-reviewer.md", "command/tools/go.md"}; !slices.Equal(got, want) {
-		t.Errorf("config files = %v, want %v", got, want)
-	}
-	if got := readFile(t, filepath.Join(config, "agent/tools-reviewer.md")); !strings.Contains(got, "AGENT {env:KEELGATE_RUN_TOKEN}") {
-		t.Errorf("agent = %s", got)
-	}
-	paths := plan.skillPaths()
-	if len(paths) != 1 || !strings.Contains(readFile(t, filepath.Join(paths[0], "SKILL.md")), `name: "tools-a"`) {
-		t.Errorf("skill paths = %v", paths)
-	}
-}
-
 func TestWritePlugins_Evo(t *testing.T) {
 	blobs := &fakeBlobs{}
 	plugin, sk := testPlugin(blobs)
+	// A loose skill holds the name of the plugin's.
 	loose := skill(blobs, "a", map[string]string{"SKILL.md": "---\nname: a\n---\nloose\n"})
 	workDir, plan := writeTestPlugins(t, "evo", []SessionPlugin{plugin}, []SessionSkill{loose, sk}, blobs)
 	config := filepath.Join(runfs.ConfigDir(workDir), "evo")
@@ -237,6 +219,34 @@ func TestWritePlugins_Evo(t *testing.T) {
 	paths := plan.skillPaths()
 	if len(paths) != 1 || !strings.Contains(readFile(t, filepath.Join(paths[0], "SKILL.md")), `name: "tools-a"`) {
 		t.Errorf("skill paths = %v", paths)
+	}
+}
+
+// Evo offers the model every command that does not say a person starts it, and drops an agent whose description is
+// longer than it takes.
+func TestWritePlugins_EvoKeepsWhatEvoReads(t *testing.T) {
+	blobs := &fakeBlobs{}
+	long := strings.Repeat("é", 700) // 1400 bytes
+	plugin := SessionPlugin{Source: "s", Name: "ops", Files: skill(blobs, "x", map[string]string{
+		"commands/deploy.md": "---\ndescription: Deploys\ndisable-model-invocation: true\nmodel: opus\n---\nDEPLOY\n",
+		"commands/status.md": "---\ndescription: Status\n---\nSTATUS\n",
+		"agents/rev.md":      "---\nname: rev\ndescription: " + long + "\n---\nREVIEW\n",
+	}).Files}
+	plugin.Components = []skillsclient.Component{
+		{Kind: skillsclient.KindCommand, Name: "deploy", File: "commands/deploy.md", Description: "Deploys", Command: &skillsclient.CommandPart{}},
+		{Kind: skillsclient.KindCommand, Name: "status", File: "commands/status.md", Description: "Status", Command: &skillsclient.CommandPart{}},
+		{Kind: skillsclient.KindAgent, Name: "rev", File: "agents/rev.md", Description: long, Agent: &skillsclient.AgentPart{Format: "claude"}},
+	}
+	workDir, _ := writeTestPlugins(t, "evo", []SessionPlugin{plugin}, nil, blobs)
+	config := filepath.Join(runfs.ConfigDir(workDir), "evo")
+	if got, want := readFile(t, filepath.Join(config, "commands/ops/deploy.md")), "---\ndescription: \"Deploys\"\ndisable-model-invocation: true\n---\nDEPLOY\n"; got != want {
+		t.Errorf("deploy = %q, want %q", got, want)
+	}
+	if got, want := readFile(t, filepath.Join(config, "commands/ops/status.md")), "---\ndescription: \"Status\"\n---\nSTATUS\n"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	if got, want := readFile(t, filepath.Join(config, "agents/ops-rev.md")), "description: \""+strings.Repeat("é", 512)+"\"\n"; !strings.Contains(got, want) {
+		t.Errorf("agent's description is not cut to 1024 bytes:\n%s", got)
 	}
 }
 
@@ -369,8 +379,6 @@ func TestWritePlugins_TOMLAgent(t *testing.T) {
 					} else {
 						file = filepath.Join(file, "rev.md")
 					}
-				case harnesses.OpenCode:
-					file = filepath.Join(runfs.ConfigDir(workDir), openCodeDir, "agent", "api-rev.md")
 				case harnesses.Evo:
 					file = filepath.Join(runfs.ConfigDir(workDir), "evo", "agents", "api-rev.md")
 				}
@@ -396,18 +404,9 @@ func TestWritePlugins_None(t *testing.T) {
 }
 
 // No value of a plugin's text ends its string or its key.
-func TestTOMLAndOpenCodeEscapes(t *testing.T) {
+func TestTOMLString(t *testing.T) {
 	if got := tomlString("a\"\n\x7f"); got != `"a\"\n\u007f"` {
 		t.Errorf("tomlString = %s", got)
-	}
-	config, err := json.Marshal(map[string]string{"a": `{env:X} {file:/etc/x} \{env:Y}`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	escaped := escapeOpenCodeConfig(config)
-	var back map[string]string
-	if strings.Contains(string(escaped), "{env:") || strings.Contains(string(escaped), "{file:") || json.Unmarshal(escaped, &back) != nil || back["a"] != `{env:X} {file:/etc/x} \{env:Y}` {
-		t.Errorf("escaped = %s", escaped)
 	}
 }
 
@@ -587,11 +586,11 @@ func TestWritePlugins_CommandFiles(t *testing.T) {
 		if got := readFile(t, filepath.Join(root, "commands/sub-nested.md")); strings.Contains(got, "effort") {
 			t.Errorf("%s: command = %q", harness, got)
 		}
-		if harness != harnesses.OpenCode {
+		if harness != harnesses.Evo {
 			continue
 		}
-		if got := readFile(t, filepath.Join(runfs.ConfigDir(workDir), "opencode/command/tools/plain.md")); !strings.HasSuffix(got, "PLAIN\n") {
-			t.Errorf("OpenCode command = %q", got)
+		if got := readFile(t, filepath.Join(runfs.ConfigDir(workDir), "evo/commands/tools/plain.md")); !strings.HasSuffix(got, "PLAIN\n") {
+			t.Errorf("Evo command = %q", got)
 		}
 	}
 }

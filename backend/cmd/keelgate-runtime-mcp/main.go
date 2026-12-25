@@ -26,8 +26,6 @@ import (
 // its retry budget (agents.guardrails.sandboxProvisionBudgetSecs of keelgate-agents,
 // 600 by default) plus the egress canary (90s, egressCanaryMaxWait). Timing out first
 // reports a sandbox that the session-manager then goes on to hand over.
-// OpenCode's MCP tool timeout (openCodeMCPTimeoutMs in the sessionmanager
-// package) must stay at or above this value.
 const provisionTimeout = 720 * time.Second
 
 func main() {

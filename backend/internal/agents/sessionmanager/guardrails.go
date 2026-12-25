@@ -521,7 +521,7 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 			reg.pushEvent(ctx, s.runID, warning)
 		}
 		// Every runtime reads a message sent mid-turn at its next step: Claude Code
-		// from stdin, Codex through turn/steer, OpenCode as a queued prompt.
+		// from stdin, Codex through turn/steer, Evo through its steering request.
 		if err := s.runner.Prompt(ctx, finding.text); err != nil {
 			reg.logger.Warn(ctx, "Failed to send loop guard warning",
 				logging.Field{Key: "run_id", Value: s.runID},

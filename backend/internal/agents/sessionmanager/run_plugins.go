@@ -37,9 +37,8 @@ const (
 	// catalogPlugin names the folder of the run's own skills in a run without
 	// repository content.
 	catalogPlugin = "catalog"
-	// codexAgentsDir and openCodeDir are in the config folder.
+	// codexAgentsDir is in the config folder.
 	codexAgentsDir = "codex-agents"
-	openCodeDir    = "opencode"
 	// maxRuleBytes bounds the rule text added to the instructions.
 	maxRuleBytes = 32 << 10
 )
@@ -444,7 +443,7 @@ func (r *runPlugins) write(workDir string, store *skillStore) error {
 		return err
 	}
 	defer func() { _ = config.Close() }()
-	for _, stale := range []string{"plugins.json", codexAgentsDir, openCodeDir + "/agent", openCodeDir + "/command", runfs.EvoConfigDir + "/agents", runfs.EvoConfigDir + "/commands"} {
+	for _, stale := range []string{"plugins.json", codexAgentsDir, evoConfigDir + "/agents", evoConfigDir + "/commands"} {
 		if err = config.RemoveAll(stale); err != nil {
 			return fmt.Errorf("clear %s: %w", stale, err)
 		}
@@ -568,10 +567,8 @@ func (r *runPlugins) writePlugin(skills, config *os.Root, rp *runPlugin, store *
 	switch r.harness {
 	case harnesses.Codex:
 		return r.writeCodexParts(w, config, rp, texts)
-	case harnesses.OpenCode:
-		return r.writeMarkdownParts(config, rp, texts, filepath.Join(openCodeDir, "agent"), filepath.Join(openCodeDir, "command"))
 	case harnesses.Evo:
-		return r.writeMarkdownParts(config, rp, texts, filepath.Join(runfs.EvoConfigDir, "agents"), filepath.Join(runfs.EvoConfigDir, "commands"))
+		return r.writeEvoParts(config, rp, texts)
 	}
 	return nil
 }
@@ -832,15 +829,17 @@ func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlu
 	return nil
 }
 
-// writeMarkdownParts writes agents and commands as files of the config folder
-// of OpenCode or Evo, in agentDir and commandDir. OpenCode 1.19.6 reads them as they stand: unlike in its config, it
-// puts no variable or file in place of {env:} or {file:} there.
-func (r *runPlugins) writeMarkdownParts(config *os.Root, rp *runPlugin, texts pluginTexts, agentDir, commandDir string) error {
-	write := func(file, text string) error {
+// maxEvoDescription is the longest description, in bytes, of an agent Evo takes.
+const maxEvoDescription = 1024
+
+// writeEvoParts writes agents and commands as files of Evo's config folder. Evo
+// names an agent by its name field, and a command by its path.
+func (r *runPlugins) writeEvoParts(config *os.Root, rp *runPlugin, texts pluginTexts) error {
+	write := func(file string, meta map[string]any, body string) error {
 		if err := config.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return fmt.Errorf("create folder for %s: %w", file, err)
 		}
-		if err := config.WriteFile(file, []byte(text), 0o600); err != nil {
+		if err := config.WriteFile(file, []byte(withFrontmatter(meta, body)), 0o600); err != nil {
 			return fmt.Errorf("write %s: %w", file, err)
 		}
 		return nil
@@ -848,26 +847,26 @@ func (r *runPlugins) writeMarkdownParts(config *os.Root, rp *runPlugin, texts pl
 	for _, p := range rp.agents {
 		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
 		name := smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)
-		// OpenCode names an agent by its file and needs the mode, Evo by the name field.
-		meta := map[string]any{"description": partDescription(p.component), "mode": "subagent"}
-		if r.harness == harnesses.Evo {
-			meta = map[string]any{"description": partDescription(p.component), "name": name}
-		}
-		if err := write(filepath.Join(agentDir, name+".md"), withFrontmatter(meta, body)); err != nil {
+		meta := map[string]any{"description": bounded(partDescription(p.component), maxEvoDescription), "name": name}
+		if err := write(filepath.Join(evoConfigDir, "agents", name+".md"), meta, body); err != nil {
 			return err
 		}
 	}
 	for _, p := range rp.commands {
-		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
-		file := filepath.Join(commandDir, rp.folder, p.name+".md")
-		if err := write(file, withFrontmatter(map[string]any{"description": partDescription(p.component)}, body)); err != nil {
+		front, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
+		meta := map[string]any{"description": partDescription(p.component)}
+		// The author's word that only a person starts it. Evo offers the model every other command.
+		if frontmatterTrue(front, personOnlyKey) {
+			meta[personOnlyKey] = true
+		}
+		if err := write(filepath.Join(evoConfigDir, "commands", rp.folder, p.name+".md"), meta, body); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// skillPaths are the folders OpenCode and Evo read the plugins' skills from.
+// skillPaths are the folders Evo reads the plugins' skills from.
 func (r *runPlugins) skillPaths() []string {
 	var out []string
 	if r == nil {

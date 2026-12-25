@@ -253,7 +253,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("agents.environments: %w", err)
 	}
 	allowance := cfg.Agents.Scheduling.StartingRunAllowance
-	allowances := agents.NewStartingRunAllowances(allowance.ClaudeCode.Int64(), allowance.Codex.Int64(), allowance.OpenCode.Int64(), allowance.Evo.Int64())
+	allowances := agents.NewStartingRunAllowances(allowance.ClaudeCode.Int64(), allowance.Codex.Int64(), allowance.Evo.Int64())
 	imageStore := agents.NewSandboxImageStore(pool)
 	// The services look images up by tenant ID, so the catalog has no prefix to strip.
 	images := agents.NewSandboxImageCatalog(imageStore, "", b, cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)

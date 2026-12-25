@@ -24,28 +24,30 @@ type paritySubject struct {
 	failedTurn func(t *testing.T) []Event
 }
 
-// openCodeACPSubject is the OpenCode profile on the acpRunner, fed the update
-// shapes OpenCode sends over ACP.
-func openCodeACPSubject() paritySubject {
+// evoACPSubject is the Evo profile on the acpRunner, fed the update shapes Evo
+// sends over ACP: the tool's name in _meta.evo and the output as content.
+func evoACPSubject() paritySubject {
 	turn := func(t *testing.T, script func(a *fakeACPAgent, id json.RawMessage)) []Event {
 		a := newFakeACPAgent(t)
 		a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) { script(a, id) }
-		r := startACP(t, a, testOpenCodeProfile(), nil)
+		r := startACP(t, a, testEvoProfile(), nil)
 		prompt(t, r, "go")
 		return eventsUntilStop(t, r)
 	}
 	toolTurn := func(t *testing.T, output string) []Event {
 		evs := turn(t, func(a *fakeACPAgent, id json.RawMessage) {
-			a.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "bash", "status": "pending", "rawInput": map[string]string{"cwd": "/w"}})
-			a.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "echo hi", "status": "in_progress", "rawInput": map[string]string{"command": "echo hi", "cwd": "/w"}})
+			meta := map[string]any{"evo": map[string]any{"toolName": "bash"}}
+			a.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "echo hi", "kind": "execute", "status": "pending",
+				"rawInput": map[string]string{"command": "echo hi"}, "_meta": meta})
+			a.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress", "_meta": meta})
 			a.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
-				"rawOutput": map[string]any{"output": output, "metadata": map[string]any{"exit": 0}}})
+				"content": []any{map[string]any{"type": "content", "content": map[string]string{"type": "text", "text": output}}}, "_meta": meta})
 			a.respond(id, map[string]any{"stopReason": "end_turn"})
 		})
 		return evs[:2] // tool_use and tool_result; the turn's end is not part of the call
 	}
 	return paritySubject{
-		name:      "opencode-acp",
+		name:      "evo-acp",
 		toolCall:  func(t *testing.T) []Event { return toolTurn(t, "hi") },
 		bigResult: func(t *testing.T, output string) []Event { return toolTurn(t, output) },
 		stop: func(t *testing.T) []Event {
@@ -156,7 +158,7 @@ func claudeACPSubject() paritySubject {
 }
 
 func TestRunnerParity_ActivityContract(t *testing.T) {
-	for _, sub := range []paritySubject{openCodeACPSubject(), codexACPSubject(), claudeACPSubject()} {
+	for _, sub := range []paritySubject{evoACPSubject(), codexACPSubject(), claudeACPSubject()} {
 		t.Run(sub.name+"/tool call records its own arguments and its result", func(t *testing.T) {
 			evs := sub.toolCall(t)
 			if got := typesOf(evs); !slices.Equal(got, []EventType{EventTypeToolUse, EventTypeToolResult}) {

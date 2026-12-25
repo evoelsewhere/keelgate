@@ -59,8 +59,7 @@ type Config struct {
 		// ShellPath is the keelgate-shell proxy each framework's shell resolves to, so
 		// tool commands run in the run's sandbox. Claude Code reads it from
 		// CLAUDE_CODE_SHELL, Codex from the runtime user's passwd entry, and
-		// OpenCode from the "shell" key in its config. Empty leaves
-		// OpenCode on the container's shell.
+		// Evo from EVO_SHELL_PATH. An Evo run does not start without it.
 		ShellPath string `yaml:"shellPath"`
 
 		// Landlock is enforce or bestEffort: whether an agent may run on a host
@@ -77,7 +76,7 @@ type Config struct {
 
 	InferenceGateway struct {
 		// URL is the base URL of the keelgate inference gateway.
-		// Written into the per-run Codex config.toml and OpenCode config.
+		// Written into the per-run Codex config.toml and Evo models.json.
 		URL string `yaml:"url"`
 	} `yaml:"inferenceGateway"`
 

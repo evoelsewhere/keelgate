@@ -419,7 +419,7 @@ func newTestScaler(f *scalerFake) *Scaler {
 		MinReplicas:           2,
 		MaxReplicas:           10,
 		PlacementWatermark:    0.70,
-		StartingRunAllowances: NewStartingRunAllowances(q, q, q, q),
+		StartingRunAllowances: NewStartingRunAllowances(q, q, q),
 	}, logging.NewLoggerWithOutput(io.Discard))
 }
 

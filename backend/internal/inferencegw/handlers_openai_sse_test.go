@@ -14,8 +14,8 @@ import (
 )
 
 // The SSE serializer builds its own usage shape, so a field the converter
-// populates only reaches the client if it is listed here. ccusage and OpenCode
-// read cached_tokens off the wire; without it they cannot see cache reads at all.
+// populates only reaches the client if it is listed here. Clients such as
+// ccusage read cached_tokens off the wire; without it they cannot see cache reads at all.
 func TestMarshalStreamChunk_CarriesCachedTokens(t *testing.T) {
 	data, err := marshalStreamChunk(&openai.ChatCompletionChunk{
 		ID:    "chunk-1",

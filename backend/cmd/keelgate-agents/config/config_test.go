@@ -36,7 +36,7 @@ func TestBaseDefaults_RuntimeValidates(t *testing.T) {
 	if sm.Memory != 1<<30 || sm.Reservation != 1<<30 || sm.WarmReservation != 128<<20 {
 		t.Errorf("session-manager sizes = %d/%d/%d, want 1Gi, 1Gi and 128Mi parsed from the YAML", sm.Memory, sm.Reservation, sm.WarmReservation)
 	}
-	if a := cfg.Agents.Scheduling.StartingRunAllowance; a.ClaudeCode != 220<<20 || a.OpenCode != 440<<20 {
+	if a := cfg.Agents.Scheduling.StartingRunAllowance; a.ClaudeCode != 220<<20 || a.Evo != 200<<20 {
 		t.Errorf("allowances = %+v, want 220Mi and 440Mi parsed from the YAML", a)
 	}
 	if got := cfg.Agents.Scheduling.HostMemoryBudget; got != (MemoryBudget{Auto: true}) {
@@ -85,7 +85,7 @@ func validConfig() *Config {
 	cfg.Agents.SessionManager.Memory, cfg.Agents.SessionManager.Reservation, cfg.Agents.SessionManager.WarmReservation = 1<<30, 1<<30, 128<<20
 	cfg.Agents.Scheduling.MinReplicas, cfg.Agents.Scheduling.MaxReplicas = 2, 10
 	cfg.Agents.Scheduling.ScalerConcurrency = 4
-	cfg.Agents.Scheduling.StartingRunAllowance = StartingRunAllowance{ClaudeCode: 220 << 20, Codex: 60 << 20, OpenCode: 440 << 20, Evo: 200 << 20}
+	cfg.Agents.Scheduling.StartingRunAllowance = StartingRunAllowance{ClaudeCode: 220 << 20, Codex: 60 << 20, Evo: 200 << 20}
 	return cfg
 }
 
@@ -145,7 +145,6 @@ func TestValidate_StartingRunAllowance(t *testing.T) {
 	for name, set := range map[string]func(*StartingRunAllowance){
 		"codex missing":       func(a *StartingRunAllowance) { a.Codex = 0 },
 		"evo missing":         func(a *StartingRunAllowance) { a.Evo = 0 },
-		"openCode zero":       func(a *StartingRunAllowance) { a.OpenCode = 0 },
 		"claudeCode negative": func(a *StartingRunAllowance) { a.ClaudeCode = -1 },
 	} {
 		cfg := validConfig()

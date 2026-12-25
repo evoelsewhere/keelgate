@@ -35,7 +35,7 @@ type ControllerConfig struct {
 	// WrapperPath is the path to keelgate-session-runner. When set, every agent
 	// subprocess runs through it, applying Landlock.
 	WrapperPath string
-	// ShellPath is the keelgate-shell proxy OpenCode is pointed at. Claude Code and
+	// ShellPath is the keelgate-shell proxy Evo is pointed at. Claude Code and
 	// Codex resolve it from the image.
 	ShellPath string
 	// ClaudeBare enables Claude Code's bare mode (required in containers).
@@ -48,7 +48,7 @@ type ControllerConfig struct {
 	WorkspacesBasePath string
 
 	// InferenceGatewayURL is the base URL of the keelgate inference gateway.
-	// Written into the per-run Codex config.toml and OpenCode config.
+	// Written into the per-run Codex config.toml and Evo models.json.
 	InferenceGatewayURL string
 
 	// ToolGatewayURL is the base URL of the MCP tool-gateway, written
@@ -521,33 +521,21 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 			MCPServers:          req.MCPServers,
 			Brand:               c.cfg.Brand,
 		}}
-	case "opencode":
-		inferenceURL = inferenceURLForRun(c.cfg.InferenceGatewayURL, req.RunID)
-		profile = &openCodeProfile{cfg: OpenCodeRunnerConfig{
-			ShellPath:           c.cfg.ShellPath,
-			Model:               req.Model,
-			ReasoningEffort:     req.ReasoningEffort,
-			InferenceGatewayURL: c.cfg.InferenceGatewayURL,
-			RunID:               req.RunID,
-			SystemPrompt:        req.SystemPrompt,
-			ExtraEnv:            c.runEnv(req.RunID, runToken),
-			SessionManagerURL:   fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
-			ToolGatewayURL:      toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
-			MCPServers:          req.MCPServers,
-			Brand:               c.cfg.Brand,
-		}}
 	case "evo":
 		inferenceURL = inferenceURLForRun(c.cfg.InferenceGatewayURL, req.RunID)
 		profile = &evoProfile{cfg: EvoRunnerConfig{
-			Model:               req.Model,
-			ReasoningEffort:     req.ReasoningEffort,
-			InferenceGatewayURL: c.cfg.InferenceGatewayURL,
-			RunID:               req.RunID,
-			SystemPrompt:        req.SystemPrompt,
-			ExtraEnv:            c.runEnv(req.RunID, runToken),
-			SessionManagerURL:   fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
-			ToolGatewayURL:      toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
-			MCPServers:          req.MCPServers,
+			ShellPath:            c.cfg.ShellPath,
+			Model:                req.Model,
+			ReasoningEffort:      req.ReasoningEffort,
+			InferenceGatewayURL:  c.cfg.InferenceGatewayURL,
+			RunID:                req.RunID,
+			SystemPrompt:         req.SystemPrompt,
+			RepositoryContentOff: req.repositoryContentOff(),
+			ExtraEnv:             c.runEnv(req.RunID, runToken),
+			SessionManagerURL:    fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
+			ToolGatewayURL:       toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
+			MCPServers:           req.MCPServers,
+			Brand:                c.cfg.Brand,
 		}}
 	default:
 		return nil, "", "", false

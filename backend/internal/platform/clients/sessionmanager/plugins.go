@@ -136,8 +136,6 @@ func PluginPartName(harness, kind, plugin, name string) string {
 		return evoAgentName(plugin + "-" + name)
 	case kind == skillsclient.KindAgent && harness != harnesses.ClaudeCode && harness != "":
 		return plugin + "-" + name
-	case harness == harnesses.OpenCode && kind == skillsclient.KindCommand:
-		return plugin + "/" + name
 	case harnesses.FlatSkills(harness) && kind != skillsclient.KindCommand:
 		return name
 	}

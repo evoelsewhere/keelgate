@@ -58,13 +58,6 @@ func SkillsDir(workspace string) string {
 	return filepath.Join(ConfigDir(workspace), "skills")
 }
 
-// EvoConfigDir is the Evo harness's config folder in ConfigDir, and EvoLeaseFile
-// the one file in it that Evo has to write.
-const (
-	EvoConfigDir = "evo"
-	EvoLeaseFile = ".resource-lease"
-)
-
 // toolDirs are the sandbox image's toolchains that a non-login shell misses.
 var toolDirs = []string{"/usr/local/go/bin", "/usr/local/cargo/bin"}
 

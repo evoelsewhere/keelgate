@@ -36,7 +36,6 @@ type AgentFramework string
 const (
 	AgentFrameworkClaudeCode AgentFramework = "claude-code"
 	AgentFrameworkCodex      AgentFramework = "codex"
-	AgentFrameworkOpenCode   AgentFramework = "opencode"
 	AgentFrameworkEvo        AgentFramework = "evo"
 	// These constants must be entries in the shared list; TestAgentFrameworkConstantsAreSupported checks it.
 )

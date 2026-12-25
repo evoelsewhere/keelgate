@@ -309,7 +309,7 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bo
 }
 
 // carry keeps the first title and kind, the name, the latest non-empty input
-// and the read location. OpenCode can retitle a shell call with its command.
+// and the read location. An adapter can retitle a call as it goes on.
 func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
 	locations, _ := u.Locations.Value()
 	for _, loc := range locations {
@@ -367,12 +367,8 @@ func hasACPInput(v any) bool {
 	return v != nil
 }
 
-// acpToolOutput is a tool's output as text, and whether a shell command exited
-// non-zero. OpenCode's rawOutput wins over content blocks.
-func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
-	if out, failed, ok := openCodeToolOutput(raw); ok {
-		return out, failed
-	}
+// acpToolOutput is a tool's output as text.
+func acpToolOutput(content []acp.ToolCallContent, raw any) string {
 	var parts []string
 	for _, c := range content {
 		if c.Content != nil && c.Content.Content.Text != nil {
@@ -380,13 +376,13 @@ func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
 		}
 	}
 	if len(parts) > 0 {
-		return strings.Join(parts, "\n"), false
+		return strings.Join(parts, "\n")
 	}
 	switch v := raw.(type) {
 	case nil:
-		return "", false
+		return ""
 	case string:
-		return v, false
+		return v
 	case []any:
 		for _, e := range v {
 			if m, ok := e.(map[string]any); ok {
@@ -396,26 +392,11 @@ func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
 			}
 		}
 		if len(parts) > 0 {
-			return strings.Join(parts, "\n"), false
+			return strings.Join(parts, "\n")
 		}
 	}
 	b, _ := json.Marshal(raw)
-	return string(b), false
-}
-
-// openCodeToolOutput reads OpenCode's rawOutput {output, metadata: {exit}}; ok
-// is false for any other shape.
-func openCodeToolOutput(raw any) (out string, failed, ok bool) {
-	m, _ := raw.(map[string]any)
-	out, ok = m["output"].(string)
-	if !ok {
-		return "", false, false
-	}
-	meta, _ := m["metadata"].(map[string]any)
-	if exit, isNum := meta["exit"].(float64); isNum && exit != 0 {
-		return fmt.Sprintf("Exit code %d\n%s", int(exit), out), true, true
-	}
-	return out, false, true
+	return string(b)
 }
 
 // flushPartial emits the text of a cut-short turn, marked interrupted.

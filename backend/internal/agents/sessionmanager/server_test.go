@@ -207,7 +207,6 @@ func TestProfileFor(t *testing.T) {
 		{"claude-code", "claude-code", "*sessionmanager.claudeProfile", "http://gateway/run/run-1"},
 		{"", "claude-code", "*sessionmanager.claudeProfile", "http://gateway/run/run-1"},
 		{"codex", "codex", "*sessionmanager.codexProfile", "http://gateway/run/run-1"},
-		{"opencode", "opencode", "*sessionmanager.openCodeProfile", "http://gateway/run/run-1"},
 		{"evo", "evo", "*sessionmanager.evoProfile", "http://gateway/run/run-1"},
 	} {
 		req := CreateSessionRequest{RunID: "run-1", TenantID: "tenant-1", AgentTypeID: "agent-1", AgentSlug: "triage", Model: "m", Framework: tc.framework}
