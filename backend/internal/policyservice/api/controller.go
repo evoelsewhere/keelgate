@@ -106,6 +106,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //
 //	GET    /policy/stats?tenant_id=                           Aggregate counts for dashboard overview
 //	POST   /policy/grants                                     Create a grant
+//	POST   /policy/grants/check                               Name the scopes a grant would be refused for
 //	GET    /policy/grants/{id}                                Get a grant by ID
 //	PATCH  /policy/grants/{id}                                Update a grant's budget in place
 //	DELETE /policy/grants/{id}                                Delete a grant
@@ -128,6 +129,7 @@ func (c *Controller) Boot(mux *platformapi.Mux) {
 	mux.Handle("GET /stats", c.handleStats)
 	mux.Handle("GET /effective-scopes", c.handleEffectiveScopes)
 	mux.Handle("POST /grants", c.handleCreateGrant)
+	mux.Handle("POST /grants/check", c.handleCheckGrantScopes)
 	mux.Handle("GET /grants/{id}", c.handleGetGrant)
 	mux.Handle("PATCH /grants/{id}", c.handleUpdateGrantBudget)
 	mux.Handle("DELETE /grants/{id}", c.handleDeleteGrant)

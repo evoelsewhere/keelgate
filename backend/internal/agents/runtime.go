@@ -223,6 +223,11 @@ func (p *RuntimeProvisioner) EnsureAgentGrant(ctx context.Context, at AgentType)
 	return p.grants.ensureAgentGrant(ctx, at)
 }
 
+// UnknownScopes returns the scopes that the policy service would refuse the agent's grant for.
+func (p *RuntimeProvisioner) UnknownScopes(ctx context.Context, at AgentType) ([]string, error) {
+	return p.grants.unknownScopes(ctx, at)
+}
+
 // GetAgentBudget returns the budget currently carried by the agent's grant.
 func (p *RuntimeProvisioner) GetAgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error) {
 	return p.grants.getAgentBudget(ctx, at)

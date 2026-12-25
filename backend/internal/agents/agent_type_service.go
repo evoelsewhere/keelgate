@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
+	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
@@ -61,6 +62,17 @@ var reservedAgentSlugs = []string{string(IdentityModeDelegated), string(Identity
 // AgentTypeServiceConfig holds the runtime parameters used by AgentTypeService.
 type AgentTypeServiceConfig struct {
 	MaxConcurrentRuns int
+	// ScopeWait is how long a new agent waits for the scopes of the agents it names. 0 is half a minute.
+	ScopeWait time.Duration
+}
+
+const scopeRetryEvery = time.Second
+
+func (c AgentTypeServiceConfig) scopeWait() time.Duration {
+	if c.ScopeWait == 0 {
+		return 30 * time.Second
+	}
+	return c.ScopeWait
 }
 
 // AgentTypeService manages agent type lifecycle: creation, provisioning, updates, and deletion.
@@ -535,6 +547,10 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 	if err := s.checkCeiling(ctx, at, s.scopeResolver()); err != nil {
 		return nil, err
 	}
+	// The grant is written in the background, where a refusal deletes the agent and tells nobody.
+	if err := s.checkScopes(ctx, at); err != nil {
+		return nil, err
+	}
 
 	if err := s.repo.CreateAgentType(ctx, at); err != nil {
 		if errors.Is(err, ErrSlugTaken) {
@@ -605,11 +621,18 @@ func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, 
 	)
 	defer span.End()
 
-	activated := false
-	err := s.repo.WithGrantLock(ctx, at.ID, func(ctx context.Context) error {
-		activated = s.provisionLocked(ctx, span, at)
-		return nil
-	})
+	activated, again := false, true
+	var err error
+	for deadline := time.Now().Add(s.cfg.scopeWait()); again && err == nil; {
+		last := time.Now().After(deadline)
+		err = s.repo.WithGrantLock(ctx, at.ID, func(ctx context.Context) error {
+			activated, again = s.provisionLocked(ctx, span, at, last)
+			return nil
+		})
+		if again {
+			time.Sleep(scopeRetryEvery)
+		}
+	}
 	if err != nil {
 		s.logger.Error(ctx, "async provisioning failed",
 			logging.Field{Key: "agent_type_id", Value: at.ID},
@@ -631,30 +654,35 @@ func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, 
 	}
 }
 
-// provisionLocked provisions the agent that was created and reports whether it made it active. It does nothing
-// once the agent is no longer in provisioning, as after a deletion. The caller holds the agent's grant lock.
-func (s *AgentTypeService) provisionLocked(ctx context.Context, span trace.Span, created AgentType) bool {
+// provisionLocked provisions the agent that was created and reports whether it made it active. again asks for another
+// call: the agent names the runs of an agent whose scopes are registered in a moment. The last call gives up instead.
+// It does nothing once the agent is no longer in provisioning, as after a deletion. The caller holds the agent's
+// grant lock.
+func (s *AgentTypeService) provisionLocked(ctx context.Context, span trace.Span, created AgentType, last bool) (activated, again bool) {
 	current, err := s.repo.GetAgentType(ctx, created.ID)
 	if errors.Is(err, ErrNotFound) {
-		return false
+		return false, false
 	}
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanGetAgentType)
-		return false
+		return false, false
 	}
 	if current.State != AgentTypeStateProvisioning {
-		return false
+		return false, false
 	}
 	if err := s.runtime.ProvisionAgentType(ctx, s.withCreationBudget(ctx, *current, created.Budget)); err != nil {
+		if !last && errors.Is(err, policyclient.ErrScopeNotInVocabulary) {
+			return false, true
+		}
 		s.rollbackCreation(ctx, span, *current, err)
-		return false
+		return false, false
 	}
 	// The scaler binds the active agent's instances. Its runs wait for them in the queue.
 	if err := s.repo.SetAgentTypeState(ctx, created.ID, AgentTypeStateProvisioning, AgentTypeStateActive); err != nil {
 		observability.RecordFailure(span, err, errSpanSetAgentTypeActive)
-		return false
+		return false, false
 	}
-	return true
+	return true, false
 }
 
 // withCreationBudget gives at the budget of its creation, which only the grant stores, unless an edit has given
@@ -930,6 +958,9 @@ func (s *AgentTypeService) updateLocked(ctx context.Context, span trace.Span, re
 	// The grant is written before the row, so a saved edit is an enforced one. A failed write fails the edit, which a
 	// person repeats and a declared apply retries.
 	if grantAffected(req) {
+		if err := s.checkScopes(ctx, *at); err != nil {
+			return nil, err
+		}
 		if err := s.runtime.EnsureAgentGrant(ctx, *at); err != nil {
 			observability.RecordFailure(span, err, errSpanReconcileAgentGrant)
 			return nil, fmt.Errorf("%w: %w", ErrGrantNotWritten, err)
