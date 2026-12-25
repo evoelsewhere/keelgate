@@ -846,49 +846,67 @@ var evoTools = map[string]string{
 	"TodoRead": "update_todos", "TodoWrite": "update_todos",
 }
 
-// evoChangingTools are the tools of Claude Code that let an agent change something.
-var evoChangingTools = []string{"Bash", "Edit", "MultiEdit", "Write", "NotebookEdit"}
+// evoReadOnlyCommands is the access of an agent whose commands may only read.
+// Its other tools are those of its lists.
+const evoReadOnlyCommands = "read-only-commands"
 
 // evoToolLimits are the tool limits of a plugin's agent in the form of Evo's
-// agent files: the tools it has, and whether it only reads. An agent with a
-// search tool and none that changes something gets commands that only read, since
-// Evo searches with commands. So does one whose commands are limited to a pattern,
-// such as Bash(git log:*), which Evo does not have. Such an agent also has no
-// MCP tools, since Evo cannot tell whether one changes something.
+// agent files. Evo searches with commands, so an agent that may search and not
+// run commands gets commands that only read. So does one whose commands are
+// limited to a pattern, such as Bash(git log:*), which Evo does not have.
 func evoToolLimits(allowed, denied []string) map[string]any {
 	allowed, denied = knownTools(allowed), knownTools(denied)
-	if len(allowed) == 0 && len(denied) == 0 {
+	commands := (len(allowed) == 0 || slices.Contains(allowed, "Bash")) &&
+		!slices.ContainsFunc(denied, func(name string) bool { return name == "Bash" || strings.HasPrefix(name, "Bash(") })
+	out := map[string]any{}
+	hasBash := true
+	if len(allowed) > 0 {
+		tools := evoAllowed(allowed, denied)
+		out["tools"], hasBash = tools, slices.Contains(tools, "bash")
+	} else if without := evoDenied(denied); len(without) > 0 {
+		out["disallowedTools"], hasBash = without, !slices.Contains(without, "bash")
+	}
+	if hasBash && !commands {
+		out["access"] = evoReadOnlyCommands
+	}
+	if len(out) == 0 {
 		return nil
 	}
-	has := func(name string) bool {
-		return (len(allowed) == 0 || slices.Contains(allowed, name)) && !slices.Contains(denied, name)
-	}
-	// Never nil: Evo takes no list for no limit.
+	return out
+}
+
+// evoAllowed are Evo's tools for the allowed ones that are not denied. It is
+// never nil, as Evo takes no list for no limit.
+func evoAllowed(allowed, denied []string) []string {
 	tools := []string{}
-	add := func(tool string) {
-		if tool != "" && !slices.Contains(tools, tool) {
+	for _, name := range allowed {
+		plain, _, _ := strings.Cut(name, "(")
+		tool := evoTools[plain]
+		if strings.HasPrefix(plain, "mcp__") {
+			tool = plain
+		}
+		if tool != "" && !slices.Contains(denied, plain) && !slices.Contains(tools, tool) {
 			tools = append(tools, tool)
 		}
 	}
-	names := allowed
-	if len(allowed) == 0 {
-		names = slices.Sorted(maps.Keys(evoTools))
-	}
-	for _, name := range names {
-		plain, _, limited := strings.Cut(name, "(")
-		switch {
-		case !limited && !has(name):
-		case strings.HasPrefix(plain, "mcp__"):
-			add(plain)
-		case !slices.Contains(denied, plain):
-			add(evoTools[plain])
+	return tools
+}
+
+// evoDenied are the tools of Evo that the denied ones leave nothing of. A list
+// of what is denied, and not of the rest, keeps the MCP tools.
+func evoDenied(denied []string) []string {
+	var tools []string
+	for _, name := range denied {
+		tool := evoTools[name]
+		if strings.HasPrefix(name, "mcp__") {
+			tool = name
+		}
+		search := tool == "bash" && slices.ContainsFunc([]string{"Bash", "Glob", "Grep"}, func(n string) bool { return !slices.Contains(denied, n) })
+		if tool != "" && !search && !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
 		}
 	}
-	out := map[string]any{"tools": tools}
-	if slices.Contains(tools, "bash") && !slices.ContainsFunc(evoChangingTools, has) {
-		out["access"] = "read-only"
-	}
-	return out
+	return tools
 }
 
 // writeEvoParts writes agents and commands as files of Evo's config folder. Evo

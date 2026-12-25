@@ -256,14 +256,17 @@ func TestEvoToolLimits(t *testing.T) {
 	for _, tc := range []struct{ allowed, denied, want string }{
 		{"", "", "null"},
 		{"Read", "", `{"tools":["read"]}`},
-		{"Read, Grep, Glob", "", `{"access":"read-only","tools":["read","bash"]}`},
-		{"Read, Bash(git log:*)", "", `{"access":"read-only","tools":["read","bash"]}`},
+		{"Read, Grep, Glob", "", `{"access":"read-only-commands","tools":["read","bash"]}`},
+		{"Read, Bash(git log:*)", "", `{"access":"read-only-commands","tools":["read","bash"]}`},
 		{"Read, Bash", "", `{"tools":["read","bash"]}`},
-		{"Read, Edit, Grep", "", `{"tools":["read","edit","bash"]}`},
-		{"Read, mcp__github__get_issue", "", `{"tools":["read","mcp__github__get_issue"]}`},
-		{"", "Write, Edit, MultiEdit, NotebookEdit, Bash", `{"access":"read-only","tools":["agent","bash","read","message_agent","skill","update_todos"]}`},
-		{"", "Write", `{"tools":["agent","bash","edit","read","message_agent","skill","update_todos"]}`},
+		{"Read, Edit, Grep", "", `{"access":"read-only-commands","tools":["read","edit","bash"]}`},
+		{"Read, Grep, mcp__github__get_issue", "", `{"access":"read-only-commands","tools":["read","bash","mcp__github__get_issue"]}`},
 		{"Read, Frobnicate", "Read", `{"tools":[]}`},
+		{"", "Write, Edit, MultiEdit, NotebookEdit, Bash", `{"access":"read-only-commands","disallowedTools":["write","edit"]}`},
+		{"", "Bash, Grep, Glob", `{"disallowedTools":["bash"]}`},
+		{"", "Bash(git push:*)", `{"access":"read-only-commands"}`},
+		{"", "Write, mcp__github", `{"disallowedTools":["write","mcp__github"]}`},
+		{"", "NotebookEdit", "null"},
 	} {
 		list := func(s string) []string { return frontmatterList("k: "+strconv.Quote(s), "k") }
 		got, err := json.Marshal(evoToolLimits(list(tc.allowed), list(tc.denied)))
