@@ -2,6 +2,7 @@ package inferencegw
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -92,6 +93,27 @@ func (e PricingCatalogEntry) EffectiveCacheWrite() float64 {
 	return e.SyncedCacheWrite
 }
 
+// PriceChange is one price of a PricingOverrideChange. The zero value keeps the
+// price, and Set with no Value clears it, which null does in JSON.
+type PriceChange struct {
+	Set   bool
+	Value *float64
+}
+
+// UnmarshalJSON is called for null too, which clears the price.
+func (p *PriceChange) UnmarshalJSON(b []byte) error {
+	p.Set = true
+	return json.Unmarshal(b, &p.Value)
+}
+
+// PricingOverrideChange is what an admin changes of a model's own prices.
+type PricingOverrideChange struct {
+	Input      PriceChange `json:"input_cost_per_1m"`
+	Output     PriceChange `json:"output_cost_per_1m"`
+	CacheRead  PriceChange `json:"cache_read_cost_per_1m"`
+	CacheWrite PriceChange `json:"cache_write_cost_per_1m"`
+}
+
 // PricingCatalogRepository defines storage operations for the model_pricing table.
 type PricingCatalogRepository interface {
 	// UpsertSynced writes all four synced columns for the given entries.
@@ -99,9 +121,9 @@ type PricingCatalogRepository interface {
 	// multiple gateway replicas.
 	UpsertSynced(ctx context.Context, entries []ModelPriceEntry) error
 
-	// SetOverride sets one or more nullable override columns for a given
-	// (provider, model_id) pair. Pass nil for any dimension to leave it unchanged.
-	SetOverride(ctx context.Context, provider ProviderName, modelID string, input, output, cacheRead, cacheWrite *float64) error
+	// SetOverride sets or clears one or more override columns for a given
+	// (provider, model_id) pair and keeps the others.
+	SetOverride(ctx context.Context, provider ProviderName, modelID string, change PricingOverrideChange) error
 
 	// ClearOverride sets all four override columns to NULL for the given
 	// (provider, model_id) pair, reverting the model to synced prices.
@@ -221,75 +243,73 @@ func upsertSynced(ctx context.Context, tx pgx.Tx, entries []ModelPriceEntry) err
 	return nil
 }
 
-// SetOverride sets the override columns for the given (provider, model_id)
-// pair. Only non-nil arguments change their column. A model with no synced
-// price gets an override-only row; its last_synced_at is the epoch, so it never
-// reads as freshly synced.
+// SetOverride changes the override columns for the given (provider, model_id)
+// pair. A model with no synced price gets an override-only row; its
+// last_synced_at is the epoch, so it never reads as freshly synced. A row whose
+// last override is cleared ends as ClearOverride leaves it.
 //
 // A regional inference profile's row must end up with both an input and an
 // output price (ErrIncompleteOverride otherwise). Such a row shadows the base
 // model's row, so an unset price would bill as zero instead of falling back to
 // the base price.
-func (r *PostgresPricingCatalogRepository) SetOverride(ctx context.Context, provider ProviderName, modelID string, input, output, cacheRead, cacheWrite *float64) error {
-	if (input == nil || output == nil) && hasRegionPrefix(provider, modelID) {
-		var priced bool
-		const pricedQ = `
-			SELECT EXISTS (
-				SELECT 1 FROM model_pricing WHERE provider = $1 AND model_id = $2
-				AND ($3 OR synced_input_cost_per_1m <> 0 OR override_input_cost_per_1m IS NOT NULL)
-				AND ($4 OR synced_output_cost_per_1m <> 0 OR override_output_cost_per_1m IS NOT NULL))`
-		if err := r.pool.QueryRow(ctx, pricedQ, string(provider), modelID, input != nil, output != nil).Scan(&priced); err != nil {
-			return fmt.Errorf("pricing catalog set override check (%s/%s): %w", provider, modelID, err)
-		}
-		if !priced {
-			return fmt.Errorf("pricing catalog set override (%s/%s): %w", provider, modelID, ErrIncompleteOverride)
-		}
-	}
+func (r *PostgresPricingCatalogRepository) SetOverride(ctx context.Context, provider ProviderName, modelID string, change PricingOverrideChange) error {
 	const q = `
 		INSERT INTO model_pricing (provider, model_id,
 			override_input_cost_per_1m, override_output_cost_per_1m,
 			override_cache_read_cost_per_1m, override_cache_write_cost_per_1m,
 			last_synced_at)
-		VALUES ($1, $2,
-			CASE WHEN $3::boolean THEN $4::numeric END,
-			CASE WHEN $5::boolean THEN $6::numeric END,
-			CASE WHEN $7::boolean THEN $8::numeric END,
-			CASE WHEN $9::boolean THEN $10::numeric END,
-			'epoch')
+		VALUES ($1, $2, $4::numeric, $6::numeric, $8::numeric, $10::numeric, 'epoch')
 		ON CONFLICT (provider, model_id) DO UPDATE SET
 			override_input_cost_per_1m       = CASE WHEN $3::boolean THEN $4::numeric ELSE model_pricing.override_input_cost_per_1m END,
 			override_output_cost_per_1m      = CASE WHEN $5::boolean THEN $6::numeric ELSE model_pricing.override_output_cost_per_1m END,
 			override_cache_read_cost_per_1m  = CASE WHEN $7::boolean THEN $8::numeric ELSE model_pricing.override_cache_read_cost_per_1m END,
 			override_cache_write_cost_per_1m = CASE WHEN $9::boolean THEN $10::numeric ELSE model_pricing.override_cache_write_cost_per_1m END,
-			updated_at                       = now()`
+			updated_at                       = now()
+		RETURNING
+			last_synced_at = 'epoch',
+			num_nonnulls(override_input_cost_per_1m, override_output_cost_per_1m,
+				override_cache_read_cost_per_1m, override_cache_write_cost_per_1m) > 0,
+			(synced_input_cost_per_1m <> 0 OR override_input_cost_per_1m IS NOT NULL)
+				AND (synced_output_cost_per_1m <> 0 OR override_output_cost_per_1m IS NOT NULL)`
 
-	inputVal := floatOrZero(input)
-	outputVal := floatOrZero(output)
-	cacheReadVal := floatOrZero(cacheRead)
-	cacheWriteVal := floatOrZero(cacheWrite)
-
-	_, err := r.pool.Exec(ctx, q,
-		string(provider), modelID,
-		input != nil, inputVal,
-		output != nil, outputVal,
-		cacheRead != nil, cacheReadVal,
-		cacheWrite != nil, cacheWriteVal,
-	)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var overrideOnly, overridden, priced bool
+		if err := tx.QueryRow(ctx, q,
+			string(provider), modelID,
+			change.Input.Set, change.Input.Value,
+			change.Output.Set, change.Output.Value,
+			change.CacheRead.Set, change.CacheRead.Value,
+			change.CacheWrite.Set, change.CacheWrite.Value,
+		).Scan(&overrideOnly, &overridden, &priced); err != nil {
+			return err
+		}
+		if overridden && !priced && hasRegionPrefix(provider, modelID) {
+			return ErrIncompleteOverride
+		}
+		if overridden || !overrideOnly {
+			return nil
+		}
+		_, err := tx.Exec(ctx, deleteOverrideOnlySQL, string(provider), modelID)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("pricing catalog set override (%s/%s): %w", provider, modelID, err)
 	}
 	return nil
 }
 
+// deleteOverrideOnlySQL deletes a row that was never synced. Without a price of
+// its own it would only shadow the prices the route falls back to.
+const deleteOverrideOnlySQL = `
+	DELETE FROM model_pricing
+	WHERE provider = $1 AND model_id = $2 AND last_synced_at = 'epoch'`
+
 // ClearOverride sets all four override columns to NULL, reverting the model to
 // synced prices. An override-only row (never synced, last_synced_at at the
 // epoch) has no price left once cleared, so it is deleted instead: an empty row
 // would otherwise shadow the prices the route falls back to.
 func (r *PostgresPricingCatalogRepository) ClearOverride(ctx context.Context, provider ProviderName, modelID string) error {
-	const deleteOverrideOnly = `
-		DELETE FROM model_pricing
-		WHERE provider = $1 AND model_id = $2 AND last_synced_at = 'epoch'`
-	deleted, err := r.pool.Exec(ctx, deleteOverrideOnly, string(provider), modelID)
+	deleted, err := r.pool.Exec(ctx, deleteOverrideOnlySQL, string(provider), modelID)
 	if err != nil {
 		return fmt.Errorf("pricing catalog clear override (%s/%s): %w", provider, modelID, err)
 	}
@@ -366,11 +386,4 @@ func (r *PostgresPricingCatalogRepository) LoadAll(ctx context.Context) ([]Prici
 		return nil, fmt.Errorf("pricing catalog load all rows: %w", err)
 	}
 	return entries, nil
-}
-
-func floatOrZero(f *float64) float64 {
-	if f == nil {
-		return 0
-	}
-	return *f
 }

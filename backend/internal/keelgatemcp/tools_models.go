@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
+	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -151,25 +154,27 @@ func registerPricingTools(srv *sdk.Server, catalog string, jc *keelgatejson.Clie
 			return listResult(a, "data")(jc.Get(ctx, caller(ctx), catalog, "/pricing", nil))
 		})
 
-	addTool(srv, "models.pricing.set_override",
-		"Set a pricing override for a provider model. Supply at least one cost field (per 1M tokens); "+
-			"omitted fields keep the default. Overrides feed cost tracking and budgets.",
+	register(srv, &sdk.Tool{
+		Name: "models.pricing.set_override",
+		Description: "Change the pricing override of a provider model. Supply at least one cost field (per 1M tokens): a number " +
+			"sets the price, null removes that one so the default applies again, and an omitted field keeps its price. " +
+			"Overrides feed cost tracking and budgets.",
+		InputSchema: pricingOverrideSchema(),
+	},
 		func(ctx context.Context, a setPricingOverrideArgs) (*sdk.CallToolResult, error) {
 			if a.Provider == "" || a.ModelID == "" {
 				return toolError(errors.New("provider and model_id are required")), nil
 			}
 			body := map[string]any{}
-			if a.InputCostPer1M != nil {
-				body["input_cost_per_1m"] = *a.InputCostPer1M
-			}
-			if a.OutputCostPer1M != nil {
-				body["output_cost_per_1m"] = *a.OutputCostPer1M
-			}
-			if a.CacheReadCostPer1M != nil {
-				body["cache_read_cost_per_1m"] = *a.CacheReadCostPer1M
-			}
-			if a.CacheWriteCostPer1M != nil {
-				body["cache_write_cost_per_1m"] = *a.CacheWriteCostPer1M
+			for field, price := range map[string]optionalPrice{
+				"input_cost_per_1m":       a.InputCostPer1M,
+				"output_cost_per_1m":      a.OutputCostPer1M,
+				"cache_read_cost_per_1m":  a.CacheReadCostPer1M,
+				"cache_write_cost_per_1m": a.CacheWriteCostPer1M,
+			} {
+				if price.given {
+					body[field] = price.value
+				}
 			}
 			if len(body) == 0 {
 				return toolError(errors.New("at least one cost field is required")), nil
@@ -282,11 +287,33 @@ type providerModelArgs struct {
 	ModelID  string `json:"model_id" jsonschema:"the provider model id"`
 }
 
+// optionalPrice is a price argument that tells a price left out from null.
+type optionalPrice struct {
+	given bool
+	value *float64
+}
+
+// UnmarshalJSON is called for null too, which is a given price without a value.
+func (p *optionalPrice) UnmarshalJSON(b []byte) error {
+	p.given = true
+	return json.Unmarshal(b, &p.value)
+}
+
+func pricingOverrideSchema() *jsonschema.Schema {
+	schema, err := jsonschema.For[setPricingOverrideArgs](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[optionalPrice](): {Types: []string{"null", "number"}},
+	}})
+	if err != nil {
+		panic(fmt.Sprintf("keelgatemcp: build schema of models.pricing.set_override: %v", err))
+	}
+	return schema
+}
+
 type setPricingOverrideArgs struct {
-	Provider            string   `json:"provider" jsonschema:"the provider (bedrock, vertexai, azure)"`
-	ModelID             string   `json:"model_id" jsonschema:"the provider model id"`
-	InputCostPer1M      *float64 `json:"input_cost_per_1m,omitempty" jsonschema:"input token cost per 1M tokens (USD)"`
-	OutputCostPer1M     *float64 `json:"output_cost_per_1m,omitempty" jsonschema:"output token cost per 1M tokens (USD)"`
-	CacheReadCostPer1M  *float64 `json:"cache_read_cost_per_1m,omitempty" jsonschema:"cache-read cost per 1M tokens (USD)"`
-	CacheWriteCostPer1M *float64 `json:"cache_write_cost_per_1m,omitempty" jsonschema:"cache-write cost per 1M tokens (USD)"`
+	Provider            string        `json:"provider" jsonschema:"the provider (bedrock, vertexai, azure)"`
+	ModelID             string        `json:"model_id" jsonschema:"the provider model id"`
+	InputCostPer1M      optionalPrice `json:"input_cost_per_1m,omitzero" jsonschema:"input token cost per 1M tokens (USD)"`
+	OutputCostPer1M     optionalPrice `json:"output_cost_per_1m,omitzero" jsonschema:"output token cost per 1M tokens (USD)"`
+	CacheReadCostPer1M  optionalPrice `json:"cache_read_cost_per_1m,omitzero" jsonschema:"cache-read cost per 1M tokens (USD)"`
+	CacheWriteCostPer1M optionalPrice `json:"cache_write_cost_per_1m,omitzero" jsonschema:"cache-write cost per 1M tokens (USD)"`
 }
