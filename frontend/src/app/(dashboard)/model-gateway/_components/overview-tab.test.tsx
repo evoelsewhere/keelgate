@@ -43,9 +43,10 @@ function data(week: Traffic, since = 29): OverviewData {
     return { ...bucket, date: daysAgo(back), requests, failed_requests: failed };
   });
   return {
+    timeZone: 'UTC',
     month: { buckets: days, costByModel: base.cost_by_model },
     week: {
-      buckets: days.slice(-8),
+      buckets: days.slice(-7),
       kpis: {
         ...base.kpis,
         total_requests: week.requests * 7,

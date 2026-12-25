@@ -54,6 +54,26 @@ describe('GET /api/agents/insights', () => {
     });
   });
 
+  it('counts the days of the reader’s time zone in both', async () => {
+    const seen: string[] = [];
+    const answer =
+      (body: object) =>
+      ({ request: r }: { request: Request }) => {
+        seen.push(new URL(r.url).search);
+        return HttpResponse.json(body);
+      };
+    server.use(
+      http.get('http://test-gw/usage/agent-insights', answer(INSIGHTS)),
+      http.get('http://test-agents/api/v1/run-outcomes', answer({ completed: 0, failed: 0 })),
+    );
+    await GET(
+      new NextRequest('http://localhost/api/agents/insights?period=7d', {
+        headers: { cookie: 'keelgate_time_zone=Asia%2FHo_Chi_Minh' },
+      }),
+    );
+    expect(seen).toEqual(Array(2).fill('?period=7d&time_zone=Asia%2FHo_Chi_Minh'));
+  });
+
   it('leaves outcomes out when they cannot be counted', async () => {
     server.use(
       http.get('http://test-gw/usage/agent-insights', () => HttpResponse.json(INSIGHTS)),

@@ -79,12 +79,11 @@ func (r *PostgresInferenceUsageRepository) AgentUsage(ctx context.Context, tenan
 // AgentSpendBuckets returns the previous window's total and each bucket's spend
 // as FILTER sums over one scan, which measured faster than GROUP BY. f selects the agents.
 func (r *PostgresInferenceUsageRepository) AgentSpendBuckets(ctx context.Context, tenantID string, w usagewindow.Window, f AgentFilter) (float64, []float64, error) {
-	n := int(w.End.Sub(w.Start) / w.Bucket)
-	previousStart := w.Start.Add(-w.End.Sub(w.Start))
-	args := []any{tenantID, previousStart, w.End, w.Start}
+	n := len(w.Buckets)
+	args := []any{tenantID, w.PreviousStart, w.End, w.PreviousEnd}
 	cols := []string{"COALESCE(SUM(estimated_cost_usd) FILTER (WHERE u.created_at < $4), 0)"}
 	for i := range n {
-		args = append(args, w.Start.Add(time.Duration(i)*w.Bucket), w.Start.Add(time.Duration(i+1)*w.Bucket))
+		args = append(args, w.Buckets[i], w.BucketEnd(i))
 		cols = append(cols, fmt.Sprintf("COALESCE(SUM(estimated_cost_usd) FILTER (WHERE u.created_at >= $%d AND u.created_at < $%d), 0)", len(args)-1, len(args)))
 	}
 

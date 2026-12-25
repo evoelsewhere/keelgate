@@ -202,10 +202,12 @@ export async function fetchAgentGrader(
   );
 }
 
-/** Run stats across every agent type whose runs the caller may read. */
+/** Run stats across every agent type whose runs the caller may read, over days of `timeZone`. */
 export async function fetchTenantRunStats(
   accessToken: string,
   period: AgentInsightsPeriod,
+  timeZone?: string,
 ): Promise<AgentRunStats | undefined> {
-  return request<AgentRunStats>(`/api/v1/runs/stats?period=${period}`, accessToken);
+  const zone = timeZone ? `&time_zone=${encodeURIComponent(timeZone)}` : '';
+  return request<AgentRunStats>(`/api/v1/runs/stats?period=${period}${zone}`, accessToken);
 }

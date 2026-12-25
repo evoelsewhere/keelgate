@@ -22,6 +22,7 @@ type Story = StoryObj<typeof OverviewTab>;
 const month = analyticsResponse('tenant', 30, 2_700);
 const week = analyticsResponse('tenant', 7, 2_700);
 const data: OverviewData = {
+  timeZone: 'UTC',
   month: { buckets: month.buckets, costByModel: month.cost_by_model },
   week: { buckets: week.buckets, kpis: week.kpis },
 };
@@ -33,6 +34,7 @@ function withBuckets(change: (b: AnalyticsBucket) => Partial<AnalyticsBucket>): 
   const total = (of: (b: AnalyticsBucket) => number) => days.reduce((sum, b) => sum + of(b), 0);
   const requests = total((b) => b.requests);
   return {
+    timeZone: 'UTC',
     month: { buckets: apply(month.buckets), costByModel: month.cost_by_model },
     week: {
       buckets: days,

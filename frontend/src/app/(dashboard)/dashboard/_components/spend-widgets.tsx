@@ -71,11 +71,11 @@ export function SpendWidget({ period }: { period: DashboardPeriod }) {
     <Loaded<AgentInsightsResponse> url={ApiRoute.agentInsights.window(period)} what="Spend">
       {(insights) => {
         if (insights.total_cost_usd === 0) return <WidgetEmpty>{NO_SPEND}</WidgetEmpty>;
-        const data = insights.trend.map((p) => ({
-          start: p.start,
-          label: trendLabel(period, p.start),
-          cost: p.cost_usd,
-        }));
+        const data = insights.trend.map((p) => ({ start: p.start, cost: p.cost_usd }));
+        const labels = new Map(
+          insights.trend.map((p) => [p.start, trendLabel(period, p, insights.time_zone)]),
+        );
+        const labelOf = (start: string) => labels.get(start) ?? '';
         return (
           <Stack gap="comfortable" align="stretch">
             <SpendTotal insights={insights} period={period} />
@@ -90,7 +90,7 @@ export function SpendWidget({ period }: { period: DashboardPeriod }) {
                 {/* Keyed by the start, as two buckets may share a label. */}
                 <XAxis
                   dataKey="start"
-                  tickFormatter={(start: string) => trendLabel(period, start)}
+                  tickFormatter={labelOf}
                   tick={TICK}
                   tickLine={false}
                   axisLine={false}
@@ -108,7 +108,7 @@ export function SpendWidget({ period }: { period: DashboardPeriod }) {
                   content={
                     <ChartTooltipContent
                       formatter={(v) => fmtSpend(Number(v))}
-                      labelFormatter={(start) => trendLabel(period, start)}
+                      labelFormatter={labelOf}
                     />
                   }
                 />

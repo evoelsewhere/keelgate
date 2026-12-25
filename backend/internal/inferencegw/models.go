@@ -271,8 +271,10 @@ type AnalyticsFilter struct {
 	PrincipalID    *string // nil → tenant-wide
 	TokenID        *string // optional PAT filter (personal path only)
 	VirtualModelID *string // optional virtual model filter, e.g. "anthropic/claude-sonnet-4-6" (tenant-wide path only)
-	Days           int     // lookback window: 7, 30, or 90
+	Days           int     // calendar days in Location, today included: 7, 30, or 90
 	Granularity    string  // "daily", "weekly", or "monthly"
+	// Location is the time zone whose days the buckets are. Nil is UTC.
+	Location *time.Location
 	// IncludeDelegated widens the PrincipalID predicate to also match rows
 	// where delegator_id = PrincipalID, so a person's view includes their
 	// delegated agent runs (delegated-agent-identity ADR, Decision 5). Set on
@@ -335,6 +337,7 @@ type AnalyticsResponse struct {
 	Scope         string                      `json:"scope"`
 	PeriodDays    int                         `json:"period_days"`
 	Granularity   string                      `json:"granularity"`
+	TimeZone      string                      `json:"time_zone"` // IANA zone whose days, weeks or months the buckets are
 	KPIs          AnalyticsKPIs               `json:"kpis"`
 	Buckets       []AnalyticsBucket           `json:"buckets"`
 	CostByModel   []AnalyticsCostByModel      `json:"cost_by_model"`
@@ -363,11 +366,12 @@ type PrincipalUsageSummary struct {
 // AnalyticsPrincipalsFilter controls the principal usage aggregation query.
 type AnalyticsPrincipalsFilter struct {
 	TenantID  string
-	Days      int    // lookback window: 7, 30, or 90
-	Page      int    // 1-based page number
-	Limit     int    // page size (default 20, max 100)
-	SortBy    string // allowlisted key; resolved to a SQL column inside the repository. defaults to "cost"
-	SortOrder string // "asc" or "desc"; defaults to "desc"
+	Days      int            // calendar days in Location, today included: 7, 30, or 90
+	Location  *time.Location // nil is UTC
+	Page      int            // 1-based page number
+	Limit     int            // page size (default 20, max 100)
+	SortBy    string         // allowlisted key; resolved to a SQL column inside the repository. defaults to "cost"
+	SortOrder string         // "asc" or "desc"; defaults to "desc"
 }
 
 // AnalyticsPrincipalsResponse is the payload returned by GET /v1/analytics/principals.

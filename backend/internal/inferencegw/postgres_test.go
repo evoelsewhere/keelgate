@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -269,4 +271,70 @@ func TestPostgres_ListNamesAndFiltersByAgent(t *testing.T) {
 	if got := slugs(InferenceUsageFilter{AgentSlug: &notes}); !slices.Equal(got, []string{"notes"}) {
 		t.Errorf("filtered = %q, want notes", got)
 	}
+}
+
+// The buckets are the days of the reader's zone: at UTC+7 a request at 00:16 on
+// the 23rd is of the 23rd, and at a clock change a day is as long as it is.
+func TestPostgres_AnalyticsBucketsAreCalendarDaysOfTheZone(t *testing.T) {
+	repo, pool, tenant := testUsageRepo(t)
+	saigon, newYork := mustZone(t, "Asia/Ho_Chi_Minh"), mustZone(t, "America/New_York")
+	filter := AnalyticsFilter{TenantID: tenant}
+	costs := func(now time.Time, granularity string) map[string]float64 {
+		t.Helper()
+		span := newAnalyticsSpan(now, 7, granularity)
+		buckets, err := repo.getAnalyticsBuckets(context.Background(), filter, span)
+		if err != nil {
+			t.Fatalf("buckets: %v", err)
+		}
+		tokens, err := repo.getAnalyticsTokensByModel(context.Background(), filter, span)
+		if err != nil || len(tokens) != len(buckets) {
+			t.Fatalf("tokens by model = %+v, %v; want one per bucket", tokens, err)
+		}
+		out := map[string]float64{}
+		for i, b := range buckets {
+			out[b.Date] = b.EstimatedCostUSD
+			if tokens[i].Date != b.Date {
+				t.Errorf("tokens of %s beside the spend of %s", tokens[i].Date, b.Date)
+			}
+		}
+		return out
+	}
+	expect := func(what string, got, want map[string]float64) {
+		t.Helper()
+		if !maps.EqualFunc(got, want, near) {
+			t.Errorf("%s = %v, want %v", what, got, want)
+		}
+	}
+
+	insertAgentRows(t, pool, tenant,
+		agentRow{slug: "coder", cost: 100, at: time.Date(2026, 12, 17, 23, 59, 0, 0, saigon)}, // the day before the first
+		agentRow{slug: "coder", cost: 1, at: time.Date(2026, 12, 18, 0, 0, 0, 0, saigon)},
+		agentRow{slug: "coder", cost: 2, at: time.Date(2026, 12, 23, 0, 16, 0, 0, saigon)},
+		agentRow{slug: "coder", cost: 4, at: time.Date(2026, 12, 24, 0, 0, 0, 0, saigon)},
+	)
+	thursday := time.Date(2026, 12, 24, 19, 43, 0, 0, saigon)
+	expect("days at UTC+7", costs(thursday, "daily"), map[string]float64{"2026-12-18": 1, "2026-12-23": 2, "2026-12-24": 4})
+	expect("weeks from Monday", costs(thursday, "weekly"), map[string]float64{"2026-12-14": 1, "2026-12-21": 6})
+	expect("months", costs(thursday, "monthly"), map[string]float64{"2026-12-01": 7})
+
+	if _, err := pool.Exec(context.Background(), `DELETE FROM inference_usage WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	insertAgentRows(t, pool, tenant,
+		agentRow{slug: "coder", cost: 1, at: time.Date(2026, 10, 31, 23, 59, 0, 0, newYork)},
+		agentRow{slug: "coder", cost: 2, at: time.Date(2026, 11, 1, 0, 0, 0, 0, newYork)},
+		agentRow{slug: "coder", cost: 4, at: time.Date(2026, 11, 1, 23, 59, 0, 0, newYork)}, // the 25th hour
+		agentRow{slug: "coder", cost: 8, at: time.Date(2026, 11, 2, 0, 0, 0, 0, newYork)},
+	)
+	expect("days when the clock goes back", costs(time.Date(2026, 11, 3, 9, 0, 0, 0, newYork), "daily"),
+		map[string]float64{"2026-10-31": 1, "2026-11-01": 6, "2026-11-02": 8})
+}
+
+func mustZone(t *testing.T, name string) *time.Location {
+	t.Helper()
+	loc, err := usagewindow.ParseZone(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 )
 
 func getStartedBy(usage *mockInferenceUsageRepository, query string) *httptest.ResponseRecorder {
@@ -31,8 +32,8 @@ func TestHandleAnalyticsStartedBy(t *testing.T) {
 	if usage.startedByTenant != "t1" {
 		t.Errorf("tenant = %q, want the token's", usage.startedByTenant)
 	}
-	if age := time.Since(usage.startedBySince); age < 7*24*time.Hour || age > 7*24*time.Hour+time.Minute {
-		t.Errorf("window starts %s ago, want 7 days", age)
+	if want := usagewindow.Day(time.Now().UTC(), -6); !usage.startedBySince.Equal(want) {
+		t.Errorf("window starts %s, want %s: 7 days with today", usage.startedBySince, want)
 	}
 
 	if w := getStartedBy(&mockInferenceUsageRepository{}, ""); strings.TrimSpace(w.Body.String()) != `{"people":[]}` {

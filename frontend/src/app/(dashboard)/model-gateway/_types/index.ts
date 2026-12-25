@@ -134,6 +134,8 @@ export interface AnalyticsResponse {
   scope: UsageScope;
   period_days: number;
   granularity: 'daily' | 'weekly' | 'monthly';
+  /** The time zone whose days, weeks or months the buckets are. */
+  time_zone: string;
   kpis: AnalyticsKPIs;
   buckets: AnalyticsBucket[];
   cost_by_model: AnalyticsCostByModel[];

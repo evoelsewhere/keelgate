@@ -22,6 +22,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
@@ -2834,14 +2835,14 @@ func (s *Service) AnalyticsPrincipals(ctx context.Context, filter AnalyticsPrinc
 }
 
 // AnalyticsStartedBy returns the usage of trigger-started runs per person whose
-// event started them, over the last days. The tenant comes from the verified
+// event started them, over the last days in loc, today included. The tenant comes from the verified
 // token. Requires the platform:analytics:read scope, enforced at the route.
-func (s *Service) AnalyticsStartedBy(ctx context.Context, days int) (AnalyticsStartedByResponse, error) {
+func (s *Service) AnalyticsStartedBy(ctx context.Context, days int, loc *time.Location) (AnalyticsStartedByResponse, error) {
 	p, err := principalFromClaims(ctx)
 	if err != nil {
 		return AnalyticsStartedByResponse{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
-	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, time.Now().UTC().AddDate(0, 0, -days))
+	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, usagewindow.Day(time.Now().In(loc), 1-days))
 	if err != nil {
 		return AnalyticsStartedByResponse{}, fmt.Errorf("analytics started-by: %w", err)
 	}

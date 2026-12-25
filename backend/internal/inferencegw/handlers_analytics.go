@@ -6,9 +6,11 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 )
 
 // ─── GET /v1/analytics/me ────────────────────────────────────────────────────
@@ -182,7 +184,7 @@ func (c *Controller) handleAnalyticsStartedBy(w http.ResponseWriter, r *http.Req
 	}
 	span.SetAttributes(observability.AnalyticsPrincipalsDaysKey.Int(filter.Days))
 
-	resp, err := c.svc.AnalyticsStartedBy(ctx, filter.Days)
+	resp, err := c.svc.AnalyticsStartedBy(ctx, filter.Days, filter.Location)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return
@@ -197,17 +199,31 @@ var validDays = []int{7, 30, 90}
 var validSortOrders = []string{"asc", "desc"}
 var validGranularities = []string{"daily", "weekly", "monthly"}
 
+// parseAnalyticsWindow reads the days and time_zone every analytics read takes.
+func parseAnalyticsWindow(q url.Values, days *int, loc **time.Location) (*api.APIError, error) {
+	if raw := q.Get("days"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || !slices.Contains(validDays, v) {
+			return api.BadRequestError("invalid_param", "'days' must be one of: 7, 30, 90", nil), err
+		}
+		*days = v
+	}
+	zone, err := usagewindow.ParseZone(q.Get("time_zone"))
+	if err != nil {
+		return api.BadRequestError("invalid_param", err.Error(), nil), err
+	}
+	*loc = zone
+	return nil, nil
+}
+
 // parseAnalyticsPrincipalsFilter extracts and validates the query parameters
 // for GET /v1/analytics/principals.
 func parseAnalyticsPrincipalsFilter(q url.Values) (AnalyticsPrincipalsFilter, *api.APIError, error) {
 	f := AnalyticsPrincipalsFilter{Days: 30, Page: 1, Limit: 20}
 
-	if raw := q.Get("days"); raw != "" {
-		v, err := strconv.Atoi(raw)
-		if err != nil || !slices.Contains(validDays, v) {
-			return AnalyticsPrincipalsFilter{}, api.BadRequestError("invalid_param", "'days' must be one of: 7, 30, 90", nil), err
-		}
-		f.Days = v
+	apiErr, err := parseAnalyticsWindow(q, &f.Days, &f.Location)
+	if apiErr != nil {
+		return AnalyticsPrincipalsFilter{}, apiErr, err
 	}
 
 	if raw := q.Get("page"); raw != "" {
@@ -249,12 +265,9 @@ func parseAnalyticsFilter(q url.Values) (AnalyticsFilter, *api.APIError, error) 
 		Granularity: "daily",
 	}
 
-	if raw := q.Get("days"); raw != "" {
-		v, err := strconv.Atoi(raw)
-		if err != nil || !slices.Contains(validDays, v) {
-			return AnalyticsFilter{}, api.BadRequestError("invalid_param", "'days' must be one of: 7, 30, 90", nil), err
-		}
-		f.Days = v
+	apiErr, err := parseAnalyticsWindow(q, &f.Days, &f.Location)
+	if apiErr != nil {
+		return AnalyticsFilter{}, apiErr, err
 	}
 
 	if raw := q.Get("granularity"); raw != "" {

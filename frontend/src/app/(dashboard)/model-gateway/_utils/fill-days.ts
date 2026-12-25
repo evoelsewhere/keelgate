@@ -1,5 +1,5 @@
 /**
- * The gateway groups usage by UTC day, week or month and sends no row for one without requests.
+ * The gateway groups usage by day, week or month of the reader's time zone and sends no row for one without requests.
  * A chart or a sum over its rows alone would join days that are not next to each other.
  */
 import type { AnalyticsBucket, AnalyticsGranularity } from '../_types';
@@ -16,10 +16,7 @@ export type FilledBucket = Omit<
 
 const DAY_MS = 86_400_000;
 
-/** "2026-12-23": the UTC day of an instant, as the gateway names its buckets. */
-export function utcDay(at: number): string {
-  return new Date(at).toISOString().slice(0, 10);
-}
+const isoDay = (at: Date) => at.toISOString().slice(0, 10);
 
 /** The first day of the day, week (from Monday) or month that holds `day`. */
 function startOf(day: string, granularity: AnalyticsGranularity): Date {
@@ -54,7 +51,7 @@ function empty(date: string): FilledBucket {
 }
 
 /**
- * One bucket for each day, week or month from `from` to `to`, both UTC days, with empty ones where
+ * One bucket for each day, week or month from `from` to `to`, with empty ones where
  * the gateway sent none. A bucket dated outside the span widens it rather than being dropped.
  */
 export function fillDays(
@@ -70,8 +67,8 @@ export function fillDays(
   const last = newest !== undefined && newest > to ? newest : to;
 
   const filled: FilledBucket[] = [];
-  for (let at = startOf(first, granularity); utcDay(at.getTime()) <= last;) {
-    const date = utcDay(at.getTime());
+  for (let at = startOf(first, granularity); isoDay(at) <= last;) {
+    const date = isoDay(at);
     filled.push(sent.get(date) ?? empty(date));
     at = next(at, granularity);
   }

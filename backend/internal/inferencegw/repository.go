@@ -1,6 +1,7 @@
 package inferencegw
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -343,28 +344,27 @@ func (r *PostgresInferenceUsageRepository) GetAnalytics(ctx context.Context, fil
 	if days <= 0 {
 		days = 30
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -days)
-
-	truncUnit := granularityToTrunc(filter.Granularity)
+	loc := cmp.Or(filter.Location, time.UTC)
+	span := newAnalyticsSpan(time.Now().In(loc), days, filter.Granularity)
 
 	scope := "personal"
 	if filter.PrincipalID == nil {
 		scope = "tenant"
 	}
 
-	buckets, err := r.getAnalyticsBuckets(ctx, filter, cutoff, truncUnit)
+	buckets, err := r.getAnalyticsBuckets(ctx, filter, span)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics buckets: %w", err)
 	}
-	kpis, err := r.getAnalyticsKPIs(ctx, filter, cutoff)
+	kpis, err := r.getAnalyticsKPIs(ctx, filter, span.from)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics kpis: %w", err)
 	}
-	costByModel, err := r.getAnalyticsCostByModel(ctx, filter, cutoff)
+	costByModel, err := r.getAnalyticsCostByModel(ctx, filter, span.from)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics cost_by_model: %w", err)
 	}
-	tokensByModel, err := r.getAnalyticsTokensByModel(ctx, filter, cutoff, truncUnit)
+	tokensByModel, err := r.getAnalyticsTokensByModel(ctx, filter, span)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics tokens_by_model: %w", err)
 	}
@@ -373,6 +373,7 @@ func (r *PostgresInferenceUsageRepository) GetAnalytics(ctx context.Context, fil
 		Scope:         scope,
 		PeriodDays:    days,
 		Granularity:   filter.Granularity,
+		TimeZone:      loc.String(),
 		KPIs:          kpis,
 		Buckets:       buckets,
 		CostByModel:   costByModel,
@@ -393,8 +394,8 @@ func principalPredicate(filter AnalyticsFilter) string {
 	return " AND principal_id = $3 AND NOT " + formerAgentRow
 }
 
-func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Context, filter AnalyticsFilter, cutoff time.Time, truncUnit string) ([]AnalyticsBucket, error) {
-	args := []any{filter.TenantID, cutoff}
+func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Context, filter AnalyticsFilter, span analyticsSpan) ([]AnalyticsBucket, error) {
+	args := []any{filter.TenantID, span.from}
 	n := 3
 
 	extraWhere := ""
@@ -413,11 +414,11 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		args = append(args, *filter.VirtualModelID)
 		n++
 	}
-	_ = n
+	args = append(args, span.starts)
 
 	q := fmt.Sprintf(`
 		SELECT
-		    TO_CHAR(date_trunc('%s', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+		    width_bucket(created_at, $%d::timestamptz[]) AS bucket,
 		    COUNT(*)                                                                AS requests,
 		    COUNT(*) FILTER (WHERE status = 'success')                             AS successful_requests,
 		    COUNT(*) FILTER (WHERE status != 'success')                            AS failed_requests,
@@ -433,7 +434,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY 1
-		ORDER BY 1 ASC`, truncUnit, extraWhere)
+		ORDER BY 1 ASC`, n, extraWhere)
 
 	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -444,8 +445,9 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 	var buckets []AnalyticsBucket
 	for rows.Next() {
 		var b AnalyticsBucket
+		var bucket int
 		if err := rows.Scan(
-			&b.Date,
+			&bucket,
 			&b.Requests, &b.SuccessfulRequests, &b.FailedRequests,
 			&b.PromptTokens, &b.CompletionTokens, &b.CacheReadTokens, &b.CacheCreationTokens,
 			&b.EstimatedCostUSD,
@@ -453,6 +455,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		); err != nil {
 			return nil, fmt.Errorf("analytics buckets scan: %w", err)
 		}
+		b.Date = span.date(bucket)
 		buckets = append(buckets, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -577,8 +580,8 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsCostByModel(ctx context.C
 	return result, nil
 }
 
-func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context.Context, filter AnalyticsFilter, cutoff time.Time, truncUnit string) ([]AnalyticsModelTokenBucket, error) {
-	args := []any{filter.TenantID, cutoff}
+func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context.Context, filter AnalyticsFilter, span analyticsSpan) ([]AnalyticsModelTokenBucket, error) {
+	args := []any{filter.TenantID, span.from}
 	n := 3
 
 	extraWhere := ""
@@ -597,18 +600,18 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context
 		args = append(args, *filter.VirtualModelID)
 		n++
 	}
-	_ = n
+	args = append(args, span.starts)
 
 	q := fmt.Sprintf(`
 		SELECT
-		    TO_CHAR(date_trunc('%s', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+		    width_bucket(created_at, $%d::timestamptz[]) AS bucket,
 		    COALESCE(virtual_model_id, model_id)                                   AS model_id,
 		    COALESCE(SUM(total_tokens), 0)                                         AS total_tokens
 		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY 1, 2
-		ORDER BY 1 ASC, 3 DESC`, truncUnit, extraWhere)
+		ORDER BY 1 ASC, 3 DESC`, n, extraWhere)
 
 	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -619,9 +622,11 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context
 	var result []AnalyticsModelTokenBucket
 	for rows.Next() {
 		var b AnalyticsModelTokenBucket
-		if err := rows.Scan(&b.Date, &b.ModelID, &b.TotalTokens); err != nil {
+		var bucket int
+		if err := rows.Scan(&bucket, &b.ModelID, &b.TotalTokens); err != nil {
 			return nil, fmt.Errorf("analytics tokens_by_model scan: %w", err)
 		}
+		b.Date = span.date(bucket)
 		result = append(result, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -663,7 +668,7 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 	if days <= 0 {
 		days = 30
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -days)
+	cutoff := usagewindow.Day(time.Now().In(cmp.Or(filter.Location, time.UTC)), 1-days)
 
 	limit := filter.Limit
 	if limit <= 0 {
@@ -1073,17 +1078,40 @@ func (r *PostgresInferenceUsageRepository) GetMonthlySpendByPrincipal(ctx contex
 	return out, rows.Err()
 }
 
-// granularityToTrunc maps the analytics granularity parameter to the
-// PostgreSQL date_trunc unit string. Defaults to 'day' for unrecognized values.
-func granularityToTrunc(g string) string {
-	switch g {
+// analyticsSpan is the time an analytics read covers, cut into days, weeks or
+// months. The cuts are made here and not by Postgres, so that one time zone
+// database decides them.
+type analyticsSpan struct {
+	from   time.Time   // where the first day starts
+	starts []time.Time // where each bucket starts; the first may start before from
+}
+
+// newAnalyticsSpan covers the last days calendar days of now's location, today
+// included, in weeks from Monday or in months where the granularity says so.
+func newAnalyticsSpan(now time.Time, days int, granularity string) analyticsSpan {
+	span := analyticsSpan{from: usagewindow.Day(now, 1-days)}
+	y, m, d := span.from.Date()
+	stepMonths, stepDays := 0, 1
+	switch granularity {
 	case "weekly":
-		return "week"
+		d -= (int(span.from.Weekday()) + 6) % 7
+		stepDays = 7
 	case "monthly":
-		return "month"
-	default:
-		return "day"
+		d, stepMonths, stepDays = 1, 1, 0
 	}
+	for {
+		start := usagewindow.DayStart(y, m, d, now.Location())
+		if start.After(now) {
+			return span
+		}
+		span.starts = append(span.starts, start)
+		m, d = m+time.Month(stepMonths), d+stepDays
+	}
+}
+
+// date names a bucket of width_bucket, which counts from 1, by its first day.
+func (s analyticsSpan) date(bucket int) string {
+	return s.starts[bucket-1].Format(time.DateOnly)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────

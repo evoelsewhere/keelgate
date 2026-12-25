@@ -1,16 +1,35 @@
+import { dayIn } from '@keelgate/lib/time-zone';
 import { fmtDateAxis } from '@keelgate/utils';
 import type { AgentBudgetStatus, AgentInsightsResponse } from '@keelgate/shared/api';
 import { closestToLimit } from './spend';
 import type { BudgetRow, Period, PeriodData } from './spend';
 
-/** The axis label for a bucket start: local clock time for 24h, weekday for 7d, date beyond. */
-export function trendLabel(period: Period, startIso: string): string {
-  const start = new Date(startIso);
+/**
+ * The axis label of a bucket, in the time zone its days are of: the clock time for 24h, the weekday
+ * for 7d, and the first and last day beyond.
+ */
+export function trendLabel(
+  period: Period,
+  { start, end }: { start: string; end: string },
+  timeZone: string,
+): string {
   if (period === '24h') {
-    return start.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return new Date(start).toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone,
+    });
   }
-  if (period === '7d') return start.toLocaleDateString('en-US', { weekday: 'short' });
-  return fmtDateAxis(startIso.slice(0, 10));
+  if (period === '7d') {
+    return new Date(start).toLocaleDateString('en-US', { weekday: 'short', timeZone });
+  }
+  const [first, last] = [Date.parse(start), Date.parse(end) - 1].map((at) =>
+    fmtDateAxis(dayIn(at, timeZone)),
+  ) as [string, string];
+  if (first === last) return first;
+  const [month, day] = last.split(' ') as [string, string];
+  return `${first}–${first.startsWith(month) ? day : last}`;
 }
 
 export function toPeriodData(period: Period, resp: AgentInsightsResponse): PeriodData {
@@ -20,7 +39,7 @@ export function toPeriodData(period: Period, resp: AgentInsightsResponse): Perio
     ...(resp.outcomes ? { outcomes: resp.outcomes } : {}),
     models: resp.models.map((m) => ({ name: m.model_id, cost: m.estimated_cost_usd })),
     trend: {
-      labels: resp.trend.map((p) => trendLabel(period, p.start)),
+      labels: resp.trend.map((p) => trendLabel(period, p, resp.time_zone)),
       values: resp.trend.map((p) => p.cost_usd),
     },
     previousTotal: resp.previous_total_usd,

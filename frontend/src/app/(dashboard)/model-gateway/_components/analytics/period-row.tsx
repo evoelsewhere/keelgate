@@ -7,12 +7,14 @@
  * preferences, so it needs the dashboard's `<PreferencesProvider>`.
  */
 import { SegmentedControl, Stack, Text } from '@keelgate/hades';
-import { ScrollRow, useNow } from '@keelgate/components';
+import { ScrollRow, useNow, useTimeZone } from '@keelgate/components';
+import { dayIn, daysBefore } from '@keelgate/lib/time-zone';
 import { usePreferences } from '../../../_preferences/preferences-context';
 import { toPeriod } from '../../../_preferences/period';
 import type { PeriodPrefKey } from '../../../_preferences/period';
 import type { AnalyticsDays, AnalyticsGranularity } from '../../_types';
 import { granularityOptions } from '../../_utils/granularity';
+import { fmtPeriodTick } from './chart-format';
 
 export interface PeriodRowProps {
   days: AnalyticsDays;
@@ -38,13 +40,9 @@ const SIZE_LABEL: Record<AnalyticsGranularity, string> = {
   monthly: 'Monthly',
 };
 
-const DAY_MS = 86_400_000;
-
-/** The days of the charts. The gateway cuts them in UTC, whatever the reader's time zone is. */
-function dateRange(days: number, now: number): string {
-  const day = (at: number) =>
-    new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  return `${day(now - days * DAY_MS)} to ${day(now)}`;
+/** The days of the charts: whole days of the reader's time zone, today included. */
+function dateRange(days: number, today: string): string {
+  return `${fmtPeriodTick(daysBefore(today, days - 1))} to ${fmtPeriodTick(today)}`;
 }
 
 export function PeriodRow({
@@ -56,7 +54,7 @@ export function PeriodRow({
   filter,
 }: PeriodRowProps) {
   const { updatePreferences } = usePreferences();
-  const range = dateRange(days, useNow());
+  const range = dateRange(days, dayIn(useNow(), useTimeZone()));
   const sizes = granularityOptions(days);
 
   function choose(value: string) {

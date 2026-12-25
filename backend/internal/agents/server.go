@@ -619,25 +619,31 @@ func (c *Controller) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"runs": runs, "next_cursor": next, "limit": p.Limit})
 }
 
-// parsePeriod reads the period query, writing the 400 and reporting false when it is invalid.
-func (c *Controller) parsePeriod(w http.ResponseWriter, r *http.Request) (usagewindow.Period, bool) {
+// parsePeriod reads the period and time_zone queries, writing the 400 and
+// reporting false when one is invalid. It returns the time now in that zone,
+// whose calendar days the period's window holds.
+func (c *Controller) parsePeriod(w http.ResponseWriter, r *http.Request) (usagewindow.Period, time.Time, bool) {
 	period, err := usagewindow.Parse(r.URL.Query().Get("period"))
+	var loc *time.Location
+	if err == nil {
+		loc, err = usagewindow.ParseZone(r.URL.Query().Get("time_zone"))
+	}
 	if err != nil {
 		apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 		api.ErrorResponse(r.Context(), w, c.logger, apiErr, err)
-		return "", false
+		return "", time.Time{}, false
 	}
-	return period, true
+	return period, time.Now().In(loc), true
 }
 
-// handleRunOutcomes handles GET /api/v1/run-outcomes?period=24h|7d|30d|90d.
+// handleRunOutcomes handles GET /api/v1/run-outcomes?period=24h|7d|30d|90d&time_zone=.
 func (c *Controller) handleRunOutcomes(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	period, ok := c.parsePeriod(w, r)
+	period, now, ok := c.parsePeriod(w, r)
 	if !ok {
 		return
 	}
-	window := usagewindow.For(period, time.Now())
+	window := usagewindow.For(period, now)
 	out, err := c.runs.RunOutcomes(ctx, window.Start, window.End)
 	if err != nil {
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to count run outcomes", nil)
@@ -647,14 +653,14 @@ func (c *Controller) handleRunOutcomes(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusOK, out)
 }
 
-// handleRunStats handles GET /api/v1/run-stats/{slug}?period=24h|7d|30d|90d.
+// handleRunStats handles GET /api/v1/run-stats/{slug}?period=24h|7d|30d|90d&time_zone=.
 func (c *Controller) handleRunStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	period, ok := c.parsePeriod(w, r)
+	period, now, ok := c.parsePeriod(w, r)
 	if !ok {
 		return
 	}
-	out, err := c.runs.AgentRunStats(ctx, r.PathValue("slug"), period, time.Now().UTC())
+	out, err := c.runs.AgentRunStats(ctx, r.PathValue("slug"), period, now)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
@@ -668,15 +674,15 @@ func (c *Controller) handleRunStats(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusOK, out)
 }
 
-// handleTenantRunStats handles GET /api/v1/runs/stats?period=24h|7d|30d|90d: the
+// handleTenantRunStats handles GET /api/v1/runs/stats?period=24h|7d|30d|90d&time_zone=: the
 // run stats of every agent type whose runs the caller may read.
 func (c *Controller) handleTenantRunStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	period, ok := c.parsePeriod(w, r)
+	period, now, ok := c.parsePeriod(w, r)
 	if !ok {
 		return
 	}
-	out, err := c.runs.TenantRunStats(ctx, period, time.Now().UTC())
+	out, err := c.runs.TenantRunStats(ctx, period, now)
 	if err != nil {
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to get run stats", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)

@@ -921,13 +921,15 @@ export interface AgentBudgetStatus {
  */
 export interface AgentInsightsResponse {
   period: AgentInsightsPeriod;
+  /** The time zone whose calendar days the window and its trend hold. */
+  time_zone: string;
   usage: AgentTypeUsage[];
   total_cost_usd: number;
-  /** Total for the window of the same length that ends where this one starts. */
+  /** Total for the same stretch one period earlier, up to the same time of day. */
   previous_total_usd: number;
   models: { model_id: string; estimated_cost_usd: number }[];
-  /** Spend per bucket, oldest first, each with where it starts. */
-  trend: { start: string; cost_usd: number }[];
+  /** Spend per bucket, oldest first, each from `start` until just before `end`. The last holds today. */
+  trend: { start: string; end: string; cost_usd: number }[];
   /** Absent when the policy bundle could not be read. */
   budgets?: AgentBudgetStatus[];
   /** Absent when keelgate-agents could not count runs. */

@@ -8,7 +8,9 @@
 // arbitrary name/email for a given principal_id) and leaked PII (email) into
 // the URL, browser history, and server logs. (amended 2026-07-20).
 
+import { cookies } from 'next/headers';
 import { getSession, isSessionValid } from '@keelgate/server/session';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchAnalyticsPrincipalByIdFromGateway } from '../../../_services/analytics-server';
 import { fetchUsersByIDs } from '../../../_services/tokens-server';
 import { getPreferences } from '../../../../_preferences/preferences-server';
@@ -22,6 +24,7 @@ interface PrincipalUsagePageProps {
 export default async function PrincipalUsagePage({ params }: PrincipalUsagePageProps) {
   const { id } = await params;
   const session = await getSession();
+  const timeZone = timeZoneOf(await cookies());
 
   if (!isSessionValid(session)) {
     return (
@@ -46,6 +49,7 @@ export default async function PrincipalUsagePage({ params }: PrincipalUsagePageP
     fetchAnalyticsPrincipalByIdFromGateway(session.accessToken, id, {
       days,
       granularity: 'daily',
+      timeZone,
     }),
     usersPromise,
   ]);
@@ -73,7 +77,9 @@ export default async function PrincipalUsagePage({ params }: PrincipalUsagePageP
   const notFound = !user && hasNoUsage;
 
   return (
+    // The figures are held from the first render, so another time zone starts the page anew.
     <PrincipalUsageView
+      key={timeZone}
       principalId={id}
       displayName={user?.display_name ?? null}
       email={user?.email ?? null}

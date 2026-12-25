@@ -18,9 +18,10 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 )
 
-// TrendPoint is the spend in one chart bucket, identified by where it starts.
+// TrendPoint is the spend in one chart bucket, [Start, End).
 type TrendPoint struct {
 	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
 	CostUSD float64   `json:"cost_usd"`
 }
 
@@ -43,7 +44,9 @@ type AgentBudgetRow struct {
 // AgentInsights is what the Agents pages report for one window: every agent, or
 // the one agent a slug names.
 type AgentInsights struct {
-	Period           string                 `json:"period"`
+	Period string `json:"period"`
+	// TimeZone is the IANA zone whose calendar days the window and its trend hold.
+	TimeZone         string                 `json:"time_zone"`
 	Usage            []AgentTypeUsage       `json:"usage"`
 	TotalCostUSD     float64                `json:"total_cost_usd"`
 	PreviousTotalUSD float64                `json:"previous_total_usd"`
@@ -128,7 +131,7 @@ func (s *Service) ReadableAgents(ctx context.Context, slug string) (AgentFilter,
 }
 
 // Insights returns the window's usage, models, trend, previous total and budgets
-// for the agents f selects.
+// for the agents f selects. The window's days are those of now's location.
 func (s *Service) Insights(ctx context.Context, tenantID string, period usagewindow.Period, f AgentFilter, now time.Time) (AgentInsights, error) {
 	w := usagewindow.For(period, now)
 
@@ -156,6 +159,7 @@ func (s *Service) Insights(ctx context.Context, tenantID string, period usagewin
 	usage, models := foldUsage(rows)
 	out := AgentInsights{
 		Period:           string(period),
+		TimeZone:         now.Location().String(),
 		Usage:            usage,
 		Models:           models,
 		PreviousTotalUSD: previous,
@@ -167,7 +171,7 @@ func (s *Service) Insights(ctx context.Context, tenantID string, period usagewin
 		out.TotalCostUSD += r.EstimatedCostUSD
 	}
 	for i, cost := range buckets {
-		out.Trend[i] = TrendPoint{Start: w.Start.Add(time.Duration(i) * w.Bucket), CostUSD: cost}
+		out.Trend[i] = TrendPoint{Start: w.Buckets[i].UTC(), End: w.BucketEnd(i).UTC(), CostUSD: cost}
 	}
 	return out, nil
 }

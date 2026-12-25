@@ -103,6 +103,9 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /analytics/started-by  Usage of trigger-started runs per person whose event started them (requires platform:analytics:read)
 //	GET    /budgets/principals    Per-principal budget status (requires platform:budgets:read)
 //	GET    /budgets/runs/{runID}  The ceiling that stopped a run (keelgate-agents only)
+//
+// The agent usage and analytics reads take ?time_zone=, the IANA zone whose
+// calendar days they count (default UTC; 400 for an unknown one).
 func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /chat/completions", c.handleChatCompletions)
 	mux.Handle("POST /messages", c.handleMessages)

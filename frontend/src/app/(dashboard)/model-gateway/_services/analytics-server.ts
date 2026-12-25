@@ -9,6 +9,8 @@ import { loadErrorMessage } from '@keelgate/lib/load-error';
 export interface AnalyticsParams {
   days?: number;
   granularity?: string;
+  /** The IANA time zone whose calendar days count. UTC when it is left out. */
+  timeZone?: string;
   /** Personal path only — PAT UUID to filter by a specific API key. */
   tokenId?: string;
   /** Tenant-wide path only — virtual model ID to filter by model. */
@@ -81,6 +83,7 @@ function fetchAnalytics(
   const qs = new URLSearchParams();
   if (params.days !== undefined) qs.set('days', String(params.days));
   if (params.granularity) qs.set('granularity', params.granularity);
+  if (params.timeZone) qs.set('time_zone', params.timeZone);
   if (params.tokenId) qs.set('token_id', params.tokenId);
   if (params.modelId) qs.set('model_id', params.modelId);
   return getFromGateway<AnalyticsResponse>(accessToken, path, qs);
@@ -121,10 +124,18 @@ export async function fetchAnalyticsPrincipalByIdFromGateway(
 
 export async function fetchAnalyticsPrincipalsFromGateway(
   accessToken: string,
-  params: { days?: number; page?: number; limit?: number; sort_by?: string; order?: string } = {},
+  params: {
+    days?: number;
+    timeZone?: string;
+    page?: number;
+    limit?: number;
+    sort_by?: string;
+    order?: string;
+  } = {},
 ): Promise<AnalyticsPrincipalsRawResult> {
   const qs = new URLSearchParams();
   if (params.days !== undefined) qs.set('days', String(params.days));
+  if (params.timeZone) qs.set('time_zone', params.timeZone);
   if (params.page !== undefined) qs.set('page', String(params.page));
   if (params.limit !== undefined) qs.set('limit', String(params.limit));
   if (params.sort_by !== undefined) qs.set('sort_by', params.sort_by);
@@ -176,9 +187,11 @@ export type StartedByResult =
 export async function fetchStartedByFromGateway(
   accessToken: string,
   days: string | null,
+  timeZone?: string,
 ): Promise<StartedByResult> {
   const qs = new URLSearchParams();
   if (days) qs.set('days', days);
+  if (timeZone) qs.set('time_zone', timeZone);
   const result = await getFromGateway<StartedByUsageResponse>(
     accessToken,
     '/analytics/started-by',
