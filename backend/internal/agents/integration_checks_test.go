@@ -225,3 +225,28 @@ func TestOutcomeOf_RateLimit(t *testing.T) {
 		t.Errorf("after a rate limit: %+v", got)
 	}
 }
+
+// A check is answered when it learned something about the App or found the clock off. The clock is compared first, so a
+// wrong one leaves the App unknown although GitHub answered.
+func TestOutcomeOf_Answered(t *testing.T) {
+	off := &connections.CheckFault{Code: connections.FaultClockOff, ClockSeconds: -720}
+	for _, tc := range []struct {
+		name   string
+		result connections.CheckResult
+		want   bool
+	}{
+		{"the App works", connections.CheckResult{Parts: parts{"app": nil, "clock": nil, "comment_token": nil}}, true},
+		{"the key is refused", connections.CheckResult{Parts: parts{"app": faultOf(connections.FaultKeyRefused), "clock": nil}}, true},
+		{"the clock is off, with a comment token", connections.CheckResult{Parts: parts{"clock": off, "comment_token": nil}}, true},
+		{"the clock is off", connections.CheckResult{Parts: parts{"clock": off}}, true},
+		{"a 5xx, whose date is right", connections.CheckResult{Parts: parts{"clock": nil}}, false},
+		{"a rate limit, whose date is right", connections.CheckResult{RateLimited: true, Parts: parts{"clock": nil}}, false},
+		{"an outage, with no comment token to check", connections.CheckResult{Parts: parts{"comment_token": nil}}, false},
+		{"an outage", connections.CheckResult{Parts: parts{}}, false},
+		{"a fault of the platform", connections.CheckResult{}, false},
+	} {
+		if got := outcomeOf(claimedCheck{}, tc.result, time.Now()).Answered; got != tc.want {
+			t.Errorf("%s: answered = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

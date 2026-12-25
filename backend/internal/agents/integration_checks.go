@@ -219,8 +219,7 @@ func (c *IntegrationChecker) check(ctx context.Context, claim claimedCheck, targ
 // outcomeOf is what a check leaves behind. After a rate limit the next one waits until GitHub takes requests again,
 // and twice as long for each limit in a row.
 func outcomeOf(claim claimedCheck, result connections.CheckResult, now time.Time) checkOutcome {
-	_, answered := result.Parts[connections.CheckApp]
-	o := checkOutcome{Answered: answered, Findings: claim.Findings.with(result), Wait: checkInterval}
+	o := checkOutcome{Answered: answered(result), Findings: claim.Findings.with(result), Wait: checkInterval}
 	if !result.RateLimited {
 		return o
 	}
@@ -232,6 +231,14 @@ func outcomeOf(claim claimedCheck, result connections.CheckResult, now time.Time
 		o.Wait = max(o.Wait, min(result.RetryAt.Sub(now), maxCheckWait))
 	}
 	return o
+}
+
+// answered reports whether the upstream told something: about the App, or that the clock is off, which leaves the App
+// unknown. A right clock alone does not count, as the answer of an outage and of a rate limit has a date too. Neither
+// does the comment token, which is also known when there is none.
+func answered(result connections.CheckResult) bool {
+	_, app := result.Parts[connections.CheckApp]
+	return app || result.Parts[connections.CheckClock] != nil
 }
 
 // checkParts is the order in which the faults of a connection show.
