@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { fireEvent, userEvent, within } from 'storybook/test';
+import { fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { TriggersShell } from './triggers-shell';
 import { catalogRoutes, deliveryRoutes } from './triggers-story-routes';
@@ -57,17 +57,22 @@ function openTrigger(name: string, tab?: Tab, section?: string): Story['play'] {
     if (tab !== undefined) await userEvent.click(await body().findByRole('tab', { name: tab }));
     if (section !== undefined) {
       // Below lg the section rail folds into a select, so the same story works at every width.
-      const folded = body().queryByRole('combobox', { name: 'Configuration section' });
+      const title = new RegExp(`^${section}`);
+      const folded = await waitFor(() => {
+        const select = body().queryByRole('combobox', { name: 'Configuration section' });
+        // Neither is there until the tab has opened.
+        if (select === null && body().queryByRole('button', { name: title }) === null)
+          throw new Error('the sections are not there yet');
+        return select;
+      });
       if (folded !== null) {
         const option = within(folded)
           .getAllByRole('option')
-          .find((o) => new RegExp(`^${section}`).test(o.textContent ?? ''));
+          .find((o) => title.test(o.textContent ?? ''));
         if (option === undefined) throw new Error(`no configuration section ${section}`);
         await userEvent.selectOptions(folded, option);
       } else {
-        await userEvent.click(
-          await body().findByRole('button', { name: new RegExp(`^${section}`) }),
-        );
+        await userEvent.click(await body().findByRole('button', { name: title }));
       }
     }
   };
