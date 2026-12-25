@@ -109,7 +109,7 @@ return redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])`
 //	budget:principal:{tenant_id}:{principal_id}@{created}:{period}   the same for an agent, with its creation in microseconds
 //	budget:tenant:{tenant_id}:{period}                     tenant rollup (all principals)
 //	budget:rolepool:{tenant_id}:{role}:{period}            shared role pool
-//	budget:run:{run_id}                                    per-run
+//	budget:run:{tenant_id}:{run_id}                        per-run
 //	budget:category:{tenant_id}:{principal_id}:{source}:{id}:{period}   attribution (never enforced)
 //
 // Period strings are window-specific and collision-free: "2026-06" (monthly),
@@ -188,8 +188,8 @@ func poolKey(tenantID, role, window string, t time.Time) string {
 	return fmt.Sprintf("budget:rolepool:%s:%s:%s", tenantID, role, periodForCadence(window, t))
 }
 
-func runKey(runID string) string {
-	return fmt.Sprintf("budget:run:%s", runID)
+func runKey(tenantID, runID string) string {
+	return fmt.Sprintf("budget:run:%s:%s", tenantID, runID)
 }
 
 // categoryKey builds the per-category attribution key for a single budget assignment.
@@ -264,7 +264,7 @@ func (c *RedisBudgetCounter) spendReads(scopes SpendScopes, now time.Time) []spe
 	}
 	if scopes.RunID != "" {
 		reads = append(reads, spendRead{
-			key: runKey(scopes.RunID),
+			key: runKey(scopes.TenantID, scopes.RunID),
 			rehydrate: func(ctx context.Context) (float64, error) {
 				return c.usage.GetRunSpend(ctx, scopes.TenantID, scopes.RunID)
 			},
