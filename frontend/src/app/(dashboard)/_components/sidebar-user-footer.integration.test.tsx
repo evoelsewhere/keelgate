@@ -181,7 +181,10 @@ describe('SidebarUserFooter', () => {
         .map((el) => el.textContent);
       expect(items).toEqual(['View profile', 'Switch to light theme', 'Log out']);
 
-      screen.getByRole('menuitem', { name: 'View profile' }).focus();
+      // The menu focuses its first item in the next frame. A key before that would lose the focus again.
+      await waitFor(() =>
+        expect(screen.getByRole('menuitem', { name: 'View profile' })).toHaveFocus(),
+      );
       await user.keyboard('{ArrowDown}');
       expect(screen.getByRole('menuitem', { name: 'Switch to light theme' })).toHaveFocus();
       restore();

@@ -175,6 +175,12 @@ export const LongChain: Story = {
   decorators: runStory([chainedRun('long')]),
 };
 
+/** The chain holds runs the viewer may not read: the total says that it leaves them out. */
+export const ChainWithHiddenRuns: Story = {
+  args: args(chainedRun('short', runningRun(), true)),
+  decorators: runStory([chainedRun('short', runningRun(), true)]),
+};
+
 /** Four agents went on with a run that is still open: they stand under its last words. */
 export const HandedOn: Story = {
   args: args(chainedRun('long', waitingRun())),

@@ -28,12 +28,24 @@ type LinkChain struct {
 	Runs []Run `json:"runs"`
 	// LinkedBy is the label of the object the chain started from, nil when unknown.
 	LinkedBy *string `json:"linked_by"`
+	// Total is what the chain's runs that the caller may read cost together, also those past the cap of Runs.
+	Total LinkChainTotal `json:"total"`
+}
+
+// LinkChainTotal sums the runs of a link chain that the caller may read.
+type LinkChainTotal struct {
+	CostUSD float64 `json:"cost_usd"`
+	Runs    int     `json:"runs"`
+	// OthersHidden reports runs of the chain that the caller may not read. What they cost is not told.
+	OthersHidden bool `json:"others_hidden"`
 }
 
 // linkChainReader is the storage the link chain read uses.
 type linkChainReader interface {
 	// linkChainRuns returns up to limit of the chain's runs in scope, oldest first, and the chain's label.
 	linkChainRuns(ctx context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error)
+	// linkChainRunIDs returns the ids of all of the chain's runs in scope, and how many runs the chain has.
+	linkChainRunIDs(ctx context.Context, tenantID, chainID string, scope RunScope) (ids []string, all int, err error)
 	// linkChainsRuns returns up to limit of the chains' runs in scope that were created at since or later, oldest first.
 	linkChainsRuns(ctx context.Context, tenantID string, chainIDs []string, scope RunScope, since time.Time, limit int) ([]Run, error)
 }
@@ -54,6 +66,7 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 		return LinkChain{}, err
 	}
 	out := LinkChain{Runs: []Run{*run}}
+	ids, all := []string{run.ID}, 1
 	if run.LinkChainID != "" {
 		span.SetAttributes(observability.LinkChainIDKey.String(run.LinkChainID))
 		scope, scopeErr := s.readableRunScope(ctx, run.TenantID)
@@ -65,12 +78,18 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 			observability.RecordFailure(span, err, errSpanReadLinkChain)
 			return LinkChain{}, err
 		}
+		if ids, all, err = s.chains.linkChainRunIDs(ctx, run.TenantID, run.LinkChainID, scope); err != nil {
+			observability.RecordFailure(span, err, errSpanReadLinkChain)
+			return LinkChain{}, err
+		}
+		// A run that is in the list is in the total, whichever of the two reads saw it.
+		for _, r := range out.Runs {
+			ids = append(ids, r.ID)
+		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
 	}
-	// One query covers the usage of every run, as on the run list.
-	ids := make([]string, len(out.Runs))
-	for i, r := range out.Runs {
-		ids[i] = r.ID
-	}
+	// One query covers the usage of every run, as on the run list, so the rows add up to the total.
 	usage, err := s.repo.RunUsageTotals(ctx, run.TenantID, ids)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanLinkChainUsage)
@@ -78,6 +97,10 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 	}
 	for i := range out.Runs {
 		out.Runs[i].Usage = usage[out.Runs[i].ID]
+	}
+	out.Total = LinkChainTotal{Runs: len(ids), OthersHidden: all > len(ids)}
+	for _, id := range ids {
+		out.Total.CostUSD += usage[id].CostUSD
 	}
 	return out, nil
 }
@@ -133,6 +156,20 @@ func (r *PostgresRepository) linkChainRuns(ctx context.Context, tenantID, chainI
 		return nil, "", fmt.Errorf("decode link chain start: %w", err)
 	}
 	return runs, chainLabel(sources), nil
+}
+
+// linkChainRunIDs reads both in one statement, so a run that starts meanwhile does not read as a hidden one.
+func (r *PostgresRepository) linkChainRunIDs(ctx context.Context, tenantID, chainID string, scope RunScope) (ids []string, all int, err error) {
+	readable, args := appendScope(`SELECT r.id FROM runs r JOIN agent_types at ON at.id = r.agent_type_id
+		WHERE r.tenant_id=$1 AND r.link_chain_id=$2::uuid AND r.deleted_at IS NULL`, []any{tenantID, chainID}, scope)
+	err = r.pool.QueryRow(ctx, `WITH readable AS (`+readable+`)
+		SELECT COALESCE(array_agg(id), '{}'),
+		       (SELECT count(*) FROM runs WHERE tenant_id=$1 AND link_chain_id=$2::uuid AND deleted_at IS NULL)
+		FROM readable`, args...).Scan(&ids, &all)
+	if err != nil {
+		return nil, 0, fmt.Errorf("read the ids of the link chain: %w", err)
+	}
+	return ids, all, nil
 }
 
 // collectRunRows reads the list rows of a selectRunRow query on link chains.
