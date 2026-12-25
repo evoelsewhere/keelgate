@@ -14,9 +14,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// attachDrain is how long after a command exits its output is still read, for
+// outputDrain is how long after a command exits its output is still read, for
 // a background process that keeps the pipes open.
-const attachDrain = time.Second
+const outputDrain = time.Second
 
 // Attach runs a command with standard input, for plugin hooks and local MCP
 // servers. The stream interceptor has checked the exec token. Unlike Execute it
@@ -43,10 +43,8 @@ func (s *execServer) Attach(stream grpc.BidiStreamingServer[execpb.AttachRequest
 		}
 	}
 	cmd.Env = sandboxCommandEnv(start.Env)
-	// Its own process group, so that the children go with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = attachDrain
+	killGroupOnCancel(cmd)
+	cmd.WaitDelay = outputDrain
 
 	out := &lockedSender{send: stream.Send}
 	cmd.Stdout = streamWriter{out, func(b []byte) *execpb.ExecuteResponse {
@@ -77,6 +75,12 @@ func (s *execServer) Attach(stream grpc.BidiStreamingServer[execpb.AttachRequest
 	return out.Send(&execpb.ExecuteResponse{
 		Output: &execpb.ExecuteResponse_ExitCode{ExitCode: exitCode32(cmd.ProcessState.ExitCode())},
 	})
+}
+
+// killGroupOnCancel gives the command its own process group, so that its children go with it when it is cancelled.
+func killGroupOnCancel(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 }
 
 // exitCode32 is an exit code, which is -1 for a signal and at most 255 otherwise.

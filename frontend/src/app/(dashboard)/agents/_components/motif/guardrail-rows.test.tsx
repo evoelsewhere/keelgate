@@ -97,3 +97,28 @@ describe('GuardrailsFields idle timeout', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('from 1 to 86400 seconds');
   });
 });
+
+describe('GuardrailsFields budgets', () => {
+  it('says under the field why a switched-on amount is refused', () => {
+    const { rerender } = render(
+      <GuardrailsFields values={{ ...VALUES, agentBudgetUsd: '1,000' }} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    rerender(
+      <GuardrailsFields
+        values={{ ...VALUES, agentBudgetOn: true, agentBudgetUsd: '1,000' }}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('The agent budget must be a number');
+
+    rerender(
+      <GuardrailsFields
+        values={{ ...VALUES, runBudgetOn: true, runBudgetUsd: '' }}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('The run budget must be a number');
+  });
+});

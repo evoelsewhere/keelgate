@@ -231,6 +231,74 @@ func TestGenericDeliveryID(t *testing.T) {
 	if got := a.DeliveryID(http.Header{"Webhook-Id": {"msg_1"}}, nil); got != "" {
 		t.Errorf("empty body DeliveryID = %q, want empty", got)
 	}
+	std := configuredGeneric(t, methodConfig(genericStandardWebhooks))
+	if got := std.DeliveryID(http.Header{"Webhook-Id": {"msg_1"}}, body); got != "msg_1" {
+		t.Errorf("Standard Webhooks DeliveryID = %q, want the signed webhook-id", got)
+	}
+}
+
+func TestIngest_StandardWebhooksTellEventsApartByTheirID(t *testing.T) {
+	svc, deps := newTestService(t)
+	src, err := createGeneric(t, deps.sources, methodConfig(genericStandardWebhooks), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(src.Secret, integrations.StandardWebhooksSecretPrefix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, ts := []byte(`{"type":"deploy.requested"}`), time.Now().Unix()
+	for _, step := range []struct {
+		id   string
+		want IngestOutcome
+	}{{"msg_1", IngestAccepted}, {"msg_2", IngestAccepted}, {"msg_1", IngestDuplicate}} {
+		out, err := svc.Ingest(t.Context(), src.ID, standardHeaders(step.id, ts, standardSignature(key, step.id, ts, body)), body)
+		if err != nil || out.Outcome != step.want {
+			t.Errorf("%s = %v, %v, want %v", step.id, out.Outcome, err, step.want)
+		}
+	}
+}
+
+// A sender that names no events may send the same body for each of them.
+func TestIngest_ABodyStandsForItsEventDuringAWindow(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		window time.Duration
+	}{{genericBearer, bearerRepeatWindow}, {genericHMACSHA256, replayWindow}} {
+		t.Run(tc.method, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			config := methodConfig(tc.method)
+			if tc.method == genericHMACSHA256 {
+				config = hmacConfig("X-Signature", "sha256=", "")
+			}
+			src, err := createGeneric(t, deps.sources, config, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := []byte(`{}`)
+			headers := http.Header{"Authorization": {"Bearer " + src.Secret}}
+			if tc.method == genericHMACSHA256 {
+				headers = hmacHeaders(src.Secret, body)
+			}
+			send := func(want IngestOutcome, when string) {
+				t.Helper()
+				out, err := svc.Ingest(t.Context(), src.ID, headers, body)
+				if err != nil || out.Outcome != want {
+					t.Errorf("%s = %v, %v, want %v", when, out.Outcome, err, want)
+				}
+			}
+			send(IngestAccepted, "the first arrival")
+			send(IngestDuplicate, "a retry at once")
+			deps.repo.mu.Lock()
+			for k, row := range deps.repo.replayKeys {
+				row.seenAt = row.seenAt.Add(-tc.window)
+				deps.repo.replayKeys[k] = row
+			}
+			deps.repo.mu.Unlock()
+			send(IngestAccepted, "the same body after the window")
+			send(IngestDuplicate, "its retry")
+		})
+	}
 }
 
 func TestGenericEventType(t *testing.T) {
@@ -499,8 +567,8 @@ func TestIngest_GenericWebhookEventTypeFires(t *testing.T) {
 	}
 	d := deps.repo.lastDelivery()
 	sum := sha256.Sum256(body)
-	if d.EventType != genericEventTypeDefault || d.ProviderDeliveryID != hex.EncodeToString(sum[:]) {
-		t.Errorf("delivery = %+v, want event type webhook and the body hash as id", d)
+	if d.EventType != genericEventTypeDefault || !strings.HasPrefix(d.ProviderDeliveryID, hex.EncodeToString(sum[:])+".") {
+		t.Errorf("delivery = %+v, want event type webhook and an id that begins with the body hash", d)
 	}
 	drainPending(t, svc, deps.repo)
 	if deps.agents.callCount() != 1 {

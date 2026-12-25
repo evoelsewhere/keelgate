@@ -1,4 +1,4 @@
-/** Unit tests for the builder's draft saver around the create: nothing writes the draft after it. */
+/** Unit tests for the builder's create: nothing writes the draft after it, and no bad budget gets through. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
@@ -19,6 +19,7 @@ vi.mock('../../_components/permissions-provider', () => ({
   usePermissions: () => ({ scopes: ['agents:types:write'], loaded: true }),
 }));
 
+import type { CreateAgentTypeRequest } from '@keelgate/shared/api';
 import { useAgentBuilder } from './use-agent-builder';
 
 const saved = { draft: { id: 'd1' }, error: null };
@@ -46,24 +47,24 @@ async function builder() {
   return hook;
 }
 
-describe('useAgentBuilder draft after create', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.resetAllMocks();
-    const empty = { data: [], error: null };
-    api.fetchModels.mockResolvedValue(empty);
-    api.fetchConnections.mockResolvedValue(empty);
-    api.fetchEnvironments.mockResolvedValue(empty);
-    api.fetchSkillBundles.mockResolvedValue(empty);
-    api.fetchMcpCatalogue.mockResolvedValue({ data: { servers: [], catalog: [] }, error: null });
-    api.createDraft.mockResolvedValue(saved);
-    api.updateDraft.mockResolvedValue(saved);
-    api.createAgentType.mockResolvedValue(made);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.resetAllMocks();
+  const empty = { data: [], error: null };
+  api.fetchModels.mockResolvedValue(empty);
+  api.fetchConnections.mockResolvedValue(empty);
+  api.fetchEnvironments.mockResolvedValue(empty);
+  api.fetchSkillBundles.mockResolvedValue(empty);
+  api.fetchMcpCatalogue.mockResolvedValue({ data: { servers: [], catalog: [] }, error: null });
+  api.createDraft.mockResolvedValue(saved);
+  api.updateDraft.mockResolvedValue(saved);
+  api.createAgentType.mockResolvedValue(made);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
+describe('useAgentBuilder draft after create', () => {
   it('drops the armed saves when it creates the agent', async () => {
     const { result } = await builder();
     await wait(10_000);
@@ -119,5 +120,44 @@ describe('useAgentBuilder draft after create', () => {
     await wait(10_000);
 
     expect(api.createDraft).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useAgentBuilder budgets', () => {
+  it('creates nothing while a switched-on amount is not a number above 0', async () => {
+    const { result } = await builder();
+    act(() => {
+      result.current.setField('agentBudgetOn', true);
+      result.current.setField('agentBudgetUsd', '1,000');
+    });
+    expect(result.current.createBlockers).toEqual(['Guardrails need a valid agent budget.']);
+    await act(() => result.current.submit());
+    expect(api.createAgentType).not.toHaveBeenCalled();
+
+    act(() => result.current.setField('agentBudgetUsd', '1000'));
+    expect(result.current.createBlockers).toEqual([]);
+    await act(() => result.current.submit());
+    const sent = api.createAgentType.mock.calls[0]![0] as CreateAgentTypeRequest;
+    expect(sent.budget).toEqual({ limit_usd: 1000, reset_cadence: 'monthly' });
+    expect(sent).not.toHaveProperty('_builder');
+  });
+
+  it('resumes a draft with the amount as typed, still on and still refused', async () => {
+    const { result } = await builder();
+    act(() => {
+      result.current.setField('agentBudgetOn', true);
+      result.current.setField('agentBudgetUsd', '1,000');
+    });
+    await wait(10_000);
+    const payload: unknown = api.createDraft.mock.calls[0]![0];
+    api.fetchDraft.mockResolvedValue({ draft: { id: 'd1', payload } });
+
+    const resumed = renderHook(() => useAgentBuilder({ initialDraftId: 'd1' }));
+    await wait(0);
+    expect(resumed.result.current.fields.agentBudgetOn).toBe(true);
+    expect(resumed.result.current.fields.agentBudgetUsd).toBe('1,000');
+    expect(resumed.result.current.createBlockers).toEqual([
+      'Guardrails need a valid agent budget.',
+    ]);
   });
 });

@@ -1435,16 +1435,16 @@ type replayKeyRow struct {
 
 // ClaimReplayKey mirrors the SQL: within the window, the same body is fresh only
 // under the delivery id it first arrived with (an ordinary provider retry).
-func (m *mockRepository) ClaimReplayKey(_ context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (bool, error) {
+func (m *mockRepository) ClaimReplayKey(_ context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := sourceID + "|" + string(bodyHash)
 	seen, ok := m.replayKeys[key]
 	if ok && time.Since(seen.seenAt) < window && seen.providerDeliveryID != providerDeliveryID {
-		return false, nil
+		return seen.providerDeliveryID, nil
 	}
 	m.replayKeys[key] = replayKeyRow{providerDeliveryID: providerDeliveryID, seenAt: time.Now()}
-	return true, nil
+	return providerDeliveryID, nil
 }
 
 func (m *mockRepository) PruneReplayKeys(_ context.Context, window time.Duration) (int64, error) {

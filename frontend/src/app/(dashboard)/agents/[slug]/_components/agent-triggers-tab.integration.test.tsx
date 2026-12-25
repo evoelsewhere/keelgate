@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -106,5 +106,65 @@ describe('AgentTriggersTab', () => {
     renderTab({ ...agent, identityMode: 'delegated' });
     expect(screen.getByText('Delegated agents cannot be triggered')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Triggers' })).not.toBeInTheDocument();
+  });
+
+  it('says in the open dialog that a run is queued, and shows its delivery', async () => {
+    const byHand = { ...trigger, id: 'trg_hand', kind: 'manual', name: 'by hand', can_fire: true };
+    serve([byHand]);
+    const fires: string[] = [];
+    server.use(
+      http.post('/api/triggers/:id/fire', ({ params }) => {
+        fires.push(String(params.id));
+        return HttpResponse.json({ data: { delivery_id: 'dlv_1' } }, { status: 202 });
+      }),
+      http.get('/api/trigger-deliveries', () =>
+        HttpResponse.json({
+          data: {
+            deliveries: fires.map(() => ({
+              id: 'dlv_1',
+              kind: 'manual',
+              status: 'verified',
+              received_at: '2026-12-01T00:00:00Z',
+              trigger_id: 'trg_hand',
+              runs: [],
+            })),
+          },
+        }),
+      ),
+    );
+    renderTab();
+    await userEvent.click(await screen.findByText('by hand'));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    expect(await within(dialog).findByText(/^by hand: queued/)).toBeInTheDocument();
+    expect(await within(dialog).findByText('Verified')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled(),
+    );
+    expect(fires).toEqual(['trg_hand']);
+  });
+
+  it('keeps the dialog and its unsaved edit when the trigger is turned off', async () => {
+    const editable = { ...trigger, name: 'digest' };
+    serve([editable], [{ ...editable, enabled: false }]);
+    const patches: unknown[] = [];
+    server.use(
+      http.patch('/api/triggers/:id', async ({ request }) => {
+        patches.push(await request.json());
+        return HttpResponse.json({ data: { ...editable, enabled: false } });
+      }),
+    );
+    renderTab();
+    await userEvent.click(await screen.findByText('digest'));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'Configuration' }));
+    const name = await within(dialog).findByLabelText(/Trigger name/);
+    fireEvent.change(name, { target: { value: 'digest of the week' } });
+
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Disable digest' }));
+    expect(await within(dialog).findByRole('switch', { name: 'Enable digest' })).not.toBeChecked();
+    expect(patches).toEqual([{ enabled: false }]);
+    expect(within(dialog).getByText('Unsaved changes')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('digest of the week');
   });
 });

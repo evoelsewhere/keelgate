@@ -1375,21 +1375,30 @@ func TestPostgres_ClaimReplayKey(t *testing.T) {
 	})
 	hash := bodyFingerprint([]byte(`{"a":1}`))
 
-	fresh, err := r.ClaimReplayKey(ctx, s.ID, hash, "delivery-1", time.Hour)
-	if err != nil || !fresh {
-		t.Fatalf("first arrival = %v, %v; want fresh", fresh, err)
+	claim := func(id string, window time.Duration) string {
+		t.Helper()
+		known, err := r.ClaimReplayKey(ctx, s.ID, hash, id, window)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return known
 	}
-	if fresh, err = r.ClaimReplayKey(ctx, s.ID, hash, "delivery-1", time.Hour); err != nil || !fresh {
-		t.Errorf("same-id retry = %v, %v; want it through as an ordinary duplicate", fresh, err)
+	for range 2 {
+		if known := claim("delivery-1", time.Hour); known != "delivery-1" {
+			t.Fatalf("an arrival and its retry are known as %q, want delivery-1", known)
+		}
 	}
-	if fresh, err = r.ClaimReplayKey(ctx, s.ID, hash, "a-fresh-id", time.Hour); err != nil || fresh {
-		t.Errorf("replay under a new id = %v, %v; want refused", fresh, err)
+	if known := claim("a-fresh-id", time.Hour); known != "delivery-1" {
+		t.Errorf("replay under a new id is known as %q, want delivery-1", known)
 	}
 
 	// Past the window it is a new arrival again, which is why this is a window
 	// and not a permanent ledger.
-	if fresh, err = r.ClaimReplayKey(ctx, s.ID, hash, "much-later", 0); err != nil || !fresh {
-		t.Errorf("past the window = %v, %v; want fresh", fresh, err)
+	if known := claim("much-later", 0); known != "much-later" {
+		t.Errorf("past the window the body is known as %q, want much-later", known)
+	}
+	if known := claim("again", time.Hour); known != "much-later" {
+		t.Errorf("a replay of the later one is known as %q, want much-later", known)
 	}
 
 	if _, err := r.PruneReplayKeys(ctx, 0); err != nil {

@@ -150,8 +150,17 @@ export function ReadOnlyConfig({
   return (
     <FactList
       facts={[
-        { label: 'Agent budget', value: budgetWords(cfg.budgetLimitUSD, cfg.budgetCadence) },
-        { label: 'Run budget', value: runBudgetWords(cfg.budgetPerRunUSD) },
+        {
+          label: 'Agent budget',
+          value: budgetWords(
+            cfg.budgets.agentBudgetOn ? cfg.budgets.agentBudgetUsd : '',
+            cfg.budgets.agentBudgetCadence,
+          ),
+        },
+        {
+          label: 'Run budget',
+          value: runBudgetWords(cfg.budgets.runBudgetOn ? cfg.budgets.runBudgetUsd : ''),
+        },
         { label: 'Capacity', value: `${cfg.maxConcurrentRuns} runs at once` },
         {
           label: 'Idle timeout',

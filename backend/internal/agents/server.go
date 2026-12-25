@@ -247,6 +247,11 @@ func (c *Controller) handleCreateAgentType(w http.ResponseWriter, r *http.Reques
 			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 			return
 		}
+		if errors.Is(err, ErrGrantNotWritten) {
+			apiErr := api.ServiceUnavailableError(errCodeGrantNotWritten, "The agent's access could not be checked, so nothing was created. Try again later.", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+			return
+		}
 		if errors.Is(err, ErrIdentityModeWriteForbidden) || errors.Is(err, ErrScopeCeiling) {
 			// 403 with the explicit reason: the message names the missing
 			// scopes and, for a mode refusal, the identity model's stakes.
@@ -1382,7 +1387,7 @@ func attachmentDeletedMessage(err error) string {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles, ErrUnknownScope} {
 		if errors.Is(err, target) {
 			return true
 		}

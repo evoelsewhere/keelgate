@@ -281,7 +281,11 @@ const builderStep = (
         data: {
           ...DRAFTS[0],
           id: 'drf_story',
-          payload: { ...DRAFT_FIELDS, ...fields, _builder: { step } },
+          payload: {
+            ...DRAFT_FIELDS,
+            ...fields,
+            _builder: { ...(fields._builder as object), step },
+          },
         },
       },
       'PATCH /api/agents/types/drafts/:id': ({ body }: MockRequest) => ({
@@ -350,6 +354,21 @@ export const BuilderSkillsStepNoBundles: Story = builderStep(
 export const BuilderToolsStep: Story = builderStep(3);
 export const BuilderGuardrailsStep: Story = builderStep(4);
 
+const INVALID_BUDGETS = {
+  _builder: {
+    budgets: {
+      agentBudgetOn: true,
+      agentBudgetUsd: '1,000',
+      agentBudgetCadence: 'monthly',
+      runBudgetOn: true,
+      runBudgetUsd: '',
+    },
+  },
+};
+/** Amounts that are not numbers: each field says what it takes. */
+export const BuilderGuardrailsInvalidBudget: Story = builderStep(4, INVALID_BUDGETS);
+/** The review names the budgets that keep the agent from being created. */
+export const BuilderReviewInvalidBudget: Story = builderStep(5, INVALID_BUDGETS);
 export const BuilderReviewStep: Story = builderStep(5, {
   mcp_tools: MCP_CATALOG.slice(0, 3).map((t) => t.scope),
   connectivity: { mode: 'whitelist', hosts: ['api.github.com', 'docs.example.com'] },

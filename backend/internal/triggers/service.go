@@ -89,7 +89,7 @@ type pipelineStore interface {
 	RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
 	BumpConsecutiveFailures(ctx context.Context, triggerID string) (int, error)
-	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (fresh bool, err error)
+	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (known string, err error)
 	CountRedeliveries(ctx context.Context, originalID string) (int, error)
 	GetDelivery(ctx context.Context, tenantID, id string) (*Delivery, error)
 	GetDeliveryByProviderID(ctx context.Context, sourceID, providerDeliveryID string) (*Delivery, error)

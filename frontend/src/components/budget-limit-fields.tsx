@@ -62,7 +62,8 @@ export function budgetLimitValuesFrom(budget: BudgetLimits | null | undefined): 
 
 /** A typed amount: blank counts as 0, anything unreadable as NaN. */
 const amount = (text: string): number => (text.trim() === '' ? 0 : Number(text));
-const positive = (text: string): boolean => amount(text) > 0;
+// An infinite amount has no JSON form: it would be sent as null, which removes the budget.
+const positive = (text: string): boolean => amount(text) > 0 && Number.isFinite(amount(text));
 
 /** True when a row is on, so a budget is being asked for at all. */
 export function budgetLimitsAnyOn(values: BudgetLimitValues, mode: BudgetLimitMode): boolean {

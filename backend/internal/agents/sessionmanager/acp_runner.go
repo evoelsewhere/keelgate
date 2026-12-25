@@ -492,6 +492,8 @@ func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 			logging.Field{Key: "tasks", Value: sig.Tasks},
 		)...)
 		r.inFlightWork.Store(int64(*sig.InFlightWork))
+	}
+	if sig.InFlightWork != nil || sig.WorkGoesOn {
 		select {
 		case r.workChanged <- struct{}{}:
 		default:
@@ -944,7 +946,7 @@ func (r *acpRunner) NewResumeRunner() Runner {
 // InFlightWork is the background task count the profile last read.
 func (r *acpRunner) InFlightWork() int { return int(r.inFlightWork.Load()) }
 
-// WorkChanged signals that InFlightWork was reported.
+// WorkChanged signals that InFlightWork, or the work's progress, was reported.
 func (r *acpRunner) WorkChanged() <-chan struct{} { return r.workChanged }
 
 var (

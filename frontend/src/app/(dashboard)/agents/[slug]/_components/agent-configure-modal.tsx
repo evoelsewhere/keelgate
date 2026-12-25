@@ -199,11 +199,7 @@ function ConfigureBody({
   const showFooter = !readOnly && (dirty || cfg.saveSuccess || cfg.saveError !== null);
 
   const guardrailValues: GuardrailValues = {
-    agentBudgetOn: cfg.budgetLimitUSD !== '',
-    agentBudgetUsd: cfg.budgetLimitUSD || '500.00',
-    agentBudgetCadence: cfg.budgetCadence === 'weekly' ? 'weekly' : 'monthly',
-    runBudgetOn: cfg.budgetPerRunUSD !== '',
-    runBudgetUsd: cfg.budgetPerRunUSD || '5.00',
+    ...cfg.budgets,
     capacity: cfg.maxConcurrentRuns,
     idleTimeoutOn: cfg.idleTimeoutOn,
     idleTimeoutSecs: cfg.idleTimeoutInput,
@@ -216,19 +212,15 @@ function ConfigureBody({
   ) => {
     switch (key) {
       case 'agentBudgetOn':
-        cfg.setBudgetLimitUSD(value ? '500.00' : '');
+      case 'runBudgetOn':
+        cfg.setBudget(key, Boolean(value));
         break;
       case 'agentBudgetUsd':
-        cfg.setBudgetLimitUSD(String(value));
+      case 'runBudgetUsd':
+        cfg.setBudget(key, String(value));
         break;
       case 'agentBudgetCadence':
-        cfg.setBudgetCadence(String(value));
-        break;
-      case 'runBudgetOn':
-        cfg.setBudgetPerRunUSD(value ? '5.00' : '');
-        break;
-      case 'runBudgetUsd':
-        cfg.setBudgetPerRunUSD(String(value));
+        cfg.setBudget(key, value === 'weekly' ? 'weekly' : 'monthly');
         break;
       case 'capacity':
         cfg.setMaxConcurrentRuns(String(value));

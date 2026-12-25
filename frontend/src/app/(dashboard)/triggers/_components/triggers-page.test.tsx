@@ -15,6 +15,9 @@ const api = vi.hoisted(() => ({
   listTriggers: vi.fn(),
   deleteTrigger: vi.fn(),
   deleteSource: vi.fn(),
+  fireTrigger: vi.fn(),
+  redeliverDelivery: vi.fn(),
+  updateTrigger: vi.fn(),
 }));
 vi.mock('../_services/triggers-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../_services/triggers-api')>()),
@@ -607,5 +610,167 @@ describe('deleting a source from the new trigger wizard', () => {
     await openStep([{ ...HOOK, ...override }], []);
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete source' })).toBeNull();
+  });
+});
+
+/** A promise the test settles itself, to hold a request in flight. */
+function held<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
+
+describe('running and redelivering in the dialog', () => {
+  const coder = {
+    id: 'at-1',
+    slug: 'coder',
+    name: 'Coder',
+    identityMode: 'autonomous' as const,
+    canRun: true,
+  };
+  const manual = makeTrigger({ id: 'm1', name: 'run-by-hand', kind: 'manual', sourceId: '' });
+  /** A delivery of the trigger as the API answers it. */
+  const wireDelivery = (id: string, status: string) => ({
+    id,
+    kind: 'manual',
+    status,
+    received_at: '2026-07-29T04:00:00Z',
+    trigger_id: 'm1',
+    runs: [{ trigger_id: 'm1', trigger_name: 'run-by-hand', status, error: 'pool exhausted' }],
+  });
+  const listed = (...rows: ReturnType<typeof wireDelivery>[]) => ({
+    deliveries: rows,
+    nextCursor: null,
+    error: null,
+  });
+  /** What the dialog's own history answers; the page's feed stays empty. */
+  let history: () => unknown;
+
+  beforeEach(() => {
+    api.fireTrigger.mockReset().mockResolvedValue({ deliveryId: 'dlv-new', error: null });
+    api.redeliverDelivery.mockReset().mockResolvedValue({ deliveryId: 'dlv-new', error: null });
+    history = () => listed();
+    api.listDeliveryPage.mockImplementation((q: { triggerId?: string }) =>
+      Promise.resolve(q.triggerId === 'm1' ? history() : listed()),
+    );
+  });
+
+  async function open(trigger = manual) {
+    renderWithProviders(page({ triggers: [trigger], agents: [coder] }));
+    fireEvent.click(screen.getByText('run-by-hand'));
+    return screen.findByRole('dialog');
+  }
+
+  it('says that the run is queued and shows its delivery, busy until then', async () => {
+    const dialog = await open();
+    expect(await within(dialog).findByText(/^No deliveries/)).toBeInTheDocument();
+    const reload = held<unknown>();
+    history = () => reload.promise;
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    expect(
+      await within(dialog).findByText('run-by-hand: queued. The run starts shortly.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Queueing…' })).toBeDisabled();
+
+    reload.settle(listed(wireDelivery('dlv-new', 'verified')));
+    expect(
+      await within(dialog).findByRole('row', { name: 'Show payload for delivery dlv-new' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(api.fireTrigger).toHaveBeenCalledTimes(1);
+  });
+
+  it('says in the dialog that the run was not queued', async () => {
+    api.fireTrigger.mockResolvedValue({ deliveryId: null, error: 'the queue is full' });
+    const dialog = await open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    expect(await within(dialog).findByText('run-by-hand: the queue is full')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled(),
+    );
+  });
+
+  it('runs a trigger with inputs from its form, then says so in the dialog', async () => {
+    const dialog = await open({
+      ...manual,
+      manualInputs: [{ name: 'version', type: 'text', label: 'Version', default: 'v2' }],
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run agent' }));
+    expect(await within(dialog).findByText(/^run-by-hand: queued/)).toBeInTheDocument();
+    expect(api.fireTrigger).toHaveBeenCalledWith('m1', { version: 'v2' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Run agent' })).toBeNull());
+  });
+
+  it('shows the delivery a redeliver made, busy until then', async () => {
+    history = () => listed(wireDelivery('dlv-old', 'failed'));
+    const dialog = await open();
+    const old = { name: 'Show payload for delivery dlv-old' };
+    fireEvent.click(await within(dialog).findByRole('row', old));
+    const reload = held<unknown>();
+    history = () => reload.promise;
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Redeliver' }));
+    await waitFor(() => expect(api.redeliverDelivery).toHaveBeenCalledWith('dlv-old', 'm1'));
+    expect(within(dialog).getByRole('button', { name: 'Replaying…' })).toBeDisabled();
+
+    reload.settle(listed(wireDelivery('dlv-new', 'verified'), wireDelivery('dlv-old', 'failed')));
+    expect(
+      await within(dialog).findByRole('row', { name: 'Show payload for delivery dlv-new' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Replayed as a new delivery.')).toBeInTheDocument();
+  });
+});
+
+describe('turning a trigger on or off in its dialog', () => {
+  const coder = {
+    id: 'at-1',
+    slug: 'coder',
+    name: 'Coder',
+    identityMode: 'autonomous' as const,
+    canRun: true,
+  };
+  const props = { agents: [coder] };
+
+  /** Opens a trigger and types a new name, unsaved. */
+  async function openAndEdit() {
+    const view = renderWithProviders(page(props));
+    fireEvent.click(screen.getByText('on-push'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(within(dialog).getByRole('tab', { name: 'Configuration' }), { button: 0 });
+    fireEvent.change(await within(dialog).findByLabelText(/Trigger name/), {
+      target: { value: 'on-push-main' },
+    });
+    return { ...view, dialog };
+  }
+
+  it('keeps the dialog open with the unsaved edit, and the switch follows', async () => {
+    api.updateTrigger.mockReset().mockResolvedValue({ trigger: null, error: null });
+    const { dialog, rerender } = await openAndEdit();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Disable on-push' }));
+    await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
+
+    expect(api.updateTrigger).toHaveBeenCalledWith('w1', { enabled: false });
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('switch', { name: 'Enable on-push' })).not.toBeChecked();
+
+    // The refreshed page brings the stored row.
+    const stored = TRIGGERS.map((t) => (t.id === 'w1' ? { ...t, enabled: false } : t));
+    rerender(page({ ...props, triggers: stored }));
+    expect(within(dialog).getByRole('switch', { name: 'Enable on-push' })).not.toBeChecked();
+    expect(within(dialog).getByText('Unsaved changes')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('on-push-main');
+  });
+
+  it('puts the switch back and says why when the change is refused', async () => {
+    api.updateTrigger.mockReset().mockResolvedValue({ trigger: null, error: 'not allowed' });
+    const { dialog } = await openAndEdit();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Disable on-push' }));
+    expect(await within(dialog).findByText('on-push: not allowed')).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: 'Disable on-push' })).toBeChecked();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('on-push-main');
   });
 });

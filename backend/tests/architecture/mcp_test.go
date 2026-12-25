@@ -105,6 +105,7 @@ var routesWithoutTool = map[string]string{
 	"GET /v1/budgets/runs/{runID}":                                platformOnly,
 	"POST /v1/policy/check":                                       platformOnly,
 	"POST /v1/policy/query":                                       platformOnly,
+	"POST /api/v1/policy/grants/check":                            platformOnly,
 	"POST /api/v1/policy/routes/register":                         platformOnly,
 	"GET /api/v1/policy/bundles/{tenant_id}":                      platformOnly,
 	"GET /api/v1/policy/bundles/gateway":                          platformOnly,

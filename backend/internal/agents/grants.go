@@ -132,6 +132,19 @@ func (g *grantManager) desiredScopes(ctx context.Context, at AgentType) ([]strin
 	return g.withOpenRunModels(ctx, at, scopes)
 }
 
+// unknownScopes returns the scopes of the agent's grant that no service has registered. With no policy client there
+// are none.
+func (g *grantManager) unknownScopes(ctx context.Context, at AgentType) ([]string, error) {
+	if g.policyClient == nil {
+		return nil, nil
+	}
+	scopes, err := g.desiredScopes(ctx, at)
+	if err != nil {
+		return nil, err
+	}
+	return g.policyClient.UnknownScopes(ctx, scopes)
+}
+
 // withOpenRunModels adds the model scopes of the agent's open runs, so that a run keeps the model it was started
 // with until it ends. An agent whose inference scopes are not those of its model had them named by a person, and
 // keeps exactly those.

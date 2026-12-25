@@ -17,7 +17,8 @@ import { useTenantLocked } from '../../../_components/permissions-provider';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { AgentFigures } from './agent-figures';
 import { AgentInstructionsCard } from './agent-instructions-card';
-import { AboutCard, AccessCard, DurationCard, RecentRunsCard } from './agent-overview-cards';
+import { AccessCard } from './agent-access-card';
+import { AboutCard, DurationCard, RecentRunsCard } from './agent-overview-cards';
 import { AgentSpendCard } from './agent-spend-card';
 
 /** The width from which the Overview has two columns. */

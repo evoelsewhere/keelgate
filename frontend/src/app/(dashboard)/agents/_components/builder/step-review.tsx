@@ -18,6 +18,7 @@ import {
   runBudgetWords,
   toolWords,
 } from '../../_lib/config-words';
+import { agentBudgetErrors } from '../../_lib/budgets';
 import { plural } from '@keelgate/utils';
 import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { REPOSITORY_SETTING } from '../repository-content';
@@ -44,6 +45,7 @@ export function StepReview() {
       ? `${names} (default: ${name(def.environment_id)})`
       : names;
   }, [fields.environments, catalogues.environments, catalogues.status.environments, productName]);
+  const budgetErrors = agentBudgetErrors(fields);
   const tools =
     fields.mcpTools.length === 0 ? 'None. It cannot call any tool.' : toolWords(fields.mcpTools);
   const connections = fields.connectors.map(connectionWords).join('; ') || 'None';
@@ -161,14 +163,18 @@ export function StepReview() {
           rows={[
             {
               label: 'Agent budget',
-              value: budgetWords(
-                fields.agentBudgetOn ? fields.agentBudgetUsd : '',
-                fields.agentBudgetCadence,
-              ),
+              value: budgetErrors.agentBudget
+                ? 'Not a valid amount'
+                : budgetWords(
+                    fields.agentBudgetOn ? fields.agentBudgetUsd : '',
+                    fields.agentBudgetCadence,
+                  ),
             },
             {
               label: 'Run budget',
-              value: runBudgetWords(fields.runBudgetOn ? fields.runBudgetUsd : ''),
+              value: budgetErrors.runBudget
+                ? 'Not a valid amount'
+                : runBudgetWords(fields.runBudgetOn ? fields.runBudgetUsd : ''),
             },
             {
               label: 'Capacity',

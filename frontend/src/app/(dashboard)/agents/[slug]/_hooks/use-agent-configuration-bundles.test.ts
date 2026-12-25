@@ -97,3 +97,49 @@ describe('useAgentConfiguration idle timeout', () => {
     expect(sentBodies()).toHaveLength(3);
   });
 });
+
+describe('useAgentConfiguration budgets', () => {
+  it('refuses an amount that is not a number, and sends the one that is', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setBudget('agentBudgetUsd', '1,000'));
+    let saved = true;
+    await act(async () => {
+      saved = await result.current.handleSave();
+    });
+    expect(saved).toBe(false);
+    expect(result.current.saveError).toContain('The agent budget must be a number above 0');
+    expect(result.current.saveErrorSection).toBe('guardrails');
+    expect(sentBodies()).toHaveLength(0);
+
+    act(() => result.current.setBudget('agentBudgetUsd', '1000'));
+    await act(() => result.current.handleSave());
+    expect(sentBodies()[0]?.budget).toEqual({
+      limit_usd: 1000,
+      reset_cadence: 'monthly',
+      per_run_limit_usd: 4,
+    });
+  });
+
+  it('keeps a cleared budget on and refuses it, and removes the budgets once both are off', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setBudget('agentBudgetUsd', ''));
+    expect(result.current.budgets.agentBudgetOn).toBe(true);
+    expect(result.current.budgets.agentBudgetUsd).toBe('');
+    await act(() => result.current.handleSave());
+    expect(sentBodies()).toHaveLength(0);
+
+    act(() => {
+      result.current.setBudget('agentBudgetOn', false);
+      result.current.setBudget('runBudgetOn', false);
+    });
+    expect(result.current.changes).toEqual(['the agent budget', 'the run budget']);
+    await act(() => result.current.handleSave());
+    expect(sentBodies()[0]?.budget).toEqual({ limit_usd: 0, per_run_limit_usd: 0 });
+  });
+});

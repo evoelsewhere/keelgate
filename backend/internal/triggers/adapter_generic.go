@@ -391,13 +391,41 @@ func (a *genericAdapter) verifyStandardWebhooks(secret string, headers http.Head
 	return integrations.VerifyStandardWebhooks(secret, headers, body, now())
 }
 
-// DeliveryID is the hex SHA-256 of the body. An empty body has no id and is refused.
-func (a *genericAdapter) DeliveryID(_ http.Header, body []byte) string {
+// DeliveryID is the webhook-id under Standard Webhooks, which signs it, else the
+// hex SHA-256 of the body. An empty body has no id and is refused.
+func (a *genericAdapter) DeliveryID(headers http.Header, body []byte) string {
 	if len(body) == 0 {
 		return ""
 	}
+	if a.SignsDeliveryID() {
+		return headers.Get("webhook-id")
+	}
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:])
+}
+
+// SignsDeliveryID reports whether the signature covers the delivery id.
+func (a *genericAdapter) SignsDeliveryID() bool {
+	return a.cfg.Verification.Method == genericStandardWebhooks
+}
+
+// bearerRepeatWindow covers a sender that tries again at once because it did
+// not get the answer. Whoever holds a captured request holds the token too, so
+// a longer window would protect nothing.
+const bearerRepeatWindow = 30 * time.Second
+
+// RepeatWindow is how long the same body counts as the same event, or 0 when
+// the sender names its events. A signed body can be captured and sent again
+// without the secret, so there it is the window of the replay defense.
+func (a *genericAdapter) RepeatWindow() time.Duration {
+	switch a.cfg.Verification.Method {
+	case genericStandardWebhooks:
+		return 0
+	case genericBearer:
+		return bearerRepeatWindow
+	default:
+		return replayWindow
+	}
 }
 
 // EventType reads the configured header or payload path. A source with no

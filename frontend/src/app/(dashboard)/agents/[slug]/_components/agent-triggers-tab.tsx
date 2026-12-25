@@ -28,7 +28,6 @@ import type {
 } from '../../../triggers/_components/trigger-wizard';
 import { TriggerList } from '../../../triggers/_components/trigger-list';
 import { TriggerDetailModal } from '../../../triggers/_components/trigger-detail-modal';
-import { RunTriggerModal } from '../../../triggers/_components/run-trigger-modal';
 import { DeliveryGrid } from '../../../triggers/_components/delivery-grid';
 import {
   DeliveryDetailPanel,
@@ -135,15 +134,11 @@ export function AgentTriggersTab() {
   // The same actions the platform Triggers page performs, refreshing this
   // page's lists and raising notices on its own Alert.
   const {
-    startManualRun,
     rotateSecret,
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
     redeliver,
-    firingId,
-    runFormTrigger,
-    setRunFormTrigger,
     fireManualTrigger,
     deleteCandidate,
     setDeleteCandidate,
@@ -177,6 +172,12 @@ export function AgentTriggersTab() {
     },
     [ingestHost, load],
   );
+
+  // What an earlier action said is not about the trigger opened now.
+  const openTrigger = (t: TriggerRow) => {
+    setNotice(null);
+    setModalTrigger(t);
+  };
 
   // Read the open trigger back out of the live list rather than trusting the
   // row captured when the modal opened: saving a setting inside the panel
@@ -221,7 +222,10 @@ export function AgentTriggersTab() {
   return (
     <Stack gap="comfortable">
       {locked && <ManagedInGitCallout subject="Triggers in this tenant" />}
-      {notice && <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>}
+      {/* An open trigger's dialog covers the page and says it itself. */}
+      {notice && modalRow === null && (
+        <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>
+      )}
 
       {showPeriod && (
         <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
@@ -264,8 +268,8 @@ export function AgentTriggersTab() {
           triggers={triggers}
           sourceName={sourceName}
           sourceCategory={sourceCategory}
-          onOpen={setModalTrigger}
-          onToggle={(t) => void toggleTrigger(t)}
+          onOpen={openTrigger}
+          onToggle={(t) => void toggleTrigger(t, !t.enabled)}
           canRunAgent={canRunAgent}
           emptyMessage="No triggers for this agent."
           hideAgent
@@ -296,10 +300,7 @@ export function AgentTriggersTab() {
         sources={sources}
         ingestHost={ingestHost}
         onClose={() => setModalTrigger(null)}
-        onToggleEnabled={(t) => {
-          setModalTrigger(null);
-          void toggleTrigger(t);
-        }}
+        onToggleEnabled={toggleTrigger}
         onDelete={(t) => {
           setModalTrigger(null);
           setDeleteCandidate(t);
@@ -320,10 +321,8 @@ export function AgentTriggersTab() {
         onRedeliver={redeliver}
         onRotateSecret={rotateSecret}
         onSaveAttribution={saveAttribution}
-        onFire={startManualRun}
-        // Scoped to the trigger on screen: firing one trigger must not make
-        // another one's panel claim it is queueing.
-        firing={firingId === modalRow?.id}
+        onFire={fireManualTrigger}
+        notice={notice}
         agents={agentNames}
         window={range}
       />
@@ -339,7 +338,7 @@ export function AgentTriggersTab() {
           onOpenTrigger={(triggerId) => {
             const owner = triggers.find((t) => t.id === triggerId);
             setDetailDelivery(null);
-            if (owner !== undefined) setModalTrigger(owner);
+            if (owner !== undefined) openTrigger(owner);
           }}
         />
       )}
@@ -362,14 +361,6 @@ export function AgentTriggersTab() {
             setWizardOpen(false);
             load();
           }}
-        />
-      )}
-
-      {runFormTrigger !== null && (
-        <RunTriggerModal
-          trigger={runFormTrigger}
-          onClose={() => setRunFormTrigger(null)}
-          onFire={(variables) => fireManualTrigger(runFormTrigger, variables)}
         />
       )}
 

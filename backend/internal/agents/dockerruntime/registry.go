@@ -46,6 +46,8 @@ type Record struct {
 	Generation int64
 	// ConfigHash is the agent configuration a bound instance was bound with.
 	ConfigHash string
+	// DrainUntil is when a draining instance's grace ends. Zero on any other.
+	DrainUntil time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
@@ -70,6 +72,8 @@ type Registry interface {
 	Insert(ctx context.Context, r Record) error
 	// SetState sets an instance's state. It returns ErrNoRecord for an unknown id.
 	SetState(ctx context.Context, id string, state State) error
+	// Drain makes an instance draining, with the time its grace ends. It returns ErrNoRecord for an unknown id.
+	Drain(ctx context.Context, id string, until time.Time) error
 	// BindPool takes the oldest ready pool instance of the tenant, makes it an agent instance bound to the
 	// agent type, grows its generation and publishes the bind. Concurrent callers never take one instance.
 	// It returns ErrNoPoolInstance when the tenant holds none.

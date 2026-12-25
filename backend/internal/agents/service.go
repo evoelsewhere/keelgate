@@ -17,6 +17,8 @@ type provisioner interface {
 	ProvisionAgentType(ctx context.Context, at AgentType) error
 	DeprovisionAgentType(ctx context.Context, at AgentType) error
 	EnsureAgentGrant(ctx context.Context, at AgentType) error
+	// UnknownScopes returns the scopes of the agent's grant that no service has registered.
+	UnknownScopes(ctx context.Context, at AgentType) ([]string, error)
 	GetAgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error)
 	// Instances returns the agent's bound instances that are not draining, oldest first, with each Ready instance's address.
 	Instances(ctx context.Context, at AgentType) (agentInstances, error)

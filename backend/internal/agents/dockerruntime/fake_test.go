@@ -357,6 +357,18 @@ func (r *fakeRegistry) SetState(_ context.Context, id string, state State) error
 	return nil
 }
 
+func (r *fakeRegistry) Drain(ctx context.Context, id string, until time.Time) error {
+	if err := r.SetState(ctx, id, StateDraining); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec := r.rows[id]
+	rec.DrainUntil = until
+	r.rows[id] = rec
+	return nil
+}
+
 func (r *fakeRegistry) BindPool(_ context.Context, tenantID, agentTypeID, configHash string) (Record, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

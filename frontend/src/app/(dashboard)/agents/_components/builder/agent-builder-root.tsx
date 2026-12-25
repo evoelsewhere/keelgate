@@ -15,6 +15,7 @@ import { useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AgentBuilderProvider } from '../../_context/agent-builder-context';
 import { useAgentBuilder } from '../../_hooks/use-agent-builder';
+import { announceAgentCreated } from '../../_lib/agent-created';
 import { adoptBuilderDraft, closeBuilder } from '../../_lib/builder-url';
 import { AgentBuilderModal } from './agent-builder-modal';
 
@@ -34,6 +35,10 @@ function AgentBuilderHost({ initialDraftId }: { initialDraftId: string | null })
     if (!builder.draftId || searchParams.get('agent') === builder.draftId) return;
     adoptBuilderDraft(builder.draftId);
   }, [builder.draftId, searchParams]);
+
+  // Said on unmount, so that every way out of the builder counts, the browser's Back too.
+  const created = builder.created !== null;
+  useEffect(() => (created ? announceAgentCreated : undefined), [created]);
 
   const close = () => {
     builder.saveNow();
