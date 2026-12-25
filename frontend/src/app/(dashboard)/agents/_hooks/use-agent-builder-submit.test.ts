@@ -161,3 +161,16 @@ describe('useAgentBuilder budgets', () => {
     ]);
   });
 });
+
+describe('useAgentBuilder capacity', () => {
+  it.each(['abc', '0', '2.5', ''])('creates nothing with a capacity of "%s"', async (capacity) => {
+    const { result } = await builder();
+    act(() => {
+      result.current.setField('capacity', capacity);
+      result.current.setField('capacityOn', true);
+    });
+    expect(result.current.createBlockers).toEqual(['Guardrails need a valid capacity.']);
+    await act(() => result.current.submit());
+    expect(api.createAgentType).not.toHaveBeenCalled();
+  });
+});

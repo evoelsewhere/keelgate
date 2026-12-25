@@ -51,6 +51,7 @@ import {
 import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  capacityError,
   idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
@@ -630,6 +631,8 @@ export function useAgentBuilder(params: {
     if (budgets.runBudget) blockers.push('Guardrails need a valid run budget.');
     if (Object.keys(loopGuardrailErrors(fields)).length > 0)
       blockers.push('Guardrails need valid loop thresholds.');
+    if (fields.capacityOn && capacityError(fields.capacity))
+      blockers.push('Guardrails need a valid capacity.');
     if (fields.idleTimeoutOn && idleTimeoutError(fields.idleTimeoutSecs))
       blockers.push('Guardrails need a valid idle timeout.');
     return blockers;
