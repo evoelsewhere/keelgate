@@ -8,7 +8,7 @@
  * no longer queued is not in the answer. A read that fails empties it, since what a run waited for a
  * while ago says nothing about now.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { QueuedRun } from '@keelgate/shared/api';
 
@@ -36,16 +36,17 @@ async function fetchQueue(ids: string[]): Promise<RunQueue> {
 export function useRunQueue(runIds: readonly string[]): { queue: RunQueue; reload: () => void } {
   const key = [...runIds].sort().join(',');
   const [queue, setQueue] = useState<RunQueue>(NONE);
-  // Only the newest read answers.
-  const latest = useRef(0);
-  const read = useCallback(async () => {
-    const mine = ++latest.current;
-    const next = await fetchQueue(key.split(','));
-    if (latest.current === mine) setQueue(next);
-  }, [key]);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     if (key === '') return;
+    // Only the newest read answers. The end of the effect drops those on their way.
+    let latest = 0;
+    const read = async () => {
+      const mine = ++latest;
+      const next = await fetchQueue(key.split(','));
+      if (latest === mine) setQueue(next);
+    };
     void read();
     const whenVisible = () => {
       if (document.visibilityState === 'visible') void read();
@@ -53,14 +54,12 @@ export function useRunQueue(runIds: readonly string[]): { queue: RunQueue; reloa
     const timer = window.setInterval(whenVisible, REFRESH_MS);
     document.addEventListener('visibilitychange', whenVisible);
     return () => {
-      latest.current += 1;
+      latest = -1;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', whenVisible);
     };
-  }, [key, read]);
+  }, [key, reloads]);
 
-  const reload = useCallback(() => {
-    if (key !== '') void read();
-  }, [key, read]);
+  const reload = useCallback(() => setReloads((n) => n + 1), []);
   return { queue: key === '' ? NONE : queue, reload };
 }
