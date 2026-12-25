@@ -207,7 +207,7 @@ export const OneOwnPriceRemoved: Story = {
     );
     await openFirst(canvasElement, /^View pricing for gpt-5$/);
     await userEvent.clear(await body.findByLabelText('Input, USD per 1M tokens'));
-    await userEvent.click(body.getByRole('button', { name: 'Save' }));
+    await userEvent.click(body.getByRole('button', { name: 'Save price' }));
     await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
   },
 };

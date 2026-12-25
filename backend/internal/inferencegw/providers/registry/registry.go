@@ -242,6 +242,9 @@ func withModelList(conn inferencegw.ProviderConnector, models []string) inferenc
 // ListModels filters discovery to the listed models.
 func (c *modelListConnector) ListModels(ctx context.Context) ([]inferencegw.ProviderModel, error) {
 	discovered, err := c.ProviderConnector.ListModels(ctx)
+	if cloud, ok := c.ProviderConnector.(cloudConnector); ok && cloud.deployments && err == nil {
+		discovered = nil
+	}
 	var kept []inferencegw.ProviderModel
 	for _, m := range discovered {
 		if slices.Contains(c.models, m.ModelID) || slices.ContainsFunc(m.Aliases, func(a string) bool {
@@ -255,18 +258,22 @@ func (c *modelListConnector) ListModels(ctx context.Context) ([]inferencegw.Prov
 	}
 	out := make([]inferencegw.ProviderModel, 0, len(c.models))
 	for _, id := range c.models {
-		if d, ok := c.ProviderConnector.(describer); ok {
-			out = append(out, d.Describe(id))
-			continue
-		}
-		out = append(out, inferencegw.ProviderModel{
-			Provider:     c.Name(),
-			ModelID:      id,
-			Family:       inferencegw.InferFamily(id),
-			DisplayName:  id,
-			Dialects:     []inferencegw.APIDialect{inferencegw.DialectOpenAI},
-			Capabilities: []inferencegw.ModelCapability{inferencegw.CapabilityChat},
-		})
+		out = append(out, describe(c.ProviderConnector, id))
 	}
 	return out, err
+}
+
+// describe is the entry of a model the provider did not list.
+func describe(conn inferencegw.ProviderConnector, id string) inferencegw.ProviderModel {
+	if d, ok := conn.(describer); ok {
+		return d.Describe(id)
+	}
+	return inferencegw.ProviderModel{
+		Provider:     conn.Name(),
+		ModelID:      id,
+		Family:       inferencegw.InferFamily(id),
+		DisplayName:  id,
+		Dialects:     []inferencegw.APIDialect{inferencegw.DialectOpenAI},
+		Capabilities: []inferencegw.ModelCapability{inferencegw.CapabilityChat},
+	}
 }

@@ -490,6 +490,7 @@ func (r *RoutingEngine) ListModels(ctx context.Context) ([]ProviderModel, error)
 	for name, c := range connectors {
 		go func() {
 			ms, err := c.ListModels(ctx)
+			ms = withFacts(set.infos, name, ms)
 			ch <- result{provider: name, models: ms, err: err}
 		}()
 	}

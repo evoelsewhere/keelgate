@@ -26,6 +26,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bridge"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/convert"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/gemini"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -76,6 +77,8 @@ type Connector struct {
 	openai    *openai.Client
 	anthropic *anthropic.Client
 	logger    logging.Logger
+	// wantsReasoning is set for an endpoint that takes reasoning_content back.
+	wantsReasoning bool
 
 	// decisionOnly is set when the endpoint declares exactly systemone. It
 	// has no OpenAI or Anthropic model list, so discovery reads /models itself.
@@ -110,6 +113,11 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	wire := newScrubber(inner, cfg.APIKey)
 	wire.hideReads = cfg.HideErrorBodies
 	transport := httpclient.NewTracingTransport(tracerName, "", wire)
+	apis := cfg.APIs
+	if slices.Contains(apis, ip.APIGenerateContent) {
+		// The rest of the connector talks Chat Completions to it.
+		transport, apis = gemini.Transport(transport, cfg.APIKey), []ip.API{ip.APIChatCompletions}
+	}
 	sdkClient := func() *http.Client {
 		client := httpclient.NewStreamingHTTPClient(transport)
 		client.CheckRedirect = cfg.CheckRedirect
@@ -118,8 +126,8 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	ownClient := func(timeout time.Duration) *httpclient.Base {
 		return httpclient.NewWithTransport(tracerName, logger, timeout, wire, cfg.CheckRedirect)
 	}
-	c := &Connector{name: name, serves: map[ip.API]bool{}, logger: logger, headers: maps.Clone(cfg.Headers)}
-	for _, api := range cfg.APIs {
+	c := &Connector{name: name, serves: map[ip.API]bool{}, logger: logger, headers: maps.Clone(cfg.Headers), wantsReasoning: wantsReasoning(cfg.BaseURL)}
+	for _, api := range apis {
 		c.serves[api] = true
 	}
 	if c.serves[ip.APISystemOne] || c.serves[ip.APIEmbeddings] {
@@ -135,17 +143,7 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 		c.decide = ownClient(c.maxDecisionTimeout)
 	}
 
-	openaiOpts := []openaiopt.RequestOption{
-		openaiopt.WithBaseURL(cfg.BaseURL),
-		openaiopt.WithAPIKey(cfg.APIKey),
-		openaiopt.WithHTTPClient(sdkClient()),
-	}
-	for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
-		openaiOpts = append(openaiOpts, openaiopt.WithHeader(k, cfg.Headers[k]))
-	}
-	if cfg.APIKey == "" {
-		openaiOpts = append(openaiOpts, openaiopt.WithHeaderDel("Authorization"))
-	}
+	openaiOpts := openaiOptions(&cfg, sdkClient())
 	oc := convert.OpenAIClient(cfg.HideErrorBodies, openaiOpts...)
 	c.openai = &oc
 
@@ -175,6 +173,21 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 		c.anthropic = &ac
 	}
 	return c, nil
+}
+
+func openaiOptions(cfg *Config, client *http.Client) []openaiopt.RequestOption {
+	out := []openaiopt.RequestOption{
+		openaiopt.WithBaseURL(cfg.BaseURL),
+		openaiopt.WithAPIKey(cfg.APIKey),
+		openaiopt.WithHTTPClient(client),
+	}
+	for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
+		out = append(out, openaiopt.WithHeader(k, cfg.Headers[k]))
+	}
+	if cfg.APIKey == "" {
+		out = append(out, openaiopt.WithHeaderDel("Authorization"))
+	}
+	return out
 }
 
 // Name returns the provider name.
@@ -216,6 +229,7 @@ func (c *Connector) listChatModels(ctx context.Context) ([]inferencegw.ProviderM
 		for iter.Next() {
 			m := c.Describe(iter.Current().ID)
 			m.Price = parsePrice(iter.Current().RawJSON())
+			readLimits(&m, iter.Current().RawJSON())
 			models = append(models, m)
 		}
 		if err := iter.Err(); err != nil {
@@ -225,7 +239,9 @@ func (c *Connector) listChatModels(ctx context.Context) ([]inferencegw.ProviderM
 	}
 	iter := c.anthropic.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 	for iter.Next() {
-		models = append(models, c.Describe(iter.Current().ID))
+		m := c.Describe(iter.Current().ID)
+		readLimits(&m, iter.Current().RawJSON())
+		models = append(models, m)
 	}
 	if err := iter.Err(); err != nil {
 		return nil, fmt.Errorf("%s: list models: %w", c.name, err)
@@ -299,7 +315,7 @@ func (c *Connector) describeDecision(id string) inferencegw.ProviderModel {
 func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
 	switch {
 	case c.serves[ip.APIChatCompletions]:
-		resp, err := c.openai.Chat.Completions.New(ctx, params)
+		resp, err := c.openai.Chat.Completions.New(ctx, c.withReasoning(ctx, params))
 		if err != nil {
 			return nil, convert.MapOpenAIError(c.name, err)
 		}
@@ -322,7 +338,7 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
 	switch {
 	case c.serves[ip.APIChatCompletions]:
-		return forward(notEmpty(c.openai.Chat.Completions.NewStreaming(ctx, params), c.name),
+		return forward(notEmpty(c.openai.Chat.Completions.NewStreaming(ctx, c.withReasoning(ctx, params)), c.name),
 			func(chunk openai.ChatCompletionChunk) inferencegw.OpenAIStreamResult {
 				return inferencegw.OpenAIStreamResult{Chunk: &chunk}
 			},

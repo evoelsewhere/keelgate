@@ -24,6 +24,8 @@ import (
 type chatCompletionEnvelope struct {
 	Params openai.ChatCompletionNewParams
 	Stream bool
+	// reasoning is the reasoning_content of the assistant messages.
+	reasoning map[int]string
 }
 
 func (e *chatCompletionEnvelope) UnmarshalJSON(b []byte) error {
@@ -35,6 +37,7 @@ func (e *chatCompletionEnvelope) UnmarshalJSON(b []byte) error {
 	}
 	_ = json.Unmarshal(b, &raw)
 	e.Stream = raw.Stream
+	e.reasoning = assistantReasoning(b)
 	return nil
 }
 
@@ -48,15 +51,16 @@ func (c *Controller) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 	// exceed the previous 10 MB limit.
 	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
 
-	// Decode directly into the openai-go SDK wire type — zero translation loss.
-	// Tool definitions, response_format, logprobs, seed, and all other fields
-	// pass through to the provider unchanged.
+	// Decode directly into the openai-go SDK wire type. Every field the SDK knows
+	// passes through to the provider unchanged; the SDK drops the others.
 	var env chatCompletionEnvelope
 	if err := api.DecodeBody(r, &env); err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.ClassifyDecodeError(err), err)
 		return
 	}
 	params := env.Params
+	ctx = contextWithAssistantReasoning(ctx, env.reasoning)
+	r = r.WithContext(ctx)
 
 	if env.Stream {
 		c.handleChatCompletionsStream(w, r, params)
@@ -226,6 +230,9 @@ type modelObject struct {
 	// ReasoningEfforts are the efforts the model takes, lowest first. A model
 	// without the field takes none.
 	ReasoningEfforts []Effort `json:"reasoning_efforts,omitempty"`
+	// ContextWindow and MaxOutputTokens are left out when they are not known.
+	ContextWindow   int64 `json:"context_window,omitempty"`
+	MaxOutputTokens int64 `json:"max_output_tokens,omitempty"`
 }
 
 // modelsResponse is the unified /v1/models response shape supporting both OpenAI and Anthropic clients.
@@ -540,7 +547,10 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		limits := vmLimits(vm, snap, pmIdx, c.svc.router.connectorMap())
 		data = append(data, modelObject{
+			ContextWindow:    limits.ContextWindow,
+			MaxOutputTokens:  limits.MaxOutputTokens,
 			ID:               vm.FullID(),
 			Object:           "model",
 			Type:             "model",

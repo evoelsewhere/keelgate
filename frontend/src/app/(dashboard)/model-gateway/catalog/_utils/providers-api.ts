@@ -93,12 +93,21 @@ export interface SettingsBody {
   headers?: ProviderHeader[];
 }
 
-export interface CreateProviderBody extends Record<string, unknown>, CredentialBody, SettingsBody {
-  name: string;
+/** What the console connects a new provider with. */
+export interface ConnectionBody {
   preset: ProviderPreset;
-  display_name?: string;
+  api_key?: string;
+  bedrock?: BedrockSettings;
+  azure?: AzureSettings;
   base_url?: string;
   apis?: string[];
+  headers?: ProviderHeader[];
+}
+
+export interface CreateProviderBody extends Record<string, unknown>, ConnectionBody {
+  name: string;
+  display_name?: string;
+  models?: string[];
   decision_models?: string[];
 }
 
@@ -129,14 +138,25 @@ export const replaceProviderCredential = (resource: string, credential: Credenti
 
 export const deleteProvider = (resource: string) => send<undefined>('DELETE', named(resource));
 
-export const testNewProvider = (
-  body: CredentialBody &
-    SettingsBody & { preset: ProviderPreset; base_url?: string; apis?: string[] },
-) => send<{ data: TestResult }>('POST', '/api/catalog/provider-test', { ...body });
+export const testNewProvider = (body: ConnectionBody) =>
+  send<{ data: TestResult }>('POST', '/api/catalog/provider-test', { ...body });
 
 /** Tests a saved provider, with its stored credential unless a new one is given. */
 export const testSavedProvider = (resource: string, credential: CredentialBody = {}) =>
   send<{ data: TestResult }>('POST', `${named(resource)}/test`, { ...credential });
+
+/** The limits an admin sets of a model, in tokens. Null goes back to the known one. */
+export interface ModelLimits {
+  context_window: number | null;
+  max_output_tokens: number | null;
+}
+
+export const changeProviderModel = (provider: string, modelId: string, limits: ModelLimits) =>
+  send<undefined>(
+    'PUT',
+    `/api/catalog/provider-models/${encodeURIComponent(provider)}/${encodeURIComponent(modelId)}`,
+    { ...limits },
+  );
 
 export const createVirtualModel = (body: Record<string, unknown>) =>
   send<{ data: ApiVirtualModel }>('POST', '/api/catalog/virtual-models', body);

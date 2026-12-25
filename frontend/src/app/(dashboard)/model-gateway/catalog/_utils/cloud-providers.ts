@@ -5,7 +5,7 @@
 import type { ProviderHeader, ProviderStatusWire } from '../../_services/catalog-server';
 import type { ProviderPreset } from './providers';
 
-export const DEFAULT_AZURE_API_VERSION = '2024-10-21';
+const DEFAULT_AZURE_API_VERSION = '2024-10-21';
 
 export const MAX_HEADERS = 20;
 const MAX_HEADER_NAME = 256;
@@ -40,18 +40,6 @@ export const EMPTY_CREDENTIAL: Credential = {
   serviceAccountKey: '',
 };
 
-export const emptySettings = (): CloudSettings => ({
-  region: '',
-  roleArn: '',
-  externalId: '',
-  projectId: '',
-  location: '',
-  anthropicLocation: '',
-  endpoint: '',
-  apiVersion: DEFAULT_AZURE_API_VERSION,
-  anthropicEndpoint: '',
-});
-
 export function settingsOf(p: ProviderStatusWire): CloudSettings {
   return {
     region: p.bedrock?.region ?? '',
@@ -72,7 +60,7 @@ export const takesHeaders = (preset: ProviderPreset): boolean =>
 
 /** What the person calls the credential of a preset. */
 export function credentialNoun(preset: string | undefined): string {
-  if (preset === 'bedrock') return 'access key';
+  if (preset === 'bedrock') return 'credential';
   if (preset === 'vertexai') return 'service account key';
   return 'API key';
 }

@@ -43,6 +43,10 @@ export function toProviderModel(m: ApiProviderModel): ProviderModel {
     dialects: m.dialects ?? [],
     enabled: m.enabled,
     pricing: m.pricing,
+    contextWindow: m.context_window,
+    maxOutputTokens: m.max_output_tokens,
+    ownContextWindow: m.override_context_window,
+    ownMaxOutputTokens: m.override_max_output_tokens,
   };
 }
 

@@ -24,7 +24,7 @@ type countingCatalog struct {
 	err     error
 }
 
-func (c *countingCatalog) SetProviderModelEnabled(context.Context, ProviderName, string, bool) error {
+func (c *countingCatalog) ChangeProviderModel(context.Context, ProviderName, string, ProviderModelChange) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.writes++
@@ -55,7 +55,7 @@ func newTestCatalogStore(repo CatalogRepository) (*CatalogStore, *RoutingEngine)
 }
 
 func write(ctx context.Context, store *CatalogStore) error {
-	return store.SetProviderModelEnabled(ctx, "bedrock", "m", false)
+	return store.ChangeProviderModel(ctx, "bedrock", "m", ProviderModelChange{})
 }
 
 func TestCatalogStore_OverlappingWritesEndOnTheNewestCatalog(t *testing.T) {

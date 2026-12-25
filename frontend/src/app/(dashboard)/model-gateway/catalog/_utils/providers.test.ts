@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   addressProblem,
   canMarkDecisionModels,
-  choicePreset,
-  ENDPOINT_ENTRIES,
   clisFor,
   credentialWords,
   familyFor,
   parseModelIds,
+  presetTitle,
   providerNameProblem,
   providerNames,
   providerStatus,
@@ -40,7 +39,7 @@ describe('a provider in words', () => {
     const words = (credential_mode: string, type = 'compatible') =>
       credentialWords({ ...base, credential_mode, type });
     expect(words('secret')).toBe('API key');
-    expect(words('secret', 'bedrock')).toBe('AWS access key');
+    expect(words('secret', 'bedrock')).toBe('AWS credential');
     expect(words('secret', 'vertexai')).toBe('Service account key');
     expect(words('workload identity', 'bedrock')).toBe('Workload identity');
     expect(words('none')).toBe('None');
@@ -56,6 +55,17 @@ describe('console provider rules', () => {
     expect(familyFor({ ...base, preset: 'anthropic' })).toBe('anthropic');
     expect(familyFor({ ...base, preset: 'openai' })).toBe('openai');
     expect(familyFor({ ...base, preset: 'compatible' })).toBe('my-router');
+  });
+
+  it('names the preset of every provider that can be saved already', () => {
+    expect(['openai', 'bedrock', 'vertexai', 'azure', 'compatible'].map(presetTitle)).toEqual([
+      'OpenAI',
+      'AWS Bedrock',
+      'Google Vertex AI',
+      'Azure',
+      'OpenAI-compatible',
+    ]);
+    expect(presetTitle(undefined)).toBe('Compatible endpoint');
   });
 
   it('derives the coding CLIs from the dialects', () => {
@@ -110,15 +120,6 @@ describe('console provider rules', () => {
 });
 
 describe('decision providers', () => {
-  it('fills in TypeSafe and OpenRouter as compatible endpoints that serve decisions', () => {
-    for (const choice of ['typesafe', 'openrouter'] as const) {
-      expect(choicePreset(choice)).toBe('compatible');
-      expect(ENDPOINT_ENTRIES[choice]?.apis).toContain('systemone');
-      expect(addressProblem(ENDPOINT_ENTRIES[choice]?.address ?? '')).toBeNull();
-    }
-    expect(choicePreset('openai')).toBe('openai');
-  });
-
   it('asks for model names only where decisions are served beside other APIs', () => {
     expect(canMarkDecisionModels(['systemone'])).toBe(false);
     expect(canMarkDecisionModels(['chatCompletions'])).toBe(false);

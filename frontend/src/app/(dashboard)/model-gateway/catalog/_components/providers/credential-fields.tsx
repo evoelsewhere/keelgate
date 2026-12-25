@@ -1,7 +1,7 @@
 /** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
 import { Alert, FormField, Input, Stack } from '@keelgate/hades';
 import type { ProviderPreset } from '../../_utils/providers';
-import type { Credential, CredentialProblems, ServiceAccount } from '../../_utils/cloud-providers';
+import type { Credential, CredentialProblems } from '../../_utils/cloud-providers';
 import { ProviderKeyField } from './provider-key-field';
 import { ServiceAccountField } from './service-account-field';
 
@@ -9,8 +9,6 @@ interface CredentialFieldsProps {
   preset: ProviderPreset;
   value: Credential;
   onChange: (next: Partial<Credential>) => void;
-  /** Told what a chosen or pasted service account key says about itself. */
-  onServiceAccount?: (account: ServiceAccount) => void;
   /** Shown once the person has tried to save. */
   problems?: CredentialProblems;
   /** A new credential that replaces a stored one. */
@@ -27,7 +25,6 @@ export function CredentialFields({
   preset,
   value,
   onChange,
-  onServiceAccount,
   problems = {},
   replacing = false,
   keyHint,
@@ -71,10 +68,7 @@ export function CredentialFields({
         label={replacing ? 'New service account key' : 'Service account key'}
         value={value.serviceAccountKey}
         error={problems.serviceAccountKey}
-        onChange={(serviceAccountKey, account) => {
-          onChange({ serviceAccountKey });
-          if (account) onServiceAccount?.(account);
-        }}
+        onChange={(serviceAccountKey) => onChange({ serviceAccountKey })}
       />
     );
   }

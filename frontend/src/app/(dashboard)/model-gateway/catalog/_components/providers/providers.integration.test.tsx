@@ -7,7 +7,11 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { ProviderModel, ProviderStatusWire } from '../../../_services/catalog-server';
 import { stubViewport } from '../../../_components/set-viewport';
+import * as listed from '../../_utils/evo-providers';
 import { ProvidersSection } from '../providers-section';
+
+// Real, but open to a spy.
+vi.mock('../../_utils/evo-providers', async (original) => ({ ...(await original<object>()) }));
 
 const KEY = 'marker-marker-marker';
 
@@ -20,6 +24,8 @@ class ResizeObserverStub {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  // jsdom has no layout, so the list cannot scroll to the option in view.
+  Element.prototype.scrollIntoView = vi.fn();
   stubViewport(true);
 });
 afterEach(() => {
@@ -89,6 +95,12 @@ function discovered(providers: ProviderStatusWire[], models: ProviderModel[]) {
 }
 
 const keyInput = () => screen.getByLabelText(/^(API key|New API key)/) as HTMLInputElement;
+/** Opens the list of Evo Harness and picks the provider of that name. */
+async function choose(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('radio', { name: 'Evo Harness' }));
+  await user.click(await screen.findByRole('combobox', { name: 'Search providers' }));
+  await user.keyboard(`${name}{Enter}`);
+}
 const openRow = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('row', { name: /^Open provider/ }));
 
@@ -254,18 +266,25 @@ describe('adding a provider', () => {
     expect(screen.getByText('Step 2 of 2: Models')).toBeInTheDocument();
   });
 
-  it('drops the key when the dialog closes or the provider kind changes', async () => {
+  it('drops the key when the dialog closes or another provider is chosen', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
     await user.click(screen.getByRole('button', { name: /Add provider/ }));
     await user.type(keyInput(), KEY);
-    await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
+    await choose(user, 'DeepSeek');
+    expect(keyInput()).toHaveValue('');
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Change provider' }));
+    await user.keyboard('api.openai.com{Enter}');
+    expect(keyInput()).toHaveValue('');
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('radio', { name: 'Claude' }));
     expect(keyInput()).toHaveValue('');
     await user.type(keyInput(), KEY);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: /Add provider/ }));
     expect(keyInput()).toHaveValue('');
-  });
+  }, 15_000);
 
   it('says which name is taken', async () => {
     const user = userEvent.setup();
@@ -318,7 +337,7 @@ describe('adding a provider', () => {
 
     renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
     await user.click(screen.getByRole('button', { name: /Add provider/ }));
-    await user.click(screen.getByRole('radio', { name: 'OpenAI-compatible' }));
+    await choose(user, 'OpenAI-compatible endpoint');
     await user.click(screen.getByRole('button', { name: 'Save provider' }));
     expect(screen.getByText('Enter the address.')).toBeInTheDocument();
     expect(screen.getByText('Choose at least one API.')).toBeInTheDocument();
@@ -359,6 +378,125 @@ describe('adding a provider', () => {
     await act(() => vi.advanceTimersByTimeAsync(34_000));
     expect(await screen.findByText(/has not listed the models/)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Model ids, one per line' })).toBeInTheDocument();
+  });
+});
+
+describe('the providers of Evo Harness', () => {
+  async function openList(user: ReturnType<typeof userEvent.setup>) {
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.click(screen.getByRole('radio', { name: 'Evo Harness' }));
+    return screen.findByRole('combobox', { name: 'Search providers' });
+  }
+  const options = () => screen.getAllByRole('option').map((o) => o.textContent);
+
+  it('offers Claude and Evo Harness, and no more', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    expect(screen.getAllByRole('radio').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Claude',
+      'Evo Harness',
+    ]);
+    expect(screen.getByRole('radio', { name: 'Claude' })).toBeChecked();
+  });
+
+  it('finds a provider with the keyboard and asks for its key only', async () => {
+    const user = userEvent.setup();
+    const deepseek = provider({ name: 'compatible:deepseek', resource: 'deepseek' });
+    const tests = answer('post', '/api/catalog/provider-test', () =>
+      // What a test finds changes nothing here: the list knows what the provider serves.
+      HttpResponse.json({ data: { result: 'ok', model_count: 2, apis: ['responses'] } }),
+    );
+    const created = answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: deepseek }, { status: 201 }),
+    );
+    discovered([deepseek], [model('deepseek-chat', { provider: deepseek.name })]);
+
+    const search = await openList(user);
+    expect(options()[0]).toMatch(/^Xiaomi MiMo/);
+    expect(screen.getByRole('group', { name: 'Recommended' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save provider' })).not.toBeInTheDocument();
+
+    await user.click(search);
+    await user.keyboard('api.deepseek{Enter}');
+    expect(screen.getByRole('button', { name: 'Change provider' })).toHaveFocus();
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Address' })).not.toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Get an API key' });
+    expect(link).toHaveAttribute('href', 'https://platform.deepseek.com/api_keys');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(screen.getByText('Enter the API key.')).toBeInTheDocument();
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText(/It works/)).toBeInTheDocument();
+    const connection = {
+      preset: 'compatible',
+      api_key: KEY,
+      base_url: 'https://api.deepseek.com',
+      apis: ['chatCompletions'],
+    };
+    expect(tests).toEqual([connection]);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('Step 2 of 2: Models')).toBeInTheDocument();
+    expect(created).toEqual([{ name: 'deepseek', display_name: 'DeepSeek', ...connection }]);
+    expect(document.body.innerHTML).not.toContain(KEY);
+  }, 15_000);
+
+  it('goes back to the search, and offers an endpoint of your own when nothing matches', async () => {
+    const user = userEvent.setup();
+    await user.click(await openList(user));
+    await user.keyboard('minimax{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Change provider' }));
+    const search = await screen.findByRole('combobox', { name: 'Search providers' });
+    expect(search).toHaveFocus();
+    await user.keyboard('no such provider');
+    expect(screen.getByText(/No provider in the list matches/)).toBeInTheDocument();
+    expect(options()).toEqual(['OpenAI-compatible endpointAn address you enter']);
+    await user.click(screen.getByRole('option'));
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+    expect(screen.getByLabelText(/^API key \(optional\)/)).toBeInTheDocument();
+  });
+
+  it('shows the name when it is taken, and lets it be changed', async () => {
+    const user = userEvent.setup();
+    let taken = true;
+    const created = answer('post', '/api/catalog/providers', () =>
+      taken
+        ? HttpResponse.json({ code: 'resource_exists', message: 'x' }, { status: 409 })
+        : HttpResponse.json({ data: provider() }, { status: 201 }),
+    );
+    discovered([provider()], []);
+    await user.click(await openList(user));
+    await user.keyboard('minimax{Enter}');
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText(/A provider named minimax already exists/)).toBeInTheDocument();
+    taken = false;
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), '-2');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('minimax-2');
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('Step 2 of 2: Models')).toBeInTheDocument();
+    expect(created[1]).toMatchObject({
+      name: 'minimax-2',
+      base_url: 'https://api.minimax.io/anthropic/v1',
+      apis: ['messages'],
+    });
+  }, 15_000);
+
+  it('says when the list cannot be loaded, and loads it again', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(listed, 'loadListedProviders').mockRejectedValueOnce(new Error('offline'));
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.click(screen.getByRole('radio', { name: 'Evo Harness' }));
+    expect(
+      await screen.findByText('The list of providers could not be loaded.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: /^DeepSeek/ })).toBeInTheDocument();
   });
 });
 
@@ -478,10 +616,10 @@ describe('a saved provider', () => {
 });
 
 describe('adding a decision provider', () => {
-  async function open(user: ReturnType<typeof userEvent.setup>, choice: RegExp) {
+  async function open(user: ReturnType<typeof userEvent.setup>, name: string) {
     renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
     await user.click(screen.getByRole('button', { name: /Add provider/ }));
-    await user.click(screen.getByRole('radio', { name: choice }));
+    await choose(user, name);
   }
 
   it('preselects what the test found and saves the named decision models', async () => {
@@ -495,7 +633,7 @@ describe('adding a decision provider', () => {
       HttpResponse.json({ data: provider({ status: 'pending' }) }, { status: 201 }),
     );
     discovered([], []);
-    await open(user, /OpenAI-compatible/);
+    await open(user, 'OpenAI-compatible');
     await user.type(screen.getByLabelText('Address'), 'https://models.example.com/v1');
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByRole('checkbox', { name: 'Decisions' })).toBeChecked();
@@ -518,8 +656,7 @@ describe('adding a decision provider', () => {
       HttpResponse.json({ data: provider({ status: 'pending' }) }, { status: 201 }),
     );
     discovered([], []);
-    await open(user, /TypeSafe/);
-    expect(screen.getByLabelText('Address')).toHaveValue('https://api.typesafe.ai/v1');
+    await open(user, 'TypeSafe');
     await user.click(screen.getByRole('button', { name: 'Save provider' }));
     expect(screen.getByText('Enter the API key.')).toBeInTheDocument();
     await user.type(keyInput(), KEY);
@@ -529,6 +666,7 @@ describe('adding a decision provider', () => {
       name: 'typesafe',
       preset: 'compatible',
       display_name: 'TypeSafe',
+      base_url: 'https://api.typesafe.ai/v1',
       apis: ['systemone'],
     });
   });

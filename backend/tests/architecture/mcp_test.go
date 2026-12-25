@@ -503,7 +503,7 @@ var writeTools = map[string]struct {
 	"budgets.ticket.set":           {file: "policyservice/api/handlers_ticket_limit.go", body: "ticketLimitRequest"},
 	"catalogs.plugins.set_options": {file: "skills/plugins.go", body: "OptionsRequest"},
 	"models.pricing.set_override":  {file: "inferencegw/pricing_catalog.go", body: "PricingOverrideChange"},
-	"models.providers.set_enabled": {file: "inferencegw/handlers_catalog.go", body: "setProviderModelEnabledRequest"},
+	"models.providers.set_enabled": {file: "inferencegw/model_limits.go", body: "ProviderModelChange"},
 	"pats.update_scopes":           {file: "identity/models.go", body: "UpdatePATScopesRequest"},
 	"platform.run_pause.set":       {file: "identity/run_pause.go", body: "putRunPauseRequest"},
 	"platform.settings.set":        {file: "identity/handlers_platform_settings.go", body: "putSettingRequest"},

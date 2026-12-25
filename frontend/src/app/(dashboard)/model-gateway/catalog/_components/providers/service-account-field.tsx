@@ -3,11 +3,7 @@
 /** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, FactList, FormField, Input, Stack, Text, Textarea } from '@keelgate/hades';
-import {
-  readServiceAccount,
-  WRONG_KEY_FILE,
-  type ServiceAccount,
-} from '../../_utils/cloud-providers';
+import { readServiceAccount, WRONG_KEY_FILE } from '../../_utils/cloud-providers';
 
 /** A key file is about 2 KB. A far larger file is another file. */
 const MAX_FILE_BYTES = 64 * 1024;
@@ -15,7 +11,7 @@ const MAX_FILE_BYTES = 64 * 1024;
 interface ServiceAccountFieldProps {
   label: string;
   value: string;
-  onChange: (value: string, account: ServiceAccount | null) => void;
+  onChange: (value: string) => void;
   error?: string | undefined;
 }
 
@@ -42,7 +38,7 @@ export function ServiceAccountField({ label, value, onChange, error }: ServiceAc
     if (!alive.current) return;
     const found = readServiceAccount(text);
     setFileProblem(!found);
-    onChange(found ? text : '', found);
+    onChange(found ? text : '');
   }
 
   const problem = fileProblem || (value.trim() && !account) ? WRONG_KEY_FILE : error;
@@ -62,7 +58,7 @@ export function ServiceAccountField({ label, value, onChange, error }: ServiceAc
             ]}
           />
           <Stack direction="horizontal">
-            <Button type="button" variant="outline" size="sm" onClick={() => onChange('', null)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => onChange('')}>
               Use another key
             </Button>
           </Stack>
@@ -82,7 +78,7 @@ export function ServiceAccountField({ label, value, onChange, error }: ServiceAc
               value={value}
               onChange={(e) => {
                 setFileProblem(false);
-                onChange(e.target.value, readServiceAccount(e.target.value));
+                onChange(e.target.value);
               }}
             />
           </FormField>

@@ -13,6 +13,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/gemini"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
@@ -253,30 +254,16 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 	if c.checkScheme(baseURL) != nil {
 		return inferencegw.ProbeResult{Result: inferencegw.TestAddressRefused}
 	}
+	if u, err := url.Parse(baseURL); err == nil && slices.Contains(apis, ip.APIGenerateContent) && !gemini.ListsModels(u.Hostname()) {
+		return inferencegw.ProbeResult{Result: inferencegw.TestNoModelList}
+	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	// The transport lives for this test only.
 	client, done := c.probeClient(key)
 	defer done()
 
-	// The endpoint is read the way its connector lists it: with the Anthropic
-	// headers only when it serves messages and no OpenAI API.
-	anthropicList := slices.Contains(apis, ip.APIMessages) && !slices.ContainsFunc(apis, func(a ip.API) bool {
-		return a == ip.APIChatCompletions || a == ip.APIResponses || a == ip.APIEmbeddings
-	})
-	header := http.Header{}
-	header.Set("Accept", "application/json")
-	query := url.Values{}
-	switch {
-	case anthropicList:
-		header.Set("Anthropic-Version", "2023-06-01")
-		if key != "" {
-			header.Set("X-Api-Key", key)
-		}
-		query.Set("limit", "1000")
-	case key != "":
-		header.Set("Authorization", "Bearer "+key)
-	}
+	header, query, anthropicList := listRequest(apis, key)
 	// After the defaults: an extra header replaces one, as in the connector.
 	addHeaders(header, extra)
 
@@ -293,6 +280,35 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 		query.Set("after_id", page.LastID)
 	}
 	return inferencegw.ProbeResult{Result: inferencegw.TestOK, ModelCount: &count}
+}
+
+// listRequest is what the model list of an endpoint is asked with. It reports
+// whether the list has the pages of Anthropic's.
+func listRequest(apis []ip.API, key string) (http.Header, url.Values, bool) {
+	// The endpoint is read the way its connector lists it: with the Anthropic
+	// headers only when it serves messages and no OpenAI API.
+	anthropicList := slices.Contains(apis, ip.APIMessages) && !slices.ContainsFunc(apis, func(a ip.API) bool {
+		return a == ip.APIChatCompletions || a == ip.APIResponses || a == ip.APIEmbeddings
+	})
+	header := http.Header{}
+	header.Set("Accept", "application/json")
+	query := url.Values{}
+	switch {
+	case anthropicList:
+		header.Set("Anthropic-Version", "2023-06-01")
+		if key != "" {
+			header.Set("X-Api-Key", key)
+		}
+		query.Set("limit", "1000")
+	case slices.Contains(apis, ip.APIGenerateContent):
+		if key != "" {
+			header.Set("X-Goog-Api-Key", key)
+		}
+		query.Set("pageSize", "1000")
+	case key != "":
+		header.Set("Authorization", "Bearer "+key)
+	}
+	return header, query, anthropicList
 }
 
 // probePage is one page of a model list, of either shape seen in the wild.

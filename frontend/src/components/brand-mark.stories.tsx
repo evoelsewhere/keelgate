@@ -33,6 +33,12 @@ const NAMES = [
   ['compatible:ollama', 'Compatible endpoint: ollama'],
   ['mistral', 'Mistral'],
   ['deepseek', 'DeepSeek'],
+  ['compatible:qwencloud', 'Compatible endpoint: qwencloud'],
+  ['compatible:xiaomi', 'Compatible endpoint: xiaomi'],
+  ['compatible:zai', 'Compatible endpoint: zai'],
+  ['compatible:kimi', 'Compatible endpoint: kimi'],
+  ['compatible:xai', 'Compatible endpoint: xai'],
+  ['compatible:nvidia', 'Compatible endpoint: nvidia'],
   ['compatible:local-models', 'Compatible endpoint: local-models'],
 ] as const;
 

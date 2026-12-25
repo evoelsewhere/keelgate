@@ -4,6 +4,7 @@
 import { useId, useState } from 'react';
 import {
   Alert,
+  Anchor,
   Button,
   Form,
   FormField,
@@ -17,43 +18,43 @@ import {
   RadioGroup,
   Stack,
   Text,
+  Textarea,
 } from '@keelgate/hades';
 import { useIsDesktop, brandIcon } from '@keelgate/components';
-import type { ProviderStatusWire } from '../../../_services/catalog-server';
+import type { ProviderHeader, ProviderStatusWire } from '../../../_services/catalog-server';
 import {
   addressProblem,
   canMarkDecisionModels,
-  choicePreset,
-  ENDPOINT_ENTRIES,
   parseModelIds,
-  PRESET_CHOICES,
   providerNameProblem,
-  type ProviderChoice,
+  type ProviderPreset,
 } from '../../_utils/providers';
+import {
+  foundryOrigin,
+  keyLimits,
+  listedHost,
+  OWN_ENDPOINT,
+  type ListedProvider,
+} from '../../_utils/evo-providers';
 import { createProvider, testNewProvider } from '../../_utils/providers-api';
 import {
-  credentialBody,
   credentialProblems,
   EMPTY_CREDENTIAL,
-  emptySettings,
   filledHeaders,
   headersValid,
-  settingsBlock,
   settingsProblems,
+  settingsOf,
   takesHeaders,
-  type CloudSettings,
-  type Credential,
-  type ServiceAccount,
 } from '../../_utils/cloud-providers';
-import type { ProviderHeader } from '../../../_services/catalog-server';
 import { TestResultLine, useConnectionTest } from './connection-test';
 import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
 import { DecisionModelsField } from './decision-models-field';
 import { CredentialFields } from './credential-fields';
-import { CloudMoreFields, CloudSettingsFields, hasMoreProblems } from './cloud-settings-fields';
+import { CloudSettingsFields } from './cloud-settings-fields';
 import { MoreSettings } from './more-settings';
 import { HeaderRowsField } from './header-rows-field';
+import { EvoProviderList, ListedProviderMark } from './evo-provider-list';
 
 interface AddProviderDialogProps extends OfferModelsActions {
   onClose: () => void;
@@ -88,6 +89,8 @@ export function AddProviderDialog({ onClose, onCreated, ...offer }: AddProviderD
   );
 }
 
+type Card = 'claude' | 'evo';
+
 function ConnectionStep({
   onClose,
   onSaved,
@@ -96,47 +99,184 @@ function ConnectionStep({
   onSaved: (provider: ProviderStatusWire) => void;
 }) {
   const isDesktop = useIsDesktop();
-  const [choice, setChoice] = useState<ProviderChoice>('anthropic');
-  /** Null until the person types a name; the choice names it until then. */
-  const [typedName, setTypedName] = useState<string | null>(null);
-  const [credential, setCredential] = useState<Credential>(EMPTY_CREDENTIAL);
-  const [settings, setSettings] = useState<CloudSettings>(emptySettings);
-  /** The project the key file filled in, so that another key may replace it. */
-  const [keyProject, setKeyProject] = useState('');
+  const [card, setCard] = useState<Card>('claude');
+  const [listed, setListed] = useState<ListedProvider | null>(null);
+  /** Set once the person went back to the list from a provider. */
+  const [returned, setReturned] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const formId = useId();
+  const size = isDesktop ? 'sm' : 'lg';
+
+  function choose(next: Card) {
+    if (next === card || saving) return;
+    setCard(next);
+    setListed(null);
+    setReturned(false);
+  }
+
+  const form = { formId, saving, onSaving: setSaving, onSaved };
+
+  return (
+    <>
+      <ModalBody flushY>
+        {/* Outside the form: inside one, the radio group also sends a click to its card. */}
+        <RadioGroup
+          aria-label="Provider"
+          value={card}
+          onValueChange={(v) => choose(v as Card)}
+          disabled={saving}
+        >
+          <Grid cols={2} gap="snug">
+            <RadioCard
+              value="claude"
+              selected={card === 'claude'}
+              onSelect={() => choose('claude')}
+              icon="claude"
+              title="Claude"
+              description="Claude models, with your Anthropic API key."
+            />
+            <RadioCard
+              value="evo"
+              selected={card === 'evo'}
+              onSelect={() => choose('evo')}
+              icon={brandIcon('evo') ?? 'layers'}
+              title="Evo Harness"
+              description="Models of OpenAI, DeepSeek and hundreds of other providers."
+            />
+          </Grid>
+        </RadioGroup>
+
+        {card === 'claude' && <ConnectionForm key="claude" listed={null} {...form} />}
+        {card === 'evo' && !listed && <EvoProviderList onChoose={setListed} autoFocus={returned} />}
+        {card === 'evo' && listed && (
+          <>
+            <Stack direction="horizontal" align="center" justify="between" gap="snug">
+              <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+                <ListedProviderMark provider={listed} />
+                <Stack gap="none" minWidth="none">
+                  <Text size="supporting" weight="heavy">
+                    {listed.name}
+                  </Text>
+                  <Text size="caption" color="muted" truncate>
+                    {listedHost(listed)}
+                  </Text>
+                </Stack>
+              </Stack>
+              <Button
+                type="button"
+                variant="outline"
+                size={size}
+                disabled={saving}
+                // The list, where the focus was, is gone.
+                autoFocus
+                aria-label="Change provider"
+                onClick={() => {
+                  setListed(null);
+                  setReturned(true);
+                }}
+              >
+                Change
+              </Button>
+            </Stack>
+            <ConnectionForm key={listed.id} listed={listed} {...form} />
+          </>
+        )}
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="ghost" size={size} onClick={onClose} disabled={saving}>
+          Cancel
+        </Button>
+        {(card === 'claude' || listed) && (
+          <Button type="submit" form={formId} size={size} disabled={saving}>
+            {saving ? 'Saving…' : 'Save provider'}
+          </Button>
+        )}
+      </ModalFooter>
+    </>
+  );
+}
+
+interface ConnectionFormProps {
+  /** Null for Claude, whose address the gateway knows. */
+  listed: ListedProvider | null;
+  formId: string;
+  saving: boolean;
+  onSaving: (saving: boolean) => void;
+  onSaved: (provider: ProviderStatusWire) => void;
+}
+
+/** A provider with no setting of its own, for the empty value of each. */
+const NOTHING_SET: ProviderStatusWire = {
+  name: '',
+  resource: '',
+  type: 'compatible',
+  credential_mode: 'none',
+  status: 'pending',
+  model_count: 0,
+};
+
+function presetOf(listed: ListedProvider | null): ProviderPreset {
+  if (!listed) return 'anthropic';
+  if (listed.form === 'bedrock') return 'bedrock';
+  return listed.form === 'foundry' ? 'azure' : 'compatible';
+}
+
+/** What one provider needs. Mount it anew for another one: a credential belongs to one vendor. */
+function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: ConnectionFormProps) {
+  const isDesktop = useIsDesktop();
+  const own = listed?.id === OWN_ENDPOINT.id;
+  const [name, setName] = useState(listed?.id ?? 'anthropic');
+  const [credential, setCredential] = useState(EMPTY_CREDENTIAL);
   const [headers, setHeaders] = useState<ProviderHeader[]>([]);
-  const [address, setAddress] = useState('');
-  const [apis, setApis] = useState<string[]>([]);
+  const [address, setAddress] = useState(listed?.address ?? '');
+  const [region, setRegion] = useState('');
+  /** A Foundry resource, as the person gave it, and what is deployed in it. */
+  const [resource, setResource] = useState('');
+  const [deployments, setDeployments] = useState('');
+  const [apis, setApis] = useState<string[]>(listed?.apis ?? []);
   /** Set once the person ticks an API, so that a test no longer ticks them. */
   const [apisTouched, setApisTouched] = useState(false);
   const [decisionModels, setDecisionModels] = useState('');
   /** The models the endpoint itself marks, as the last test found them. */
   const [marked, setMarked] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
-  const [saving, setSaving] = useState(false);
+  /** The name that a save found taken. */
+  const [taken, setTaken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const test = useConnectionTest();
-  const formId = useId();
 
-  const name = typedName ?? choice;
-  const preset = choicePreset(choice);
-  const compatible = preset === 'compatible';
+  const preset = presetOf(listed);
+  const endpoint = preset === 'compatible';
+  const origin = foundryOrigin(resource);
   // A model server of your own may take no key.
-  const keyOptional = choice === 'compatible';
-  const title = PRESET_CHOICES.find((c) => c.value === choice)?.title ?? choice;
-  const withHeaders = takesHeaders(preset);
-  const credentialIssues = keyOptional ? {} : credentialProblems(preset, credential);
-  const settingsIssues = settingsProblems(preset, settings);
+  const credentialIssues = own ? {} : credentialProblems('compatible', credential);
+  const regionIssues =
+    preset === 'bedrock' ? settingsProblems(preset, { ...settingsOf(NOTHING_SET), region }) : {};
   const problems = {
-    name: providerNameProblem(name),
-    address: compatible ? addressProblem(address.trim()) : null,
-    apis: compatible && apis.length === 0 ? 'Choose at least one API.' : null,
+    name:
+      name === taken
+        ? `A provider named ${name} already exists. Choose another name.`
+        : providerNameProblem(name),
+    address: endpoint ? addressProblem(address.trim()) : null,
+    resource:
+      preset !== 'azure' || origin
+        ? null
+        : resource.trim()
+          ? 'Enter the name of the resource, such as my-resource, or its https address.'
+          : 'Enter the resource.',
+    deployments:
+      preset === 'azure' && parseModelIds(deployments).length === 0
+        ? 'Enter at least one deployment.'
+        : null,
+    apis: own && apis.length === 0 ? 'Choose at least one API.' : null,
   };
   /** What a test needs: everything that is sent to the provider. */
   const connectable =
     !problems.address &&
+    !problems.resource &&
+    Object.keys(regionIssues).length === 0 &&
     Object.keys(credentialIssues).length === 0 &&
-    Object.keys(settingsIssues).length === 0 &&
-    (!withHeaders || headersValid(headers));
+    headersValid(headers);
 
   /** A change of what is sent makes an earlier test answer about something else. */
   function edited<T>(set: (value: T) => void) {
@@ -148,43 +288,17 @@ function ConnectionStep({
     };
   }
 
-  const changeSettings = edited((next: Partial<CloudSettings>) =>
-    setSettings((s) => ({ ...s, ...next })),
-  );
-  const changeCredential = edited((next: Partial<Credential>) =>
-    setCredential((c) => ({ ...c, ...next })),
-  );
-
-  function fillProject({ projectId }: ServiceAccount) {
-    setSettings((s) => (!s.projectId || s.projectId === keyProject ? { ...s, projectId } : s));
-    setKeyProject(projectId);
-  }
-
-  function choose(next: ProviderChoice) {
-    if (next === choice) return;
-    setChoice(next);
-    const entry = ENDPOINT_ENTRIES[next];
-    setAddress(entry?.address ?? '');
-    setApis(entry?.apis ?? []);
-    setApisTouched(Boolean(entry));
-    setDecisionModels('');
-    setMarked([]);
-    // A credential belongs to one vendor, so another choice starts without it.
-    setCredential(EMPTY_CREDENTIAL);
-    setSettings(emptySettings());
-    setKeyProject('');
-    setHeaders([]);
-    setSubmitted(false);
-    setError(null);
-    test.reset();
-  }
-
   const connection = () => ({
     preset,
-    ...credentialBody(preset, credential),
-    ...settingsBlock(preset, settings),
-    ...(compatible && { base_url: address.trim() }),
-    ...(withHeaders && filledHeaders(headers).length && { headers: filledHeaders(headers) }),
+    ...(credential.apiKey.trim() && { api_key: credential.apiKey.trim() }),
+    ...(endpoint && { base_url: address.trim() }),
+    ...(preset === 'bedrock' && { bedrock: { region: region.trim() } }),
+    ...(preset === 'azure' &&
+      origin && {
+        // The version v1 serves the models of every vendor, and Claude has an address of its own.
+        azure: { endpoint: origin, api_version: 'v1', anthropic_endpoint: `${origin}/anthropic` },
+      }),
+    ...(filledHeaders(headers).length && { headers: filledHeaders(headers) }),
   });
 
   function handleTest() {
@@ -192,42 +306,34 @@ function ConnectionStep({
     if (!connectable) return;
     void test.run(async () => {
       // A test that names no API also asks which the endpoint serves.
-      const res = await testNewProvider(connection());
+      const res = await testNewProvider({ ...connection(), ...(endpoint && !own && { apis }) });
       if (res.ok) {
         const found = res.data.data;
         setMarked(found.decision_models ?? []);
-        if (!apisTouched && found.apis?.length) setApis(found.apis);
+        if (own && !apisTouched && found.apis?.length) setApis(found.apis);
       }
       return res;
     });
   }
 
-  function handleApis(next: string[]) {
-    setApisTouched(true);
-    setApis(next);
-    setError(null);
-  }
-
   async function handleSave() {
     setSubmitted(true);
     if (saving || !connectable || Object.values(problems).some(Boolean)) return;
-    setSaving(true);
+    onSaving(true);
     setError(null);
     const named = parseModelIds(decisionModels);
     const res = await createProvider({
       name,
-      ...(choice !== 'compatible' && { display_name: title }),
+      ...(!own && { display_name: listed?.name ?? 'Anthropic' }),
       ...connection(),
-      ...(compatible && { apis }),
-      ...(compatible && canMarkDecisionModels(apis) && named.length && { decision_models: named }),
+      ...(endpoint && { apis }),
+      ...(preset === 'azure' && { models: parseModelIds(deployments) }),
+      ...(own && canMarkDecisionModels(apis) && named.length && { decision_models: named }),
     });
-    setSaving(false);
+    onSaving(false);
     if (!res.ok) {
-      setError(
-        res.code === 'resource_exists'
-          ? `A provider named ${name} already exists. Choose another name.`
-          : res.message,
-      );
+      if (res.code === 'resource_exists') setTaken(name);
+      else setError(res.message);
       return;
     }
     setCredential(EMPTY_CREDENTIAL);
@@ -235,146 +341,160 @@ function ConnectionStep({
   }
 
   const shown = (problem: string | null) => (submitted && problem ? { error: problem } : {});
-  const size = isDesktop ? 'sm' : 'lg';
+
+  const nameField = (
+    <FormField
+      label="Name"
+      hint="Used in model routes and usage records. It cannot be changed later."
+      {...shown(problems.name)}
+    >
+      <Input mono value={name} onChange={(e) => edited(setName)(e.target.value)} />
+    </FormField>
+  );
+  const addressField = (
+    <FormField label="Address" {...shown(problems.address)}>
+      <Input
+        type="url"
+        mono
+        placeholder="https://models.example.com/v1"
+        value={address}
+        onChange={(e) => edited(setAddress)(e.target.value)}
+      />
+    </FormField>
+  );
+  // A listed provider brings its name and address, so both wait under More settings.
+  const filledIn = Boolean(listed) && !own;
 
   return (
-    <>
-      <ModalBody flushY>
-        {/* Outside the form: inside one, the radio group also sends a click to its card. */}
-        <RadioGroup
-          aria-label="Provider"
-          value={choice}
-          onValueChange={(v) => choose(v as ProviderChoice)}
-        >
-          {/* Titles only, so that all eight are in sight; the chosen one is described below. */}
-          <Grid cols={{ base: 2, sm: 4 }} gap="snug">
-            {PRESET_CHOICES.map((entry) => (
-              <RadioCard
-                key={entry.value}
-                value={entry.value}
-                selected={choice === entry.value}
-                onSelect={(v) => choose(v as ProviderChoice)}
-                icon={brandIcon(entry.value) ?? 'server'}
-                title={entry.title}
-              />
-            ))}
-          </Grid>
-        </RadioGroup>
-        <Text size="supporting" color="muted">
-          {PRESET_CHOICES.find((c) => c.value === choice)?.description}
-        </Text>
+    <Form
+      id={formId}
+      aria-label="Connection"
+      gap="comfortable"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void handleSave();
+      }}
+    >
+      {!filledIn && nameField}
+      {own && (
+        <>
+          {addressField}
+          <ProviderApisField
+            value={apis}
+            onChange={(next) => {
+              setApisTouched(true);
+              setApis(next);
+              setError(null);
+            }}
+          />
+          {submitted && problems.apis && <Alert variant="error">{problems.apis}</Alert>}
+          <DecisionModelsField
+            apis={apis}
+            marked={marked}
+            value={decisionModels}
+            onChange={setDecisionModels}
+          />
+        </>
+      )}
 
-        <Form
-          id={formId}
-          aria-label="Connection"
-          gap="comfortable"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleSave();
-          }}
-        >
+      <CloudSettingsFields
+        preset={preset === 'bedrock' ? preset : 'compatible'}
+        value={{ ...settingsOf(NOTHING_SET), region }}
+        onChange={(next) => edited(setRegion)(next.region ?? '')}
+        problems={submitted ? regionIssues : {}}
+      />
+      {preset === 'azure' && (
+        <>
           <FormField
-            label="Name"
-            hint="Used in model routes and usage records. It cannot be changed later."
-            {...shown(problems.name)}
+            label="Resource"
+            hint="The name of your Foundry resource, or its address."
+            {...shown(problems.resource)}
           >
-            <Input mono value={name} onChange={(e) => edited(setTypedName)(e.target.value)} />
+            <Input
+              mono
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="my-resource"
+              value={resource}
+              onChange={(e) => edited(setResource)(e.target.value)}
+            />
           </FormField>
-
-          {compatible && (
-            <>
-              <FormField label="Address" {...shown(problems.address)}>
-                <Input
-                  type="url"
-                  mono
-                  placeholder="https://openrouter.ai/api/v1"
-                  value={address}
-                  onChange={(e) => edited(setAddress)(e.target.value)}
-                />
-              </FormField>
-              <ProviderApisField value={apis} onChange={handleApis} />
-              {submitted && problems.apis && <Alert variant="error">{problems.apis}</Alert>}
-              {/* OpenRouter marks its decision models itself. */}
-              {choice !== 'openrouter' && (
-                <DecisionModelsField
-                  apis={apis}
-                  marked={marked}
-                  value={decisionModels}
-                  onChange={setDecisionModels}
-                />
-              )}
-            </>
-          )}
-
-          <CloudSettingsFields
-            preset={preset}
-            value={settings}
-            onChange={changeSettings}
-            problems={submitted ? settingsIssues : {}}
-          />
-
-          <CredentialFields
-            key={choice}
-            preset={preset}
-            value={credential}
-            onChange={changeCredential}
-            onServiceAccount={fillProject}
-            problems={submitted ? credentialIssues : {}}
-            keyOptional={keyOptional}
-          />
-
-          <MoreSettings
-            key={`more-${choice}`}
-            forceOpen={
-              submitted &&
-              (hasMoreProblems(settingsIssues) || (withHeaders && !headersValid(headers)))
-            }
+          <FormField
+            label="Deployments, one per line"
+            hint="The names your models are deployed under, such as gpt-5.1."
+            {...shown(problems.deployments)}
           >
-            {withHeaders ? (
-              <HeaderRowsField
-                value={headers}
-                onChange={edited(setHeaders)}
-                submitted={submitted}
-              />
-            ) : (
-              <CloudMoreFields
-                preset={preset}
-                value={settings}
-                onChange={changeSettings}
-                problems={submitted ? settingsIssues : {}}
-              />
-            )}
-          </MoreSettings>
+            <Textarea
+              mono
+              rows={2}
+              value={deployments}
+              onChange={(e) => edited(setDeployments)(e.target.value)}
+            />
+          </FormField>
+        </>
+      )}
 
-          <Stack gap="snug" align="start">
-            <Button
-              type="button"
-              variant="outline"
-              size={size}
-              disabled={test.running}
-              onClick={handleTest}
-            >
-              Test connection
-            </Button>
-            <TestResultLine state={test.state} />
-          </Stack>
+      <Stack gap="snug">
+        <CredentialFields
+          preset="compatible"
+          value={credential}
+          onChange={edited((next) => setCredential((c) => ({ ...c, ...next })))}
+          problems={submitted ? credentialIssues : {}}
+          keyOptional={own}
+        />
+        {listed && keyLimits(listed) && (
+          <Text size="caption" color="muted">
+            {keyLimits(listed)}
+          </Text>
+        )}
+        {listed && <KeyLink provider={listed} />}
+      </Stack>
 
-          {error && (
-            <Alert variant="error">
-              <Text size="supporting">{error}</Text>
-            </Alert>
-          )}
-        </Form>
-      </ModalBody>
-      <ModalFooter>
-        <Button variant="ghost" size={size} onClick={onClose} disabled={saving}>
-          Cancel
+      <MoreSettings
+        forceOpen={
+          submitted &&
+          (!headersValid(headers) || (filledIn && Boolean(problems.name || problems.address)))
+        }
+      >
+        {filledIn && nameField}
+        {filledIn && endpoint && addressField}
+        {takesHeaders(preset) && (
+          <HeaderRowsField value={headers} onChange={edited(setHeaders)} submitted={submitted} />
+        )}
+      </MoreSettings>
+
+      <Stack gap="snug" align="start">
+        <Button
+          type="button"
+          variant="outline"
+          size={isDesktop ? 'sm' : 'lg'}
+          disabled={test.running}
+          onClick={handleTest}
+        >
+          Test connection
         </Button>
-        <Button type="submit" form={formId} size={size} disabled={saving}>
-          {saving ? 'Saving…' : 'Save provider'}
-        </Button>
-      </ModalFooter>
-    </>
+        <TestResultLine state={test.state} />
+      </Stack>
+
+      {error && (
+        <Alert variant="error">
+          <Text size="supporting">{error}</Text>
+        </Alert>
+      )}
+    </Form>
+  );
+}
+
+/** Where a person gets a key, or else the documentation that says so. */
+function KeyLink({ provider }: { provider: ListedProvider }) {
+  const url = provider.keysUrl ?? provider.docsUrl;
+  if (!url) return null;
+  return (
+    <Text size="caption">
+      <Anchor href={url} target="_blank" rel="noopener noreferrer">
+        {provider.keysUrl ? 'Get an API key' : `Documentation of ${provider.name}`}
+      </Anchor>
+    </Text>
   );
 }

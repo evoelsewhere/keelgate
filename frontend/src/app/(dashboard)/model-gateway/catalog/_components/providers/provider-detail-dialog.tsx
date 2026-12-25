@@ -14,6 +14,7 @@ import {
   ModalBody,
   ModalFooter,
   ModalHeader,
+  SegmentedControl,
   Stack,
   Text,
   Textarea,
@@ -540,7 +541,10 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
   const [error, setError] = useState<string | null>(null);
   const test = useConnectionTest();
   const formId = useId();
-  const complete = Object.keys(credentialProblems(preset, credential)).length === 0;
+  /** Bedrock takes an API key or an access key, whichever it had before. */
+  const [bedrockKind, setBedrockKind] = useState<'api' | 'access'>('api');
+  const kind = preset === 'bedrock' && bedrockKind === 'api' ? 'compatible' : preset;
+  const complete = Object.keys(credentialProblems(kind, credential)).length === 0;
 
   async function save() {
     if (busy || !complete) return;
@@ -548,7 +552,7 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
     setError(null);
     const res = await replaceProviderCredential(
       provider.resource,
-      credentialBody(preset, credential),
+      credentialBody(kind, credential),
     );
     if (!res.ok) {
       setBusy(false);
@@ -571,9 +575,24 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
             void save();
           }}
         >
+          {preset === 'bedrock' && (
+            <SegmentedControl
+              aria-label="Kind of credential"
+              value={bedrockKind}
+              onChange={(next) => {
+                setBedrockKind(next as 'api' | 'access');
+                setCredential(EMPTY_CREDENTIAL);
+                test.reset();
+              }}
+              options={[
+                { value: 'api', label: 'API key' },
+                { value: 'access', label: 'Access key' },
+              ]}
+            />
+          )}
           <CredentialFields
             replacing
-            preset={preset}
+            preset={kind}
             value={credential}
             keyHint="The old key stays in use until you save."
             onChange={(next) => {
@@ -590,7 +609,7 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
               disabled={!complete || test.running}
               onClick={() =>
                 void test.run(() =>
-                  testSavedProvider(provider.resource, credentialBody(preset, credential)),
+                  testSavedProvider(provider.resource, credentialBody(kind, credential)),
                 )
               }
             >

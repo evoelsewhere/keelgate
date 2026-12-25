@@ -28,6 +28,8 @@ import { priceLines } from '../../_components/price-format';
 import type { PricingEntry, ProviderModel } from '../_types/catalog';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { providerTitle } from '../_utils/catalog-constants';
+import type { ModelLimits } from '../_utils/providers-api';
+import { ModelLimitsSection } from './model-limits-section';
 import { syncedPricing, withOwnPrices } from '../_utils/entry-pricing';
 
 // ── Detail overlay ────────────────────────────────────────────────────────────
@@ -39,6 +41,7 @@ interface PricingOverlayProps {
   /** The model's price after a save, for the list. */
   onPricing: (pricing: PricingEntry | undefined) => void;
   onToggleEnabled: (provider: string, modelId: string, enabled: boolean) => Promise<void>;
+  onLimits: (limits: ModelLimits) => void;
 }
 
 export function PricingOverlay({
@@ -47,6 +50,7 @@ export function PricingOverlay({
   onClose,
   onPricing,
   onToggleEnabled,
+  onLimits,
 }: PricingOverlayProps) {
   const isDesktop = useIsDesktop();
   const buttonSize = isDesktop ? 'sm' : 'lg';
@@ -235,6 +239,9 @@ export function PricingOverlay({
             </FormField>
             {error && <Alert variant="error">{error}</Alert>}
           </Stack>
+          {model.capabilities.includes('chat') && (
+            <ModelLimitsSection model={model} onSaved={onLimits} />
+          )}
         </Stack>
       </ModalBody>
       <ModalFooter>
@@ -269,7 +276,7 @@ export function PricingOverlay({
                 onClick={() => void handleSaveOverride()}
                 disabled={!canWrite || saving || clearing || !p}
               >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? 'Saving…' : 'Save price'}
               </Button>
             </PermissionHint>
           </Stack>

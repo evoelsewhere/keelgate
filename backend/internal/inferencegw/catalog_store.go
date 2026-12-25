@@ -136,12 +136,12 @@ func (s *CatalogStore) ListVirtualModels(ctx context.Context) ([]VirtualModel, e
 
 // ── Provider model overrides ─────────────────────────────────────────────────
 
-// SetProviderModelEnabled records an admin enable/disable decision for a provider
-// model and refreshes the routing cache.
-func (s *CatalogStore) SetProviderModelEnabled(
-	ctx context.Context, provider ProviderName, modelID string, enabled bool,
+// ChangeProviderModel records what an admin changes of a provider model and
+// refreshes the routing cache.
+func (s *CatalogStore) ChangeProviderModel(
+	ctx context.Context, provider ProviderName, modelID string, change ProviderModelChange,
 ) error {
-	if err := s.repo.SetProviderModelEnabled(ctx, provider, modelID, enabled); err != nil {
+	if err := s.repo.ChangeProviderModel(ctx, provider, modelID, change); err != nil {
 		return err
 	}
 	s.refresh(ctx)

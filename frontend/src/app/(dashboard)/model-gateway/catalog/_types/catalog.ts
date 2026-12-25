@@ -60,6 +60,11 @@ export interface ProviderModel {
   dialects: string[];
   enabled: boolean;
   pricing?: PricingEntry;
+  /** The known limits in tokens, and those an admin set. */
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  ownContextWindow?: number;
+  ownMaxOutputTokens?: number;
 }
 
 // Mirrors pricingEntryJSON in backend/internal/inferencegw/handlers_catalog.go.

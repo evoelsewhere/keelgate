@@ -3,20 +3,31 @@ import {
   credentialBody,
   credentialProblems,
   EMPTY_CREDENTIAL,
-  emptySettings,
   filledHeaders,
   headerProblems,
   readServiceAccount,
   secretsOf,
   settingsBlock,
+  settingsOf,
   settingsProblems,
   WRONG_KEY_FILE,
   type CloudSettings,
 } from './cloud-providers';
-import { choicePreset, familyFor } from './providers';
+import { familyFor } from './providers';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 
-const settings = (next: Partial<CloudSettings>): CloudSettings => ({ ...emptySettings(), ...next });
+const NONE: ProviderStatusWire = {
+  name: 'compatible:none',
+  resource: 'none',
+  type: 'compatible',
+  credential_mode: 'none',
+  status: 'ready',
+  model_count: 0,
+};
+const settings = (next: Partial<CloudSettings>): CloudSettings => ({
+  ...settingsOf(NONE),
+  ...next,
+});
 
 const account = JSON.stringify({
   type: 'service_account',
@@ -154,13 +165,6 @@ describe('the cards and the family', () => {
     status: 'ready',
     model_count: 0,
   };
-
-  it('keeps each cloud as its own preset', () => {
-    for (const choice of ['bedrock', 'vertexai', 'azure'] as const) {
-      expect(choicePreset(choice)).toBe(choice);
-    }
-    expect(choicePreset('openrouter')).toBe('compatible');
-  });
 
   it("gives a cloud model its vendor's family", () => {
     expect(familyFor(base, 'anthropic')).toBe('anthropic');
