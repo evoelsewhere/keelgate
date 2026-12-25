@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -211,5 +214,79 @@ func TestSoftwarePathComesBeforePath(t *testing.T) {
 		if got := softwarePath(tc.env, tc.folders); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// executed runs Execute and fails when it does not return in time.
+func executed(t *testing.T, command, dir string, stream *recordingExecStream) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		done <- (&execServer{}).Execute(&execpb.ExecuteRequest{Command: command, WorkingDir: dir}, stream)
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Execute did not return")
+	}
+}
+
+func TestExecute_CancelKillsTheChildren(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stream := &recordingExecStream{ctx: ctx, onStdout: cancel}
+	executed(t, "sleep 20 & echo $!; wait", "", stream)
+
+	out, _ := stream.result(t)
+	pid, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if syscall.Kill(pid, 0) != nil || isZombie(pid) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Errorf("process %d outlived the cancelled command", pid)
+}
+
+// A server started in the background holds the command's output. The command returns all the same, and the server's
+// next lines of output do not end it.
+func TestExecute_BackgroundProcessOutlivesItsCommand(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	dir := t.TempDir()
+	stream := &recordingExecStream{}
+	executed(t, `(i=0; while [ ! -e go ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; echo late; echo late; touch alive) & echo started; exit 3`, dir, stream)
+	if out, code := stream.result(t); out != "started\n" || code != 3 {
+		t.Errorf("got %q and exit code %d, want the command's own", out, code)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 200 {
+		if _, err := os.Stat(filepath.Join(dir, "alive")); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("the background process died with its command")
+}
+
+// A caller that takes the output slowly still gets all of it.
+func TestExecute_SlowCallerGetsTheWholeOutput(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	var once sync.Once
+	stream := &recordingExecStream{onStdout: func() {
+		once.Do(func() { time.Sleep(outputDrain + 500*time.Millisecond) })
+	}}
+	executed(t, "head -c 60000 /dev/zero", "", stream)
+	if out, _ := stream.result(t); len(out) != 60000 {
+		t.Errorf("got %d bytes, want 60000", len(out))
 	}
 }

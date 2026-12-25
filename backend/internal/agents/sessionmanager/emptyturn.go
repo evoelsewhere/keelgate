@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -241,8 +242,14 @@ func isEmptyToolInput(raw json.RawMessage) bool {
 // failed one closes.
 func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 	if !isStatusEvent(ev.Type) {
-		s.held.Store(false)
+		// A subagent that works on in the background starts no turn.
+		if !fromSubagent(ev) {
+			s.held.Store(false)
+		}
 		s.activity.Add(1)
+	}
+	if ev.Type != EventTypeToolProgress {
+		s.lastActive.Store(time.Now().UnixNano())
 	}
 	s.emptyTurns.blankIsEmpty = s.triggered.Load()
 	verdict := s.emptyTurns.observe(ev)
@@ -292,6 +299,17 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 		return false
 	}
 	return reg.mayIdle(ctx, s)
+}
+
+// fromSubagent reports a tool call, or its result, of a subagent.
+func fromSubagent(ev Event) bool {
+	if ev.Type != EventTypeToolUse && ev.Type != EventTypeToolResult {
+		return false
+	}
+	var p struct {
+		ParentToolUseID string `json:"parent_tool_use_id"`
+	}
+	return json.Unmarshal(ev.Payload, &p) == nil && p.ParentToolUseID != ""
 }
 
 // retryTruncatedTurn asks the agent to retry the tool call whose input was lost.

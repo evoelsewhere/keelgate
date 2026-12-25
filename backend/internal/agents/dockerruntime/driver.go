@@ -57,7 +57,7 @@ type Driver struct {
 
 	// probe reports whether something accepts a connection at addr:port. Tests replace it.
 	probe func(ctx context.Context, addr netip.Addr, port int) bool
-	// now is the clock of the volume sweep. Tests replace it.
+	// now is the clock of the volume sweep and of the drains. Tests replace it.
 	now func() time.Time
 
 	// mu guards the maps below. netMu serializes tenant network creation and budgetMu the budget check

@@ -630,7 +630,7 @@ func (d *Driver) removeAsync(ctx context.Context, rec Record, grace time.Duratio
 		d.shortenDrain(ctx, rec.ID, grace)
 		return
 	}
-	d.markDraining(ctx, rec)
+	d.markDraining(ctx, rec.ID, grace)
 	// The scaler calls this inside the transaction that holds the agent's lock, and the removal ends after it. A row left
 	// behind would keep naming the agent for an address the engine gives to the next container.
 	ctx = storage.Detach(ctx)
@@ -643,16 +643,17 @@ func (d *Driver) removeNow(ctx context.Context, rec Record, grace time.Duration)
 		return fmt.Errorf("%w: %s", errRemovalRunning, rec.ID)
 	}
 	ctx = context.WithoutCancel(ctx)
-	d.markDraining(ctx, rec)
+	d.markDraining(ctx, rec.ID, grace)
 	err := d.removeWith(ctx, rec, grace)
 	d.endRemoval(rec.ID, err)
 	return err
 }
 
-// markDraining records the decision to remove the instance. A draining row leaves the pool count, and Repair retries it.
-func (d *Driver) markDraining(ctx context.Context, rec Record) {
-	if err := d.reg.SetState(ctx, rec.ID, StateDraining); err != nil && !errors.Is(err, ErrNoRecord) {
-		d.logger.Warn(ctx, "mark instance draining failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: err.Error()})
+// markDraining records the decision to remove the instance and when its grace ends. A draining row leaves the pool
+// count, and Repair retries it.
+func (d *Driver) markDraining(ctx context.Context, id string, grace time.Duration) {
+	if err := d.reg.Drain(ctx, id, d.now().Add(grace)); err != nil && !errors.Is(err, ErrNoRecord) {
+		d.logger.Warn(ctx, "mark instance draining failed", logging.Field{Key: "instance", Value: id}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }
 

@@ -181,6 +181,62 @@ func TestRemoveAgentShortensARunningDrain(t *testing.T) {
 	assertRemoved(t, eng, reg, inst.ID)
 }
 
+// restarted is the driver of a keelgate-agents that restarted after elapsed, on the same engine and registry.
+func restarted(t *testing.T, eng *failingEngine, reg *fakeRegistry, elapsed time.Duration) *Driver {
+	t.Helper()
+	d, err := New(eng, reg, testConfig(), nopLogger{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.probe = func(context.Context, netip.Addr, int) bool { return true }
+	d.now = func() time.Time { return time.Now().Add(elapsed) }
+	return d
+}
+
+func TestARestartedServiceContinuesADrain(t *testing.T) {
+	short := testConfig().DeleteGrace
+	for name, tc := range map[string]struct {
+		elapsed  time.Duration
+		deleted  bool
+		min, max time.Duration
+		finish   func(*Driver, context.Context) error
+	}{
+		"with the time left":                    {20 * time.Minute, false, 39 * time.Minute, 40 * time.Minute, (*Driver).Reconcile},
+		"with the time left, by a repair":       {20 * time.Minute, false, 39 * time.Minute, 40 * time.Minute, (*Driver).Repair},
+		"with the delete grace once it is over": {2 * time.Hour, false, short, short, (*Driver).Reconcile},
+		"with the delete grace of its agent":    {0, true, short, short, (*Driver).Reconcile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, eng, reg, inst := boundInstance(t)
+			ctx := context.Background()
+			gate := make(chan struct{})
+			eng.stopGate = gate
+			if err := d.Remove(ctx, inst.ID, time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			if tc.deleted {
+				if err := d.RemoveAgent(ctx, "acme", "agent-1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again := &failingEngine{fakeEngine: eng.fakeEngine}
+			next := restarted(t, again, reg, tc.elapsed)
+			if err := tc.finish(next, ctx); err != nil {
+				t.Fatal(err)
+			}
+			next.Wait()
+			close(gate)
+			d.Wait()
+
+			// The restart may also replace the pool instance, with the delete grace.
+			if got := slices.Max(append(again.stopGraces(), 0)); got < tc.min || got > tc.max {
+				t.Errorf("stop grace after the restart = %s, want %s to %s", got, tc.min, tc.max)
+			}
+			assertRemoved(t, again, reg, inst.ID)
+		})
+	}
+}
+
 func TestLaunchThatCannotRemoveItsContainerLeavesItToRepair(t *testing.T) {
 	d, eng, reg := newTestDriver(t, func(c *Config) { c.PoolSize = 1 })
 	failing := &failingEngine{fakeEngine: eng}

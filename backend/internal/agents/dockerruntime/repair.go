@@ -70,12 +70,19 @@ func (d *Driver) shortenDrain(ctx context.Context, id string, grace time.Duratio
 	if !shorter {
 		return
 	}
+	d.markDraining(ctx, id, grace)
 	ctx = storage.Detach(ctx)
 	d.bg.Go(func() {
 		if err := d.engine.StopContainer(ctx, id, grace); err != nil && !errors.Is(err, ErrNotFound) {
 			d.logger.Warn(ctx, "shorten the drain of an instance failed", fieldInstance(id), logging.Field{Key: "error", Value: err.Error()})
 		}
 	})
+}
+
+// graceLeft is what remains of the grace of a draining instance whose removal an earlier process decided. It is at least
+// the delete grace, so that an instance whose time is over can still end its runs in order.
+func (d *Driver) graceLeft(r Record) time.Duration {
+	return max(r.DrainUntil.Sub(d.now()), d.cfg.DeleteGrace)
 }
 
 // Repair finishes what an engine that failed for a while left undone. It removes every draining instance that no removal
@@ -105,7 +112,7 @@ func (d *Driver) retryRemovals(ctx context.Context) error {
 		if now, getErr := d.reg.Get(ctx, r.ID); getErr != nil || now.State != StateDraining {
 			continue
 		}
-		grace := d.cfg.DeleteGrace
+		grace := d.graceLeft(r)
 		if decided {
 			grace = last.grace
 		}

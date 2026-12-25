@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -89,6 +90,29 @@ func TestPostgres_RuntimeRegistryAddressesAreUniquePerTenantWhileLive(t *testing
 	}
 	if err := r.SetState(ctx, "missing", dockerruntime.StateReady); !errors.Is(err, dockerruntime.ErrNoRecord) {
 		t.Errorf("SetState of an unknown id = %v, want ErrNoRecord", err)
+	}
+}
+
+func TestPostgres_RuntimeRegistryKeepsTheEndOfADrain(t *testing.T) {
+	r, _, tenant := testRuntimeRegistry(t)
+	ctx := context.Background()
+	id := uuid.NewString()
+	if err := r.Insert(ctx, poolRecord(tenant, id, "172.30.9.30")); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := r.Get(ctx, id); err != nil || !rec.DrainUntil.IsZero() {
+		t.Fatalf("a new instance = %+v, %v, want no end of a drain", rec, err)
+	}
+	until := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	if err := r.Drain(ctx, id, until); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := r.List(ctx, tenant)
+	if err != nil || len(recs) != 1 || recs[0].State != dockerruntime.StateDraining || !recs[0].DrainUntil.Equal(until) {
+		t.Errorf("rows = %+v, %v, want one draining until %s", recs, err, until)
+	}
+	if err = r.Drain(ctx, "missing", until); !errors.Is(err, dockerruntime.ErrNoRecord) {
+		t.Errorf("Drain of an unknown id = %v, want ErrNoRecord", err)
 	}
 }
 
