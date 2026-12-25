@@ -9,18 +9,14 @@ keelgate is an open source control plane for agents such as Claude Code, Codex a
 
 Triggers for these platforms are built in. Any other system can start an agent through a webhook.
 
-<table>
-  <tr>
-    <td align="center" width="130"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/platforms/github-dark.svg"><img src=".github/assets/platforms/github-light.svg" alt="" width="36" height="36"></picture><br>GitHub</td>
-    <td align="center" width="130"><img src=".github/assets/platforms/gitlab.svg" alt="" width="36" height="36"><br>GitLab</td>
-    <td align="center" width="130"><img src=".github/assets/platforms/slack.svg" alt="" width="36" height="36"><br>Slack</td>
-  </tr>
-  <tr>
-    <td align="center" width="130"><img src=".github/assets/platforms/atlassian.svg" alt="" width="36" height="36"><br>Atlassian Jira</td>
-    <td align="center" width="130"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/platforms/plane-dark.svg"><img src=".github/assets/platforms/plane-light.svg" alt="" width="36" height="36"></picture><br>Plane</td>
-    <td align="center" width="130"><img src=".github/assets/platforms/alertmanager.svg" alt="" width="36" height="36"><br>Alertmanager</td>
-  </tr>
-</table>
+<p>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/assets/platforms-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset=".github/assets/platforms-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/platforms-dark.svg">
+    <img src=".github/assets/platforms-light.svg" alt="GitHub, GitLab, Slack, Atlassian Jira, Plane and Alertmanager." width="100%">
+  </picture>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">

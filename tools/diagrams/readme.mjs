@@ -1,6 +1,7 @@
 // Draws the diagrams of the READMEs in the light and the dark theme:
 //   node tools/diagrams/readme.mjs
-// writes .github/assets/{how-it-works,factory}-{light,dark}.svg. Text is outlined, so both render the same on GitHub.
+// writes .github/assets/{how-it-works,factory,platforms,platforms-phone}-{light,dark}.svg. Text is outlined, so they
+// render the same on GitHub.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,7 +157,45 @@ ${step(848, 256, "A trigger starts the next agent")}
 `;
 }
 
+// The platforms with a trigger built in, each with its mark in .github/assets/platforms.
+const PLATFORMS = [
+  ["GitHub", { light: "github-light", dark: "github-dark" }],
+  ["GitLab", "gitlab"],
+  ["Slack", "slack"],
+  ["Atlassian Jira", "atlassian"],
+  ["Plane", { light: "plane-light", dark: "plane-dark" }],
+  ["Alertmanager", "alertmanager"],
+];
+
+/** The platforms as tiles that fill the width, in `columns` columns. */
+function platforms(c, theme, { width, columns, height }) {
+  const GAP = 12;
+  const MARK = 36;
+  const { text } = shapes(c);
+  const w = (width - GAP * (columns - 1)) / columns;
+  const H = Math.ceil(PLATFORMS.length / columns) * (height + GAP) - GAP;
+  const tiles = PLATFORMS.map(([name, file], i) => {
+    const x = (i % columns) * (w + GAP);
+    const y = Math.floor(i / columns) * (height + GAP);
+    const svg = fs.readFileSync(path.join(out, "platforms", `${file[theme] ?? file}.svg`), "utf8");
+    const paths = svg.match(/<path\b[^>]*>/g).join("");
+    const top = y + (height - MARK - 28) / 2;
+    return (
+      `<rect x="${x + 0.5}" y="${y + 0.5}" width="${w - 1}" height="${height - 1}" rx="12" fill="${c.paper}" stroke="${c.edge}"/>` +
+      `<g transform="translate(${x + (w - MARK) / 2} ${top}) scale(${MARK / 24})">${paths}</g>` +
+      text(x + w / 2, top + MARK + 26, name, { size: 15, weight: 500, fill: c.ink })
+    );
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img" aria-labelledby="t">
+<title id="t">Platforms with triggers built in: ${PLATFORMS.map(([name]) => name).join(", ")}</title>
+${tiles.join("\n")}
+</svg>
+`;
+}
+
 for (const [name, colors] of Object.entries(THEMES)) {
   fs.writeFileSync(path.join(out, `how-it-works-${name}.svg`), outlineText(howItWorks(colors)));
   fs.writeFileSync(path.join(out, `factory-${name}.svg`), outlineText(factory(colors)));
+  fs.writeFileSync(path.join(out, `platforms-${name}.svg`), outlineText(platforms(colors, name, { width: W, columns: 6, height: 116 })));
+  fs.writeFileSync(path.join(out, `platforms-phone-${name}.svg`), outlineText(platforms(colors, name, { width: 480, columns: 3, height: 108 })));
 }
