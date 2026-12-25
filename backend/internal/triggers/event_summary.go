@@ -237,6 +237,7 @@ var platformEventVerbs = map[string]string{
 	"run.started":               "started run",
 	"run.resumed":               "resumed run",
 	"run.completed":             "completed run",
+	"run.no_work":               "found no work for run",
 	"run.failed":                "failed run",
 	"run.budget_exhausted":      "ran out of budget on run",
 	"run.terminated":            "terminated run",

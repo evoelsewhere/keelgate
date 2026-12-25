@@ -131,12 +131,12 @@ func (s *RunService) triggerRerun(ctx context.Context, req StartRunRequest) (Sta
 	if later {
 		return req, fmt.Errorf("%w: it got another message before it was lost", ErrRerunRefused)
 	}
-	message, err := s.repo.FirstMessage(ctx, first.ID)
+	message, check, err := s.firstStart(ctx, first.ID)
 	if err != nil {
 		return req, err
 	}
 	return StartRunRequest{
-		TenantID: req.TenantID, AgentTypeID: req.AgentTypeID, InitialMessage: message.Content, Event: message.Event,
+		CheckFirst: check, TenantID: req.TenantID, AgentTypeID: req.AgentTypeID, InitialMessage: message.Content, Event: message.Event,
 		TriggerID: req.TriggerID, TriggerName: req.TriggerName, TriggerKind: req.TriggerKind, DeliveryID: req.DeliveryID,
 		TriggerIdleTimeoutSecs: req.TriggerIdleTimeoutSecs, Sender: first.StartedBy.Sender,
 		CausedBy: first.CausedBy, ChainDepth: first.ChainDepth, rerunOf: first.ID, attempt: secondAttempt,

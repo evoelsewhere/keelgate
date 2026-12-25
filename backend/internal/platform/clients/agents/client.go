@@ -108,6 +108,8 @@ type AgentType struct {
 	IdentityMode string `json:"identity_mode"`
 	// CanRun reports whether the bearer that read the type may start its runs. Absent reads as false.
 	CanRun bool `json:"can_run"`
+	// CanEdit reports whether that bearer may change the type. Absent reads as false.
+	CanEdit bool `json:"can_edit"`
 	// MCPTools are the agent's governed tool grants, as mcp:<server>:<tool>:use scopes.
 	MCPTools []string `json:"mcp_tools"`
 	// EffectiveConnectors are the agent's own connectors merged with its environments', by connection.
@@ -263,6 +265,15 @@ type StartRunRequest struct {
 	// RerunOf is the lost run of the same trigger, delivery and agent to run again. keelgate-agents then takes the message,
 	// event, sender and chain from that run.
 	RerunOf string `json:"rerun_of,omitempty"`
+	// CheckFirst is a command that runs before the agent, which only starts when it prints something. keelgate-agents
+	// accepts it only from a trigger principal.
+	CheckFirst *RunCheck `json:"check_first,omitempty"`
+}
+
+// RunCheck is a command that runs in a run's sandbox before its agent starts. TimeoutSeconds is 60 when unset.
+type RunCheck struct {
+	Command        string `json:"command"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 
 // RunSender is who caused a delivery: the account in the outside system, and

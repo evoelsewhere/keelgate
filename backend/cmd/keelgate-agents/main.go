@@ -296,6 +296,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// Set with the warm tier off too, so instances left warm when it was turned off still grow before a run.
 	runSvc.SetInstanceGrower(rt)
 	runSvc.SetSetups(repo, rt, agents.ExecRunner{})
+	runSvc.SetChecks(repo, agents.ExecRunner{})
 	rt.RecordUsage(repo, logger)
 	runSvc.SetGradeReader(repo)
 	runSvc.SetLinkChainReader(repo)

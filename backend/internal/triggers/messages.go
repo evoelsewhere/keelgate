@@ -410,6 +410,7 @@ var runEventWords = map[string]string{
 	"errored":          "A run of %s hit an error",
 	"idle":             "A run of %s waits for a reply",
 	"completed":        "A run of %s is done",
+	"no_work":          "The schedule of %s looked and found no work",
 	"budget_exhausted": "A run of %s was stopped: its budget is used up",
 	"terminated":       "A run of %s was stopped",
 	"guardrail_paused": "A run of %s was paused: it went in circles",

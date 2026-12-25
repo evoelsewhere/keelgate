@@ -49,7 +49,14 @@ import type { SectionNavSection } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { TriggerMessageRequest } from '@keelgate/shared/api';
 import { consoleKindOf, relativeTime, triggerToggleOpen } from '../_types';
-import type { Senders, SourceRow, TargetPatch, TriggerCoalesce, TriggerRow } from '../_types';
+import type {
+  Senders,
+  SourceRow,
+  TargetPatch,
+  TriggerCoalesce,
+  TriggerRow,
+  TriggerScheduleDraft,
+} from '../_types';
 import { endpointFor } from '../_lib/endpoints';
 import { chatConversationKey, chatEventLabel } from '../_lib/chat';
 import { providerName, SENDER_ID_EXAMPLE } from '../_lib/providers';
@@ -84,7 +91,14 @@ import type { DeliveryValue } from './delivery-section';
 import { idleTimeoutOf } from './idle-timeout';
 import { EventFiltersSection } from './event-filters-section';
 import { PlatformEventFields, useEventTypeFields } from './platform-event-fields';
-import { ScheduleBuilder, useScheduleDraft } from './schedule-builder';
+import {
+  commandHint,
+  DEFAULT_COMMAND_TIMEOUT,
+  sameSchedule,
+  ScheduleBuilder,
+  useScheduleDraft,
+} from './schedule-builder';
+import type { StoredSchedule } from './schedule-builder';
 import { SectionField } from './section-mode';
 import { TriggerNameField } from './trigger-fields';
 import type { FilterRow } from './filter-rows-editor';
@@ -166,7 +180,7 @@ export interface TriggerEditPatch {
   /** Replaces what the trigger starts: one agent, or a router and its candidates. */
   target?: TargetPatch;
   ignoreOwnRuns?: boolean;
-  scheduleConfig?: { cronExpression: string; timezone: string; catchUp: boolean };
+  scheduleConfig?: TriggerScheduleDraft;
   maxParallel?: number;
   overflow?: TriggerRow['overflow'];
   maxQueueDepth?: number;
@@ -731,18 +745,30 @@ function TriggerDetailModalBody({
       cronExpression: trigger?.scheduleConfig?.cronExpression ?? '',
       timezone: trigger?.scheduleConfig?.timezone ?? 'UTC',
       catchUp: trigger?.scheduleConfig?.catchUp ?? false,
+      command: trigger?.scheduleConfig?.command ?? '',
+      commandTimeout: String(
+        trigger?.scheduleConfig?.commandTimeoutSecs ?? DEFAULT_COMMAND_TIMEOUT,
+      ),
     }),
     [trigger?.scheduleConfig],
   );
   const saveSchedule = useCallback(
-    (value: { cronExpression: string; timezone: string; catchUp: boolean }) =>
-      savePatch({ scheduleConfig: value }),
-    [savePatch],
+    ({ command, commandTimeout, ...times }: StoredSchedule) =>
+      savePatch({
+        scheduleConfig: {
+          ...times,
+          // Named only when there is one, or one to take away.
+          ...((command !== '' || storedSchedule.command !== '') && {
+            command,
+            commandTimeoutSecs: Number(commandTimeout),
+          }),
+        },
+      }),
+    [savePatch, storedSchedule.command],
   );
   const schedule = useEditableSection(storedSchedule, editKey, saveSchedule, {
-    isEqual: (a, b) =>
-      a.cronExpression === b.cronExpression && a.timezone === b.timezone && a.catchUp === b.catchUp,
-    validate: (value) => cronBreakdown(value.cronExpression).problem,
+    isEqual: sameSchedule,
+    validate: (value) => cronBreakdown(value.cronExpression).problem ?? commandHint(value),
   });
   const [scheduleDraft, patchSchedule] = useScheduleDraft(schedule.value, schedule.setValue);
 

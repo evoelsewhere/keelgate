@@ -94,3 +94,11 @@ describe('messages', () => {
     expect(deliveryResult(row('skipped', ['repeated'])).text).toBe('Already said within the hour');
   });
 });
+
+describe('a schedule that checks first', () => {
+  it('names no run when there was no work: that run is deleted', () => {
+    const checked = makeDelivery({ status: 'skipped', runId: null, runs: [run('no_work', 'r-1')] });
+    expect(deliveryResult(checked)).toEqual({ text: 'Checked, no work' });
+    expect(deliveryStatusLabel('no_work')).toBe('No work');
+  });
+});

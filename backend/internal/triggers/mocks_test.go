@@ -127,6 +127,31 @@ func (m *mockRepository) ReleaseMessage(_ context.Context, triggerID, key, deliv
 	return nil
 }
 
+// SettleCheck settles an outcome as the SQL does.
+func (m *mockRepository) SettleCheck(_ context.Context, run checkedRun, status, reason string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.deliveryRuns {
+		if r.DeliveryID != run.DeliveryID || r.TriggerID != run.TriggerID || deref(r.RunID) != run.RunID {
+			continue
+		}
+		if r.Status != RunStatusDispatched {
+			return false, nil
+		}
+		r.Status, r.Error = status, &reason
+		return true, nil
+	}
+	m.deliveryRuns = append(m.deliveryRuns, &DeliveryRun{TenantID: run.TenantID, DeliveryID: run.DeliveryID, TriggerID: run.TriggerID, RunID: &run.RunID, Status: status, Error: &reason})
+	return true, nil
+}
+
+// dropDeliveryRuns forgets the outcomes of a delivery, as when its dispatcher died before it wrote them.
+func (m *mockRepository) dropDeliveryRuns(deliveryID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deliveryRuns = slices.DeleteFunc(m.deliveryRuns, func(r *DeliveryRun) bool { return r.DeliveryID == deliveryID })
+}
+
 func (m *mockRepository) PruneMessages(context.Context, time.Duration) (int64, error) { return 0, nil }
 
 func (m *mockRepository) QueueLostRun(ctx context.Context, lost lostRun, p *PendingDelivery, yield bool) (bool, string, error) {
@@ -1054,6 +1079,7 @@ func (ps *policyStub) deletedCount() int {
 // ── agents stub server ──────────────────────────────────────────────────────
 
 type startCall struct {
+	check          *agentsclient.RunCheck
 	bearer         string
 	agentTypeID    string
 	initialMessage string
@@ -1094,6 +1120,7 @@ type agentsStub struct {
 	atStatus       int    // response status; 0 → 200
 	// Caller reads: any bearer other than the minted principal token is a caller asking can_run.
 	atNoRun       bool            // answer can_run false to callers
+	atCanEdit     bool            // answer can_edit true to callers
 	atNoRunIDs    map[string]bool // answer can_run false to callers for these agent type ids
 	callerStatus  int             // response status for caller reads; 0 → atStatus
 	callerReads   []string        // agent type ids callers read
@@ -1153,7 +1180,7 @@ func newAgentsStub() *agentsStub {
 	mux.HandleFunc("GET /api/v1/agent-types/{id}", func(w http.ResponseWriter, r *http.Request) {
 		as.mu.Lock()
 		status, slug, tenant, identityMode := as.atStatus, as.atSlug, as.atTenant, as.atIdentityMode
-		canRun := !as.atNoRun && !as.atNoRunIDs[r.PathValue("id")]
+		canRun, canEdit := !as.atNoRun && !as.atNoRunIDs[r.PathValue("id")], as.atCanEdit
 		if auth := r.Header.Get("Authorization"); auth != "Bearer minted-token" {
 			as.callerReads = append(as.callerReads, r.PathValue("id"))
 			as.callerBearers = append(as.callerBearers, auth)
@@ -1181,7 +1208,7 @@ func newAgentsStub() *agentsStub {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status < 300 {
-			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t}`, r.PathValue("id"), tenant, slug, identityMode, canRun)
+			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t,"can_edit":%t}`, r.PathValue("id"), tenant, slug, identityMode, canRun, canEdit)
 		}
 	})
 	mux.HandleFunc("GET /api/v1/agent-types", func(w http.ResponseWriter, r *http.Request) {
@@ -1292,10 +1319,12 @@ func newAgentsStub() *agentsStub {
 			Event          *agentsclient.RunEventSummary `json:"event"`
 			Sender         *agentsclient.RunSender       `json:"sender"`
 			RerunOf        string                        `json:"rerun_of"`
+			CheckFirst     *agentsclient.RunCheck        `json:"check_first"`
 		}
 		_ = json.Unmarshal(body, &req)
 		as.mu.Lock()
 		as.calls = append(as.calls, startCall{
+			check:          req.CheckFirst,
 			linkRunID:      req.LinkRunID,
 			linkAgent:      req.LinkAgent,
 			rerunOf:        req.RerunOf,

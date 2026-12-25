@@ -1616,3 +1616,38 @@ describe('a trigger that sends a message', () => {
     expect(screen.getByText('Suppress duplicates')).toBeTruthy();
   });
 });
+
+describe('a schedule with a command first', () => {
+  const scheduled = (command?: string) =>
+    trigger({
+      kind: 'scheduled',
+      scheduleConfig: {
+        cronExpression: '0 * * * *',
+        timezone: 'UTC',
+        ...(command !== undefined && { command, commandTimeoutSecs: 90 }),
+      },
+    });
+
+  it('shows the command and saves a change with the rest of the schedule', async () => {
+    const onEdit = vi.fn().mockResolvedValue(null);
+    renderDetailModal(scheduled('find-tickets'), onEdit);
+    await openSection('Schedule');
+    const command = screen.getByLabelText<HTMLTextAreaElement>('Run this command first');
+    expect(command.value).toBe('find-tickets');
+    fireEvent.change(command, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() =>
+      expect(onEdit).toHaveBeenCalledWith(expect.anything(), {
+        scheduleConfig: expect.objectContaining({ cronExpression: '0 * * * *', command: '' }),
+      }),
+    );
+  });
+
+  it('asks for a time limit only with a command', async () => {
+    renderDetailModal(scheduled());
+    await openSection('Schedule');
+    expect(screen.queryByLabelText('Time limit in seconds')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Run this command first'), { target: { value: 'ls' } });
+    expect(screen.getByLabelText<HTMLInputElement>('Time limit in seconds').value).toBe('60');
+  });
+});

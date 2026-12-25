@@ -17,6 +17,7 @@ const (
 	RunStarted         Type = "agents.run.started.v1"
 	RunResumed         Type = "agents.run.resumed.v1"
 	RunCompleted       Type = "agents.run.completed.v1"
+	RunNoWork          Type = "agents.run.no_work.v1"
 	RunFailed          Type = "agents.run.failed.v1"
 	RunBudgetExhausted Type = "agents.run.budget_exhausted.v1"
 	RunTerminated      Type = "agents.run.terminated.v1"
@@ -138,6 +139,7 @@ var catalog = map[Type]entry{
 	RunStarted:         {kind[RunPayload](), "A run began executing."},
 	RunResumed:         {kind[RunPayload](), "An idle run began a new turn."},
 	RunCompleted:       {kind[RunPayload](), "A run finished, including a run that ended after its idle timeout."},
+	RunNoWork:          {kind[RunPayload](), "The command that a schedule runs first found no work, so the agent did not start."},
 	RunFailed:          {kind[RunPayload](), "A run failed."},
 	RunBudgetExhausted: {kind[RunPayload](), "A budget ran out and stopped a run."},
 	RunTerminated:      {kind[RunPayload](), "A person or the platform terminated a run."},

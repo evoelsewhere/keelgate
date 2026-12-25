@@ -27,6 +27,7 @@ import type {
   SourceCategory,
   TriggerCoalesce,
   TriggerRoutingRow,
+  TriggerScheduleDraft,
 } from '../../_types';
 
 export type { ConsoleKind, TriggerKind, TriggerOverflow };
@@ -174,7 +175,7 @@ export interface TriggerDraft {
   coalesce?: TriggerCoalesce;
   /** Event only. Skips events about runs this trigger started or messaged. */
   ignoreOwnRuns?: boolean;
-  schedule?: { cronExpression: string; timezone: string; catchUp: boolean };
+  schedule?: TriggerScheduleDraft;
   manualInputs?: {
     name: string;
     label: string;
@@ -288,6 +289,10 @@ export interface WizardState {
   customCron: string;
   timezone: string;
   catchUp: boolean;
+  /** Runs before the agent, which starts only when it prints something. Empty for none. */
+  command: string;
+  /** Seconds, raw while typed. */
+  commandTimeout: string;
 
   // ── Inputs (manual) ──
   fields: WizardField[];

@@ -337,6 +337,10 @@ func (s *TriggerService) importCeiling(item declarative.Item, req CreateTriggerR
 	if terms == nil {
 		return ""
 	}
+	if req.ScheduleConfig.command() != "" {
+		// An approval lists rights, and a command is not one of them.
+		return "an import from a repository cannot set spec.schedule.command"
+	}
 	wanted := []string{"triggers:write"}
 	for _, slug := range slices.Sorted(maps.Values(slugs)) {
 		wanted = append(wanted, "agents:runs:"+slug+":write")
@@ -572,7 +576,10 @@ func triggerRequest(name string, spec v1alpha1.TriggerSpec) CreateTriggerRequest
 		req.Coalesce = &CoalesceConfig{Key: c.Key, WindowSeconds: int(c.WindowSeconds)}
 	}
 	if s := spec.Schedule; s != nil {
-		req.ScheduleConfig = &ScheduleConfig{CronExpression: s.CronExpression, Timezone: s.Timezone, CatchUp: s.CatchUp}
+		req.ScheduleConfig = &ScheduleConfig{CronExpression: s.CronExpression, Timezone: s.Timezone, CatchUp: s.CatchUp, CommandTimeoutSeconds: s.CommandTimeoutSeconds}
+		if s.Command != "" {
+			req.ScheduleConfig.Command = new(s.Command)
+		}
 	}
 	if m := spec.Manual; m != nil && len(m.Inputs) > 0 {
 		req.ManualConfig = &ManualConfig{}

@@ -1526,6 +1526,13 @@ export interface ScheduleConfig {
    * and a long outage on a frequent schedule would dump a burst of runs.
    */
   catch_up?: boolean;
+  /**
+   * Runs in the agent's sandbox first. The agent starts only when it prints something. An update that leaves it out
+   * keeps the stored one, and an empty one removes it.
+   */
+  command?: string;
+  /** 1 to 600, 60 when absent. */
+  command_timeout_seconds?: number;
 }
 
 /** Field types a manual trigger may declare. */
@@ -2084,7 +2091,8 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused | cancelled | sent | repeated. `sent` is a message that went out and `repeated` one left out,
+   * dropped | paused | cancelled | sent | repeated | no_work. `no_work` is a schedule whose command found no work: `run_id` is then
+   * the run that was checked, which is deleted. `sent` is a message that went out and `repeated` one left out,
    * since the same was said within the hour. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
    * `unrouted` started nothing under a routed trigger's no-run fallback, or

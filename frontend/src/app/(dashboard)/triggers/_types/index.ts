@@ -207,7 +207,7 @@ export interface TriggerRow {
   ignoreOwnRuns?: boolean;
   promptTemplate: string;
   /** Scheduled triggers only. */
-  scheduleConfig?: { cronExpression: string; timezone: string; catchUp?: boolean };
+  scheduleConfig?: TriggerScheduleDraft;
   /** Manual triggers only: the inputs this trigger declares. */
   manualInputs?: InputField[];
   enabled: boolean;
@@ -447,6 +447,10 @@ export function toTriggerRow(t: Trigger): TriggerRow {
           cronExpression: t.schedule_config.cron_expression,
           timezone: t.schedule_config.timezone,
           catchUp: t.schedule_config.catch_up ?? false,
+          ...(t.schedule_config.command && {
+            command: t.schedule_config.command,
+            commandTimeoutSecs: t.schedule_config.command_timeout_seconds ?? 60,
+          }),
         }
       : undefined,
     manualInputs: t.manual_config?.inputs,
@@ -587,6 +591,9 @@ export interface TriggerScheduleDraft {
   cronExpression: string;
   timezone: string;
   catchUp?: boolean;
+  /** Runs before the agent. Empty removes a stored one. */
+  command?: string;
+  commandTimeoutSecs?: number;
 }
 
 /** A trigger's new target: one agent, or the settings a router chooses by. */
@@ -639,6 +646,12 @@ export function toScheduleConfigRequest(schedule: TriggerScheduleDraft) {
     cron_expression: schedule.cronExpression,
     timezone: schedule.timezone,
     catch_up: schedule.catchUp ?? false,
+    ...(schedule.command !== undefined && {
+      command: schedule.command.trim() === '' ? '' : schedule.command,
+      ...(schedule.command.trim() !== '' && {
+        command_timeout_seconds: schedule.commandTimeoutSecs,
+      }),
+    }),
   };
 }
 
@@ -739,6 +752,8 @@ export function deliveryStatusTone(status: string): 'healthy' | 'degraded' | 'er
     case 'skipped':
     // The same message went out less than an hour before.
     case 'repeated':
+    // A schedule whose command found nothing to do.
+    case 'no_work':
     // A routed trigger that was not sure enough and had no fallback worked as configured.
     case 'unrouted':
     // A repeat arrival and a tick that fired while the platform was away are

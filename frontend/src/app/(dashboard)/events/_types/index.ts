@@ -240,6 +240,8 @@ export function eventSummary(e: KeelgateEvent): string {
       return 'Run began a new turn';
     case 'agents.run.completed':
       return 'Run completed';
+    case 'agents.run.no_work':
+      return 'Schedule checked, no work';
     case 'agents.run.failed':
       return error ? `Run failed: ${error}` : 'Run failed';
     case 'agents.run.budget_exhausted':

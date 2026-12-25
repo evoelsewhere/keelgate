@@ -575,9 +575,11 @@ type routingConfig struct {
 }
 
 type scheduleConfig struct {
-	CronExpression string `json:"cron_expression" jsonschema:"standard 5-field cron expression (e.g. 0 9 * * 1-5)"`
-	Timezone       string `json:"timezone" jsonschema:"IANA timezone name (e.g. Australia/Sydney)"`
-	CatchUp        bool   `json:"catch_up,omitempty" jsonschema:"run the fires missed while the platform was down, the 10 newest and up to 7 days back, or only the last one when overflow is replace; off by default"`
+	CronExpression string  `json:"cron_expression" jsonschema:"standard 5-field cron expression (e.g. 0 9 * * 1-5)"`
+	Timezone       string  `json:"timezone" jsonschema:"IANA timezone name (e.g. Australia/Sydney)"`
+	CatchUp        bool    `json:"catch_up,omitempty" jsonschema:"run the fires missed while the platform was down, the 10 newest and up to 7 days back, or only the last one when overflow is replace; off by default"`
+	Command        *string `json:"command,omitempty" jsonschema:"runs in the agent's sandbox before each run; the agent starts only when it prints something, and gets that output; exit code 0 without output is no work. Needs one agent, not a router. Only a person who may change the agent may set it. An update that leaves it out keeps it, and an empty one removes it"`
+	CommandTimeout int     `json:"command_timeout_seconds,omitempty" jsonschema:"how long command may take, 1 to 600; 60 when omitted"`
 }
 
 type manualConfig struct {

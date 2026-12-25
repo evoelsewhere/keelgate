@@ -189,6 +189,10 @@ type StartRunRequest struct {
 	// message, event, sender and chain are then the first run's, and those of the request are not read.
 	RerunOf string `json:"rerun_of,omitempty"`
 
+	// CheckFirst is a command that runs in the run's sandbox before the agent starts, which it only does when the
+	// command prints something. Only a trigger may set it.
+	CheckFirst *RunCheck `json:"check_first,omitempty"`
+
 	// rerunOf is the failed run this one runs again, once the caller was found to be allowed to, and attempt the
 	// number of the run among those of its delivery, 0 for the first.
 	rerunOf string

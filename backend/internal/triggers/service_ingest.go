@@ -734,6 +734,7 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		References:             links.references,
 		Event:                  event,
 		Sender:                 sender,
+		CheckFirst:             t.checkFirst(),
 	}
 
 	var run agentsclient.StartRunResponse

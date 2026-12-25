@@ -15,7 +15,7 @@ import (
 func newTriggerEntity(t *Trigger) events.TriggerPayload {
 	var schedule *events.TriggerSchedule
 	if c := t.ScheduleConfig; c != nil {
-		schedule = &events.TriggerSchedule{CronExpression: c.CronExpression, Timezone: c.Timezone, CatchUp: c.CatchUp}
+		schedule = &events.TriggerSchedule{CronExpression: c.CronExpression, Timezone: c.Timezone, CatchUp: c.CatchUp, RunsCommand: c.command() != ""}
 	}
 	messageTo := ""
 	if m := t.Message; m != nil {

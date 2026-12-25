@@ -179,9 +179,14 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	defer span.End()
 
 	placed, ok := s.placeRun(ctx, span, run, claimedAt)
-	if !ok {
+	if !ok || s.checkFirst(ctx, span, run, claimedAt, placed) {
 		return
 	}
+	s.startPlaced(ctx, span, run, claimedAt, placed)
+}
+
+// startPlaced starts the session of a run that has its instance, and sends it its first message.
+func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, placed placement) {
 	// From here the run is what matters: its model and effort stand in for the agent's. Placement above reads the
 	// saved agent, since an instance serves every run of its agent and is rolled when the agent's model changes.
 	agent := runAgent(*placed.at, run)
