@@ -1307,6 +1307,30 @@ func TestVirtualModelWriteRefusalsSurfaceTheMessage(t *testing.T) {
 	}
 }
 
+// A budget the gateway cannot read reaches the caller as an error, not as a budget without a limit.
+func TestMyBudgetSaysThatTheLimitsAreNotKnown(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"budget_unknown","message":"the spending limits cannot be read now; a limit may apply"}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Inference: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	result, _ := call("tools/call", map[string]any{"name": "analytics.my_budget", "arguments": map[string]any{}})["result"].(map[string]any)
+	content := asSlice(result["content"])
+	if result["isError"] != true || len(content) != 1 {
+		t.Fatalf("result = %v, want one error content", result)
+	}
+	if text, _ := content[0].(map[string]any)["text"].(string); !strings.Contains(text, "a limit may apply") {
+		t.Errorf("text = %q, want the platform's words", text)
+	}
+}
+
 // TestEventToolsForwardFiltersAndPath checks events.list forwards every filter,
 // with type, agent and principal repeated, and events.get reads one event by id.
 func TestEventToolsForwardFiltersAndPath(t *testing.T) {

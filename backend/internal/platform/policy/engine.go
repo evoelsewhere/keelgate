@@ -27,6 +27,9 @@ var ErrBundleUnexpectedStatus = errors.New("bundle endpoint returned unexpected 
 // errBundleRefresh is the static span status for a periodic refresh that failed.
 var errBundleRefresh = errors.New("bundle refresh failed")
 
+// errNoBudgetDecision is a bundle whose budget policy gives no answer.
+var errNoBudgetDecision = errors.New("the bundle gives no budget decision")
+
 const loadBundleSpan = "policy.engine.refresh"
 
 const decisionQuery = "x := {\"allow\": data.keelgate.authz.allow, \"reason\": data.keelgate.authz.reason}"
@@ -657,24 +660,27 @@ func buildBudgetCheckInput(tenantID string, req BudgetCheckRequest) BudgetCheckI
 // tenant bundle is unavailable or evaluation fails.
 func (e *engine) CheckBudget(ctx context.Context, tenantID string, req BudgetCheckRequest) (BudgetResult, error) {
 	tb, err := e.bundleForTenant(ctx, tenantID)
-	if err != nil || tb == nil {
-		return BudgetResult{Allow: true}, nil // fail open: no bundle available
+	if err != nil {
+		return BudgetResult{Allow: true}, fmt.Errorf("check budget: %w", err)
+	}
+	if tb == nil {
+		return BudgetResult{Allow: true}, nil // no grants, so no limits
 	}
 
 	input := buildBudgetCheckInput(tenantID, req)
 
 	rs, err := tb.budgetQuery.Eval(ctx, rego.EvalInput(input))
 	if err != nil {
-		return BudgetResult{Allow: true}, nil // fail open: OPA eval error
+		return BudgetResult{Allow: true}, fmt.Errorf("check budget: %w", err)
 	}
 
-	if len(rs) == 0 || len(rs[0].Bindings) == 0 {
-		return BudgetResult{Allow: true}, nil // fail open: no result
+	if len(rs) == 0 {
+		return BudgetResult{Allow: true}, errNoBudgetDecision
 	}
 
 	decision, ok := rs[0].Bindings["x"].(map[string]any)
 	if !ok {
-		return BudgetResult{Allow: true}, nil
+		return BudgetResult{Allow: true}, errNoBudgetDecision
 	}
 
 	allow, _ := decision["allow"].(bool)

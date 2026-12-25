@@ -422,6 +422,8 @@ var (
 	ErrModelPricingNotFound   = errors.New("model pricing not found")
 	ErrIncompleteOverride     = errors.New("a regional pricing row needs input and output prices")
 	ErrBudgetExceeded         = errors.New("budget exceeded")
+	// ErrBudgetUnknown is a budget that cannot be read now. A limit may apply.
+	ErrBudgetUnknown = errors.New("the spending limits cannot be read")
 	// ErrNoReachedBudget is a run whose principal has reached no spending ceiling.
 	ErrNoReachedBudget = errors.New("no spending ceiling of the run has been reached")
 )

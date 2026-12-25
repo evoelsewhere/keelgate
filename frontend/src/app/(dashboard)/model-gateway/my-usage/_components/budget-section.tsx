@@ -2,7 +2,16 @@
  * @tier 3 — my-usage-scoped. The budget limits that apply to the person: first what is blocked,
  * then one row per limit with what is spent of it. The dashboard shows the nearest limit with it.
  */
-import { Card, CardContent, CardHeader, CardTitle, Progress, Stack, Text } from '@keelgate/hades';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Progress,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import { fmtUsd } from '@keelgate/utils';
 import { StatusLabel } from '../../_components/analytics/status-label';
 import { StatusNotice } from '../../_components/analytics/status-notice';
@@ -81,6 +90,22 @@ export function BlockedNotice({ budget }: { budget: BudgetStatus }) {
       {reached === undefined
         ? 'Requests are blocked. A budget limit is used up.'
         : blockedText(reached)}
+    </StatusNotice>
+  );
+}
+
+/** The gateway could not read the limits: saying nothing would read as "none applies". */
+export function LimitsNotLoaded({ onRetry }: { onRetry: () => void }) {
+  return (
+    <StatusNotice tone="warning">
+      <Stack direction="horizontal" align="start" justify="between" gap="snug" wrap>
+        <Text size="supporting" color="muted">
+          Your spending limits did not load. One may still apply to you.
+        </Text>
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      </Stack>
     </StatusNotice>
   );
 }
