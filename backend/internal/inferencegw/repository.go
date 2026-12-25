@@ -58,6 +58,10 @@ type InferenceUsageRepository interface {
 	// created, and the zero time when there is none.
 	GetAgentCreatedAt(ctx context.Context, tenantID, slug string) (time.Time, error)
 
+	// AgentHasRun reports whether runID is a run of the present agent with this
+	// slug that has not ended.
+	AgentHasRun(ctx context.Context, tenantID, slug, runID string) (bool, error)
+
 	// GetTenantSpendSince returns the tenant's total spend (all principals)
 	// from the given instant onward. Rehydrates the tenant cap counter.
 	GetTenantSpendSince(ctx context.Context, tenantID string, since time.Time) (float64, error)
