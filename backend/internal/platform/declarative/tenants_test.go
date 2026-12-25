@@ -143,6 +143,28 @@ func TestRegistryUnreadableFromStartRefusesAPIWrites(t *testing.T) {
 	}
 }
 
+// A read can fail once, as when a volume is slow to appear, and leave no trace on the file.
+func TestRegistryReadsAgainAfterAFailedRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("this user reads every file")
+	}
+	r := NewRegistry(path)
+	if r.Active("beta") || r.Err() == nil {
+		t.Fatal("the first read must fail for this test")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Active("beta") || r.Err() != nil {
+		t.Errorf("beta active = %v, err = %v: the file reads again and has not changed", r.Active("beta"), r.Err())
+	}
+}
+
 func TestTenantForNamespace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tenants.yaml")
 	writeRegistry(t, path, `version: v1

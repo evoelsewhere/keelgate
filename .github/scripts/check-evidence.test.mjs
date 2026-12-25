@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SCREENS, check, pictureProblem } from './check-evidence.mjs'
+import { readFileSync } from 'node:fs'
+import { CHECKLIST, SCREENS, check, pictureProblem } from './check-evidence.mjs'
 
 const file = (filename, status = 'modified') => ({ filename, status })
 const GO = [file('backend/internal/agents/run.go')]
@@ -21,7 +22,10 @@ ok  	internal/agents	1.204s
 const screens = (names = SCREENS.map(([name]) => name), url = (i) => upload(i)) =>
   `## Screens\n\n${names.map((name, i) => `### ${name}\n\n![${name}](${url(i)})\n`).join('\n')}`
 
-const problems = (body, files) => check({ body, files }).problems
+const items = (line = (name) => `- [x] **${name}**: yes`) => `## Checklist\n\n${CHECKLIST.map(line).join('\n')}\n`
+/** The problems of a description, with a finished checklist unless it brings its own. */
+const problems = (body, files) =>
+  check({ body: body?.includes('## Checklist') ? body : `${body ?? ''}\n${items()}`, files }).problems
 
 test('a change with a reason and the output of its test passes', () => {
   assert.deepEqual(problems(WHY + TESTED, GO), [])
@@ -29,7 +33,7 @@ test('a change with a reason and the output of its test passes', () => {
 })
 
 test('an empty description, and the template as it is, lack everything', () => {
-  assert.equal(problems(null, GO).length, 2)
+  assert.equal(check({ body: null, files: GO }).problems.length, 3)
   assert.equal(problems('## What and why\n\n<!-- What this change does and the problem it solves, at length, in full sentences. -->\n\n## How it was tested\n', GO).length, 2)
 })
 
@@ -83,4 +87,25 @@ test('a picture that is gone or is no picture fails, a server that cannot answer
   assert.match(await look(200, 'text/html'), /not a picture/)
   assert.equal(await look(503, 'text/html'), undefined)
   assert.equal(await pictureProblem({ name: 'Mobile', url: upload(1) }, async () => { throw new Error('offline') }), undefined)
+})
+
+test('the template holds every item of the checklist, and is open as it is', () => {
+  const template = readFileSync(new URL('../PULL_REQUEST_TEMPLATE.md', import.meta.url), 'utf8')
+  const found = check({ body: template, files: GO }).problems.filter((p) => p.startsWith('"Checklist"'))
+  assert.equal(found.length, 1)
+  assert.match(found[0], new RegExp(`open at ${CHECKLIST.join(', ')}\\.`))
+  assert.deepEqual(problems(WHY + TESTED + template.slice(template.indexOf('## Checklist')).replaceAll('- [ ]', '- [x]'), GO), [])
+})
+
+test('an item is ticked or says why it does not apply', () => {
+  const only = (name, line) => problems(WHY + TESTED + items((n) => (n === name ? line : `- [x] **${n}**: yes`)), GO)
+  assert.deepEqual(only('Tenant', '- [ ] **Tenant**: every query. n/a: no query changes'), [])
+  assert.deepEqual(only('Tenant', '- [ ] **Tenant**: every query.\n  N/A, it has no storage'), [])
+  assert.match(only('Tenant', '- [ ] **Tenant**: every query.')[0], /open at Tenant\./)
+  assert.match(only('Tenant', '- [ ] **Tenant**: every query. n/a')[0], /open at Tenant\./)
+  assert.match(only('Tenant', 'Nothing here')[0], /lacks Tenant\./)
+})
+
+test('a checklist is not asked of a documentation change', () => {
+  assert.deepEqual(check({ body: WHY, files: [file('README.md')] }).problems, [])
 })

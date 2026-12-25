@@ -12,6 +12,22 @@ export const SCREENS = [
   ['Laptop', 1280],
   ['Desktop', 1920],
 ]
+/** The items of the template's checklist, by their first words. Each is ticked, or says why it does not apply. */
+export const CHECKLIST = [
+  'Access',
+  'Tenant',
+  'Secrets',
+  'Outage',
+  'Restart',
+  'Races',
+  'Limits',
+  'Truth',
+  'Old data',
+  'Rollout',
+  'Test',
+  'Interface',
+  'Docs',
+]
 export const WAIVER = 'evidence-waived'
 const WHY_LENGTH = 80
 const UPLOAD = /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}/g
@@ -59,6 +75,30 @@ const showsOutput = (block) => {
   return lines.some((line, i) => /^\s*\$ \S/.test(line) && i + 1 < lines.length && !/^\s*\$ /.test(lines[i + 1]))
 }
 
+/** What the checklist lacks: an item that is gone, or one that is neither ticked nor explained. */
+function openItems(checklist) {
+  const lines = (checklist ?? []).flatMap((p) => p.text.split('\n'))
+  const missing = []
+  const open = []
+  for (const name of CHECKLIST) {
+    const at = lines.findIndex((line) => new RegExp(`^\\s*[-*] \\[[ xX]\\] \\*\\*${name}\\*\\*`).test(line))
+    if (at < 0) {
+      missing.push(name)
+      continue
+    }
+    // The reason may go on below the item, up to the next one.
+    const next = lines.findIndex((line, i) => i > at && /^\s*([-*] |\*\*)/.test(line))
+    const item = lines.slice(at, next < 0 ? undefined : next).join(' ')
+    const ticked = /^\s*[-*] \[[xX]\]/.test(item)
+    if (!ticked && !/\bn\/a\b\W*\w+\W+\w+/i.test(item)) open.push(name)
+  }
+  const problems = []
+  if (missing.length > 0) problems.push(`"Checklist" lacks ${missing.join(', ')}. Copy the items from the template.`)
+  if (open.length > 0)
+    problems.push(`"Checklist" is open at ${open.join(', ')}. Tick each one, or write after it why it does not apply: "n/a: the reason".`)
+  return problems
+}
+
 /** What the description lacks, and the pictures to look up. */
 export function check({ body, files }) {
   const problems = []
@@ -77,6 +117,7 @@ export function check({ body, files }) {
       problems.push(
         '"How it was tested" shows no output. Add a code block with the command after "$ " and what it printed below it.',
       )
+    problems.push(...openItems(section(parts, 'Checklist')))
   }
 
   if (paths.some(isScreen)) {

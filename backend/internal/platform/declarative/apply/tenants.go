@@ -116,6 +116,15 @@ func (rn *run) lastClientSecrets() map[string]string {
 	return secrets
 }
 
+// emptied reports a file run whose directory declares nothing while the registry
+// of the last one names tenants, unless that is allowed.
+func (rn *run) emptied() bool {
+	if rn.console() || rn.r.opts.AllowEmpty || rn.r.opts.OutDir == "" || len(rn.set.Resources) > 0 {
+		return false
+	}
+	return len(lastRegistry(filepath.Join(rn.r.opts.OutDir, RegistryFile))) > 0
+}
+
 // keepRemovedTenants records the ids of the tenants that the last registry or
 // the file of an earlier run names and the directory does not declare, and
 // returns them. A suspended tenant counts as one: it leaves the registry too,

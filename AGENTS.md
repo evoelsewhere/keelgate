@@ -24,7 +24,7 @@ How to work inside a step is [keelstack](.claude/rules/keelstack.md), the skills
 
 Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-development-workflow).
 
-**A pull request shows evidence**: the output of what you ran and, for the console, a picture at 375, 768, 1280 and 1920 pixels. The Evidence check fails without them. Its rules: [Evidence](CONTRIBUTING.md#evidence).
+**A pull request shows evidence**: the output of what you ran, a picture at 375, 768, 1280 and 1920 pixels when the console changes, and the template's checklist with every item ticked or explained. The Evidence check fails without them. Its rules: [Evidence](CONTRIBUTING.md#evidence).
 
 **The three questions are the spine of every architectural decision.** Be explicit about which one a change touches (_Who is this agent? What can it access? How does it connect?_) and how it preserves the others.
 
@@ -142,6 +142,8 @@ An agent **must** follow these conventions when modifying this codebase. Run `ma
 ## Automated Enforcement
 
 Lint and [architecture tests](backend/tests/architecture/boundaries_test.go) enforce the rules described in [rules/README.md](rules/README.md). Review whether consumer interfaces contain only the methods used. Do not add inline `//nolint` directives; exceptions are managed centrally via path-scoped exclusions in `.golangci.yml`.
+
+**The management MCP server offers what the APIs offer.** A new route, a field of a body or a query parameter needs a tool that takes it, in `backend/internal/keelgatemcp`, or a reason in [mcp_test.go](backend/tests/architecture/mcp_test.go) or [mcp_query_test.go](backend/tests/architecture/mcp_query_test.go). These tests fail without either, and for a new package with routes.
 
 **Tier 1: AST rules** (`rules/keelgate_rules.go`, enforced via `gocritic/ruleguard`):
 

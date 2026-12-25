@@ -68,7 +68,7 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			"it holds. Page with limit and cursor.",
 		func(ctx context.Context, a usageListArgs) (json.RawMessage, error) {
 			q := newQuery().str("scope", a.Scope).str("agent_slug", a.AgentSlug).str("model_id", a.ModelID).str("model_family", a.ModelFamily).str("provider", a.Provider).
-				str("status", a.Status).str("token_id", a.TokenID).str("from", a.From).str("to", a.To).
+				str("api_dialect", a.APIDialect).str("status", a.Status).str("token_id", a.TokenID).str("from", a.From).str("to", a.To).
 				num("limit", a.Limit).str("cursor", a.Cursor)
 			return jc.Get(ctx, caller(ctx), base, "/usage", q.values())
 		})
@@ -142,6 +142,7 @@ type usageListArgs struct {
 	ModelID     string `json:"model_id,omitempty" jsonschema:"only this model"`
 	ModelFamily string `json:"model_family,omitempty" jsonschema:"only this model family"`
 	Provider    string `json:"provider,omitempty" jsonschema:"only this provider"`
+	APIDialect  string `json:"api_dialect,omitempty" jsonschema:"only requests in this API format: openai or anthropic"`
 	Status      string `json:"status,omitempty" jsonschema:"only requests with this status"`
 	TokenID     string `json:"token_id,omitempty" jsonschema:"only requests of this API key"`
 	From        string `json:"from,omitempty" jsonschema:"only requests at or after this RFC 3339 timestamp"`

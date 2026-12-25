@@ -101,14 +101,17 @@ func (c *Controller) handleCreateRepositoryImport(w http.ResponseWriter, r *http
 	c.importAnswer(ctx, w, http.StatusCreated, imp, err)
 }
 
+// followImportRequest is the body of PATCH /api/v1/repository-imports/{id}.
+type followImportRequest struct {
+	Follow *bool `json:"follow"`
+}
+
 func (c *Controller) handleFollowRepositoryImport(w http.ResponseWriter, r *http.Request) {
 	ctx, tenantID, by, ok := c.importWriter(w, r)
 	if !ok {
 		return
 	}
-	var req struct {
-		Follow *bool `json:"follow"`
-	}
+	var req followImportRequest
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
@@ -120,14 +123,17 @@ func (c *Controller) handleFollowRepositoryImport(w http.ResponseWriter, r *http
 	c.importAnswer(ctx, w, http.StatusOK, imp, err)
 }
 
+// applyImportRequest is the body of POST /api/v1/repository-imports/{id}/apply.
+type applyImportRequest struct {
+	TakeOver []string `json:"take_over"`
+}
+
 func (c *Controller) handleApplyRepositoryImport(w http.ResponseWriter, r *http.Request) {
 	ctx, tenantID, by, ok := c.importWriter(w, r)
 	if !ok {
 		return
 	}
-	var req struct {
-		TakeOver []string `json:"take_over"`
-	}
+	var req applyImportRequest
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}

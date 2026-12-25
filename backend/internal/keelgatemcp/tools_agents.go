@@ -25,7 +25,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, pr
 	addTool(srv, "agents.list",
 		"List the agent types (agent definitions) in the caller's tenant as a compact summary: id, slug, name, "+
 			"description, state, can_run and model_id, plus next_cursor when more remain. Filter with slug (exact) or "+
-			"q (substring of slug, name or description); page with limit (default 50) and cursor; results are ordered by id, not newest first. Add heavy fields "+
+			"q (substring of slug, name or description), and with bundle to the agents that have it; page with limit (default 50) and cursor; results are ordered by id, not newest first. Add heavy fields "+
 			"per agent with include (comma list of system_prompt, mcp_tools, connectors, grant_scopes, or all); "+
 			"agents.get returns one agent in full. Use an agent's slug with runs.start (agent_slug) rather than its id.",
 		func(ctx context.Context, a listAgentsArgs) (*sdk.CallToolResult, error) {
@@ -132,6 +132,7 @@ type getAgentTypeArgs struct {
 type listAgentsArgs struct {
 	Slug    string `json:"slug,omitempty" jsonschema:"return only the agent with this exact slug"`
 	Q       string `json:"q,omitempty" jsonschema:"case-insensitive substring to match in slug, name or description"`
+	Bundle  string `json:"bundle,omitempty" jsonschema:"return only the agents that have the skill bundle with this slug"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"most agents to return (default 50, at most 200)"`
 	Cursor  string `json:"cursor,omitempty" jsonschema:"opaque cursor from a previous next_cursor"`
 	Include string `json:"include,omitempty" jsonschema:"comma list of heavy fields to add to each agent: system_prompt, mcp_tools, connectors, grant_scopes, or all"`
@@ -275,9 +276,9 @@ func parseAgentInclude(raw string, allowed []string, allowAll bool) (map[string]
 	return out, nil
 }
 
-// fetchAgentTypes reads the backend's agent-type list.
-func fetchAgentTypes(ctx context.Context, jc *keelgatejson.Client, c keelgatejson.Caller, base string) ([]map[string]json.RawMessage, error) {
-	body, err := jc.Get(ctx, c, base, "", nil)
+// fetchAgentTypes reads the backend's agent-type list, or the agents that have a bundle.
+func fetchAgentTypes(ctx context.Context, jc *keelgatejson.Client, c keelgatejson.Caller, base, bundle string) ([]map[string]json.RawMessage, error) {
+	body, err := jc.Get(ctx, c, base, "", newQuery().str("bundle", bundle).values())
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +308,7 @@ func resolveActiveAgentSlug(ctx context.Context, jc *keelgatejson.Client, c keel
 	if slug == "" {
 		return "", errors.New("slug is required")
 	}
-	types, err := fetchAgentTypes(ctx, jc, c, base)
+	types, err := fetchAgentTypes(ctx, jc, c, base, "")
 	if err != nil {
 		return "", err
 	}
@@ -344,7 +345,7 @@ func listAgents(ctx context.Context, jc *keelgatejson.Client, c keelgatejson.Cal
 	if err != nil {
 		return toolError(err), nil
 	}
-	types, err := fetchAgentTypes(ctx, jc, c, base)
+	types, err := fetchAgentTypes(ctx, jc, c, base, a.Bundle)
 	if err != nil {
 		return jsonResult(nil, err)
 	}
