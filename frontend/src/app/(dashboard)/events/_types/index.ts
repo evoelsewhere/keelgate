@@ -159,6 +159,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'platform.sandbox_image': 'Sandbox image',
   'platform.sandbox_service': 'Sandbox service',
   'platform.theme_asset': 'Theme file',
+  'platform.runs': 'Pause of new runs',
   'skills.bundle': 'Bundle',
   'skills.plugin': 'Plugin',
   'skills.source': 'Catalog source',

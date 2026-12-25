@@ -97,8 +97,11 @@ type composeService struct {
 	ReadOnly bool     `json:"read_only"`
 	Command  []string `json:"command"`
 	Networks any      `json:"networks"`
-	Ports    []string `json:"ports"`
-	Volumes  []string `json:"volumes"`
+	Profiles []string `json:"profiles"`
+	// NetworkMode is "none" for a service without a network.
+	NetworkMode string   `json:"network_mode"`
+	Ports       []string `json:"ports"`
+	Volumes     []string `json:"volumes"`
 	// StopGracePeriod is how long Docker waits for the container before it kills it.
 	StopGracePeriod string            `json:"stop_grace_period"`
 	Environment     map[string]string `json:"-"`
@@ -154,7 +157,23 @@ func TestComposeConfigSync(t *testing.T) {
 	}
 }
 
-// The services that seal or open a stored credential hold the key of the install, and no other does.
+// The backup command holds both keys of the install and reads every secret of the registry, so it gets no network.
+func TestComposeBackup(t *testing.T) {
+	services := composeServices(t)
+	backup, migrate := services["backup"], services["migrate"]
+	if backup.Image != migrate.Image || !slices.Equal(backup.Profiles, []string{"tools"}) {
+		t.Errorf("image %q profiles %q, want the migrate image, started by hand only", backup.Image, backup.Profiles)
+	}
+	if backup.NetworkMode != "none" || backup.Networks != nil || !backup.ReadOnly || backup.User != "65532:65532" {
+		t.Errorf("backup = %+v", backup)
+	}
+	if !slices.Equal(backup.Volumes, []string{"registry:/data/registry", "tenant-ca:/data/tenant-ca"}) {
+		t.Errorf("volumes = %q, want the two a backup holds", backup.Volumes)
+	}
+}
+
+// The services that seal or open a stored credential hold the key of the install, and so does the backup, which notes in
+// its file which key it was. No other does.
 func TestComposeSecretsKeyHolders(t *testing.T) {
 	var holders []string
 	for name, s := range composeServices(t) {
@@ -163,7 +182,7 @@ func TestComposeSecretsKeyHolders(t *testing.T) {
 		}
 	}
 	slices.Sort(holders)
-	want := []string{"agents", "config-sync", "egress-gateway", "identity", "inference-gateway", "skills-service", "tool-gateway", "tool-gateway-publisher"}
+	want := []string{"agents", "backup", "config-sync", "egress-gateway", "identity", "inference-gateway", "skills-service", "tool-gateway", "tool-gateway-publisher"}
 	if !slices.Equal(holders, want) {
 		t.Errorf("services with the secrets key = %v, want %v", holders, want)
 	}

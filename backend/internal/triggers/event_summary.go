@@ -234,6 +234,7 @@ func scheduledSummary(t Trigger) *agentsclient.RunEventSummary {
 var platformEventVerbs = map[string]string{
 	"run.created":               "created run",
 	"run.placed":                "placed run",
+	"run.moved":                 "gave the front of the queue to run",
 	"run.started":               "started run",
 	"run.resumed":               "resumed run",
 	"run.completed":             "completed run",
@@ -269,6 +270,8 @@ var platformEventVerbs = map[string]string{
 	"sandbox_service.created":   "added sandbox service",
 	"sandbox_service.updated":   "updated sandbox service",
 	"sandbox_service.deleted":   "deleted sandbox service",
+	"runs.paused":               "paused new runs for",
+	"runs.resumed":              "ended the pause of new runs for",
 	"theme_asset.uploaded":      "uploaded theme file",
 	"trigger.created":           "created trigger",
 	"trigger.updated":           "updated trigger",
@@ -374,6 +377,9 @@ func platformEventSummary(head eventHead, doc any) *agentsclient.RunEventSummary
 		if p := linkProviders[resolvePath(doc, "data.entity.provider")]; p != "" {
 			e.Verb = strings.Replace(verb, "an account", "a "+p+" account", 1)
 		}
+	case "runs":
+		// The subject is the pause itself, which its reason says better.
+		e.Object.Label = resolvePath(doc, "data.entity.reason")
 	case "setting":
 		e.Object.Label = words(resolvePath(doc, "data.entity.key"))
 	default:

@@ -1121,6 +1121,13 @@ export interface RunLinkChainResponse {
   runs: RunWithAttribution[];
   /** The label of the object the chain started from, such as "CON-355". Null when unknown. */
   linked_by: string | null;
+  /** What the chain's runs that the caller may read cost together. Absent from older servers. */
+  total?: {
+    cost_usd: number;
+    runs: number;
+    /** The chain has runs the caller may not read. What they cost is not told. */
+    others_hidden: boolean;
+  };
 }
 
 /** GET /api/agents/runs/{runId}/grades */

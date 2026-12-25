@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
@@ -25,6 +26,8 @@ func TestScopePublisher_PrunesOnlyWithACompleteList(t *testing.T) {
 		writers    string
 		absent     bool
 		wantPrune  bool
+		refused    string
+		wantKept   []string
 	}{
 		{name: "no file yet", absent: true},
 		{name: "a file with nothing in it", body: " \n", writers: `["console","files"]`},
@@ -35,10 +38,16 @@ func TestScopePublisher_PrunesOnlyWithACompleteList(t *testing.T) {
 		{name: "a list whose writers cannot be read", body: `[]`, writers: `["console",`},
 		{name: "a list with no connection", body: `[]`, writers: `["console","files"]`, wantPrune: true},
 		{name: "a list of connections", body: `[{"tenant_id":"acme","name":"github","adapter":"github_app","base_host":"github.com"}]`, writers: `["console","files"]`, wantPrune: true},
+		// A policy service that does not know prune_except sees skip_prune and takes nothing away.
+		{name: "a refused connection", body: `[]`, writers: `["console","files"]`, refused: `{"console":["slack"],"files":["github"]}`, wantKept: []string{"connection:github:", "connection:slack:"}},
+		{name: "a refused connection while a writer is missing", body: `[]`, writers: `["files"]`, refused: `{"files":["github"]}`},
+		{name: "refused connections that cannot be read", body: `[]`, writers: `["console","files"]`, refused: `{`},
+		{name: "no refused connection", body: `[]`, writers: `["console","files"]`, refused: `{"console":[],"files":[]}`, wantPrune: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got struct {
-				SkipPrune bool `json:"skip_prune"`
+				SkipPrune   bool     `json:"skip_prune"`
+				PruneExcept []string `json:"prune_except"`
 			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
@@ -59,6 +68,11 @@ func TestScopePublisher_PrunesOnlyWithACompleteList(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.refused != "" {
+				if err := os.WriteFile(declarative.RegistryRefusedFile(path), []byte(tc.refused), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			logger := logging.NewLoggerWithOutput(io.Discard)
 			conns, err := credentials.LoadConnectionRegistry(t.Context(), path, logger)
 			if err != nil {
@@ -70,6 +84,9 @@ func TestScopePublisher_PrunesOnlyWithACompleteList(t *testing.T) {
 			}
 			if got.SkipPrune == tc.wantPrune {
 				t.Errorf("skip_prune = %v, want %v", got.SkipPrune, !tc.wantPrune)
+			}
+			if !slices.Equal(got.PruneExcept, tc.wantKept) {
+				t.Errorf("prune_except = %v, want %v", got.PruneExcept, tc.wantKept)
 			}
 		})
 	}

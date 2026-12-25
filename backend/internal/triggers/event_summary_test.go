@@ -284,3 +284,15 @@ func TestPlatformEventVerbs_CoverTheCatalog(t *testing.T) {
 		}
 	}
 }
+
+// A pause of new runs is named by its reason.
+func TestPlatformEventSummary_NamesAPauseByItsReason(t *testing.T) {
+	envelope := []byte(`{"id":"e1","type":"platform.runs.paused.v1","subject":"run-pause","keelgateprincipaltype":"USER","keelgateprincipalname":"Ana","data":{"entity":{"reason":"deployment of 1.4"}}}`)
+	var head eventHead
+	if err := json.Unmarshal(envelope, &head); err != nil {
+		t.Fatal(err)
+	}
+	if got := platformEventSummary(head, decodeBody(envelope)); got == nil || got.Verb != "paused new runs for" || got.Object.Label != "deployment of 1.4" {
+		t.Errorf("summary = %+v", got)
+	}
+}
