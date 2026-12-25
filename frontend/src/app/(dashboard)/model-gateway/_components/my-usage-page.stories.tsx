@@ -1,17 +1,35 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
-import type { MockRoutes } from '@keelgate/storybook/mock-api';
+import { dashboardPage, mockShellRuns } from '@keelgate/storybook/dashboard-frame';
+import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import type { AnalyticsDays } from '../_types';
 import { MyUsageShell } from '../my-usage/_components/my-usage-shell';
 import {
   BUDGET_STATUS,
+  BUDGET_STATUS_NONE,
   BUDGET_STATUS_REACHED,
   MY_USAGE_7D,
   PATS,
   analyticsResponse,
   emptyAnalytics,
 } from './gateway-mock-data';
+
+/** The page counts the runs of the viewer. The shell around it draws those of the state it asks for. */
+const startedRuns =
+  (count: number, next: string | null = null) =>
+  ({ url }: MockRequest) => {
+    if (url.searchParams.get('mine') === 'true') {
+      return {
+        data: Array.from({ length: count }, (_, i) => ({ id: `run-${i}` })),
+        next_cursor: next,
+      };
+    }
+    const states = url.searchParams.get('state')?.split(',');
+    return {
+      data: mockShellRuns().filter((run) => !states || states.includes(run.state)),
+      next_cursor: null,
+    };
+  };
 
 /** Answers the period and key filter changes the page refetches on. */
 const routes = (empty: boolean): MockRoutes => ({
@@ -20,10 +38,7 @@ const routes = (empty: boolean): MockRoutes => ({
     return empty ? emptyAnalytics('personal', days) : analyticsResponse('personal', days, 380);
   },
   // Runs an integration started for the viewer: a dozen, or none in an empty period.
-  'GET /api/agents/runs': {
-    data: empty ? [] : Array.from({ length: 12 }, (_, i) => ({ id: `run-${i}` })),
-    next_cursor: null,
-  },
+  'GET /api/agents/runs': startedRuns(empty ? 0 : 12),
   'PUT /api/preferences': {},
 });
 
@@ -59,15 +74,19 @@ export const StartedForMeOverLimit: Story = {
   decorators: [
     dashboardPage({
       ...routes(false),
-      'GET /api/agents/runs': {
-        data: Array.from({ length: 200 }, (_, i) => ({ id: `run-${i}` })),
-        next_cursor: 'c200',
-      },
+      'GET /api/agents/runs': startedRuns(200, 'c200'),
     }),
   ],
 };
 
+/** No limit applies to the person: the page starts with the figures. */
 export const NoBudget: Story = {
+  decorators: [page],
+  args: { ...populated, initialBudget: BUDGET_STATUS_NONE },
+};
+
+/** The gateway could not read the limits: the page says so, and not that there are none. */
+export const LimitsNotLoaded: Story = {
   decorators: [page],
   args: { ...populated, initialBudget: null },
 };

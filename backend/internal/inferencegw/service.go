@@ -755,18 +755,11 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 // attribution categories. Limits come from bundle data; role membership and
 // run identity come from request context. Every lookup fails open.
 func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID string) (SpendScopes, []policy.BudgetCategory, []string) {
-	// Live JWT roles (interactive browser sessions) win. When the credential
-	// carries none — every PAT and agent token — fall back to the principal's
-	// current role snapshot from user_profiles, so role budgets attribute and
-	// enforce against non-interactive inference too.
-	roles := rolesFromContext(ctx)
-	if len(roles) == 0 {
-		roles = s.resolveRolesCached(ctx, p.TenantID, p.PrincipalID)
+	// Without its roles the call passes: a failed lookup never blocks inference.
+	roles, err := s.budgetRoles(ctx, p)
+	if err != nil {
+		roles = nil
 	}
-	// De-duplicate before anything downstream consumes roles: the login flow
-	// merges OIDC roles + groups, so the same role can appear twice and would
-	// otherwise double-count a pooled role budget's per-category attribution.
-	roles = dedupeRoles(roles)
 
 	grantCats, err := s.policy.GetBudgetCategories(ctx, p.TenantID, budgetPrincipalType(p.PrincipalType), p.PrincipalID)
 	if err != nil {
@@ -832,6 +825,25 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	scopes.PerRunLimited = perRunLimit > 0 || delegatorPerRunLimit > 0
 
 	return scopes, append(grantCats, roleCats...), roles
+}
+
+// budgetRoles returns the roles whose budgets hold the principal.
+func (s *Service) budgetRoles(ctx context.Context, p principal) ([]string, error) {
+	// Live JWT roles (interactive browser sessions) win. When the credential
+	// carries none — every PAT and agent token — fall back to the principal's
+	// current role snapshot from user_profiles, so role budgets attribute and
+	// enforce against non-interactive inference too.
+	roles := rolesFromContext(ctx)
+	if len(roles) == 0 {
+		var err error
+		if roles, err = s.resolveRolesCached(ctx, p.TenantID, p.PrincipalID); err != nil {
+			return nil, err
+		}
+	}
+	// De-duplicate before anything downstream consumes roles: the login flow
+	// merges OIDC roles + groups, so the same role can appear twice and would
+	// otherwise double-count a pooled role budget's per-category attribution.
+	return dedupeRoles(roles), nil
 }
 
 // agentCreatedAt is when the present agent of an agent principal was created, and
@@ -1096,8 +1108,9 @@ func (s *Service) incrementSpend(ctx context.Context, tenantID, principalID stri
 // GetPersonalBudget returns the caller's budget status: every applicable
 // ceiling with its limit and current spend. This is the same gather + evaluate
 // path enforcement takes, so the reported status always agrees with what the
-// gateway will block. Fails open on Redis or OPA errors: returns an empty
-// BudgetStatus rather than propagating infrastructure errors to the caller.
+// gateway will block. When a limit or a spend cannot be read it returns
+// ErrBudgetUnknown: a call to a model passes then, but the caller must not be
+// told that no limit applies.
 func (s *Service) GetPersonalBudget(ctx context.Context, tenantID, principalID string) (BudgetStatus, error) {
 	if s.budgetCounter == nil {
 		return BudgetStatus{}, nil
@@ -1107,16 +1120,15 @@ func (s *Service) GetPersonalBudget(ctx context.Context, tenantID, principalID s
 	if claims, ok := token.ClaimsFromContext(ctx); ok && claims != nil {
 		p.PrincipalType = string(claims.Keelgate.PrincipalType)
 	}
+	// budgetScopesFor goes on without roles it cannot read, and their limits would be missing here.
+	if _, err := s.budgetRoles(ctx, p); err != nil {
+		return BudgetStatus{}, fmt.Errorf("%w: read the roles: %w", ErrBudgetUnknown, err)
+	}
 	scopes, _, roles := s.budgetScopesFor(ctx, p, verifiedDelegator(ctx))
 
 	spends, err := s.budgetCounter.GetSpends(ctx, scopes)
 	if err != nil {
-		s.logger.Error(ctx, "budget.fail_open",
-			logging.Field{Key: "reason", Value: "spend counter get failed"},
-			logging.Field{Key: "error", Value: err.Error()},
-			logging.Field{Key: "principal_id", Value: principalID},
-		)
-		return BudgetStatus{}, nil
+		return BudgetStatus{}, fmt.Errorf("%w: read the spend counters: %w", ErrBudgetUnknown, err)
 	}
 
 	result, err := s.policy.CheckBudget(ctx, tenantID, policy.BudgetCheckRequest{
@@ -1127,12 +1139,7 @@ func (s *Service) GetPersonalBudget(ctx context.Context, tenantID, principalID s
 		Spends:        spends,
 	})
 	if err != nil {
-		s.logger.Warn(ctx, "budget.fail_open",
-			logging.Field{Key: "reason", Value: "OPA budget check failed"},
-			logging.Field{Key: "error", Value: err.Error()},
-			logging.Field{Key: "principal_id", Value: principalID},
-		)
-		return BudgetStatus{}, nil
+		return BudgetStatus{}, fmt.Errorf("%w: %w", ErrBudgetUnknown, err)
 	}
 
 	status := BudgetStatus{

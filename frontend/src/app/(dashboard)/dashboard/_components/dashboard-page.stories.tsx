@@ -97,6 +97,26 @@ export const LimitOfTheTeam: Story = {
   ],
 };
 
+/** The gateway cannot read the limits: My usage says so, and not that none applies. */
+export const LimitsNotLoaded: Story = {
+  decorators: [
+    dashboardPage(
+      {
+        ...dashboardRoutes(),
+        'GET /api/usage/budget': () =>
+          new Response(JSON.stringify({ code: 'upstream_error', message: 'budget_unknown' }), {
+            status: 502,
+          }),
+      },
+      undefined,
+      withWidgets([
+        { id: 'my-usage', size: 'half' },
+        { id: 'spend', size: 'half' },
+      ]),
+    ),
+  ],
+};
+
 /** A person who removed everything. */
 export const Empty: Story = {
   decorators: [dashboardPage(dashboardRoutes(), undefined, withWidgets([]))],
