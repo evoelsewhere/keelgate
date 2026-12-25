@@ -23,6 +23,8 @@ const (
 	RunErrorStartFailed     = "start_failed"
 	RunErrorStalled         = "run_stalled"
 	RunErrorAgentDeleted    = "agent_deleted"
+	// RunErrorTasksEnded records that background tasks were ended for going on too long after the agent's turn.
+	RunErrorTasksEnded = "background_tasks_ended"
 	// RunErrorUnknown stands for a code outside this list.
 	RunErrorUnknown = "unknown"
 )
@@ -41,7 +43,8 @@ var enums = map[string][]string{
 	"run_source_kind":   {"trigger", "pull_request", "repository", "branch", "issue", "thread", "link"},
 	"run_source_origin": {"direct", "observed", "inferred", "inherited"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
-		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted, RunErrorUnknown},
+		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
+		RunErrorTasksEnded, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
 	"agent_state":           {"provisioning", "active", "deleting", "deleted"},

@@ -152,6 +152,8 @@ type acpSignal struct {
 	// TurnEnded marks the end of a turn the agent took on its own, such as
 	// after a background task finished. It ends the turn when no prompt is open.
 	TurnEnded bool
+	// WorkGoesOn marks a report that a subagent or a workflow in the background makes progress.
+	WorkGoesOn bool
 	// Tasks lists the background tasks of an InFlightWork report as
 	// "id:type" pairs, for the debug log.
 	Tasks string

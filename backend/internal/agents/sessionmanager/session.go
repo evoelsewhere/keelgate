@@ -73,6 +73,11 @@ func stopNote(product string) string {
 	return "[" + product + ": the user stopped your previous turn before it finished. That was their choice, not a tool error or a refusal. Their next message follows.]\n\n"
 }
 
+// tasksEndedNote prefixes the first message after endWork, for an agent that still counts on its background tasks.
+func tasksEndedNote(product string) string {
+	return "[" + product + ": the background tasks of your previous turns ran for too long and were ended. The next message follows.]\n\n"
+}
+
 var (
 	ErrSessionNotFound = errors.New("session not found")
 	ErrSessionExists   = errors.New("session already exists")
@@ -160,6 +165,9 @@ type session struct {
 	isIdle          atomic.Bool // true when the agent has completed a turn and is waiting for input
 	budgetExhausted atomic.Bool // true when the runner surfaced a BUDGET_EXCEEDED rejection — run ends budget_exhausted, not failed
 	stoppedByUser   atomic.Bool // true on a session resumed after an interrupt, until the next message carries stopNote
+	// tasksEnded is set on a session that endWork stops, and on the one resumed after it until the next message
+	// carries tasksEndedNote.
+	tasksEnded atomic.Bool
 	// idleTimeout is how long the session may sit idle, in nanoseconds. A person
 	// messaging a trigger run changes it, so it is read when the timer is armed.
 	idleTimeout atomic.Int64
@@ -170,6 +178,10 @@ type session struct {
 	// activity counts the turn events seen, to tell a quiet session from a waking one.
 	held     atomic.Bool
 	activity atomic.Int64
+	// lastActive is when the harness last did something, in Unix nanoseconds. workOverdue tells the drain that only
+	// background work has held the session for longer than its limit.
+	lastActive  atomic.Int64
+	workOverdue chan struct{}
 	// sandbox is this run's descriptor, once provisioned. Kept in memory because
 	// the copy in the workspace is one the agent can delete.
 	sandbox atomic.Value // Sandbox
@@ -224,6 +236,8 @@ type Registry struct {
 	workGrace time.Duration
 	// workHeartbeat is workHeartbeatEvery, a field so tests can shorten it.
 	workHeartbeat time.Duration
+	// workLimit and triggeredWorkLimit bound background work after a turn, see workHoldLimit. Tests shorten them.
+	workLimit, triggeredWorkLimit time.Duration
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait time.Duration
@@ -261,6 +275,9 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		startLimit:    sessionStartLimit,
 		sessions:      make(map[string]*session),
 		unreported:    make(map[string]*session),
+
+		workLimit:          workHoldLimit,
+		triggeredWorkLimit: triggeredWorkHoldLimit,
 
 		closeReportWait:  closeReportWait,
 		finalReportWait:  finalReportWait,
@@ -391,7 +408,7 @@ func newSession(runner Runner, runCtx context.Context, cancel context.CancelFunc
 	return &session{
 		runner: runner, runCtx: runCtx, cancel: cancel,
 		done: make(chan struct{}), reported: make(chan struct{}),
-		messaged: make(chan struct{}, 1), rearm: make(chan int64, 1),
+		messaged: make(chan struct{}, 1), rearm: make(chan int64, 1), workOverdue: make(chan struct{}, 1),
 	}
 }
 
@@ -505,9 +522,16 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string, tagge
 	if noted {
 		toAgent = stopNote(reg.brand.ProductName()) + toAgent
 	}
+	ended := s.tasksEnded.CompareAndSwap(true, false)
+	if ended {
+		toAgent = tasksEndedNote(reg.brand.ProductName()) + toAgent
+	}
 	if err := s.runner.Send(ctx, toAgent); err != nil {
 		if noted {
 			s.stoppedByUser.Store(true)
+		}
+		if ended {
+			s.tasksEnded.Store(true)
 		}
 		return err
 	}
@@ -1199,9 +1223,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 	idleTimeout := func() time.Duration { return time.Duration(s.idleTimeout.Load()) }
 	startTimer := func() {
-		if idleTimer != nil {
-			idleTimer.Stop()
-		}
+		stopTimer(idleTimer)
 		armedAt = s.messages.Load()
 		idleTimer = time.NewTimer(idleTimeout())
 		idleTimerC = idleTimer.C
@@ -1216,12 +1238,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	}
 	armIdle := func() {
 		startTimer()
-		if err := reg.notifier.IdleRun(ctx, cfg.RunID); err != nil {
-			reg.logger.Warn(ctx, "Failed to transition run to idle",
-				logging.Field{Key: "run_id", Value: cfg.RunID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
+		reg.reportIdle(ctx, cfg.RunID)
 		reg.logger.Info(ctx, "Session idle timer armed",
 			logging.Field{Key: "run_id", Value: cfg.RunID},
 			logging.Field{Key: "idle_timeout", Value: idleTimeout().String()},
@@ -1284,6 +1301,11 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 		case seen := <-s.rearm:
 			reg.handleRearm(ctx, s, seen, armIdle)
 
+		case <-s.workOverdue:
+			if reg.endWork(ctx, s) {
+				return
+			}
+
 		case <-idleTimerC:
 			if !reg.closeIdle(s, armedAt) {
 				startTimer()
@@ -1297,6 +1319,23 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			_ = s.runner.Close()
 			return
 		}
+	}
+}
+
+// stopTimer stops t, which may be nil.
+func stopTimer(t *time.Timer) {
+	if t != nil {
+		t.Stop()
+	}
+}
+
+// reportIdle reports the run idle.
+func (reg *Registry) reportIdle(ctx context.Context, runID string) {
+	if err := reg.notifier.IdleRun(ctx, runID); err != nil {
+		reg.logger.Warn(ctx, "Failed to transition run to idle",
+			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
 	}
 }
 
@@ -1425,7 +1464,8 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				newS.idleTimeout.Store(s.idleTimeout.Load())
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)
-				newS.stoppedByUser.Store(true)
+				newS.stoppedByUser.Store(!s.tasksEnded.Load() || s.stoppedByUser.Load())
+				newS.tasksEnded.Store(s.tasksEnded.Load())
 				carrySandboxState(s, newS)
 				// Swap only if s is still the registered session. If a concurrent
 				// Close() already claimed it, abandon the new runner so it is not
@@ -1455,6 +1495,10 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 		if resumed {
 			close(s.reported)
 		} else {
+			if s.tasksEnded.Load() {
+				// The run's turn had ended, so the run is over and has not failed.
+				s.intentionalClose.Store(true)
+			}
 			reg.endStopped(s, cfg.RunID)
 		}
 		close(handoff)
@@ -1571,15 +1615,23 @@ func (reg *Registry) RunIDs() []string {
 	return ids
 }
 
-// beginResume reports whether an interrupted session resumes, and sets the handoff
+// beginResume reports whether an interrupted session, or one that endWork stopped, resumes, and sets the handoff
 // its senders wait on. It holds reg.mu so the pressure monitor either fails s
 // first, and the run ends failed, or sees the handoff and leaves s to its resume.
 func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
+	set := s.handoff.Load() // by endWork
+	stopped := s.interruptClose.Load() || s.tasksEnded.Load() && set != nil
 	// A session closed during the stop, by a request or a drain deadline, is not resumed.
-	if !s.interruptClose.Load() || s.failure.Load() != nil || s.intentionalClose.Load() || s.cutByShutdown.Load() {
+	if !stopped || s.failure.Load() != nil || s.intentionalClose.Load() || s.cutByShutdown.Load() {
+		if set != nil {
+			close(*set)
+		}
 		return nil, false
+	}
+	if set != nil {
+		return *set, true
 	}
 	handoff := make(chan struct{})
 	s.handoff.Store(&handoff)
@@ -1644,7 +1696,7 @@ func (s *session) noteStop(t EventType) {
 type workReporter interface {
 	// InFlightWork is the number of subagents and background tasks still running.
 	InFlightWork() int
-	// WorkChanged signals, without blocking the runner, that the count changed.
+	// WorkChanged signals, without blocking the runner, that the count changed or the work reported progress.
 	WorkChanged() <-chan struct{}
 }
 
@@ -1656,7 +1708,78 @@ const workIdleGrace = 10 * time.Second
 // been silent for its silence timeout, 15 minutes.
 const workHeartbeatEvery = time.Minute
 
-// watchWork reports a run with work in flight as alive, and arms the idle timer for
+// workHoldLimit is how long background work holds a session after the harness last did something, which a heartbeat is
+// not. triggeredWorkHoldLimit is the limit of a run that a trigger started and no person wrote to: nobody watches it.
+const (
+	workHoldLimit          = 12 * time.Hour
+	triggeredWorkHoldLimit = time.Hour
+)
+
+// workLimitOf is the limit of the session's background work.
+func (reg *Registry) workLimitOf(s *session) time.Duration {
+	if s.triggered.Load() {
+		return reg.triggeredWorkLimit
+	}
+	return reg.workLimit
+}
+
+// heldTooLong reports a session whose turn has ended and that only background work has held for longer than its limit.
+func (reg *Registry) heldTooLong(s *session) bool {
+	if r, ok := s.runner.(turnReporter); ok && r.TurnPending() {
+		return false
+	}
+	return s.held.Load() && s.workInFlight() > 0 && time.Since(time.Unix(0, s.lastActive.Load())) >= reg.workLimitOf(s)
+}
+
+// reportOverdue tells the drain when background work has held the session for too long.
+func (reg *Registry) reportOverdue(s *session) {
+	if !reg.heldTooLong(s) {
+		return
+	}
+	select {
+	case s.workOverdue <- struct{}{}:
+	default:
+	}
+}
+
+// endWork ends background work that has held the session for too long. No harness can end every kind of task on request,
+// so the agent process ends with its tasks, and the drain resumes the session as an idle one. It reports false, and
+// changes nothing, when the session is not to end now, such as with a message on its way.
+func (reg *Registry) endWork(ctx context.Context, s *session) bool {
+	// An event still queued is something the harness did.
+	if len(s.runner.Events()) > 0 || !reg.heldTooLong(s) || !reg.mayIdle(ctx, s) {
+		return false
+	}
+	reg.mu.Lock()
+	claimed := reg.sessions[s.runID] == s && s.sending.Load() == 0 && !s.intentionalClose.Load()
+	if claimed {
+		// From here a message waits for the resumed session.
+		handoff := make(chan struct{})
+		s.handoff.Store(&handoff)
+		s.tasksEnded.Store(true)
+	}
+	reg.mu.Unlock()
+	if !claimed {
+		return false
+	}
+	limit := reg.workLimitOf(s)
+	reg.logger.Warn(ctx, "Background work outlived its limit, ending it",
+		logging.Field{Key: "run_id", Value: s.runID},
+		logging.Field{Key: "in_flight", Value: s.workInFlight()},
+		logging.Field{Key: "limit", Value: limit.String()},
+	)
+	hours := "1 hour"
+	if limit != time.Hour {
+		hours = fmt.Sprintf("%.0f hours", limit.Hours())
+	}
+	reg.emitRunError(ctx, s.runID, events.RunErrorTasksEnded,
+		"The agent's background tasks were ended: they were still running "+hours+" after the agent last did something.")
+	// Closed before its context ends, so that the harness can end its tasks.
+	_ = s.runner.Close()
+	return true
+}
+
+// watchWork reports a run with work in flight as alive, has work that outlives its limit ended, and arms the idle timer for
 // a session held active by that work once it has ended and the agent has not
 // started a turn within the grace. A runner that does not report work has nothing
 // to watch.
@@ -1675,8 +1798,10 @@ func (reg *Registry) watchWork(ctx context.Context, s *session) {
 			if r.InFlightWork() > 0 {
 				reg.pushEvent(ctx, s.runID, Event{Type: EventTypeWorkHeartbeat})
 			}
+			reg.reportOverdue(s)
 			continue
 		case <-r.WorkChanged():
+			s.lastActive.Store(time.Now().UnixNano())
 		}
 		if !s.held.Load() || r.InFlightWork() > 0 {
 			continue

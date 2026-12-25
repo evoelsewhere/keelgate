@@ -571,6 +571,9 @@ func TestClaudeProfile_AdapterSignal(t *testing.T) {
 	if sig.InFlightWork == nil || *sig.InFlightWork != 2 || sig.Tasks != "ag1:local_agent,m1:monitor" {
 		t.Errorf("in-flight work = %v tasks = %q, want an async agent and a Monitor", sig.InFlightWork, sig.Tasks)
 	}
+	if sig := p.AdapterSignal(claudeSDK(`{"type":"system","subtype":"task_progress","task_id":"ag1","last_tool_name":"Bash"}`)); !sig.WorkGoesOn || sig.InFlightWork != nil {
+		t.Errorf("a subagent's progress = %+v, want work that goes on and no count", sig)
+	}
 	if sig := p.AdapterSignal(acpAdapterMessage{Method: claudeSDKMessageMethod, Params: json.RawMessage(`{"message":"not an object"}`)}); sig.Malformed == "" {
 		t.Error("an SDK message that fails to decode is not reported")
 	}

@@ -296,8 +296,8 @@ func (p *claudeProfile) IsNotice(string) bool { return false }
 // server's question arrives as elicitation/create.
 func (p *claudeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
 
-// AdapterSignal reads provider retries, the background task set and the end of
-// a turn from the raw SDK messages.
+// AdapterSignal reads provider retries, the background task set, its progress
+// and the end of a turn from the raw SDK messages.
 func (p *claudeProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
 	w, ok, err := decodeClaudeSDKMessage(msg)
 	switch {
@@ -312,6 +312,8 @@ func (p *claudeProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
 	case w.Subtype == "background_tasks_changed":
 		n := liveBackgroundTasks(w.Tasks)
 		return acpSignal{InFlightWork: &n, Tasks: describeBackgroundTasks(w.Tasks)}
+	case w.Subtype == "task_progress":
+		return acpSignal{WorkGoesOn: true}
 	}
 	return acpSignal{}
 }
