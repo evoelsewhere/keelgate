@@ -443,6 +443,10 @@ func (c *Controller) writeCreateError(ctx context.Context, w http.ResponseWriter
 		// Killed for memory or closed while it started: another instance can take the run.
 		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the session was closed while it started", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, errStartTimeout):
+		// A busy host starts a harness slowly. A 500 would fail the run at its first attempt.
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the agent was not ready in time", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 	case errors.Is(err, ErrSessionExists):
 		record, _ := c.registry.startRecord(req.RunID, req.TenantID, req.AgentTypeID)
 		c.sessionConflict(ctx, w, req, record)
