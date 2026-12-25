@@ -37,6 +37,7 @@ const chainRun = (i: number, current = false): ChainRun => ({
   running: false,
   failed: i === 2,
   current,
+  cost: '$0.10',
 });
 
 describe('RunRail chain', () => {

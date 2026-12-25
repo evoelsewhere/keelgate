@@ -4,7 +4,13 @@ import { useEffect, useState } from 'react';
 import { fetchRead } from '@keelgate/app/(dashboard)/agents/_services/agents-api';
 import { ApiRoute } from '@keelgate/lib/routing';
 import type { RunLinkChainResponse } from '@keelgate/shared/api';
-import { chainRunsOf, handedOnTo, type ChainRun } from '../_lib/chain-runs';
+import {
+  chainRunsOf,
+  chainTotalOf,
+  handedOnTo,
+  type ChainRun,
+  type ChainTotal,
+} from '../_lib/chain-runs';
 
 /** The open run's link chain: its runs, the label of what linked them, and a read error. */
 export interface ChainRuns {
@@ -12,10 +18,12 @@ export interface ChainRuns {
   /** Those that went on with the open run's work. */
   handedTo: ChainRun[];
   linkedBy: string | null;
+  /** What the chain cost, null for a run on its own. */
+  total: ChainTotal | null;
   error: string | null;
 }
 
-const NONE: ChainRuns = { runs: [], handedTo: [], linkedBy: null, error: null };
+const NONE: ChainRuns = { runs: [], handedTo: [], linkedBy: null, total: null, error: null };
 
 /** How often the chain is read again, since the next agent starts after this run did its work. */
 const POLL_MS = 15_000;
@@ -45,6 +53,7 @@ export function useChainRuns(
                 runs: chainRunsOf(data.runs, runId),
                 handedTo: handedOnTo(data.runs, runId),
                 linkedBy: data.linked_by,
+                total: chainTotalOf(data.total),
                 error: null,
               },
             };
