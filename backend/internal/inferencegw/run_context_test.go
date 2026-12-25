@@ -38,6 +38,21 @@ func TestRunIDFromContext_ShimBehaviour(t *testing.T) {
 		t.Errorf("agent run id = %q, want run-42", agentRunID)
 	}
 
+	// A sandbox's own identity names its run, whatever address it calls.
+	sandbox := agentClaims("t1")
+	sandbox.Keelgate.Claims = map[string]string{token.ClaimRunID: "run-7"}
+	for _, path := range []string{"/v1/messages", "/run/run-42/v1/messages"} {
+		var got string
+		h := mw.StripRunPrefix(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			got = runIDFromContext(r.Context())
+		}))
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		h.ServeHTTP(httptest.NewRecorder(), req.WithContext(token.WithClaims(req.Context(), sandbox)))
+		if got != "run-7" {
+			t.Errorf("sandbox run id at %s = %q, want run-7", path, got)
+		}
+	}
+
 	hHuman := mw.StripRunPrefix(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		humanRunID = runIDFromContext(r.Context())
 	}))

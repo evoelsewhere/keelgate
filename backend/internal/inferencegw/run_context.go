@@ -6,8 +6,8 @@ import (
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 )
 
-// Run identity extraction lives in internal/platform/middleware (StripRunPrefix
-// + RunIDFromContext) so the inference gateway and the MCP tool-gateway share
-// one strip-and-context mechanism. This shim keeps the gateway's internal call
-// sites unchanged.
-func runIDFromContext(ctx context.Context) string { return mw.RunIDFromContext(ctx) }
+// runIDFromContext is the run a call is recorded and limited under. A sandbox's
+// identity and a delegation name their run, and outrank the address the caller
+// chose. The mechanism is shared with the MCP tool-gateway, in
+// internal/platform/middleware.
+func runIDFromContext(ctx context.Context) string { return mw.ActingRunID(ctx) }
