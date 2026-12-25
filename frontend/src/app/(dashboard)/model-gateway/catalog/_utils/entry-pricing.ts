@@ -52,3 +52,24 @@ export function syncedPricing(pricing: PricingEntry): ModelObjectPricing {
     ...units(pricing),
   };
 }
+
+/** A price after an admin set these token prices. Null is none, so the synced one applies. */
+export function withOwnPrices(
+  pricing: PricingEntry,
+  input: number | null,
+  output: number | null,
+): PricingEntry {
+  return {
+    ...pricing,
+    override_input_cost_per_1m: input,
+    override_output_cost_per_1m: output,
+    effective_input_cost_per_1m: input ?? pricing.synced_input_cost_per_1m,
+    effective_output_cost_per_1m: output ?? pricing.synced_output_cost_per_1m,
+    has_override: [
+      input,
+      output,
+      pricing.override_cache_read_cost_per_1m,
+      pricing.override_cache_write_cost_per_1m,
+    ].some((price) => price != null),
+  };
+}

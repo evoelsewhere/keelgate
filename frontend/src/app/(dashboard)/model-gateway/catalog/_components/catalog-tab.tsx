@@ -66,6 +66,7 @@ export function CatalogTab({
     providers: initialProviders,
     providerModels: loadedProviderModels,
     refresh: refreshProviders,
+    changeModel: changeProviderModel,
   } = useCatalogProviders(loadedProviders, initialProviderModels);
   const [selectedModel, setSelectedModel] = useState<VirtualModel | null>(null);
   const [virtualModels, setVirtualModels] = useState<VirtualModel[]>(
@@ -100,14 +101,25 @@ export function CatalogTab({
     setVirtualModels((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
+  /** The models as they are now, or null when they did not load. */
+  const readVirtualModels = useCallback(async () => {
+    const res = await fetch('/api/catalog/virtual-models', { cache: 'no-store' }).catch(() => null);
+    const body = res?.ok ? ((await res.json()) as { data?: ApiVirtualModel[] }) : null;
+    return body?.data?.map(toVirtualModel) ?? null;
+  }, []);
+
+  // The gateway resolves which price applies, to provider models and to the virtual ones on them.
+  const handlePriced = useCallback(async () => {
+    const [models] = await Promise.all([readVirtualModels(), refreshProviders()]);
+    if (models) setVirtualModels(models);
+  }, [readVirtualModels, refreshProviders]);
+
   const openVirtualModel = useCallback(
     async (fullId: string) => {
       let found = virtualModels.find((m) => vmFullId(m) === fullId);
       if (!found) {
         // Made elsewhere since the page loaded.
-        const res = await fetch('/api/catalog/virtual-models', { cache: 'no-store' });
-        const body = res.ok ? ((await res.json()) as { data?: ApiVirtualModel[] }) : null;
-        found = body?.data?.map(toVirtualModel).find((m) => vmFullId(m) === fullId);
+        found = (await readVirtualModels())?.find((m) => vmFullId(m) === fullId);
       }
       if (!found) return;
       // The add dialog must not come back with the Providers tab.
@@ -115,7 +127,7 @@ export function CatalogTab({
       setTab('virtual');
       setSelectedModel(found);
     },
-    [virtualModels],
+    [virtualModels, readVirtualModels],
   );
 
   const priced = providerModels.filter((m) => m.pricing !== undefined).length;
@@ -185,7 +197,11 @@ export function CatalogTab({
             <VirtualModelsSection models={virtualModels} onSelect={setSelectedModel} />
           </TabsContent>
           <TabsContent value="provider">
-            <ProviderCatalogSection models={providerModels} />
+            <ProviderCatalogSection
+              models={providerModels}
+              onChange={changeProviderModel}
+              onPriced={() => void handlePriced()}
+            />
           </TabsContent>
           <TabsContent value="providers">
             <ProvidersSection
