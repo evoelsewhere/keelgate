@@ -8,9 +8,10 @@
 // FeatureStateShape upgrade contract: when this feature graduates to Zustand,
 // the store's state + actions must satisfy the AgentsStateShape interface.
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import type { AgentRunStats } from '@keelgate/shared/api';
 import { fetchAgentTypes, fetchRunStats } from '../_services/agents-api';
+import { onAgentCreated } from '../_lib/agent-created';
 import { DEFAULT_PERIOD } from '../_lib/spend';
 import { toAgentListRow } from '../_types';
 import type { AgentListRow } from '../_types';
@@ -56,6 +57,8 @@ export function useAgents(
 
     setStatus('success');
   }, []);
+
+  useEffect(() => onAgentCreated(() => void refresh()), [refresh]);
 
   return { agentTypes, runStats, status, error, refresh };
 }
