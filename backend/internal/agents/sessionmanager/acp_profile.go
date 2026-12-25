@@ -67,6 +67,13 @@ type planner interface {
 	PlanTool() string
 }
 
+// commander is a profile whose harness says nothing while a command runs, and
+// lets it run for longer than a run may be silent.
+type commander interface {
+	// CommandTool is the tool a running call of which counts as work.
+	CommandTool() string
+}
+
 // sideReader is a profile that learns of skill reads apart from the protocol.
 type sideReader interface {
 	// threadOpened is called once the session is open, resumed or new.

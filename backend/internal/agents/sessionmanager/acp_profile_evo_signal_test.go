@@ -146,6 +146,39 @@ func TestEvo_FailedCall(t *testing.T) {
 	}
 }
 
+// Evo sends nothing while a quiet command runs, so the command itself keeps the
+// run alive, also a subagent's. Its own time limit ends it. Another tool does not.
+func TestEvo_RunningCommandIsWork(t *testing.T) {
+	step := make(chan struct{})
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		go func() {
+			for _, c := range [][2]string{{"r1", "read"}, {"a_1/c1", "bash"}} {
+				call := map[string]any{"sessionUpdate": "tool_call", "toolCallId": c[0], "title": "x", "status": "in_progress", "rawInput": map[string]string{"x": "y"}, "_meta": map[string]any{"evo": map[string]any{"toolName": c[1]}}}
+				a.update(call)
+				<-step
+				call["sessionUpdate"], call["status"] = "tool_call_update", "completed"
+				a.update(call)
+				<-step
+			}
+			a.respond(id, map[string]any{"stopReason": "end_turn"})
+		}()
+	}
+	r := startACP(t, a, testEvoProfile(), nil)
+	prompt(t, r, "go")
+	for i, want := range []int{0, 0, 1, 0} {
+		nextACPEvent(t, r)
+		if got := r.InFlightWork(); got != want {
+			t.Errorf("work after event %d = %d, want %d", i, got, want)
+		}
+		step <- struct{}{}
+	}
+	eventsUntilStop(t, r)
+	if got := r.InFlightWork(); got != 0 {
+		t.Errorf("work after the turn = %d", got)
+	}
+}
+
 // Evo's to-do list is recorded as a finished call each time it changes. Codex's plans are left out as before.
 func TestEvo_Plan(t *testing.T) {
 	plan := func(status string) map[string]any {

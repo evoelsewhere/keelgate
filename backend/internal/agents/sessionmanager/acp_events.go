@@ -55,6 +55,7 @@ type acpToolCall struct {
 	// output is streamed output a profile collects across updates.
 	output     strings.Builder
 	recorded   bool // tool_use emitted
+	command    bool // a call of the translator's commandTool
 	done       bool // tool_result emitted
 	startedAt  time.Time
 	progressAt time.Time
@@ -83,7 +84,9 @@ type acpTranslator struct {
 	notice    func(chunk string) bool // a chunk to leave out of the reply
 	planTool  string                  // records a plan as a call of this tool; empty drops it
 	lastPlan  string                  // the plan recorded last
-	now       func() time.Time
+	// commandTool is the tool commandRunning looks for; empty finds none.
+	commandTool string
+	now         func() time.Time
 }
 
 func newACPTranslator(emit func(EventType, any), classify func(acpTurnEnd) acpTurnVerdict) *acpTranslator {
@@ -374,6 +377,7 @@ func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
 
 func (t *acpTranslator) recordToolUse(id string, c *acpToolCall, view acpToolView) {
 	c.recorded, c.progressAt = true, t.now()
+	c.command = t.commandTool != "" && view.Name == t.commandTool
 	if c.parent == "" && t.text.wasTaken() {
 		t.hadText = true
 	}
@@ -463,6 +467,19 @@ func (t *acpTranslator) pruneTools(cutShort bool) {
 			c.done = true
 		}
 	}
+}
+
+// commandRunning reports a recorded call of commandTool that has not ended and
+// is younger than the limit of background work.
+func (t *acpTranslator) commandRunning() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, c := range t.tools {
+		if c.command && !c.done && t.now().Sub(c.startedAt) < workHoldLimit {
+			return true
+		}
+	}
+	return false
 }
 
 // endTurn translates a session/prompt response.

@@ -243,6 +243,10 @@ func (p *evoProfile) IsNotice(string) bool { return false }
 // and not as a call.
 func (p *evoProfile) PlanTool() string { return "update_todos" }
 
+// CommandTool is Evo's shell. A command ends at the time limit the agent gave
+// it, which has no upper bound.
+func (p *evoProfile) CommandTool() string { return "bash" }
+
 // evoSessionInfo is the _meta.evo of a session_info_update. One update carries
 // one of its fields.
 type evoSessionInfo struct {
