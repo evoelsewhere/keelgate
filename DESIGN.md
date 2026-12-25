@@ -390,7 +390,7 @@ The portal's greys carry a faint cool tint (OKLCH hue 266, chroma at most 0.014)
 
 ### Brand marks
 
-The one place other colours appear. Claude Code, Codex, OpenCode, Evo, Cursor, model providers and model vendors show their own mark beside their written name (`BrandMark`), in the brand's flat colour or, where it has none, in the text colour. A mark never replaces the name and is never decoration.
+The one place other colours appear. Claude Code, Codex, Evo Harness, Cursor, model providers and model vendors show their own mark beside their written name (`BrandMark`), in the brand's flat colour or, where it has none, in the text colour. A mark never replaces the name and is never decoration.
 
 ## Page patterns
 
