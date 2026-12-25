@@ -1,6 +1,7 @@
 // migrate applies keelgate's database schema. It embeds every service's goose
 // migrations and runs them as one set, as the one-shot migrate service of the
-// Compose bundle and through `go run` in local development.
+// Compose bundle and through `go run` in local development. Because it knows
+// every migration, it also reads and writes the backup file of an install.
 package main
 
 import (
@@ -48,6 +49,10 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	// deploy/compose/backup.sh runs it. It talks to a person, so it writes no log lines.
+	if os.Args[1] == "backup" {
+		os.Exit(backupMain(os.Args[2:], os.Getenv, os.Stdin, os.Stdout, os.Stderr))
+	}
 
 	ctx := context.Background()
 	logger := newLogger()
@@ -79,7 +84,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: migrate up | status | down | lint | create --service <name> <slug>")
+	fmt.Fprintln(os.Stderr, "usage: migrate up | status | down | lint | create --service <name> <slug> | backup <command>")
 }
 
 func newLogger() logging.Logger {

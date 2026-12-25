@@ -72,12 +72,13 @@ type Repository interface {
 	Upsert(ctx context.Context, e *ScopeEntry) (bool, error)
 
 	// DeleteOrphans deletes all scopes owned by registeredBy whose scope strings
-	// are not in keepScopes, and returns the deleted scope strings. Called on
+	// are not in keepScopes and start with none of keepPrefixes, and returns the
+	// deleted scope strings. Called on
 	// re-registration to prune scopes for virtual models that have been deleted.
 	// cascade removes the references to one deleted scope. It runs in the
 	// transaction of the delete, so any error leaves the scope and every
 	// reference as they were.
-	DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string, cascade func(ctx context.Context, scope string) error) ([]string, error)
+	DeleteOrphans(ctx context.Context, registeredBy string, keepScopes, keepPrefixes []string, cascade func(ctx context.Context, scope string) error) ([]string, error)
 
 	// WhileScopesStay runs fn in a transaction during which no scope is removed.
 	// A write of a grant or a role checks its scopes and stores them inside it,
@@ -178,7 +179,7 @@ func (r *postgresRepository) Upsert(ctx context.Context, e *ScopeEntry) (bool, e
 	return changed, nil
 }
 
-func (r *postgresRepository) DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string, cascade func(ctx context.Context, scope string) error) ([]string, error) {
+func (r *postgresRepository) DeleteOrphans(ctx context.Context, registeredBy string, keepScopes, keepPrefixes []string, cascade func(ctx context.Context, scope string) error) ([]string, error) {
 	// pgx sends a nil slice as NULL, and != ALL(NULL) matches no row.
 	if keepScopes == nil {
 		keepScopes = []string{}
@@ -190,8 +191,11 @@ func (r *postgresRepository) DeleteOrphans(ctx context.Context, registeredBy str
 			return fmt.Errorf("lock the scopes: %w", err)
 		}
 		rows, err := r.pool.Query(ctx,
-			`DELETE FROM policy_scope_vocabulary WHERE registered_by = $1 AND scope != ALL($2::text[]) RETURNING scope`,
-			registeredBy, keepScopes)
+			`DELETE FROM policy_scope_vocabulary
+			 WHERE registered_by = $1 AND scope != ALL($2::text[])
+			   AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS kept (prefix) WHERE starts_with(scope, kept.prefix))
+			 RETURNING scope`,
+			registeredBy, keepScopes, keepPrefixes)
 		if err != nil {
 			return fmt.Errorf("delete orphan scopes: %w", err)
 		}

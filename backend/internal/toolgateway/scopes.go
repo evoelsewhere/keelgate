@@ -96,6 +96,9 @@ func toolScopePath(server, toolName string) []string {
 	return path
 }
 
+// serverScopePrefix is what every scope of the server's tools and rollups starts with.
+func serverScopePrefix(server string) string { return "mcp:" + normalizeSegment(server) + ":" }
+
 // scopeString renders a path to a scope string: mcp:<seg>:...:use.
 func scopeString(path []string) string {
 	return "mcp:" + strings.Join(path, ":") + ":" + scopeAction
