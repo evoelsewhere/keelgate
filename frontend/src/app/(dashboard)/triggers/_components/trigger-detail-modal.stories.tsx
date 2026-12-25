@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { fireEvent, userEvent, waitFor, within } from 'storybook/test';
+import { fireEvent, userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { TriggersShell } from './triggers-shell';
 import { catalogRoutes, deliveryRoutes } from './triggers-story-routes';
@@ -57,22 +57,17 @@ function openTrigger(name: string, tab?: Tab, section?: string): Story['play'] {
     if (tab !== undefined) await userEvent.click(await body().findByRole('tab', { name: tab }));
     if (section !== undefined) {
       // Below lg the section rail folds into a select, so the same story works at every width.
-      const title = new RegExp(`^${section}`);
-      const folded = await waitFor(() => {
-        const select = body().queryByRole('combobox', { name: 'Configuration section' });
-        // Neither is there until the tab has opened.
-        if (select === null && body().queryByRole('button', { name: title }) === null)
-          throw new Error('the sections are not there yet');
-        return select;
-      });
+      const folded = body().queryByRole('combobox', { name: 'Configuration sections' });
       if (folded !== null) {
         const option = within(folded)
           .getAllByRole('option')
-          .find((o) => title.test(o.textContent ?? ''));
+          .find((o) => new RegExp(`^${section}`).test(o.textContent ?? ''));
         if (option === undefined) throw new Error(`no configuration section ${section}`);
         await userEvent.selectOptions(folded, option);
       } else {
-        await userEvent.click(await body().findByRole('button', { name: title }));
+        await userEvent.click(
+          await body().findByRole('button', { name: new RegExp(`^${section}`) }),
+        );
       }
     }
   };
@@ -189,8 +184,9 @@ export const WebhookAgentConfigurationRunAgain: Story = {
 export const ScheduledAgentRunAgainDelivery: Story = {
   play: async (ctx) => {
     await openTrigger('scheduled-agent')?.(ctx);
-    const rows = await body().findAllByRole('button', { name: /^Show payload for delivery/ });
-    await userEvent.click(rows[0]!);
+    // The deliveries are cards on a phone and a table elsewhere. A click on the event opens either.
+    const events = await within(await body().findByRole('dialog')).findAllByText('scheduled');
+    await userEvent.click(events[0]!);
     (await body().findByText('run_4a1c77e0b2')).scrollIntoView({ block: 'center' });
   },
 };
