@@ -121,3 +121,24 @@ describe('GraderEditor', () => {
     expect(screen.getByText(/makes a new version/)).toBeInTheDocument();
   });
 });
+
+describe('closing the Grader editor', () => {
+  it('asks before it drops what was typed, and only then', async () => {
+    serveModels();
+    const onClose = vi.fn();
+    render({ onClose });
+    await userEvent.type(screen.getByLabelText('What it checks'), 'Runs the tests');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes an untouched one at once', async () => {
+    serveModels();
+    const onClose = vi.fn();
+    render({ grader: detail, onClose });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
