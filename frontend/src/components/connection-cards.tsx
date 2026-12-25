@@ -178,6 +178,35 @@ function ResourceScopeBlock({
   );
 }
 
+/**
+ * What is granted and exists no longer. Its card is gone with it, so without this nobody could see
+ * the grant or take it away, and each save would store it again.
+ */
+function GoneConnections({ names, onRemove }: { names: string[]; onRemove: () => void }) {
+  if (names.length === 0) return null;
+  const one = names.length === 1;
+  return (
+    <Stack gap="snug" align="start">
+      <Text size="supporting" color="muted">
+        {one
+          ? '1 granted connection no longer exists.'
+          : `${names.length} granted connections no longer exist.`}
+      </Text>
+      <Stack gap="tight">
+        {names.map((name) => (
+          <Text key={name} size="caption" mono color="muted" style={{ overflowWrap: 'anywhere' }}>
+            {name}
+          </Text>
+        ))}
+      </Stack>
+      <Button variant="outline" size="sm" onClick={onRemove}>
+        {one ? 'Remove it' : 'Remove them'}
+      </Button>
+    </Stack>
+  );
+}
+
+/** `available` is the loaded list. Without one, render nothing: every grant would read as gone. */
 export function ConnectionCards({
   available,
   value,
@@ -226,16 +255,28 @@ export function ConnectionCards({
     }
   };
 
+  const exists = (c: Connector) => available.some((conn) => conn.name === c.connection);
+  const gone = (
+    <GoneConnections
+      names={[...new Set(value.filter((c) => !exists(c)).map((c) => c.connection))]}
+      onRemove={() => onChange(value.filter(exists))}
+    />
+  );
+
   if (available.length === 0) {
     return (
-      <Text size="caption" color="subtle">
-        No connections are registered in this tenant yet.
-      </Text>
+      <Stack gap="snug">
+        {gone}
+        <Text size="caption" color="subtle">
+          No connections are registered in this tenant yet.
+        </Text>
+      </Stack>
     );
   }
 
   return (
     <Stack gap="snug">
+      {gone}
       {ownedFirst(available).map((conn) => {
         const connector = connectorFor(conn.name);
         const current = connector?.actions ?? [];

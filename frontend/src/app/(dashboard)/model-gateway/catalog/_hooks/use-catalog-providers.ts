@@ -7,6 +7,9 @@ import type {
 } from '../../_services/catalog-server';
 import { listProviderModels, listProviders } from '../_utils/providers-api';
 
+/** What can change of a provider model in the catalog. */
+export type ProviderModelChange = Partial<Pick<ApiProviderModel, 'enabled' | 'pricing'>>;
+
 const PENDING_POLL_MS = 3000;
 const PENDING_POLLS = 10;
 
@@ -35,6 +38,17 @@ export function useCatalogProviders(
     await reload();
   }, [reload]);
 
+  /** Shows a change of one model before the lists are read again. */
+  const changeModel = useCallback(
+    (provider: string, modelId: string, change: ProviderModelChange) =>
+      setProviderModels((prev) =>
+        prev.map((m) =>
+          m.provider === provider && m.model_id === modelId ? { ...m, ...change } : m,
+        ),
+      ),
+    [],
+  );
+
   const pending = providers.some((p) => p.status === 'pending');
   useEffect(() => {
     if (!pending || polls >= PENDING_POLLS) return;
@@ -44,5 +58,5 @@ export function useCatalogProviders(
     return () => clearTimeout(timer);
   }, [pending, polls, reload]);
 
-  return { providers, providerModels, refresh };
+  return { providers, providerModels, refresh, changeModel };
 }

@@ -6,29 +6,20 @@
  */
 
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
-import {
-  ChartContainer,
-  ChartTooltipContent,
-  FactList,
-  List,
-  Progress,
-  Stack,
-  Text,
-} from '@keelgate/hades';
+import { ChartContainer, ChartTooltipContent, FactList, List, Stack, Text } from '@keelgate/hades';
 import { AgentAvatar } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import { fmtTokens, fmtUsd } from '@keelgate/utils';
+import { fmtTokens } from '@keelgate/utils';
 import type { AgentInsightsResponse, AgentType } from '@keelgate/shared/api';
 import { AgentBudgets } from '../../agents/_components/agents-spend-card';
 import { toBudgetRows, trendLabel } from '../../agents/_lib/insights';
-import {
-  PERIOD_TEXT,
-  budgetTone,
-  groupTail,
-  spendChange,
-  usedShare,
-} from '../../agents/_lib/spend';
+import { PERIOD_TEXT, groupTail, spendChange } from '../../agents/_lib/spend';
 import { fmtSpend, fmtUsdAxis } from '../../model-gateway/_components/analytics/chart-format';
+import {
+  BlockedNotice,
+  LimitRow,
+  nearestLimit,
+} from '../../model-gateway/my-usage/_components/budget-section';
 import type { AnalyticsResponse, BudgetStatus } from '../../model-gateway/_types';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
 import { usageDays } from '../_lib/widgets';
@@ -220,15 +211,37 @@ export function BudgetsWidget({ period }: { period: DashboardPeriod }) {
   );
 }
 
-export function MyUsageWidget({ period }: { period: DashboardPeriod }) {
+/** The limit that holds the person first: their own, a team's pool or the tenant's. */
+function NearestLimit() {
   const budget = useResource<BudgetStatus>(ApiRoute.usageBudget.GET()).resource;
-  const limit =
-    budget.status === 'ready' && budget.data.has_limit && budget.data.monthly_budget_usd > 0
-      ? budget.data
-      : null;
-  const used = limit
-    ? Math.round(usedShare(limit.current_spend_usd, limit.monthly_budget_usd) * 100)
-    : 0;
+  const say = (words: string) => (
+    <Text size="caption" color="muted">
+      {words}
+    </Text>
+  );
+  if (budget.status === 'loading') return say('Reading your spending limits…');
+  if (budget.status === 'failed') return say('Your spending limits did not load.');
+  const nearest = nearestLimit(budget.data);
+  return (
+    <Stack gap="snug" align="stretch">
+      <BlockedNotice budget={budget.data} />
+      {nearest ? (
+        <>
+          <LimitRow limit={nearest.limit} />
+          {nearest.count > 1 && say(`The nearest of ${nearest.count} limits`)}
+        </>
+      ) : (
+        say(
+          budget.data.has_limit
+            ? 'A spending limit applies to you.'
+            : 'No spending limit applies to you.',
+        )
+      )}
+    </Stack>
+  );
+}
+
+export function MyUsageWidget({ period }: { period: DashboardPeriod }) {
   return (
     <Loaded<AnalyticsResponse>
       url={ApiRoute.analyticsMe.GET({ days: usageDays(period) })}
@@ -243,27 +256,7 @@ export function MyUsageWidget({ period }: { period: DashboardPeriod }) {
               { label: 'Tokens', value: fmtTokens(kpis.total_tokens) },
             ]}
           />
-          {limit ? (
-            <Stack gap="snug" align="stretch">
-              <Text size="caption" color="muted">
-                {`${fmtUsd(limit.current_spend_usd)} of ${fmtUsd(limit.monthly_budget_usd)} this month`}
-              </Text>
-              <Progress
-                value={Math.min(used, 100)}
-                label="Monthly limit used"
-                variant={budgetTone(used) === 'healthy' ? 'default' : budgetTone(used)}
-                size="sm"
-              />
-            </Stack>
-          ) : (
-            <Text size="caption" color="muted">
-              {budget.status === 'failed'
-                ? 'Your monthly limit did not load.'
-                : budget.status === 'loading'
-                  ? 'Reading your monthly limit…'
-                  : 'You have no monthly limit.'}
-            </Text>
-          )}
+          <NearestLimit />
         </Stack>
       )}
     </Loaded>

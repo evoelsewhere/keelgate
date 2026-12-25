@@ -23,14 +23,25 @@ type Runner interface {
 	// turn runs (ACP ADR, D3).
 	Send(ctx context.Context, text string) error
 
+	// Prompt is Send for what the platform tells the agent on its own, such as
+	// a loop warning. A Pause drops one that still waits.
+	Prompt(ctx context.Context, text string) error
+
 	// Events returns a read-only channel of the run's keelgate events. The channel
 	// is closed when the subprocess exits or Close is called.
 	Events() <-chan Event
 
 	// Interrupt stops the current in-progress turn without killing the process.
 	// The subprocess should remain alive and ready for the next message. It
-	// returns ErrNoPromptInFlight when no turn is running.
+	// returns ErrNoPromptInFlight when no turn is running. Messages that wait
+	// for the end of the turn are dropped.
 	Interrupt() error
+
+	// Pause stops the turn that ev belongs to, as Interrupt does, but keeps the
+	// messages that wait: the next turn starts with them, note before the first.
+	// It reports whether there are any. Without one nothing runs until the next
+	// Send. It returns ErrNoPromptInFlight when that turn is over.
+	Pause(ev Event, note string) (goesOn bool, err error)
 
 	// Close sends EOF to stdin and waits for the subprocess to exit.
 	// Safe to call more than once; subsequent calls are no-ops.

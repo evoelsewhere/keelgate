@@ -323,7 +323,7 @@ func (reg *Registry) retryTruncatedTurn(ctx context.Context, s *session, tool st
 	if tool != "" {
 		msg = fmt.Sprintf("Your last tool call (%s) arrived without its arguments and failed. Retry that tool call with the complete arguments.", tool)
 	}
-	if err := s.runner.Send(ctx, msg); err != nil {
+	if err := s.runner.Prompt(ctx, msg); err != nil {
 		reg.logger.Warn(ctx, "Failed to retry a turn whose tool call lost its input",
 			logging.Field{Key: "run_id", Value: s.runID},
 			logging.Field{Key: "error", Value: err.Error()},
@@ -339,7 +339,7 @@ func (reg *Registry) repromptEmptyTurn(ctx context.Context, s *session) bool {
 	reg.logger.Warn(ctx, "Agent turn ended empty, re-prompting",
 		logging.Field{Key: "run_id", Value: s.runID},
 	)
-	if err := s.runner.Send(ctx, emptyTurnPrompt); err != nil {
+	if err := s.runner.Prompt(ctx, emptyTurnPrompt); err != nil {
 		reg.logger.Warn(ctx, "Failed to re-prompt after an empty turn",
 			logging.Field{Key: "run_id", Value: s.runID},
 			logging.Field{Key: "error", Value: err.Error()},

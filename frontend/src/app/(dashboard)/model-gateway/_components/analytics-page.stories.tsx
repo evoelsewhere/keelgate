@@ -55,6 +55,38 @@ export const Principals: Story = {
   args: { ...populated, initialTab: 'principals' },
 };
 
+/** The route adds people without a request in the period, with an empty time of the last one. */
+export const PeopleWithoutRequests: Story = {
+  decorators: [
+    dashboardPage({
+      ...routes(false),
+      'GET /api/analytics/principals': {
+        ...PRINCIPALS_PAGE,
+        data: [
+          ...PRINCIPAL_ROWS.slice(0, 3),
+          {
+            ...PRINCIPAL_ROWS[3]!,
+            principal_id: 'usr_0a1b2c',
+            email: 'robin@example.test',
+            display_name: 'Robin Example',
+            request_count: 0,
+            total_tokens: 0,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            cache_read_tokens: 0,
+            cache_creation_tokens: 0,
+            estimated_cost_usd: 0,
+            error_rate: 0,
+            avg_latency_ms: 0,
+            last_active_at: '',
+          },
+        ],
+      },
+    }),
+  ],
+  args: { ...populated, initialTab: 'principals' },
+};
+
 /** The runs integrations started, by the person their sender was matched to. */
 export const StartedByPeople: Story = {
   decorators: [page],

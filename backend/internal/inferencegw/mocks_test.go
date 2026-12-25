@@ -228,10 +228,7 @@ type mockPricingCatalogRepository struct {
 	// captured args
 	lastSetProvider   ProviderName
 	lastSetModelID    string
-	lastSetInput      *float64
-	lastSetOutput     *float64
-	lastSetCacheRead  *float64
-	lastSetCacheWrite *float64
+	lastSet           PricingOverrideChange
 	lastClearProvider ProviderName
 	lastClearModelID  string
 }
@@ -240,13 +237,10 @@ func (m *mockPricingCatalogRepository) UpsertSynced(_ context.Context, _ []Model
 	return m.upsertSyncedErr
 }
 
-func (m *mockPricingCatalogRepository) SetOverride(_ context.Context, provider ProviderName, modelID string, input, output, cacheRead, cacheWrite *float64) error {
+func (m *mockPricingCatalogRepository) SetOverride(_ context.Context, provider ProviderName, modelID string, change PricingOverrideChange) error {
 	m.lastSetProvider = provider
 	m.lastSetModelID = modelID
-	m.lastSetInput = input
-	m.lastSetOutput = output
-	m.lastSetCacheRead = cacheRead
-	m.lastSetCacheWrite = cacheWrite
+	m.lastSet = change
 	return m.setOverrideErr
 }
 

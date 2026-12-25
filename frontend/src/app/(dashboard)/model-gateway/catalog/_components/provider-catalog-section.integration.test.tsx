@@ -36,6 +36,10 @@ function pricing(overrides: Partial<PricingEntry> = {}): PricingEntry {
   };
 }
 
+const Section = ({ models }: { models: ProviderModel[] }) => (
+  <ProviderCatalogSection models={models} onChange={vi.fn()} onPriced={vi.fn()} />
+);
+
 function model(overrides: Partial<ProviderModel> = {}): ProviderModel {
   return {
     provider: 'bedrock',
@@ -54,13 +58,13 @@ function model(overrides: Partial<ProviderModel> = {}): ProviderModel {
 
 describe('EffectivePriceCell (provider catalog)', () => {
   it('renders Unknown when model has no pricing', () => {
-    renderWithProviders(<ProviderCatalogSection models={[model({ pricing: undefined })]} />);
+    renderWithProviders(<Section models={[model({ pricing: undefined })]} />);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
   });
 
   it('renders token pricing when effective costs are non-zero', () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -77,7 +81,7 @@ describe('EffectivePriceCell (provider catalog)', () => {
 
   it('renders info icon (no price text) when token costs are zero (non-token-only model)', () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -98,7 +102,7 @@ describe('EffectivePriceCell (provider catalog)', () => {
 describe('NonTokenPricingRows', () => {
   it('renders image input row when synced_image_input_cost_per_image is set', async () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -115,7 +119,7 @@ describe('NonTokenPricingRows', () => {
 
   it('renders audio pricing rows when audio costs are set', async () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -136,7 +140,7 @@ describe('NonTokenPricingRows', () => {
 describe('EffectivePriceCell tooltip (provider catalog)', () => {
   it('names the unit of a model that is not billed by tokens', () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[model({ pricing: pricing({ synced_image_input_cost_per_image: 0.001 }) })]}
       />,
     );
@@ -150,7 +154,7 @@ describe('Detail overlay token rows', () => {
   // next to the real image/audio rows reads as free, which it is not.
   it('omits the synced token rows for a non-token-only model', async () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[model({ pricing: pricing({ synced_image_input_cost_per_image: 0.001 }) })]}
       />,
     );
@@ -161,7 +165,7 @@ describe('Detail overlay token rows', () => {
 
   it('keeps the synced token rows for a token-priced model', async () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -183,7 +187,7 @@ describe('Detail overlay token rows', () => {
   // unlike the audio rows there is no "/1M" in the label.
   it('labels image dimensions with the per-image unit', async () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -202,7 +206,7 @@ describe('Detail overlay token rows', () => {
 
 describe('Enabled toggles', () => {
   it('names the table and detail toggles after the model', async () => {
-    renderWithProviders(<ProviderCatalogSection models={[model()]} />);
+    renderWithProviders(<Section models={[model()]} />);
     expect(screen.getByRole('switch', { name: 'Enable test-model' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('test-model'));
     await waitFor(() =>
@@ -218,7 +222,7 @@ describe('on a phone', () => {
 
   it('lists provider models as cards, the display name first and the model ID under it', () => {
     renderWithProviders(
-      <ProviderCatalogSection
+      <Section
         models={[
           model({
             pricing: pricing({
@@ -237,13 +241,13 @@ describe('on a phone', () => {
   });
 
   it('opens the pricing dialog from a card without toggling the model', async () => {
-    renderWithProviders(<ProviderCatalogSection models={[model({ pricing: pricing() })]} />);
+    renderWithProviders(<Section models={[model({ pricing: pricing() })]} />);
     fireEvent.click(screen.getByRole('button', { name: 'View pricing for test-model' }));
     expect(await screen.findByText('Price set by an admin')).toBeInTheDocument();
   });
 
   it('keeps the enabled switch on the card, named after the model', () => {
-    renderWithProviders(<ProviderCatalogSection models={[model()]} />);
+    renderWithProviders(<Section models={[model()]} />);
     expect(screen.getByRole('switch', { name: 'Enable test-model' })).toBeInTheDocument();
   });
 
@@ -251,7 +255,7 @@ describe('on a phone', () => {
     const many = Array.from({ length: 45 }, (_, i) =>
       model({ modelId: `model-${i}`, displayName: '' }),
     );
-    renderWithProviders(<ProviderCatalogSection models={many} />);
+    renderWithProviders(<Section models={many} />);
     expect(screen.getAllByRole('button', { name: /^View pricing for / })).toHaveLength(20);
     expect(screen.getByRole('button', { name: /Show 20 more \(25 left\)/ })).toBeInTheDocument();
   });
