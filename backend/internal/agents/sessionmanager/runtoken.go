@@ -26,35 +26,63 @@ const runTokenHeader = "X-Keelgate-Run-Token"
 //
 // It sits outside .sandbox-exec/ so an agent clearing its descriptor keeps the
 // ability to ask for a new one.
-func runTokenPath(workspaces, runID string) (string, bool) {
+func runTokenFile(workspaces, runID string) (dir, name string, ok bool) {
 	if !runfs.IsRunID(runID) {
-		return "", false
+		return "", "", false
 	}
-	return filepath.Join(workspaces, runID, ".keelgate", "run-token"), true
+	return filepath.Join(workspaces, runID), filepath.Join(".keelgate", "run-token"), true
+}
+
+// runTokenLength is that of a minted token, in hex digits.
+const runTokenLength = 64
+
+// readRunToken returns the run's token, or empty without one. The file is in the
+// run's workspace, so what the run put in its place is read as no token.
+func readRunToken(root *os.Root, name string) string {
+	token := readSmallIn(root, name)
+	if raw, err := hex.DecodeString(token); err != nil || hex.EncodedLen(len(raw)) != runTokenLength {
+		return ""
+	}
+	return token
 }
 
 // mintRunToken returns the run's token, generating and storing one on first
 // call. An existing token is returned unchanged: a second create request for a
 // live run must not invalidate the token its subprocess already holds.
+//
+// The file is written through an os.Root on the run's workspace, as the sandbox
+// descriptor is, so a link the run plants never leads to another run's token.
 func mintRunToken(workspaces, runID string) (string, error) {
-	path, ok := runTokenPath(workspaces, runID)
+	dir, name, ok := runTokenFile(workspaces, runID)
 	if !ok {
 		return "", fmt.Errorf("run id %q is not a single path segment", runID)
 	}
-	if existing, err := os.ReadFile(path); err == nil && len(existing) > 0 {
-		return string(existing), nil
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create run workspace: %w", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("open run workspace: %w", err)
+	}
+	defer root.Close()
+	if existing := readRunToken(root, name); existing != "" {
+		return existing, nil
 	}
 
-	raw := make([]byte, 32)
+	raw := make([]byte, runTokenLength/2)
 	if _, err := rand.Read(raw); err != nil {
 		return "", fmt.Errorf("generate run token: %w", err)
 	}
 	token := hex.EncodeToString(raw)
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 		return "", fmt.Errorf("create run token dir: %w", err)
 	}
-	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+	// Opening a pipe to write waits for its reader, so what is there goes first.
+	if err := root.RemoveAll(name); err != nil {
+		return "", fmt.Errorf("replace run token: %w", err)
+	}
+	if err := root.WriteFile(name, []byte(token), 0o600); err != nil {
 		return "", fmt.Errorf("write run token: %w", err)
 	}
 	return token, nil
@@ -69,13 +97,15 @@ func verifyRunToken(workspaces, runID, presented string) bool {
 	if presented == "" {
 		return false
 	}
-	path, ok := runTokenPath(workspaces, runID)
+	dir, name, ok := runTokenFile(workspaces, runID)
 	if !ok {
 		return false
 	}
-	want, err := os.ReadFile(path)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(presented), want) == 1
+	defer root.Close()
+	want := readRunToken(root, name)
+	return want != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(want)) == 1
 }
