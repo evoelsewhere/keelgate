@@ -24,11 +24,11 @@ export function useAgentDefaults(wanted = true) {
     if (wanted) void load();
   }, [wanted, load]);
 
-  /** True once saved. */
-  const save = useCallback(async (repository_content: boolean) => {
+  /** Saves the fields given. True once saved. */
+  const save = useCallback(async (change: Partial<AgentDefaults>) => {
     const res = await getData<AgentDefaults>(ApiRoute.agentDefaults.PATH(), undefined, {
       method: 'PUT',
-      body: { repository_content },
+      body: change,
     });
     setError(res.error);
     if (!res.error) setDefaults(res.data);
