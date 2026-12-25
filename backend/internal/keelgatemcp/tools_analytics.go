@@ -143,7 +143,7 @@ type usageListArgs struct {
 	ModelFamily string `json:"model_family,omitempty" jsonschema:"only this model family"`
 	Provider    string `json:"provider,omitempty" jsonschema:"only this provider"`
 	APIDialect  string `json:"api_dialect,omitempty" jsonschema:"only requests in this API format: openai or anthropic"`
-	Status      string `json:"status,omitempty" jsonschema:"only requests with this status"`
+	Status      string `json:"status,omitempty" jsonschema:"only requests with these statuses, comma-separated, such as timeout,provider_error; failed is every status but success"`
 	TokenID     string `json:"token_id,omitempty" jsonschema:"only requests of this API key"`
 	From        string `json:"from,omitempty" jsonschema:"only requests at or after this RFC 3339 timestamp"`
 	To          string `json:"to,omitempty" jsonschema:"only requests before this RFC 3339 timestamp"`

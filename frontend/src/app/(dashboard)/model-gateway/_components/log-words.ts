@@ -6,6 +6,8 @@ const RESULTS: Record<InferenceUsageStatus, string> = {
   success: 'Succeeded',
   provider_error: 'Provider error',
   policy_denied: 'Denied by policy',
+  model_not_found: 'Model not found',
+  budget_exceeded: 'Limit reached',
   auth_error: 'Not signed in',
   timeout: 'Timed out',
   routing_failed: 'No route',
@@ -15,6 +17,24 @@ const RESULTS: Record<InferenceUsageStatus, string> = {
 export const resultWords = (status: InferenceUsageStatus): string => RESULTS[status] ?? status;
 
 export const RESULT_OPTIONS = Object.entries(RESULTS).map(([value, label]) => ({ value, label }));
+
+/** What the gateway's `status` filter calls every result but success. */
+export const FAILED = 'failed';
+const FAILURES = Object.keys(RESULTS).filter((status) => status !== 'success');
+
+/** The results a `status` filter names, as the gateway and the address write it. Unknown ones are left out. */
+export function chosenResults(filter: string): Set<string> {
+  const parts = filter.split(',').flatMap((part) => (part === FAILED ? FAILURES : [part]));
+  return new Set(parts.filter((part) => Object.hasOwn(RESULTS, part)));
+}
+
+/** These results as a `status` filter. Empty for none and for all, which both filter nothing. */
+export function resultFilter(chosen: Set<string>): string {
+  const failures = FAILURES.filter((status) => chosen.has(status));
+  const success = chosen.has('success');
+  if (failures.length === FAILURES.length) return success ? '' : FAILED;
+  return [...(success ? ['success'] : []), ...failures].join(',');
+}
 
 export const durationWords = (ms: number): string =>
   ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;

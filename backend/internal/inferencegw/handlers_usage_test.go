@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -399,6 +400,39 @@ func TestHandleListUsage_InvalidStatus_Returns400(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status: got %d, want %d", w.Code, http.StatusBadRequest)
+	}
+}
+
+// Several results are one comma-separated list, and "failed" is every result but success.
+func TestHandleListUsage_StatusTakesSeveralAndFailed(t *testing.T) {
+	t.Parallel()
+	failed := []string{"provider_error", "policy_denied", "model_not_found", "budget_exceeded", "auth_error", "timeout", "routing_failed", "canceled"}
+	for status, want := range map[string][]string{
+		"timeout":                {"timeout"},
+		"timeout,provider_error": {"timeout", "provider_error"},
+		"failed":                 failed,
+		"failed,failed,timeout":  failed, // a repeated result does not make the list longer
+		"timeout,no-such-status": nil,
+		"timeout,":               nil,
+	} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockUsageRepo()
+			w := getUsage(t, newUsageController(t, repo), humanClaimsForHandler("t1", "u1"), map[string]string{"status": status})
+			if want == nil {
+				if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "'status'") {
+					t.Errorf("got %d %s, want 400 naming 'status'", w.Code, w.Body)
+				}
+				return
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("got %d %s, want 200", w.Code, w.Body)
+			}
+			_, args := buildFilter(repo.LastFilter())
+			if got := args[len(args)-1]; !reflect.DeepEqual(got, want) {
+				t.Errorf("asked the database for %v, want %v", got, want)
+			}
+		})
 	}
 }
 

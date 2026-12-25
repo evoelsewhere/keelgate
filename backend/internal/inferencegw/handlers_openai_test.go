@@ -2,6 +2,7 @@ package inferencegw
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,12 +74,11 @@ func TestBuildFilter_IncludeDelegatedWidensPrincipalPredicate(t *testing.T) {
 
 func TestBuildFilter_StatusFilter(t *testing.T) {
 	t.Parallel()
-	s := UsageStatusSuccess
-	where, args := buildFilter(InferenceUsageFilter{Status: &s})
-	if !strings.Contains(where, "status = $1") {
-		t.Errorf("WHERE clause %q should contain 'status = $1'", where)
+	where, args := buildFilter(InferenceUsageFilter{Statuses: []UsageStatus{UsageStatusSuccess}})
+	if !strings.Contains(where, "status = ANY($1)") {
+		t.Errorf("WHERE clause %q should contain 'status = ANY($1)'", where)
 	}
-	if len(args) != 1 || args[0] != "success" {
+	if len(args) != 1 || !slices.Equal(args[0].([]string), []string{"success"}) {
 		t.Errorf("args = %v, want [success]", args)
 	}
 }
