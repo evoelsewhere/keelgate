@@ -120,6 +120,8 @@ type RunService struct {
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused
+	// checks runs commands before an agent starts; nil refuses them.
+	checks *checks
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// hostFullAt is when the host last had no memory for a queued run, in Unix nanoseconds.
@@ -264,9 +266,18 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 
 // authorizeStartRun runs StartRun's authorization steps in order: may this
 // caller start this agent, may it also say a trigger is why, is the causal chain
-// valid, may it record the sources and event, and may it choose a model.
-func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, runModelRequest, error) {
+// valid, may it record the sources and event, and may it choose a model. A trigger's request to run its lost run again
+// is filled from that run first.
+func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, asked *StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, runModelRequest, error) {
 	var none runModelRequest
+	req, err := s.triggerRerun(ctx, *asked)
+	if err != nil {
+		return nil, nil, runChain{}, nil, none, err
+	}
+	*asked = req
+	if err = s.authorizeCheck(ctx, req); err != nil {
+		return nil, nil, runChain{}, nil, none, err
+	}
 	at, err := s.authorizeStart(ctx, span, req, tenantID)
 	if err != nil {
 		return nil, nil, runChain{}, nil, none, err
@@ -332,7 +343,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		createdBy = claims.Subject
 	}
 
-	at, startedBy, chain, sources, chosen, err := s.authorizeStartRun(ctx, span, req, tenantID)
+	at, startedBy, chain, sources, chosen, err := s.authorizeStartRun(ctx, span, &req, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -362,6 +373,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		TriggerIDs:     chain.triggers,
 		LinkRunID:      cmp.Or(req.rerunOf, added.linkRunID),
 		RerunOf:        req.rerunOf,
+		attempt:        req.attempt,
 		References:     req.References,
 
 		ModelID:         chosen.model,
@@ -408,8 +420,9 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 
 	// Recorded before the run is queued, so it is the run's first event. The
 	// starter's claims are only in this request.
-	if run.InitialMessage != "" {
-		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: added.mentions})
+	if err := s.recordFirstMessage(ctx, run.ID, req.CheckFirst,
+		humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: added.mentions}); err != nil {
+		return nil, err
 	}
 
 	// Queued last, so the scheduler never claims a run whose delegation is not yet stored.
@@ -471,9 +484,9 @@ func (s *RunService) createRun(ctx context.Context, span trace.Span, run Run) (e
 			return nil, nil
 		}
 		var gone bool
-		if run.RerunOf != "" {
+		if run.RerunOf != "" && run.StartedBy == nil {
 			existing, gone, err = s.openRerun(ctx, run)
-		} else if existing, err = s.existingRunForDelivery(ctx, span, run.StartedBy, run.AgentTypeID); err == nil && !discarded {
+		} else if existing, err = s.existingRunForDelivery(ctx, span, run); err == nil && !discarded {
 			gone, err = s.discardCutShort(ctx, existing.ID)
 		}
 		if err != nil {
@@ -507,11 +520,15 @@ var errNoRowWithoutDelivery = errors.New("no row inserted for a run without a tr
 // existingRunForDelivery returns the run an earlier call created for the same trigger
 // delivery. It is StartRun's dedup path, which returns before anything is minted or
 // queued; createdRunID stays empty so the failed-start cleanup cannot touch the run.
-func (s *RunService) existingRunForDelivery(ctx context.Context, span trace.Span, startedBy *StartedByTrigger, agentTypeID string) (*Run, error) {
+func (s *RunService) existingRunForDelivery(ctx context.Context, span trace.Span, run Run) (*Run, error) {
+	startedBy := run.StartedBy
 	if startedBy == nil {
 		return nil, fmt.Errorf("create run: %w", errNoRowWithoutDelivery)
 	}
-	existing, err := s.repo.GetRunByDelivery(ctx, tenantFromContext(ctx), startedBy.TriggerID, startedBy.DeliveryID, agentTypeID)
+	existing, err := s.repo.GetRunByDelivery(ctx, tenantFromContext(ctx), startedBy.TriggerID, startedBy.DeliveryID, run.AgentTypeID, max(run.attempt, 1))
+	if run.RerunOf != "" && errors.Is(err, ErrNotFound) {
+		return nil, ErrRunAgainOpen
+	}
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanGetRun)
 		return nil, fmt.Errorf("get run by delivery: %w", err)
@@ -1788,6 +1805,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			if err := s.endRunsWithoutInstance(ctx); err != nil {
 				s.logger.Error(ctx, "ending the runs of lost instances failed", logging.Field{Key: "error", Value: err.Error()})
 			}
+			s.sweepChecks(ctx)
 		case <-ticker.C:
 			s.sweepSandboxes(ctx)
 			s.sweepSetups(ctx)
@@ -1805,7 +1823,7 @@ func (s *RunService) reapStale(ctx context.Context, staleDuration, silence, idle
 		return
 	}
 	// Every reaped run was silent for at least the silence window.
-	s.settleReaped(ctx, "reaped stale runs", reaped, events.RunErrorStalled, fmt.Sprintf(
+	s.settleReaped(ctx, "reaped stale runs", reaped, runFailure{code: events.RunErrorStalled}, fmt.Sprintf(
 		"The run recorded no events for at least %d minutes and was ended by the platform.", int(min(silence, staleDuration).Minutes())))
 	for _, run := range reaped {
 		s.closeReapedSession(ctx, run)
@@ -1866,43 +1884,65 @@ const lostInstanceInterval = 10 * time.Second
 // endRunsWithoutInstance ends the runs whose agent container is gone: those on the instances in gone, and those whose
 // instance the registry no longer holds.
 func (s *RunService) endRunsWithoutInstance(ctx context.Context, gone ...string) error {
-	ended, err := s.repo.EndRunsWithoutInstance(withFailureCode(ctx, events.RunErrorSubprocessExit), gone...)
+	why := runFailure{code: events.RunErrorSubprocessExit, cutOff: true}
+	ended, err := s.repo.EndRunsWithoutInstance(withFailure(ctx, why), gone...)
 	if err != nil {
 		return err
 	}
-	s.settleReaped(ctx, "ended the runs of lost instances", ended, events.RunErrorSubprocessExit,
+	s.settleReaped(ctx, "ended the runs of lost instances", ended, why,
 		"The agent's container stopped before the turn finished. Start a new run to continue.")
+	return nil
+}
+
+// EndRunsOutOfMemory ends the runs of an instance whose container the kernel stopped for running out of memory.
+func (s *RunService) EndRunsOutOfMemory(ctx context.Context, instanceID string) error {
+	why := runFailure{code: events.RunErrorOutOfMemory}
+	ended, err := s.repo.EndRunsOfInstance(withFailure(ctx, why), instanceID)
+	if err != nil {
+		return err
+	}
+	s.settleReaped(ctx, "ended the runs of an instance that ran out of memory", ended, why,
+		"The agent's container ran out of memory and stopped before the turn finished.")
 	return nil
 }
 
 // closeLostRun handles a call to the run's instance that failed with callErr. When the instance is gone it ends the
 // run and returns ErrRunNotAcceptingMessages. Otherwise it returns callErr.
 func (s *RunService) closeLostRun(ctx context.Context, run *Run, at *AgentType, callErr error) error {
-	if !errors.Is(callErr, dockerruntime.ErrNoRecord) && !s.instanceGone(ctx, run.InstanceID, at) {
+	gone, outOfMemory := s.instanceGone(ctx, run.InstanceID, at)
+	if !errors.Is(callErr, dockerruntime.ErrNoRecord) && !gone {
 		return callErr
 	}
 	// The run ends whether or not the caller still waits.
-	if err := s.endRunsWithoutInstance(context.WithoutCancel(ctx), run.InstanceID); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	var err error
+	if outOfMemory {
+		err = s.EndRunsOutOfMemory(ctx, run.InstanceID)
+	} else {
+		err = s.endRunsWithoutInstance(ctx, run.InstanceID)
+	}
+	if err != nil {
 		return errors.Join(callErr, err)
 	}
 	return fmt.Errorf("%w (its agent container is gone): %w", ErrRunNotAcceptingMessages, callErr)
 }
 
-// instanceGone reports whether the agent's instance id has exited or was removed. An instance that cannot be read counts as there.
-func (s *RunService) instanceGone(ctx context.Context, id string, at *AgentType) bool {
+// instanceGone reports whether the agent's instance id has exited or was removed, and whether it ran out of memory. An
+// instance that cannot be read counts as there.
+func (s *RunService) instanceGone(ctx context.Context, id string, at *AgentType) (gone, outOfMemory bool) {
 	// The row can go while a call to the instance is in flight.
 	if _, err := s.runtime.InstanceAddr(ctx, id); err != nil {
-		return errors.Is(err, dockerruntime.ErrNoRecord)
+		return errors.Is(err, dockerruntime.ErrNoRecord), false
 	}
 	// A container that exited keeps its row until the scaler removes it.
 	insts, err := s.runtime.Instances(ctx, *at)
-	return err == nil && slices.Contains(insts.Finished, id)
+	return err == nil && slices.Contains(insts.Finished, id), slices.Contains(insts.OutOfMemory, id)
 }
 
 // settleReaped finishes the runs a bulk update ended, which bypassed Transition: it records the run_error of each
 // failed run and each run's run_state, so live subscribers and a replay see the end, then ends the run's delegation
 // and sandbox.
-func (s *RunService) settleReaped(ctx context.Context, what string, reaped []Run, code, message string) {
+func (s *RunService) settleReaped(ctx context.Context, what string, reaped []Run, why runFailure, message string) {
 	if len(reaped) == 0 {
 		return
 	}
@@ -1922,7 +1962,7 @@ func (s *RunService) settleReaped(ctx context.Context, what string, reaped []Run
 	)
 	for _, run := range reaped {
 		if run.State == RunStateFailed {
-			s.publishReapedError(ctx, run.ID, code, message)
+			s.publishReapedError(ctx, run.ID, why, message)
 		}
 		s.publishReapedState(ctx, run.ID, run.State)
 		s.revokeRunDelegation(ctx, &run)
@@ -1932,8 +1972,12 @@ func (s *RunService) settleReaped(ctx context.Context, what string, reaped []Run
 }
 
 // publishReapedError records the run_error of a run the platform failed.
-func (s *RunService) publishReapedError(ctx context.Context, runID, code, message string) {
-	payload, _ := json.Marshal(map[string]string{"code": code, "message": message})
+func (s *RunService) publishReapedError(ctx context.Context, runID string, why runFailure, message string) {
+	payload, _ := json.Marshal(struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		CutOff  bool   `json:"cut_off,omitempty"`
+	}{why.code, message, why.cutOff})
 	if err := s.PublishEvent(ctx, runID, PushedEvent{Type: "run_error", Payload: payload}); err != nil {
 		s.logger.Warn(ctx, "reaper: failed to record run_error",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})

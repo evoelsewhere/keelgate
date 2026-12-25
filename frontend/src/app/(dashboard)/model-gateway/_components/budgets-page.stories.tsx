@@ -102,6 +102,15 @@ export const RolesAndGrantsUnavailable: Story = {
   },
 };
 
+/** The gateway cannot read the budgets: the page says so, and not that there are none. */
+export const BudgetsNotLoaded: Story = {
+  args: {
+    ...populated,
+    principals: null,
+    initialError: 'Could not load budgets. Try again.',
+  },
+};
+
 export const LoadFailed: Story = {
   args: {
     ...populated,

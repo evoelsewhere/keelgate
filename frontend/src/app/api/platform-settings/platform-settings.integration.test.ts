@@ -79,6 +79,19 @@ describe('platform settings BFF', () => {
     expect(await res.json()).toMatchObject({ code: 'not_platform_tenant' });
   });
 
+  it('passes on when the last backup was made, and none for an older identity service', async () => {
+    const last = async (body: object) => {
+      server.use(http.get(SETTINGS, () => HttpResponse.json({ settings: [], ...body })));
+      const { data } = (await (await GET(request('GET'))).json()) as { data: object };
+      return (data as { last_backup: unknown }).last_backup;
+    };
+    expect(await last({ last_backup: { at: '2026-12-25T03:00:00Z' } })).toEqual({
+      at: '2026-12-25T03:00:00Z',
+    });
+    expect(await last({ last_backup: null })).toBeNull();
+    expect(await last({})).toBeNull();
+  });
+
   it('says why a saved theme is not in use and names who saved it', async () => {
     server.use(
       http.get(SETTINGS, () =>

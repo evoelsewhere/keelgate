@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentOverviewResponse, AgentRunStats } from '@keelgate/shared/api';
+import type {
+  AgentInsightsResponse,
+  AgentOverviewResponse,
+  AgentRunStats,
+} from '@keelgate/shared/api';
+import { withoutBudgets } from '../_components/agents-insights-mock-data';
 import { toAgentOverview } from './overview';
 
 const RUN_STATS: AgentRunStats = {
@@ -83,6 +88,14 @@ describe('toAgentOverview', () => {
     });
     expect(runs?.successRate).toBeNull();
     expect(budget).toBeNull();
+  });
+
+  it('tells an agent without a budget from budgets that could not be read', () => {
+    const unread = withoutBudgets(RESPONSE.insights!);
+    const budgetOf = (insights: AgentInsightsResponse) =>
+      toAgentOverview({ period: '7d', insights }).budget;
+    expect(budgetOf({ ...unread, budgets: [] })).toBeNull();
+    expect(budgetOf(unread)).toBeUndefined();
   });
 
   it('leaves out the part the response does not carry and carries the parts that errored', () => {

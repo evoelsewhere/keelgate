@@ -67,6 +67,8 @@ type TriggerService struct {
 	logger    logging.Logger
 	// models tells which router a model is. Nil takes every model for a decision model.
 	models modelCatalog
+	// messages looks up and seals where message triggers send.
+	messages messageTargets
 }
 
 // scopeChecker evaluates one scope against a caller's claims.
@@ -164,8 +166,16 @@ func (s *TriggerService) CreateTrigger(ctx context.Context, tenantID string, cla
 	if err := validateTriggerCreate(req); err != nil {
 		return nil, err
 	}
+	if req.TargetKind == TargetKindMessage {
+		if err := s.authorizeMessage(ctx, tenantID, claims, &MessageTarget{Channel: req.Message.Channel, Integration: strings.TrimSpace(req.Message.Integration)}); err != nil {
+			return nil, err
+		}
+	}
 	t, principal, scopes, err := s.buildTrigger(ctx, tenantID, req, s.callerBinder(tenantID))
 	if err != nil {
+		return nil, err
+	}
+	if err = s.authorizeCheck(ctx, claims, nil, t); err != nil {
 		return nil, err
 	}
 	// An event trigger's runs and deliveries carry the events it matches.
@@ -370,7 +380,7 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 	}
 	switch req.Kind {
 	case KindScheduled:
-		t.ScheduleConfig = req.ScheduleConfig
+		t.ScheduleConfig = req.ScheduleConfig.withCommandOf(nil)
 	case KindManual:
 		t.ManualConfig = req.ManualConfig
 	case KindEvent:
@@ -381,20 +391,15 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 	if err = applyAdmissionCreate(t, req); err != nil {
 		return nil, "", nil, err
 	}
-	var src *WebhookSource
 	if req.Kind == KindWebhook {
-		if src, err = s.repo.GetSource(ctx, tenantID, req.SourceID); err != nil {
+		if principal, err = s.applyWebhookCreate(ctx, t, req); err != nil {
 			return nil, "", nil, err
 		}
-		if t.Coalesce, err = coalesceForCreate(req); err != nil {
-			return nil, "", nil, err
-		}
-		if t.SenderRestriction, err = createSourceRules(s.registry, src.Provider, req, t.Coalesce); err != nil {
-			return nil, "", nil, err
-		}
-		t.SourceID, t.EventType = src.ID, strings.TrimSpace(req.EventType)
-		t.MatchCondition, t.MatchContains = req.MatchCondition, req.MatchContains
-		principal = src.PrincipalID
+	}
+	if req.TargetKind == TargetKindMessage {
+		t.TargetKind = TargetKindMessage
+		t.Message, err = s.messages.resolve(tenantID, *req.Message)
+		return t, principal, nil, err
 	}
 	if req.TargetKind != TargetKindRouted {
 		var at *agentsclient.AgentType
@@ -418,6 +423,23 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 	return t, principal, scopes, nil
 }
 
+// applyWebhookCreate copies a webhook trigger's source, matching and sender rules onto t, and returns the source's principal.
+func (s *TriggerService) applyWebhookCreate(ctx context.Context, t *Trigger, req CreateTriggerRequest) (principal string, err error) {
+	src, err := s.repo.GetSource(ctx, t.TenantID, req.SourceID)
+	if err != nil {
+		return "", err
+	}
+	if t.Coalesce, err = coalesceForCreate(req); err != nil {
+		return "", err
+	}
+	if t.SenderRestriction, err = createSourceRules(s.registry, src.Provider, req, t.Coalesce); err != nil {
+		return "", err
+	}
+	t.SourceID, t.EventType = src.ID, strings.TrimSpace(req.EventType)
+	t.MatchCondition, t.MatchContains = req.MatchCondition, req.MatchContains
+	return src.PrincipalID, nil
+}
+
 // applyEventCreate copies an event trigger's matching and loop guard onto t.
 func applyEventCreate(t *Trigger, req CreateTriggerRequest) (err error) {
 	t.EventType, t.MatchCondition, t.MatchContains = strings.TrimSpace(req.EventType), req.MatchCondition, req.MatchContains
@@ -432,6 +454,10 @@ func applyEventCreate(t *Trigger, req CreateTriggerRequest) (err error) {
 // source's. Grants are removed if the create fails.
 func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, principal string, scopes []string) (_ *Trigger, err error) {
 	t.ID = uuid.NewString()
+	if t.TargetKind == TargetKindMessage {
+		// It calls no service of the platform, so it needs no principal and no right.
+		return s.storeMessageTrigger(ctx, t)
+	}
 	var grants []string
 	defer func() {
 		if err != nil {
@@ -466,6 +492,42 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 		logging.Field{Key: "agent_slug", Value: t.AgentSlug},
 	)
 	return s.readBackTrigger(ctx, t), nil
+}
+
+// storeMessageTrigger stores a new message trigger. The answer holds the signing key of a web address, this once.
+func (s *TriggerService) storeMessageTrigger(ctx context.Context, t *Trigger) (*Trigger, error) {
+	key := takeSigningKey(t)
+	if err := s.repo.CreateTrigger(ctx, t); err != nil {
+		return nil, err
+	}
+	s.logger.Info(ctx, "message trigger created",
+		logging.Field{Key: "trigger_id", Value: t.ID},
+		logging.Field{Key: "kind", Value: t.Kind},
+		logging.Field{Key: "channel", Value: t.Message.Channel},
+	)
+	return withSigningKey(s.readBackTrigger(ctx, t), key), nil
+}
+
+// takeSigningKey takes a new signing key off the trigger before it is stored: only its sealed form is kept.
+func takeSigningKey(t *Trigger) string {
+	if t.Message == nil || t.Message.SigningKey == "" {
+		return ""
+	}
+	m := *t.Message
+	key := m.SigningKey
+	m.SigningKey = ""
+	t.Message = &m
+	return key
+}
+
+// withSigningKey puts a new signing key into the answer to the request that made it.
+func withSigningKey(t *Trigger, key string) *Trigger {
+	if t.Message != nil && key != "" {
+		m := *t.Message
+		m.SigningKey = key
+		t.Message = &m
+	}
+	return t
 }
 
 // createSourceRules checks a new trigger against its source's provider: the
@@ -607,6 +669,10 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 		}
 	}
 
+	if err = s.applyMessageUpdate(ctx, t, claims, req, changesRun); err != nil {
+		return nil, false, err
+	}
+
 	// Everything that can be rejected happens first, and every side effect
 	// happens after the row is stored. Draining a backlog is destructive and
 	// irreversible, so running it before validation meant a request rejected on
@@ -616,10 +682,7 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	if err = applyAdmissionUpdate(t, req); err != nil {
 		return nil, false, err
 	}
-	if err = applyKindConfigUpdate(t, req); err != nil {
-		return nil, false, err
-	}
-	if err = s.applyKindUpdate(ctx, t, req); err != nil {
+	if err = s.applyKindEdits(ctx, t, claims, req); err != nil {
 		return nil, false, err
 	}
 	replaced, oldGrant, err := s.applyTargetUpdate(ctx, t, claims, req, changesRun)
@@ -629,6 +692,7 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	if req.Enabled != nil {
 		applyEnabledFields(t, *req.Enabled)
 	}
+	key := takeSigningKey(t)
 	if err = s.storeUpdate(ctx, t, req.Enabled != nil, req.namesTarget(), replaced, oldGrant); err != nil {
 		return nil, replaced, err
 	}
@@ -639,7 +703,19 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	// Re-read so the response is the stored row, not the in-memory one the
 	// write was built from — same reasoning as after create, and the same
 	// helper, so the update path cannot drift from it.
-	return s.readBackTrigger(ctx, t), replaced, nil
+	return withSigningKey(s.readBackTrigger(ctx, t), key), replaced, nil
+}
+
+// applyKindEdits applies what belongs to the trigger's kind. The command of a schedule needs a right of its own.
+func (s *TriggerService) applyKindEdits(ctx context.Context, t *Trigger, claims *token.PlatformClaims, req UpdateTriggerRequest) error {
+	before := *t
+	if err := applyKindConfigUpdate(t, req); err != nil {
+		return err
+	}
+	if err := s.applyKindUpdate(ctx, t, req); err != nil {
+		return err
+	}
+	return s.authorizeCheckEdit(ctx, claims, &before, t, req)
 }
 
 // authorizeEventChoice requires events:read for any edit of an event trigger
@@ -668,6 +744,9 @@ func changesRunBehaviour(t *Trigger, req UpdateTriggerRequest) bool {
 
 // runTargets are the agents a trigger can start: its bound agent, or every candidate of a routed trigger.
 func runTargets(t Trigger) []string {
+	if t.TargetKind == TargetKindMessage {
+		return nil
+	}
 	if t.TargetKind == TargetKindRouted {
 		if t.Routing == nil {
 			return nil
@@ -713,6 +792,8 @@ func checkRetarget(t *Trigger, req UpdateTriggerRequest) error {
 		return err
 	}
 	switch {
+	case kind == TargetKindMessage || stored == TargetKindMessage:
+		return checkMessageRetarget(stored, kind, req)
 	case kind == TargetKindRouted && req.AgentTypeID != nil:
 		return fmt.Errorf("%w: a routed trigger names its agents in routing.candidates, not agent_type_id", ErrValidation)
 	case kind == TargetKindRouted && stored != kind && req.Routing == nil:
@@ -836,10 +917,11 @@ func applyKindConfigUpdate(t *Trigger, req UpdateTriggerRequest) error {
 		t.ManualConfig = req.ManualConfig
 	}
 	if req.ScheduleConfig != nil && t.Kind == KindScheduled {
-		if err := validateScheduleConfig(req.ScheduleConfig); err != nil {
+		next := req.ScheduleConfig.withCommandOf(t.ScheduleConfig)
+		if err := validateScheduleConfig(next); err != nil {
 			return err
 		}
-		t.ScheduleConfig = req.ScheduleConfig
+		t.ScheduleConfig = next
 	}
 	return nil
 }

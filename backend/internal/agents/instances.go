@@ -48,6 +48,8 @@ type agentInstances struct {
 	Live []agentInstance
 	// Finished names the instances whose container exited or is gone. The scaler removes them.
 	Finished []string
+	// OutOfMemory names those of Finished whose container the kernel stopped for running out of memory.
+	OutOfMemory []string
 	// MemoryLimitBytes is the configured session-manager memory limit, the scaler's fallback for memory.max.
 	MemoryLimitBytes int64
 }

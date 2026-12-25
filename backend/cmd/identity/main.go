@@ -282,7 +282,8 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	)
 	return []api.Controller{
 		controller, identity.NewLinkController(controller, links, logger),
-		identity.NewPlatformSettingsController(controller, settings),
+		identity.NewPlatformSettingsController(controller, settings,
+			identity.NewRunPauses(identity.NewPostgresRunPauseRepository(pool), settings)),
 	}, nil
 }
 
@@ -384,6 +385,8 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/integration-link-counts", Method: "GET", RequiredScope: identity.UsersReadScope},
 		// Settings of the install. The handlers also require the
 		// tenant that manages the platform.
+		// Everybody sees that new runs are paused, until when and why.
+		{PathPrefix: "/api/v1/identity/run-pause", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/platform-settings", Method: "GET", RequiredScope: identity.PlatformSettingsReadScope},
 		{PathPrefix: "/api/v1/identity/platform-settings/theme-assets", Method: "POST", RequiredScope: identity.PlatformSettingsWriteScope},
 		{PathPrefix: "/api/v1/identity/platform-settings/", Method: "PUT", RequiredScope: identity.PlatformSettingsWriteScope},

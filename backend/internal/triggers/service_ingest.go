@@ -630,6 +630,7 @@ func runStatusForDispatchError(err error) string {
 // visible as a failed delivery without moving the trigger toward disabled.
 func countsTowardAutoPause(err error) bool {
 	return errors.Is(err, agentsclient.ErrForbidden) ||
+		errors.Is(err, ErrMessageRefused) ||
 		errors.Is(err, agentsclient.ErrAgentTypeNotFound)
 }
 
@@ -739,6 +740,7 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		References:             links.references,
 		Event:                  event,
 		Sender:                 sender,
+		CheckFirst:             t.checkFirst(),
 	}
 
 	var run agentsclient.StartRunResponse

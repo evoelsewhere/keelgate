@@ -59,6 +59,8 @@ export interface DeliveryOutcome {
   routed: DeliveryRunRow[];
   /** The run this delivery started, if any. */
   runId: string | null;
+  /** The runs after it: its second run when the platform cut the first off, or other agents a router chose. */
+  laterRunIds: string[];
   /** Whether a replay could recover anything. */
   redeliverable: boolean;
 }
@@ -89,11 +91,20 @@ export function deliveryOutcome(delivery: DeliveryRow, triggerId?: string): Deli
     : outcome?.status === 'unrouted'
       ? (outcome.error ?? null)
       : null;
+  const later = outcome?.runId
+    ? delivery.runs.filter((r) => r.triggerId === triggerId).slice(1)
+    : [];
+  // The run was lost and nothing started in its place. The run itself says that it failed.
+  const lost = later.find((r) => r.runId === null);
+  const lostNote =
+    lost?.error && lost.status === 'over_limit'
+      ? `The lost run was not started again: ${failureSummary(lost.error)}`
+      : (lost?.error ?? null);
   const error =
     setNote !== null ? null : (outcome?.error ?? (outcome === undefined ? delivery.error : null));
   return {
     error: error ?? null,
-    note: held ? setNote : (delivery.reason ?? setNote),
+    note: held ? setNote : (delivery.reason ?? setNote ?? lostNote),
     routed:
       outcome !== undefined
         ? outcome.routing !== undefined
@@ -101,6 +112,7 @@ export function deliveryOutcome(delivery: DeliveryRow, triggerId?: string): Deli
           : []
         : delivery.runs.filter((r) => r.routing !== undefined),
     runId: outcome?.runId ?? (triggerId === undefined ? delivery.runId : null),
+    laterRunIds: later.flatMap((r) => r.runId ?? []),
     // Replay is a recovery action, so it is offered only where there is
     // something to recover. A dispatched delivery already did its work;
     // replaying it would run that work a second time, and the button being
@@ -471,7 +483,11 @@ export function DeliveryDetail({
         {(outcome.runId != null || canRedeliver) && (
           <Stack direction="horizontal" align="center" justify="between" gap="snug">
             {outcome.runId != null ? (
-              <RunId runId={outcome.runId} runHref={runHref} />
+              <Stack gap="tight">
+                {[outcome.runId, ...outcome.laterRunIds].map((id) => (
+                  <RunId key={id} runId={id} runHref={runHref} />
+                ))}
+              </Stack>
             ) : (
               <Text size="caption" color="subtle">
                 No run started for this delivery.

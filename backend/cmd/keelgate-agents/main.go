@@ -296,6 +296,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// Set with the warm tier off too, so instances left warm when it was turned off still grow before a run.
 	runSvc.SetInstanceGrower(rt)
 	runSvc.SetSetups(repo, rt, agents.ExecRunner{})
+	runSvc.SetChecks(repo, agents.ExecRunner{})
 	rt.RecordUsage(repo, logger)
 	runSvc.SetGradeReader(repo)
 	runSvc.SetLinkChainReader(repo)
@@ -405,6 +406,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	if url := cfg.Platform.EgressGatewayURL; url != "" {
 		gateway := egressgateway.NewClient(url, selfToken, logger)
 		suggestions.Lister, suggestions.Minter = gateway, gateway
+		go agents.NewIntegrationChecker(integrationSvc.WithChecks(repo), repo, gateway, logger).Run(ctx)
 	}
 	suggestionSvc := agents.NewSuggestionService(envSvc, suggestions, logger)
 	controller.SetSuggestions(suggestionSvc)

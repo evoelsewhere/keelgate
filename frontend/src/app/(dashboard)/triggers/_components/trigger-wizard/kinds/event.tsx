@@ -12,9 +12,10 @@ import {
 } from '../wizard-state';
 import { PromptField, TriggerNameField } from '../../trigger-fields';
 import { PlatformEventFields, useEventTypeFields } from '../../platform-event-fields';
+import { MessageSwitch } from '../../message-target';
 import type { StepComponentProps, TriggerKindDefinition, WizardState } from '../types';
 
-function StepEvent({ state, patch }: StepComponentProps) {
+function StepEvent({ state, patch, context }: StepComponentProps) {
   const fields = useEventTypeFields(state.eventType);
   return (
     <Stack gap="relaxed">
@@ -35,7 +36,15 @@ function StepEvent({ state, patch }: StepComponentProps) {
         onIgnoreOwnRunsChange={(ignoreOwnRuns) => patch({ ignoreOwnRuns })}
       />
 
+      {context.routing !== undefined && (
+        <MessageSwitch
+          checked={state.sendsMessage}
+          onChange={(sendsMessage) => patch({ sendsMessage })}
+        />
+      )}
+
       <PromptField
+        message={state.sendsMessage}
         value={state.promptTemplate}
         onChange={(next) => patch({ promptTemplate: next })}
         hint="What the run starts with. The whole event follows it in a block marked as untrusted data."

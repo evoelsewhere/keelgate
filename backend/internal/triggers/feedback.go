@@ -77,12 +77,13 @@ type feedbackStore interface {
 	RecordFeedback(ctx context.Context, w feedbackWrite) error
 }
 
-// registeredIntegration is the part of an integrations.json entry feedback reads.
+// registeredIntegration is the part of an integrations.json entry that feedback and messages read.
 type registeredIntegration struct {
 	TenantID   string `json:"tenant_id"`
 	Name       string `json:"name"`
 	Provider   string `json:"provider"`
 	Connection string `json:"connection"`
+	MCPServer  string `json:"mcp_server"`
 	Feedback   bool   `json:"feedback"`
 	APIURL     string `json:"api_url"`
 }

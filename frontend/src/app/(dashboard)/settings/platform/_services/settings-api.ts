@@ -1,7 +1,7 @@
 // Client-side fetch helpers for the /api/platform-settings BFF routes.
 
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { EnvironmentSizeReport, SoftwareCatalog } from '@keelgate/shared/api';
+import type { EnvironmentSizeReport, RunPause, SoftwareCatalog } from '@keelgate/shared/api';
 import type {
   PlatformSetting,
   PlatformSettingsView,
@@ -81,6 +81,13 @@ export const saveSetting = (key: SettingKey, value: unknown, version: number) =>
 
 export const resetSetting = (key: SettingKey) =>
   request<PlatformSetting>(ApiRoute.platformSettings.setting(key), { method: 'DELETE' });
+
+export const fetchPause = () => request<RunPause>(ApiRoute.runPause.status(true));
+
+export const startPause = (reason: string, minutes: number) =>
+  request<RunPause>(ApiRoute.runPause.status(), json('PUT', { reason, minutes }));
+
+export const endPause = () => request<RunPause>(ApiRoute.runPause.status(), { method: 'DELETE' });
 
 /** Sends the bytes themselves: the server looks at them, and not at a name or type. */
 export const uploadThemeFile = async (file: Blob) =>

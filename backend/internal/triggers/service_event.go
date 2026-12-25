@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -33,6 +34,7 @@ const (
 	reasonOwnRun     = "own_run: the event is about a run this trigger started or messaged"
 	reasonChainDepth = "chain_depth: the event is 5 or more steps down a chain of trigger-caused events"
 	reasonCondition  = "event excluded by the trigger's match condition"
+	reasonOwnMessage = "own_trigger: the event is about this trigger, and a message about its own failure could feed itself"
 )
 
 // eventHead is the part of an envelope that matching and the loop guards read.
@@ -47,6 +49,17 @@ type eventHead struct {
 	ChainDepth    int      `json:"keelgatechaindepth"`
 	Triggers      []string `json:"keelgatetriggers"`
 	TraceParent   string   `json:"traceparent"`
+	Subject       string   `json:"subject"`
+	Data          struct {
+		Entity struct {
+			TriggerID string `json:"trigger_id"`
+		} `json:"entity"`
+	} `json:"data"`
+}
+
+// aboutTrigger reports whether a trigger event is about the trigger id: the trigger itself or a delivery of it.
+func (h eventHead) aboutTrigger(id string) bool {
+	return h.Subject == "triggers/"+id || strings.HasPrefix(h.Type, "triggers.") && h.Data.Entity.TriggerID == id
 }
 
 // runChainReader reads the chain of an agent's run from keelgate-agents.
@@ -158,6 +171,8 @@ func eventFilter(t Trigger, head eventHead, fields map[string]string) string {
 	switch {
 	case !matchesCondition(t.MatchCondition, fields) || !matchesContains(t.MatchContains, fields):
 		return reasonCondition
+	case t.TargetKind == TargetKindMessage && head.aboutTrigger(t.ID):
+		return reasonOwnMessage
 	case t.ignoresOwnRuns() && slices.Contains(head.Triggers, t.ID):
 		return reasonOwnRun
 	case head.ChainDepth >= maxChainDepth:
@@ -182,6 +197,12 @@ func (s *Service) HandleEvent(ctx context.Context, envelope []byte) error {
 	}
 	if s.inactive(head.Tenant) {
 		return nil
+	}
+	if err := s.settleCheck(ctx, head, envelope); err != nil {
+		return err
+	}
+	if err := s.runAgainAfterLoss(ctx, head, envelope); err != nil {
+		return err
 	}
 	triggers, err := s.repo.ListMatchableEventTriggers(ctx, head.Tenant, head.Type)
 	if err != nil {

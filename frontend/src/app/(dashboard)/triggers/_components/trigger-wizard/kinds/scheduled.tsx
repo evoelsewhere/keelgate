@@ -7,7 +7,7 @@ import { Card, CardContent, Icon, Stack, Text } from '@keelgate/hades';
 import { cronBreakdown, cronFor, humanFor } from '../cron';
 import { VALID, validateNamedPromptStep } from '../wizard-state';
 import { PromptField, TriggerNameField } from '../../trigger-fields';
-import { ScheduleBuilder } from '../../schedule-builder';
+import { commandHint, ScheduleBuilder } from '../../schedule-builder';
 import { scheduledCatalog, toTemplateCatalog } from '../field-catalog';
 import type {
   DoneContentProps,
@@ -46,6 +46,8 @@ function validateSchedule(state: WizardState) {
       return { valid: false, hint: 'The schedule does not resolve to a cron expression.' };
     const { problem } = cronBreakdown(cronFor(s));
     if (problem !== undefined) return { valid: false, hint: problem };
+    const command = commandHint(s);
+    if (command !== undefined) return { valid: false, hint: command };
     return VALID;
   });
 }
@@ -97,12 +99,22 @@ export const scheduledKind: TriggerKindDefinition = {
     { key: 'Cron', value: cronFor(state), mono: true },
     { key: 'Timezone', value: state.timezone, mono: true },
     { key: 'Catch-up', value: state.catchUp ? 'On' : 'Off' },
+    ...(state.command.trim() === ''
+      ? []
+      : [
+          { key: 'Command first', value: state.command, mono: true },
+          { key: 'Time limit', value: `${state.commandTimeout}s`, mono: true },
+        ]),
   ],
   draftPatch: (state) => ({
     schedule: {
       cronExpression: cronFor(state),
       timezone: state.timezone,
       catchUp: state.catchUp,
+      ...(state.command.trim() !== '' && {
+        command: state.command,
+        commandTimeoutSecs: Number(state.commandTimeout),
+      }),
     },
   }),
   fieldCatalog: () => scheduledCatalog(),

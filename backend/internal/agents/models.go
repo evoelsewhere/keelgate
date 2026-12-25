@@ -702,6 +702,8 @@ type Run struct {
 	LinkRunID string `json:"-"`
 	// RerunOf is the failed run this run runs again, empty for any other run.
 	RerunOf string `json:"rerun_of,omitempty"`
+	// attempt is the number of the run among those its delivery started of its agent, 0 for the first. Only CreateRun reads it.
+	attempt int
 	// References are what the starting delivery's text cites. CreateRun links the objects the tenant holds.
 	References []RunReference `json:"-"`
 	// InitialMessage is the run's first message. Only a claimed run carries it, and

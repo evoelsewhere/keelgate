@@ -191,6 +191,35 @@ describe('POST /api/triggers', () => {
     expect(received?.agent_type_id).toBeUndefined();
   });
 
+  it('forwards where a message goes, with no agent and no text', async () => {
+    let received: Record<string, unknown> | undefined;
+    server.use(
+      http.post(TRIGGERS_URL, async ({ request }) => {
+        received = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 't-1' }, { status: 201 });
+      }),
+    );
+    const create = (body: object) =>
+      POST(
+        makePostRequest({
+          kind: 'event',
+          name: 'tell',
+          event_type: 'agents.run.failed.v1',
+          target_kind: 'message',
+          prompt_template: '',
+          ...body,
+        }),
+        { params: Promise.resolve({}) } as never,
+      );
+    const message = { channel: 'slack', integration: 'team-slack', slack_channel: 'C0123ABCD' };
+    expect((await create({ message })).status).toBe(201);
+    expect(received).toMatchObject({ target_kind: 'message', message, prompt_template: '' });
+
+    received = undefined;
+    expect((await create({})).status).toBe(400);
+    expect(received).toBeUndefined();
+  });
+
   it('passes the missing scopes of a refused routed trigger through', async () => {
     server.use(
       http.post(TRIGGERS_URL, () =>

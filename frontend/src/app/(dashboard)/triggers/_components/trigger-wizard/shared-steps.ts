@@ -7,16 +7,20 @@
 import { StepTarget } from './step-target';
 import { StepDelivery } from './step-delivery';
 import { StepReview } from './step-review';
-import { VALID, validateDelivery, validateTarget } from './wizard-state';
+import { messageHint, VALID, validateDelivery, validateTarget } from './wizard-state';
 import type { KindStep } from './types';
 
 export const TARGET_STEP: KindStep = {
   id: 'target',
   title: 'Target',
   description: (productName) =>
-    `The agent this trigger runs, or the agents ${productName} chooses between.`,
+    `The agent this trigger runs, the agents ${productName} chooses between, or where its message goes.`,
   Component: StepTarget,
-  validate: (state, context) => validateTarget(state, context),
+  validate: (state, context) => {
+    if (!state.sendsMessage) return validateTarget(state, context);
+    const hint = messageHint(state.message);
+    return hint === undefined ? VALID : { valid: false, hint };
+  },
 };
 
 export const DELIVERY_STEP: KindStep = {

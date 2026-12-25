@@ -122,6 +122,38 @@ describe('scoping', () => {
   });
 });
 
+describe('a run the platform cut off', () => {
+  const first = {
+    triggerId: 't1',
+    triggerName: 'gh-push',
+    runId: 'run-9',
+    status: 'dispatched' as const,
+    error: null,
+    createdAt: '2026-07-28T09:00:01Z',
+  };
+
+  it('links the first run and the one that ran it again', () => {
+    const runs = [first, { ...first, runId: 'run-10' }];
+    render(
+      <DeliveryDetail
+        delivery={delivery({ runs })}
+        triggerId="t1"
+        runHref={(id) => `/runs/${id}`}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'run-9' })).toHaveAttribute('href', '/runs/run-9');
+    expect(screen.getByRole('link', { name: 'run-10' })).toHaveAttribute('href', '/runs/run-10');
+  });
+
+  it('says why no second run started', () => {
+    const why = 'the run was lost and not started again: a newer fire of the trigger waits';
+    const runs = [first, { ...first, runId: null, status: 'superseded' as const, error: why }];
+    render(<DeliveryDetail delivery={delivery({ runs })} triggerId="t1" />);
+    expect(screen.getByText('run-9')).toBeInTheDocument();
+    expect(screen.getByText(why)).toBeInTheDocument();
+  });
+});
+
 describe('payload', () => {
   it('pretty-prints a JSON excerpt', () => {
     render(<DeliveryDetail delivery={delivery()} triggerId="t1" />);

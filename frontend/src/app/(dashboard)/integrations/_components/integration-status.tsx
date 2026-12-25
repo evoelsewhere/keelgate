@@ -7,6 +7,7 @@ const FAULT_WORDS: Record<IntegrationFault['kind'], string> = {
   needs_setup: 'Needs setup',
   out_of_sync: 'Out of sync',
   failing: 'Failing',
+  expiring: 'Expires soon',
   invalid_manifest: 'Refused',
 };
 

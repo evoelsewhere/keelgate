@@ -248,7 +248,7 @@ func TestPlatformSettingsRoutes(t *testing.T) {
 		base := NewController(authService, &scopeGate{allow: allow}, routes, "/api/v1", logger)
 		mux := api.NewMux(context.Background(), logger)
 		mux.SetBasePath("/identity")
-		NewPlatformSettingsController(base, settings).Boot(mux)
+		NewPlatformSettingsController(base, settings, nil).Boot(mux)
 		req := httptest.NewRequestWithContext(t.Context(), method, "/identity"+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if principal != nil {

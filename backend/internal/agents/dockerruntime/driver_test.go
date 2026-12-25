@@ -151,8 +151,18 @@ func TestInstancesReportWarmReadyAndFinished(t *testing.T) {
 	if x := byID[a.ID]; !x.Ready || !x.Warm || x.Finished {
 		t.Errorf("shrunk instance = %+v, want ready and warm", x)
 	}
-	if x := byID[b.ID]; !x.Finished || x.Ready {
+	if x := byID[b.ID]; !x.Finished || x.Ready || x.OutOfMemory {
 		t.Errorf("exited instance = %+v, want finished", x)
+	}
+	// The kernel stopped it for running out of memory. The flag alone also shows on one that lost a process earlier.
+	for code, want := range map[int]bool{137: true, 0: false} {
+		eng.containers[b.ID].info.OOMKilled, eng.containers[b.ID].info.ExitCode = true, code
+		got, _ = d.Instances(ctx, "acme", "agent-1")
+		for _, x := range got {
+			if x.ID == b.ID && x.OutOfMemory != want {
+				t.Errorf("exit code %d: out of memory = %t, want %t", code, x.OutOfMemory, want)
+			}
+		}
 	}
 	if err = d.Grow(ctx, a.ID); err != nil {
 		t.Fatal(err)

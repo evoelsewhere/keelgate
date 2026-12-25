@@ -62,6 +62,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
       'identity.integration_link',
       'platform.setting',
       'platform.theme_asset',
+      'platform.runs',
     ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
@@ -163,6 +164,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'platform.sandbox_image': 'Sandbox image',
   'platform.sandbox_service': 'Sandbox service',
   'platform.theme_asset': 'Theme file',
+  'platform.runs': 'Pause of new runs',
   'skills.bundle': 'Bundle',
   'skills.plugin': 'Plugin',
   'skills.source': 'Catalog source',
@@ -239,12 +241,16 @@ export function eventSummary(e: KeelgateEvent): string {
       return 'Run queued';
     case 'agents.run.placed':
       return 'Run placed on an agent container';
+    case 'agents.run.moved':
+      return 'Run moved to the front of the queue';
     case 'agents.run.started':
       return 'Run started';
     case 'agents.run.resumed':
       return 'Run began a new turn';
     case 'agents.run.completed':
       return 'Run completed';
+    case 'agents.run.no_work':
+      return 'Schedule checked, no work';
     case 'agents.run.failed':
       return error ? `Run failed: ${error}` : 'Run failed';
     case 'agents.run.budget_exhausted':
@@ -316,6 +322,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return `Platform setting changed${settingName(e)}`;
     case 'platform.setting.reset':
       return `Platform setting restored to default${settingName(e)}`;
+    case 'platform.runs.paused':
+      return `New runs paused${str(entity.reason) ? `: ${str(entity.reason)}` : ''}`;
+    case 'platform.runs.resumed':
+      return 'Pause of new runs ended';
     case 'platform.theme_asset.uploaded':
       return entity.content_type === 'font/woff2'
         ? 'Font uploaded for the theme'
@@ -354,6 +364,7 @@ const RESOURCE_KIND: Record<string, string> = {
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
   'theme-assets': 'Theme file',
+  'run-pause': 'Pause of new runs',
   'skill-plugins': 'Plugin',
   'agent-defaults': 'Agent defaults',
 };

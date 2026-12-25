@@ -6,6 +6,7 @@
 
 import { Button, Heading, Icon, Stack, Text } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
+import { SigningKey } from '../message-target';
 import { isRouted } from './wizard-state';
 import type { DoneContentProps, TriggerKindDefinition, WizardContext, WizardState } from './types';
 
@@ -16,6 +17,8 @@ export interface SuccessPanelProps {
   triggerId: string;
   endpoint?: string;
   secret?: string;
+  /** The key that signs a message to a web address, told once. */
+  signingKey?: string;
   onClose: () => void;
   onCreateAnother: () => void;
 }
@@ -27,6 +30,7 @@ export function SuccessPanel({
   triggerId,
   endpoint,
   secret,
+  signingKey,
   onClose,
   onCreateAnother,
 }: SuccessPanelProps) {
@@ -61,7 +65,7 @@ export function SuccessPanel({
           <Text as="span" size="supporting" mono weight="emphasis">
             {state.name}
           </Text>{' '}
-          is live and will run {agentLabel}.
+          is live and will {state.sendsMessage ? 'send its message' : `run ${agentLabel}`}.
         </Text>
       </Stack>
 
@@ -72,6 +76,12 @@ export function SuccessPanel({
         endpoint={endpoint}
         secret={secret}
       />
+
+      {signingKey !== undefined && (
+        <Stack minWidth={{ base: 'full', sm: 'prose' }} maxWidth={{ base: 'full', sm: 'prose' }}>
+          <SigningKey value={signingKey} />
+        </Stack>
+      )}
 
       <Stack direction="horizontal" wrap justify="center" gap="cozy">
         <Button variant="secondary" size="lg" onClick={onClose}>

@@ -281,11 +281,14 @@ type TriggerSpec struct {
 	// messaged. Event triggers only. Unset means true.
 	IgnoreOwnRuns *bool `json:"ignoreOwnRuns,omitempty"`
 	// Agent is the Agent name in this namespace whose runs the trigger starts.
-	Agent          string    `json:"agent,omitempty"`
-	Routing        *Routing  `json:"routing,omitempty"`
+	Agent   string   `json:"agent,omitempty"`
+	Routing *Routing `json:"routing,omitempty"`
+	// Message makes the trigger send a message and start no agent. Webhook and event triggers only. PromptTemplate is
+	// then the text, and empty is the default one.
+	Message        *Message  `json:"message,omitempty"`
 	Schedule       *Schedule `json:"schedule,omitempty"`
 	Manual         *Manual   `json:"manual,omitempty"`
-	PromptTemplate string    `json:"promptTemplate"`
+	PromptTemplate string    `json:"promptTemplate,omitempty"`
 	MaxParallel    *int16    `json:"maxParallel,omitempty"`
 	Overflow       *string   `json:"overflow,omitempty"`
 	MaxQueueDepth  *int16    `json:"maxQueueDepth,omitempty"`
@@ -296,7 +299,21 @@ type TriggerSpec struct {
 	IdleTimeoutSecs  *int  `json:"idleTimeoutSecs,omitempty"`
 	DedupeEnabled    *bool `json:"dedupeEnabled,omitempty"`
 	AutopauseEnabled *bool `json:"autopauseEnabled,omitempty"`
-	Enabled          bool  `json:"enabled"`
+	// RunAgainOnLoss starts a delivery's run once more when the platform cut the first one off. Unset is off.
+	RunAgainOnLoss *bool `json:"runAgainOnLoss,omitempty"`
+	Enabled        bool  `json:"enabled"`
+}
+
+// Message is where a trigger sends a message. A web address is not offered here: it is a secret, and a file is no place
+// for one.
+type Message struct {
+	Slack SlackMessage `json:"slack"`
+}
+
+// SlackMessage names a Slack integration in this namespace and the id of the channel it posts in.
+type SlackMessage struct {
+	Integration string `json:"integration"`
+	Channel     string `json:"channel"`
 }
 
 // SenderRestriction limits a webhook trigger to listed sender ids or roles.
@@ -342,6 +359,11 @@ type Schedule struct {
 	Timezone string `json:"timezone,omitempty"`
 	// CatchUp runs the ticks missed while the platform was down: the 10 newest, up to 7 days back.
 	CatchUp bool `json:"catchUp,omitempty"`
+	// Command runs in the agent's sandbox before the agent, which starts only when the command prints something. An
+	// import from a repository cannot set it.
+	Command string `json:"command,omitempty"`
+	// CommandTimeoutSeconds is 60 when unset, and 600 at most.
+	CommandTimeoutSeconds int `json:"commandTimeoutSeconds,omitempty"`
 }
 
 // Manual is a manual trigger's input form.

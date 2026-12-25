@@ -40,6 +40,31 @@ describe('attentionItems', () => {
     ).toEqual([]);
   });
 
+  it('names the fault of a connection, and warns of a token that ends soon', () => {
+    const items = attentionItems(
+      {
+        integrations: [
+          {
+            name: 'gh',
+            display_name: 'Example',
+            fault: { kind: 'failing', reason: "GitHub refuses the App's key" },
+          },
+          {
+            name: 'gh2',
+            display_name: 'Second',
+            fault: { kind: 'expiring', reason: 'The comment token expires in 5 days' },
+          },
+          { name: 'gh3', display_name: 'Third', check: { answered: false } },
+        ] as Integration[],
+      },
+      NOW,
+    );
+    expect(items.map((i) => [i.title, i.tone, i.detail])).toEqual([
+      ['Example', 'error', "GitHub refuses the App's key"],
+      ['Second', 'degraded', 'The comment token expires in 5 days'],
+    ]);
+  });
+
   it('puts what waits first and links each entry to where it is dealt with', () => {
     const items = attentionItems(
       {

@@ -9,6 +9,7 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 /** A delivery's status in words: "Started" for dispatched, as a trigger's own list says it. */
 export function deliveryStatusLabel(status: string): string {
   if (status === 'over_limit') return 'Over limit';
+  if (status === 'no_work') return 'No work';
   return status === 'dispatched' ? 'Started' : capitalise(status);
 }
 
@@ -23,10 +24,13 @@ export interface DeliveryResult {
 /** Why a delivery that carries no run, error or reason ended as it did. */
 function statusReason(d: DeliveryRow): string {
   switch (d.status) {
+    case 'dispatched':
+      return d.runs.some((r) => r.status === 'sent') ? 'Message sent' : '—';
     case 'skipped': {
       const outcomes = d.runs.map((r) => r.status);
       if (outcomes.includes('paused')) return 'The trigger was paused';
       if (d.runs.some((r) => r.routing?.outcome === 'no_work')) return 'No work asked for';
+      if (outcomes.includes('repeated')) return 'Already said within the hour';
       if (outcomes.includes('unrouted')) return 'No agent was chosen';
       if (outcomes.includes('filtered')) return 'Filtered out';
       return 'No trigger was listening';
@@ -57,6 +61,11 @@ export function heldByTicketLimit(d: Pick<DeliveryRow, 'status' | 'runs'>): bool
 
 /** What came of a delivery. Never the payload: that is read on the delivery itself. */
 export function deliveryResult(d: DeliveryRow): DeliveryResult {
+  // The run that was checked is deleted, so it is not linked.
+  if (d.status === 'no_work' || (d.runs.length > 0 && d.runs.every((r) => r.status === 'no_work')))
+    return { text: 'Checked, no work' };
+  if (d.runs.length > 1 && d.runs.every((r) => r.status === 'sent'))
+    return { text: `${d.runs.length} messages sent` };
   if (d.runs.length > 1) return { text: `${d.runs.length} runs` };
   if (d.runId !== null) return { text: d.runId.slice(0, 8), runId: d.runId };
   const reason = d.error ?? d.reason;

@@ -38,6 +38,7 @@ import {
   routingRowOf,
   SEVERAL_AGENTS,
 } from './wizard-state';
+import { MessageFields } from '../message-target';
 import { RouteFlow } from '../route-flow';
 import { TryRouter } from '../try-router';
 import { ACCEPTED_LEVELS } from '../routing-words';
@@ -107,6 +108,8 @@ const TARGETS: { mode: RoutingMode; icon: IconName; title: string; description: 
 ];
 
 export function StepTarget({ state, patch, context, definition }: StepComponentProps) {
+  if (state.sendsMessage)
+    return <MessageFields value={state.message} onChange={(message) => patch({ message })} />;
   return (
     <TargetFields
       value={state}

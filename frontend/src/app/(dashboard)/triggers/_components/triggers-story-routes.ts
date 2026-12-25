@@ -3,6 +3,7 @@ import type {
   TriggerDelivery,
   TriggerDeliverySender,
   TriggerRoutingDecision,
+  TriggerUpdateRequest,
 } from '@keelgate/shared/api';
 import { deliveryDotStatus } from '../_types';
 import type { DeliveryRoutingRow, DeliveryRow } from '../_types';
@@ -113,6 +114,9 @@ function toWireDelivery(d: DeliveryRow): TriggerDelivery {
 const TRIGGER_STATUS: Record<string, string> = {
   dispatched: 'started',
   joined: 'started',
+  sent: 'started',
+  repeated: 'skipped',
+  no_work: 'skipped',
   denied: 'failed',
   dropped: 'failed',
   unrouted: 'skipped',
@@ -171,9 +175,23 @@ export function deliveryRoutes(rows: DeliveryRow[]): MockRoutes {
   };
 }
 
+/** The Slack integration a message can be posted with. */
+const SLACK_INTEGRATION = {
+  name: 'team-slack',
+  provider: 'slack',
+  display_name: 'Example Team',
+  connection: 'team-slack',
+};
+
 /** The client-side calls the modal and the wizard make while open. */
 export const catalogRoutes: MockRoutes = {
   ...deliveryRoutes(DELIVERIES),
+  'GET /api/integrations': {
+    data: { integrations: [SLACK_INTEGRATION], next_cursor: null, api_authoring: true },
+  },
+  'GET /api/triggers/event-types': {
+    data: ['agents.run.failed.v1', 'agents.run.idle.v1', 'inference.budget.exceeded.v1'],
+  },
   'GET /api/triggers/routing/candidates': { data: routingCandidates(4) },
   'GET /api/models': { data: modelCatalog(true) },
   'GET /api/trigger-retention': { data: { payload_days: 30, is_default: true } },
@@ -195,6 +213,21 @@ export const catalogRoutes: MockRoutes = {
     };
   },
   'POST /api/triggers/schedule-preview': { data: SCHEDULE_PREVIEW },
+  'PATCH /api/triggers/:id': (req: MockRequest) => {
+    const { message } = req.body as TriggerUpdateRequest;
+    return {
+      data: {
+        id: segmentAfter(req, 'triggers'),
+        ...(message?.channel === 'webhook' && {
+          message: {
+            channel: 'webhook',
+            url_host: 'hooks.example.com',
+            signing_key: 'example-key',
+          },
+        }),
+      },
+    };
+  },
   'POST /api/triggers': (req: MockRequest) => ({
     data: { id: 'trg_created01', ...(req.body as object) },
   }),

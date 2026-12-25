@@ -488,6 +488,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	for typ, entity := range map[events.Type]any{
 		events.TriggerUpdated: newTriggerEntity(tr),
 		events.SourceUpdated:  newSourceEntity(src),
+		events.TriggerCreated: newTriggerEntity(&Trigger{ID: "t2", Name: "tell", Kind: KindEvent, TargetKind: TargetKindMessage, Overflow: OverflowWait, Source: "api", Message: &MessageTarget{Channel: MessageWebhook, URLHost: "hooks.example.com", sealed: "x"}}),
 		events.DeliveryFailed: events.DeliveryPayload{ID: "o", DeliveryID: "d", TriggerID: "t1", Status: RunStatusFailed, Reason: dispatchFailureReason(context.DeadlineExceeded)},
 		events.DeliveryDenied: events.DeliveryPayload{ID: "o", DeliveryID: "d", TriggerID: "t1", Status: RunStatusDenied, Reason: dispatchFailureReason(agentsclient.ErrForbidden)},
 	} {
@@ -497,6 +498,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	}
 	for typ, fields := range map[events.Type]any{
 		events.TriggerUpdated: newTriggerChanges(tr),
+		events.TriggerCreated: newTriggerChanges(&Trigger{Message: &MessageTarget{Channel: MessageWebhook, URLHost: "h", sealed: "x"}}),
 		events.SourceUpdated:  sourceFields{newSourceEntity(src), map[string]any{"a": 1}},
 	} {
 		for _, name := range events.Changed(map[string]any{}, fields) {
@@ -507,13 +509,13 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	}
 	var reasons []string
 	for _, err := range []error{agentsclient.ErrForbidden, agentsclient.ErrAgentTypeNotFound, agentsclient.ErrRunNotFound,
-		agentsclient.ErrRunNotAcceptingMessages, agentsclient.ErrRunLoop, agentsclient.ErrUpstreamUnavailable, context.DeadlineExceeded, errors.New("other")} {
+		agentsclient.ErrRunNotAcceptingMessages, agentsclient.ErrRunLoop, agentsclient.ErrUpstreamUnavailable, context.DeadlineExceeded, errors.New("other"), refusedMessage("why")} {
 		reasons = append(reasons, dispatchFailureReason(err))
 	}
 	for set, want := range map[string][]string{
 		"delivery_reason": reasons,
 		"trigger_kind":    {KindWebhook, KindScheduled, KindManual, KindEvent},
-		"target_kind":     {TargetKindAgent, TargetKindRouted},
+		"target_kind":     {TargetKindAgent, TargetKindRouted, TargetKindMessage},
 		"overflow":        {OverflowWait, OverflowReplace, OverflowRefuse},
 		"delivery_status": {RunStatusFailed, RunStatusDenied},
 	} {

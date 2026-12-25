@@ -42,6 +42,14 @@ describe('AgentsSpendCard', () => {
     expect(screen.getByText('of $0.00')).toBeInTheDocument();
   });
 
+  it('says that the budgets did not load, and nothing when no agent has one', () => {
+    const { rerender } = renderWithProviders(<AgentsSpendCard {...BASE} budgets={[]} />);
+    expect(screen.queryByText(/budgets/i)).not.toBeInTheDocument();
+    rerender(<AgentsSpendCard {...BASE} budgetsFailed />);
+    expect(screen.getByText('The budgets of the agents did not load.')).toBeInTheDocument();
+    expect(screen.getByText('Coder')).toBeInTheDocument();
+  });
+
   it('lists spend of deleted agents as a row, so the rows add up to the total', () => {
     renderWithProviders(<AgentsSpendCard {...BASE} agents={[]} total={6.5} deletedCost={6.5} />);
     expect(screen.getByText('Deleted agents')).toBeInTheDocument();

@@ -932,7 +932,7 @@ export interface AgentInsightsResponse {
   models: { model_id: string; estimated_cost_usd: number }[];
   /** Spend per bucket, oldest first, each from `start` until just before `end`. The last holds today. */
   trend: { start: string; end: string; cost_usd: number }[];
-  /** Absent when the policy bundle could not be read. */
+  /** Empty when no agent has one; absent when the gateway could not read them. */
   budgets?: AgentBudgetStatus[];
   /** Absent when keelgate-agents could not count runs. */
   outcomes?: { completed: number; failed: number };
@@ -1014,7 +1014,15 @@ export interface QueuedRun {
   run_id: string;
   agent: RunAgentRef;
   /** A newer service may name one the console does not know. */
-  reason: 'memory' | 'agent_limit' | 'agent_full' | 'container' | 'agent_setup' | 'retry' | 'turn';
+  reason:
+    | 'memory'
+    | 'agent_limit'
+    | 'agent_full'
+    | 'container'
+    | 'agent_setup'
+    | 'retry'
+    | 'paused'
+    | 'turn';
   /** Since when it waits for this. */
   since: string;
   needed_bytes?: number;
@@ -1030,6 +1038,18 @@ export interface QueuedRun {
   others_ahead?: boolean;
   failures?: number;
   retry_at?: string;
+  pause_reason?: string;
+  pause_ends_at?: string;
+}
+
+/** Mirrors Go: identity.RunPauseView, the pause of new runs of the whole install. */
+export interface RunPause {
+  paused: boolean;
+  reason?: string;
+  started_at?: string;
+  ends_at?: string;
+  /** Runs of the whole install that a deployment would cut off; only for who may read the platform settings. */
+  runs_at_work?: number;
 }
 
 export interface RunAgentRef {
@@ -1526,6 +1546,13 @@ export interface ScheduleConfig {
    * and a long outage on a frequent schedule would dump a burst of runs.
    */
   catch_up?: boolean;
+  /**
+   * Runs in the agent's sandbox first. The agent starts only when it prints something. An update that leaves it out
+   * keeps the stored one, and an empty one removes it.
+   */
+  command?: string;
+  /** 1 to 600, 60 when absent. */
+  command_timeout_seconds?: number;
 }
 
 /** Field types a manual trigger may declare. */
@@ -1664,12 +1691,14 @@ export interface Trigger {
   coalesce?: TriggerCoalesce;
   /**
    * What this trigger starts: "agent" for one agent, "routed" for a choice
-   * among `routing.candidates` per delivery. A routed trigger has an empty
+   * among `routing.candidates` per delivery, "message" for a message and no run. A routed trigger has an empty
    * `agent_type_id` and `agent_slug`.
    */
   target_kind?: TriggerTargetKind;
   /** Webhook and event triggers only, set when `target_kind` is "routed". */
   routing?: TriggerRouting;
+  /** Set when `target_kind` is "message": where it sends. */
+  message?: TriggerMessage;
   /** Event triggers only: skip events about runs this trigger started or messaged. */
   ignore_own_runs?: boolean;
   enabled: boolean;
@@ -1687,6 +1716,8 @@ export interface Trigger {
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
+  /** Start a delivery's run once more when the platform cut the first one off. Absent is off. */
+  run_again_on_loss?: boolean;
   /** How long an idle run this trigger starts stays open. Absent takes the install default. */
   idle_timeout_secs?: number;
   consecutive_failures?: number;
@@ -1746,8 +1777,28 @@ export interface TenantTriggerStats {
   dispatch_p95_ms: number | null;
 }
 
-/** What a trigger starts. Mirrors Go: triggers.TargetKindAgent, TargetKindRouted. */
-export type TriggerTargetKind = 'agent' | 'routed';
+/** What a trigger starts. Mirrors Go: triggers.TargetKindAgent, TargetKindRouted, TargetKindMessage. */
+export type TriggerTargetKind = 'agent' | 'routed' | 'message';
+
+/** Where a message trigger sends. Mirrors Go: triggers.MessageTarget. */
+export interface TriggerMessage {
+  channel: 'slack' | 'webhook';
+  /** Slack only: the integration's name and the channel's id. */
+  integration?: string;
+  slack_channel?: string;
+  /** Web address only: its host. The address itself is never read back. */
+  url_host?: string;
+  /** Only in the answer to the request that set the address. */
+  signing_key?: string;
+}
+
+/** Sets where a message goes. `url` is write-only. Mirrors Go: triggers.MessageRequest. */
+export interface TriggerMessageRequest {
+  channel: 'slack' | 'webhook';
+  integration?: string;
+  slack_channel?: string;
+  url?: string;
+}
 
 /** How a routed trigger's model is asked. Mirrors Go: triggers.RouterDecision, RouterChat. */
 export type TriggerRouterKind = 'decision' | 'chat';
@@ -1863,6 +1914,8 @@ export interface TriggerCreateRequest {
   /** Defaults to "agent". "routed" needs `routing`. */
   target_kind?: TriggerTargetKind;
   routing?: TriggerRouting;
+  /** With `target_kind` "message", on webhook and event triggers. An empty `prompt_template` is then the default text. */
+  message?: TriggerMessageRequest;
   /**
    * Ignored by the backend, which resolves the canonical slug from
    * `agent_type_id` server-side. Optional and retained only for backward
@@ -1895,6 +1948,8 @@ export interface TriggerCreateRequest {
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
+  /** Start a delivery's run once more when the platform cut the first one off. Absent is off. */
+  run_again_on_loss?: boolean;
   /** 1 to 86400. Absent takes the install default. */
   idle_timeout_secs?: number;
 }
@@ -1920,6 +1975,8 @@ export interface TriggerUpdateRequest {
   agent_type_id?: string;
   /** Routed triggers only. Replaces the stored routing object. */
   routing?: TriggerRouting;
+  /** Message triggers only. Replaces where it sends. */
+  message?: TriggerMessageRequest;
   /** Event triggers only. */
   ignore_own_runs?: boolean;
   /**
@@ -1929,6 +1986,8 @@ export interface TriggerUpdateRequest {
   dedupe_enabled?: boolean;
   /** Disable the trigger automatically after repeated consecutive failures. */
   autopause_enabled?: boolean;
+  /** Start a delivery's run once more when the platform cut the first one off. Absent is off. */
+  run_again_on_loss?: boolean;
   // ── Admission tuning (same bounds as create; applies to the next delivery) ──
   max_parallel?: number;
   overflow?: 'wait' | 'replace' | 'refuse';
@@ -2052,8 +2111,10 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused | cancelled | over_limit. `over_limit` started nothing, as the ticket's runs
-   * reached the tenant's ticket limit; it counts as skipped. `cancelled` means the trigger was deleted while
+   * dropped | paused | cancelled | over_limit | sent | repeated | no_work. `over_limit` started nothing, as the
+   * ticket's runs reached the tenant's ticket limit; it counts as skipped. `no_work` is a schedule whose command
+   * found no work: `run_id` is then the run that was checked, which is deleted. `sent` is a message that went out and
+   * `repeated` one left out, since the same was said within the hour. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
    * `unrouted` started nothing under a routed trigger's no-run fallback, or
    * because the message asks for no work.
@@ -2727,7 +2788,8 @@ export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab' | 'atl
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {
-  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing';
+  /** `expiring` works still. */
+  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing' | 'expiring';
   /** A few words for a table cell. */
   reason: string;
   /** One sentence that states the resource and the cause. */
@@ -2750,12 +2812,21 @@ export interface Integration {
   triggers: number;
   agents: number;
   fault?: IntegrationFault;
+  /** The last check of a GitHub integration by using it. Absent before the first one and for others. */
+  check?: IntegrationCheck;
   /** `declared`: written in a file. `console`: created in the console, where it can be changed. */
   source: 'declared' | 'console';
   /** `connecting`: saved, and not yet part of the running configuration. */
   state: 'connecting' | 'connected';
   /** Present only when `source` is `console`. */
   console?: IntegrationConsole;
+}
+/** When an integration was checked by using it. */
+export interface IntegrationCheck {
+  /** The last check that got an answer. Absent when none did. */
+  checked_at?: string;
+  /** False when the last check got no answer, so that `checked_at` is from an earlier one. */
+  answered: boolean;
 }
 /** What the console knows about an integration that was created in it. */
 export interface IntegrationConsole {

@@ -222,8 +222,8 @@ func stateEventType(from, to RunState) (events.Type, bool) {
 }
 
 // stateEvent is the event of run r entering its current state from from.
-// A failed run carries lastError, its last run_error code, as error.
-func stateEvent(from RunState, r Run, lastError string) (events.Event, bool) {
+// A failed run carries last, its last run_error.
+func stateEvent(from RunState, r Run, last runFailure) (events.Event, bool) {
 	t, ok := stateEventType(from, r.State)
 	if !ok {
 		return events.Event{}, false
@@ -234,7 +234,7 @@ func stateEvent(from RunState, r Run, lastError string) (events.Event, bool) {
 	}
 	entity := newRunEntity(r)
 	if t == events.RunFailed {
-		entity.Error = knownOr(lastError, events.Enum("run_error"), events.RunErrorUnknown)
+		entity.Error, entity.CutOff = knownOr(last.code, events.Enum("run_error"), events.RunErrorUnknown), last.cutOff
 	}
 	return runEvent(t, r, entity, changed...), true
 }
@@ -245,9 +245,9 @@ var recordsActivity = map[string]bool{
 }
 
 // runErrorsWithOwnEvent are run_error codes another event records. The session ends the run on
-// subprocess_exit, empty_turn and budget_exhausted, and loop_detected precedes the guardrail pause. After
+// subprocess_exit, out_of_memory, empty_turn and budget_exhausted, and loop_detected precedes the guardrail pause. After
 // background_tasks_ended the run goes idle and has not failed.
-var runErrorsWithOwnEvent = []string{events.RunErrorBudgetExhausted, events.RunErrorLoopDetected, events.RunErrorSubprocessExit, events.RunErrorEmptyTurn,
+var runErrorsWithOwnEvent = []string{events.RunErrorBudgetExhausted, events.RunErrorLoopDetected, events.RunErrorSubprocessExit, events.RunErrorOutOfMemory, events.RunErrorEmptyTurn,
 	events.RunErrorTasksEnded}
 
 // activityEvent is the spine event that run_events row e of run r records, if any.

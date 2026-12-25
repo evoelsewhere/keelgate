@@ -4,9 +4,11 @@ import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { IntegrationDetailPage } from './integration-detail-page';
 import {
+  CHECKED_GITHUB,
   CONNECTING_GITHUB,
   CONSOLE_GITHUB,
   CONSOLE_SLACK,
+  EXPIRING_TOKEN_GITHUB,
   GITHUB,
   NO_EVENTS,
   WARNED_GITLAB,
@@ -14,6 +16,8 @@ import {
   sourceOf,
   SLACK,
   SLACK_NEEDS_SETUP,
+  REFUSED_KEY_GITHUB,
+  UNANSWERED_GITHUB,
   UNREADABLE_GITHUB,
   buildIntegration,
   detailRoutes,
@@ -60,6 +64,18 @@ export const CredentialFault: Story = at(
   UNREADABLE_GITHUB.integration.name,
   detailRoutes(UNREADABLE_GITHUB),
 );
+
+/** Checked by using it, and nothing found. */
+export const Checked: Story = at('github', detailRoutes(CHECKED_GITHUB));
+
+/** GitHub refused the key three times in a row. */
+export const KeyRefused: Story = at('github', detailRoutes(REFUSED_KEY_GITHUB));
+
+/** The token of the comment account ends in some days. */
+export const TokenExpires: Story = at('github', detailRoutes(EXPIRING_TOKEN_GITHUB));
+
+/** GitHub was not reached at the last check, which is no fault of the integration. */
+export const CheckUnanswered: Story = at('github', detailRoutes(UNANSWERED_GITHUB));
 
 /** Opens one of the actions of a console integration. */
 const press =

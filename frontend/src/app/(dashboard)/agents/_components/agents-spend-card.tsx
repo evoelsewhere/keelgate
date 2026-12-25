@@ -255,6 +255,8 @@ export interface AgentsSpendCardProps {
   previousTotal?: number | undefined;
   /** One row per agent with a limit, the closest to a limit first. */
   budgets?: BudgetRow[] | undefined;
+  /** The figures arrived without the budgets, which could not be read. */
+  budgetsFailed?: boolean;
   /** Spend in the window by agents that have since been deleted. It is part of `total`. */
   deletedCost?: number | undefined;
   /** Replaces "No spend in this window yet." when the window's figures are not loaded. */
@@ -275,6 +277,7 @@ export function AgentsSpendCard({
   trend,
   previousTotal,
   budgets,
+  budgetsFailed = false,
   emptyText,
   deletedCost,
 }: AgentsSpendCardProps) {
@@ -326,6 +329,11 @@ export function AgentsSpendCard({
               <Breakdown rows={agents} total={total} deleted={deletedCost ?? 0} />
             )}
           </Stack>
+          {budgetsFailed && (
+            <Text size="caption" color="muted">
+              The budgets of the agents did not load.
+            </Text>
+          )}
           {change !== null && view !== 'budgets' && (
             <>
               <Separator />
