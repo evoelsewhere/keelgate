@@ -7,7 +7,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
@@ -26,9 +28,27 @@ type storedChecks struct {
 	seen    map[string]*integrationCheck
 	waits   []time.Duration
 	claimed map[string]bool
+	mu      sync.Mutex
+	calls   []string
 }
 
-func (s *storedChecks) spreadChecks(context.Context, time.Duration) error { return nil }
+func (s *storedChecks) called(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, name)
+}
+
+// order is the calls of the schedule so far, without the claims.
+func (s *storedChecks) order() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.calls)
+}
+
+func (s *storedChecks) spreadChecks(context.Context, time.Duration) error {
+	s.called("spread")
+	return nil
+}
 
 func (s *storedChecks) trackChecks(_ context.Context, targets []checkTarget, _ time.Duration) error {
 	for _, t := range targets {
@@ -37,6 +57,7 @@ func (s *storedChecks) trackChecks(_ context.Context, targets []checkTarget, _ t
 		}
 	}
 	s.claimed = map[string]bool{}
+	s.called("track")
 	return nil
 }
 
@@ -54,6 +75,7 @@ func (s *storedChecks) claimCheck(_ context.Context, targets []checkTarget, _ ti
 func (s *storedChecks) recordCheck(_ context.Context, c claimedCheck, o checkOutcome) error {
 	s.rows[c.UID].Findings, s.rows[c.UID].RateLimits = o.Findings, o.RateLimits
 	s.waits = append(s.waits, o.Wait)
+	s.called("record " + c.UID)
 	s.seen[c.UID] = &integrationCheck{Answered: &o.Answered, Findings: o.Findings}
 	if o.Answered {
 		s.seen[c.UID].AnsweredAt = new(integrationNow)
@@ -137,6 +159,41 @@ func TestIntegrationChecker_ThreeInARow(t *testing.T) {
 	if asked := slices.Compact(gateway.asked); !slices.Equal(asked, []string{"example/github-example-org", "other/github-other"}) {
 		t.Errorf("checked %v", asked)
 	}
+}
+
+// Run spreads the overdue checks before it makes any, looks for due ones at once and then regularly, and ends with its
+// context.
+func TestIntegrationChecker_Run(t *testing.T) {
+	works := connections.CheckResult{Parts: parts{"app": nil}}
+	gateway := &gatewayAnswers{results: []connections.CheckResult{works, works}, errs: make([]error, 2)}
+	stored := &storedChecks{rows: map[string]*claimedCheck{}, seen: map[string]*integrationCheck{}}
+	svc := newIntegrationService(t, integrationRegistry, &fakeIntegrationUsage{})
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := false
+		go func() {
+			NewIntegrationChecker(svc, stored, gateway, logging.NewLoggerWithOutput(&bytes.Buffer{})).Run(ctx)
+			ended = true
+		}()
+		synctest.Wait()
+		pass := []string{"track", "record u1", "record u3"}
+		if want := append([]string{"spread"}, pass...); !slices.Equal(stored.order(), want) {
+			t.Errorf("at the start: %v, want %v", stored.order(), want)
+		}
+		time.Sleep(checkPoll + time.Second)
+		synctest.Wait()
+		if want := slices.Concat([]string{"spread"}, pass, pass); !slices.Equal(stored.order(), want) {
+			t.Errorf("after one more look: %v, want %v", stored.order(), want)
+		}
+		if ended {
+			t.Error("Run ended before its context")
+		}
+		cancel()
+		synctest.Wait()
+		if !ended {
+			t.Error("Run goes on without its context")
+		}
+	})
 }
 
 // The parts of a connection count apart, and a fault of the setup comes first.
