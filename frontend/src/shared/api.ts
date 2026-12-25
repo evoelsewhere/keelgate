@@ -2726,7 +2726,8 @@ export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab' | 'atl
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {
-  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing';
+  /** `expiring` works still. */
+  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing' | 'expiring';
   /** A few words for a table cell. */
   reason: string;
   /** One sentence that states the resource and the cause. */
@@ -2749,12 +2750,21 @@ export interface Integration {
   triggers: number;
   agents: number;
   fault?: IntegrationFault;
+  /** The last check of a GitHub integration by using it. Absent before the first one and for others. */
+  check?: IntegrationCheck;
   /** `declared`: written in a file. `console`: created in the console, where it can be changed. */
   source: 'declared' | 'console';
   /** `connecting`: saved, and not yet part of the running configuration. */
   state: 'connecting' | 'connected';
   /** Present only when `source` is `console`. */
   console?: IntegrationConsole;
+}
+/** When an integration was checked by using it. */
+export interface IntegrationCheck {
+  /** The last check that got an answer. Absent when none did. */
+  checked_at?: string;
+  /** False when the last check got no answer, so that `checked_at` is from an earlier one. */
+  answered: boolean;
 }
 /** What the console knows about an integration that was created in it. */
 export interface IntegrationConsole {

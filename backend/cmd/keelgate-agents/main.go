@@ -405,6 +405,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	if url := cfg.Platform.EgressGatewayURL; url != "" {
 		gateway := egressgateway.NewClient(url, selfToken, logger)
 		suggestions.Lister, suggestions.Minter = gateway, gateway
+		go agents.NewIntegrationChecker(integrationSvc.WithChecks(repo), repo, gateway, logger).Run(ctx)
 	}
 	suggestionSvc := agents.NewSuggestionService(envSvc, suggestions, logger)
 	controller.SetSuggestions(suggestionSvc)

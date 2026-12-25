@@ -23,7 +23,8 @@ func registerIntegrationTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 		})
 
 	addTool(srv, "integrations.get",
-		"Get one integration by name, with its status and what it owns.",
+		"Get one integration by name, with its status and what it owns. fault names a problem a person has to deal with. "+
+			"A GitHub integration is checked every 5 minutes by using it: check says when that last got an answer.",
 		func(ctx context.Context, a integrationNameArgs) (*sdk.CallToolResult, error) {
 			if a.Name == "" {
 				return toolError(errors.New("name is required")), nil

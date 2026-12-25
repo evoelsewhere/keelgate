@@ -1,11 +1,21 @@
 /** Integration tests for one integration's page, with the BFF served by MSW. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { IntegrationDetailPage } from './integration-detail-page';
-import { GITHUB, SLACK, SLACK_NEEDS_SETUP, membersPage } from './integrations-mock-data';
+import { CHECK_POLL_MS } from '../_hooks/use-integration';
+import {
+  CHECKED_GITHUB,
+  EXPIRING_TOKEN_GITHUB,
+  GITHUB,
+  REFUSED_KEY_GITHUB,
+  SLACK,
+  SLACK_NEEDS_SETUP,
+  UNANSWERED_GITHUB,
+  membersPage,
+} from './integrations-mock-data';
 import type { MockIntegration } from './integrations-mock-data';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -83,6 +93,47 @@ describe('IntegrationDetailPage', () => {
     expect(alert).toHaveTextContent('Slack triggers cannot start agents yet');
     expect(alert).toHaveTextContent('The secret slack-support has no key signingSecret.');
     expect(screen.getByText('Needs setup')).toBeVisible();
+  });
+
+  it('says when GitHub was last asked, and what it refuses', async () => {
+    serveDetail(REFUSED_KEY_GITHUB);
+    open('github');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("GitHub refuses the App's key");
+    expect(alert).toHaveTextContent('Create a new key there and replace this one.');
+    expect(screen.getByText('Failing')).toBeVisible();
+    expect(screen.getByText(/^Checked with GitHub 2m ago$/)).toBeVisible();
+  });
+
+  it('works still when a token ends soon', async () => {
+    serveDetail(EXPIRING_TOKEN_GITHUB);
+    open('github');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The comment token expires in 5 days',
+    );
+    expect(screen.getByText('Expires soon')).toBeVisible();
+  });
+
+  it('does not take a check without an answer for a fault', async () => {
+    serveDetail(UNANSWERED_GITHUB);
+    open('github');
+    expect(
+      await screen.findByText('The last check got no answer. GitHub last answered 2h ago'),
+    ).toBeVisible();
+    expect(screen.getByText('Working')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a fault that a later check found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'clearInterval'] });
+    serveDetail(CHECKED_GITHUB);
+    open('github');
+    expect(await screen.findByText('Working')).toBeVisible();
+    serveDetail(REFUSED_KEY_GITHUB);
+    act(() => void vi.advanceTimersByTime(CHECK_POLL_MS));
+    expect(await screen.findByText('Failing')).toBeVisible();
+    vi.useRealTimers();
   });
 
   it('searches and filters people on the server, one request per change', async () => {

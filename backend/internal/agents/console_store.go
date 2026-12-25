@@ -290,6 +290,11 @@ func (s *ConsoleStore) UpdateResource(ctx context.Context, tenantID, kind, name 
 		if err != nil {
 			return fmt.Errorf("update console resource: %w", err)
 		}
+		if kind == v1.KindIntegration && slices.Contains(changed, changedCredential) {
+			if err := checkAgainSoon(ctx, s.pool, out); err != nil {
+				return err
+			}
+		}
 		return events.Publish(ctx, s.pool, resourceEvent(changeUpdated, out, changed))
 	})
 	if err != nil {
