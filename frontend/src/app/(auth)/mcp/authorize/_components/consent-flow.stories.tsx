@@ -201,6 +201,32 @@ export const CancelFailed: Story = {
   },
 };
 
+const sessionEnded = (body: object) =>
+  mockApi({
+    'POST /api/mcp/authorize': () =>
+      new Response(JSON.stringify({ error: 'session_expired', ...body }), { status: 401 }),
+  });
+
+/** The session ended before Allow access: the client gets the refusal, the person a way on. */
+export const SessionEnded: Story = {
+  args: base,
+  decorators: [sessionEnded({ redirect: '#refused' })],
+  play: async ({ canvasElement }) => {
+    await press('Allow access')({ canvasElement });
+    await within(canvasElement).findByRole('heading', { name: 'Your session ended' });
+  },
+};
+
+/** The same for a client on the web: its address cannot be checked without a session. */
+export const SessionEndedOnTheWeb: Story = {
+  args: { ...base, externalRedirect: 'https://assistant.example.com/oauth/callback' },
+  decorators: [sessionEnded({})],
+  play: async ({ canvasElement }) => {
+    await press('Allow access')({ canvasElement });
+    await within(canvasElement).findByRole('button', { name: 'Sign in again' });
+  },
+};
+
 export const SubmitFailed: Story = {
   args: base,
   decorators: [
