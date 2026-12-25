@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button } from '@keelgate/hades';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 
 // The modal reads the source's schema catalogue from the API.
@@ -1035,6 +1035,32 @@ describe('delivery editing', () => {
 });
 
 describe('the signing secret', () => {
+  it('says in the open dialog why a rotation failed', async () => {
+    const props = {
+      window: '24h' as const,
+      canRunAgent: true,
+      trigger: trigger(),
+      sources: SOURCES,
+      ingestHost: 'local.keelgate.evoelsewhere.asia:8443',
+      onClose: vi.fn(),
+      onToggleEnabled: vi.fn(),
+      onDelete: vi.fn(),
+      onRotateSecret: vi.fn().mockResolvedValue(null),
+    };
+    const { rerender } = renderWithProviders(<TriggerDetailModal {...props} />);
+    await openDangerZone();
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotate secret' }));
+    rerender(
+      <TriggerDetailModal {...props} notice={{ ok: false, message: 'deploy: source is locked' }} />,
+    );
+    expect(
+      await within(screen.getByRole('dialog', { name: 'Rotate signing secret' })).findByText(
+        'deploy: source is locked',
+      ),
+    ).toBeTruthy();
+  });
+
   it('is rotated in the Danger zone, and the Overview does not mention it', async () => {
     renderDetailModal(trigger());
     expect(screen.queryByText('Signing secret')).toBeNull();

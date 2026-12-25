@@ -476,7 +476,7 @@ function TriggerDetailModalBody({
   // Rotation is destructive (the provider's configured secret stops working the
   // moment it lands), so the button opens a confirmation before doing it.
   const [rotateOpen, setRotateOpen] = useState(false);
-  const [rotateError, setRotateError] = useState<string | null>(null);
+  const [rotateFailed, setRotateFailed] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
 
@@ -1697,14 +1697,15 @@ function TriggerDetailModalBody({
         description={`Rotate the signing secret for "${source?.name ?? trigger.name}"? The secret configured in your provider stops working the moment this completes, and deliveries signed with it are rejected until you update the provider.`}
         confirmLabel="Rotate secret"
         confirming={rotating}
-        error={rotateError}
+        // The notice holds the reason, and the dialog covers it.
+        error={rotateFailed ? (actionNotice?.message ?? 'Could not rotate the secret.') : null}
         onConfirm={() => {
           setRotating(true);
-          setRotateError(null);
+          setRotateFailed(false);
           void onRotateSecret?.(trigger).then((secret) => {
             setRotating(false);
             if (secret === null) {
-              setRotateError('Could not rotate the secret.');
+              setRotateFailed(true);
               return;
             }
             setRotateOpen(false);
@@ -1713,7 +1714,7 @@ function TriggerDetailModalBody({
         }}
         onClose={() => {
           setRotateOpen(false);
-          setRotateError(null);
+          setRotateFailed(false);
         }}
       />
     </Modal>
