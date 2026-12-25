@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { ConnectionCatalogEntry } from '@keelgate/shared/api';
+import type { ConnectionCatalogEntry, Connector } from '@keelgate/shared/api';
 
 import { ConnectionCards, ownedFirst } from './connection-cards';
 
@@ -74,5 +75,73 @@ describe('ownedFirst', () => {
       { id: 'e', integration: 'slack-ops' },
     ];
     expect(ownedFirst(items).map((i) => i.id)).toEqual(['d', 'b', 'e', 'a', 'c']);
+  });
+});
+
+describe('ConnectionCards under Selected repositories', () => {
+  const LIMITED = [
+    {
+      name: 'github',
+      adapter: 'github_app',
+      actions: ['issues:read'],
+      baseline: [],
+      qualifier: { name: 'repository' },
+    },
+  ] as unknown as ConnectionCatalogEntry[];
+
+  function Form({ start, seen }: { start: Connector[]; seen: (value: Connector[]) => void }) {
+    const [value, setValue] = useState(start);
+    return (
+      <ConnectionCards
+        available={LIMITED}
+        value={value}
+        onChange={(next) => {
+          seen(next);
+          setValue(next);
+        }}
+      />
+    );
+  }
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Expand github actions' }));
+  const grant = { connection: 'github', actions: ['issues:read'] };
+
+  it('tells an empty selection from all repositories', () => {
+    const seen = vi.fn();
+    render(<Form start={[grant]} seen={seen} />);
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: 'Selected repositories' }));
+    expect(seen).toHaveBeenLastCalledWith([{ ...grant, resources: [] }]);
+    expect(screen.getByText('Add at least one repository.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'All repositories' }));
+    expect(seen).toHaveBeenLastCalledWith([grant]);
+  });
+
+  it('stays on Selected when the last repository is removed', () => {
+    const seen = vi.fn();
+    render(<Form start={[{ ...grant, resources: ['widgets'] }]} seen={seen} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove repository widgets' }));
+    expect(seen).toHaveBeenLastCalledWith([{ ...grant, resources: [] }]);
+    expect(screen.getByRole('radio', { name: 'Selected repositories' })).toBeChecked();
+  });
+
+  it('takes a name that was typed and left without Enter', () => {
+    const seen = vi.fn();
+    render(<Form start={[{ ...grant, resources: [] }]} seen={seen} />);
+    open();
+    const field = screen.getByLabelText('Add a repository to github');
+    fireEvent.change(field, { target: { value: 'Widgets' } });
+    fireEvent.blur(field);
+    expect(seen).toHaveBeenLastCalledWith([{ ...grant, resources: ['widgets'] }]);
+  });
+
+  it('keeps the repositories when every action is unticked and ticked again', () => {
+    const seen = vi.fn();
+    render(<Form start={[{ ...grant, resources: ['widgets'] }]} seen={seen} />);
+    const all = () => screen.getByRole('checkbox', { name: 'Grant all github actions' });
+    fireEvent.click(all());
+    expect(seen).toHaveBeenLastCalledWith([]);
+    fireEvent.click(all());
+    expect(seen).toHaveBeenLastCalledWith([{ ...grant, resources: ['widgets'] }]);
   });
 });

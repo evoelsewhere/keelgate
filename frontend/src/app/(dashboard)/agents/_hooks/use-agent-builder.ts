@@ -31,6 +31,7 @@ import type {
   SkillBundle,
 } from '@keelgate/shared/api';
 import { effortForModel } from '@keelgate/shared/reasoning-effort';
+import { connectorProblem } from '@keelgate/lib/connectors';
 import {
   createAgentType,
   createDraft,
@@ -630,8 +631,9 @@ export function useAgentBuilder(params: {
       if (!fields.modelId) return 'Choose a model before continuing.';
       if (!fields.systemPrompt.trim()) return 'Add system instructions before continuing.';
     }
+    if (step === 3) return connectorProblem(fields.connectors);
     return undefined;
-  }, [step, fields.name, fields.slug, fields.modelId, fields.systemPrompt]);
+  }, [step, fields.name, fields.slug, fields.modelId, fields.systemPrompt, fields.connectors]);
 
   const createBlockers = useMemo(() => {
     const blockers: string[] = [];
@@ -639,6 +641,9 @@ export function useAgentBuilder(params: {
     if (!SLUG_RE.test(fields.slug)) blockers.push('Identity needs a valid slug.');
     if (!fields.modelId) blockers.push('Behaviour needs a model.');
     if (!fields.systemPrompt.trim()) blockers.push('Behaviour needs system instructions.');
+    const access = connectorProblem(fields.connectors);
+    if (access)
+      blockers.push(`Tools & access: ${access.charAt(0).toLowerCase()}${access.slice(1)}`);
     const budgets = agentBudgetErrors(fields);
     if (budgets.agentBudget) blockers.push('Guardrails need a valid agent budget.');
     if (budgets.runBudget) blockers.push('Guardrails need a valid run budget.');

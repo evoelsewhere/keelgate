@@ -870,3 +870,30 @@ describe('EnvironmentWizard suggestions', () => {
     expect(sent.software.map((s) => s.name)).toEqual(['postgresql', 'redis']);
   });
 });
+
+describe('repositories of a connection', () => {
+  it('does not save while Selected has no repository', () => {
+    render(
+      <TooltipProvider>
+        <EnvironmentWizard
+          environment={{
+            ...REVIEW_ROW,
+            connectors: [{ connection: 'github', actions: ['contents:read'], resources: [] }],
+          }}
+          environments={[]}
+          connections={[]}
+          images={IMAGES}
+          sizes={null}
+          catalog={null}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Review/ }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(
+      screen.getByText('Add a repository under github, or choose all of them.'),
+    ).toBeInTheDocument();
+  });
+});

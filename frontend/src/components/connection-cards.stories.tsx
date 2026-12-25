@@ -109,6 +109,14 @@ export const Options: Story = {
             ]}
           />
         </Option>
+        <Option
+          name="selected, none added"
+          use="Selected with nothing added. The card says what is missing, and the forms do not save it."
+        >
+          <Controlled
+            initialValue={[{ connection: 'github', actions: ['issues:read'], resources: [] }]}
+          />
+        </Option>
         <Option name="available: []" use="No connections exist yet, so the empty state shows.">
           <Controlled available={[]} />
         </Option>

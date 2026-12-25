@@ -77,24 +77,20 @@ function ResourceScopeBlock({
 }: {
   connection: string;
   qualifier: ConnectionQualifierEntry;
-  resources: string[];
-  onResourcesChange: (resources: string[]) => void;
+  /** Undefined for all of them; a list, which may still be empty, for the selected ones. */
+  resources: string[] | undefined;
+  onResourcesChange: (resources: string[] | undefined) => void;
 }) {
-  // "Selected" chosen explicitly while the chip list is still empty. An empty
-  // selection compiles identically to "All", so this is pure UI state.
-  const [selectedMode, setSelectedMode] = useState(false);
   const [draft, setDraft] = useState('');
 
-  const mode = selectedMode || resources.length > 0 ? 'selected' : 'all';
-  const allResources = () => {
-    setSelectedMode(false);
-    onResourcesChange([]);
-  };
-  const addResource = (raw: string) => {
-    const v = raw.trim().toLowerCase();
-    if (v && !resources.includes(v)) {
-      onResourcesChange([...resources, v]);
-    }
+  const selected = resources ?? [];
+  const mode = resources ? 'selected' : 'all';
+  const allResources = () => onResourcesChange(undefined);
+  const selectResources = () => onResourcesChange(selected);
+  const addDraft = () => {
+    const v = draft.trim().toLowerCase();
+    setDraft('');
+    if (v && !selected.includes(v)) onResourcesChange([...selected, v]);
   };
 
   return (
@@ -107,7 +103,7 @@ function ResourceScopeBlock({
       </Stack>
       <RadioGroup
         value={mode}
-        onValueChange={(v) => (v === 'all' ? allResources() : setSelectedMode(true))}
+        onValueChange={(v) => (v === 'all' ? allResources() : selectResources())}
         aria-label={`${connection} resource scope`}
       >
         <Grid cols={{ base: 1, sm: 2 }} gap="snug">
@@ -122,7 +118,7 @@ function ResourceScopeBlock({
             title={`Selected ${plural(qualifier.name)}`}
             detail={`Only the ${plural(qualifier.name)} you pick below`}
             selected={mode === 'selected'}
-            onSelect={() => setSelectedMode(true)}
+            onSelect={selectResources}
             control={
               <RadioGroupItem value="selected" aria-label={`Selected ${plural(qualifier.name)}`} />
             }
@@ -131,14 +127,14 @@ function ResourceScopeBlock({
       </RadioGroup>
       {mode === 'selected' && (
         <Stack gap="snug">
-          {resources.length > 0 && (
+          {selected.length > 0 && (
             <Stack direction="horizontal" align="center" gap="tight" wrap>
-              {resources.map((r) => (
+              {selected.map((r) => (
                 <Button
                   key={r}
                   variant="outline"
                   size="xs"
-                  onClick={() => onResourcesChange(resources.filter((x) => x !== r))}
+                  onClick={() => onResourcesChange(selected.filter((x) => x !== r))}
                   aria-label={`Remove ${qualifier.name} ${r}`}
                 >
                   <Text as="span" size="micro" mono>
@@ -159,10 +155,10 @@ function ResourceScopeBlock({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    addResource(draft);
-                    setDraft('');
+                    addDraft();
                   }
                 }}
+                onBlur={addDraft}
                 placeholder={`Add a ${qualifier.name}…`}
                 aria-label={`Add a ${qualifier.name} to ${connection}`}
               />
@@ -171,6 +167,11 @@ function ResourceScopeBlock({
               Enter to add
             </Text>
           </Stack>
+          {selected.length === 0 && (
+            <Text size="caption" color="status-error">
+              Add at least one {qualifier.name}.
+            </Text>
+          )}
         </Stack>
       )}
     </Stack>
@@ -191,26 +192,33 @@ export function ConnectionCards({
   // actions is not emitted (it grants nothing), so its resources have nowhere
   // to persist yet — hold them here so the picker works before the actions are
   // chosen, and fold them into the connector the moment an action turns on.
-  const [pendingResources, setPendingResources] = useState<Record<string, string[]>>({});
+  const [pendingResources, setPendingResources] = useState<Record<string, string[] | undefined>>(
+    {},
+  );
   const integrations = useIntegrationSummaries();
 
   const connectorFor = (name: string): Connector | undefined =>
     value.find((c) => c.connection === name);
+  const resourcesFor = (name: string): string[] | undefined => {
+    const connector = connectorFor(name);
+    return connector ? connector.resources : pendingResources[name];
+  };
   const emit = (name: string, actions: string[], resources: string[] | undefined) => {
     const others = value.filter((c) => c.connection !== name);
     if (actions.length === 0) {
+      // Ticking an action again gives back the same repositories, not all of them.
+      setPendingResources((prev) => ({ ...prev, [name]: resources }));
       onChange(others);
       return;
     }
     const next: Connector = { connection: name, actions };
-    if (resources && resources.length > 0) {
-      next.resources = resources;
-    }
+    // An empty list stays in the form, so that it can refuse to save it.
+    if (resources) next.resources = resources;
     onChange([...others, next]);
   };
   const setConnectorActions = (name: string, actions: string[]) =>
-    emit(name, actions, connectorFor(name)?.resources ?? pendingResources[name]);
-  const setConnectorResources = (name: string, resources: string[]) => {
+    emit(name, actions, resourcesFor(name));
+  const setConnectorResources = (name: string, resources: string[] | undefined) => {
     setPendingResources((prev) => ({ ...prev, [name]: resources }));
     const current = connectorFor(name);
     if (current) {
@@ -231,7 +239,8 @@ export function ConnectionCards({
       {ownedFirst(available).map((conn) => {
         const connector = connectorFor(conn.name);
         const current = connector?.actions ?? [];
-        const resources = connector?.resources ?? pendingResources[conn.name] ?? [];
+        const scope = resourcesFor(conn.name);
+        const resources = scope ?? [];
         const on = current.length > 0;
         const whole = on && current.length === conn.actions.length;
         const isOpen = !!expanded[conn.name];
@@ -300,7 +309,7 @@ export function ConnectionCards({
                     <ResourceScopeBlock
                       connection={conn.name}
                       qualifier={qualifier}
-                      resources={resources}
+                      resources={scope}
                       onResourcesChange={(next) => setConnectorResources(conn.name, next)}
                     />
                   </Stack>
@@ -334,7 +343,13 @@ export function ConnectionCards({
                             {action}
                           </Text>
                           <Text as="span" size="micro" mono color="subtle" truncate>
-                            {actionScopePreview(conn.name, action, resources)}
+                            {actionScopePreview(
+                              conn.name,
+                              action,
+                              scope?.length === 0 && qualifier
+                                ? [`<${qualifier.name}>`]
+                                : resources,
+                            )}
                           </Text>
                         </Stack>
                       </Stack>
