@@ -45,7 +45,7 @@ cp .env.example .env   # then fill in the values
 docker compose up -d --wait
 ```
 
-`make bundle` validates `compose.yaml` without starting anything.
+`make bundle` validates `compose.yaml` without starting anything. It needs no `.env`: the keys that `.env.example` leaves empty get stand-ins. CI runs it for a change in `deploy/compose`.
 
 ## Back up and restore
 
