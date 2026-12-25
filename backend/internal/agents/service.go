@@ -5,6 +5,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
@@ -24,8 +25,11 @@ type provisioner interface {
 	Instances(ctx context.Context, at AgentType) (agentInstances, error)
 	// BindInstance binds a pool instance to the agent and returns its id, marked busy when busy is set.
 	BindInstance(ctx context.Context, at AgentType, busy bool) (string, error)
-	// ReserveSandbox keeps host memory for the sandbox the run will ask for, and ReleaseSandbox gives it back.
-	ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64) error
+	// ReserveSandbox keeps host memory for the sandbox the run will ask for, and ReleaseSandbox gives it back. ahead are
+	// the runs before it in line.
+	ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64, ahead []dockerruntime.Ahead) error
+	// NoteQueuedRun makes a run that waits for one more instance of its agent count as waiting for memory.
+	NoteQueuedRun(ctx context.Context, at AgentType) error
 	ReleaseSandbox(runID string)
 	// InstanceAddr returns the address of the bound instance id, Ready or draining.
 	InstanceAddr(ctx context.Context, id string) (string, error)

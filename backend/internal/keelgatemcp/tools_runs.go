@@ -194,6 +194,15 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/runs/{runID}/link-chain", nil, a.RunID)
 		})
 
+	forward(srv, "runs.queue",
+		"List the queued runs the caller may read, in line, each with what it waits for: `reason` is memory (needed_bytes, "+
+			"free_bytes and the agents that hold the rest), agent_limit (running of limit), agent_full, container, agent_setup, "+
+			"retry (failures and retry_at) or turn. `place` is the run's place among the tenant's runs that wait for the same. "+
+			"Pass run_id for one run. At most 200 are listed, and total counts them all. A run that is not in the answer is not queued any more.",
+		func(ctx context.Context, a runQueueArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/runs/queue", newQuery().str("run_id", a.RunID).values())
+		})
+
 	forward(srv, "runs.stats",
 		"Count the runs of every agent the caller may read, or of one agent with agent_slug: how many, how they ended and "+
 			"how long they took, over a period.",
@@ -232,6 +241,10 @@ func shapedSeq(ev map[string]json.RawMessage) int64 {
 
 type runIDArgs struct {
 	RunID string `json:"run_id" jsonschema:"the run id"`
+}
+
+type runQueueArgs struct {
+	RunID string `json:"run_id,omitempty" jsonschema:"only this run (optional)"`
 }
 
 type periodArgs struct {

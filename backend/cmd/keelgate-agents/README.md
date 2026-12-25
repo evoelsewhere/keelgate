@@ -118,6 +118,29 @@ scaler lets agents with no run go cold before `agents.scheduling.coldAfterSecs`:
 needed, and none within 1 minute of their last run. While a request waits, the pool creates no spare instance. With
 `coldAfterSecs: 0` or `minReplicas` above 1 no agent goes cold early.
 
+### What a queued run waits for
+
+`GET /api/v1/runs/queue` lists the queued runs the caller may read, in line, and what each waits for. It holds at most
+200 of them, `run_id` picks some, and `total` counts all:
+
+| `reason` | The run waits for |
+| --- | --- |
+| `memory` | host memory: `needed_bytes`, `free_bytes`, and in `held_by` the agents that hold the rest |
+| `agent_limit` | its agent, which has `running` of `limit` runs at work |
+| `agent_full` | room in its agent's containers |
+| `container` | a container for its agent to start |
+| `agent_setup` | its agent, which is still being set up |
+| `retry` | the next try at `retry_at`, after `failures` failed ones |
+| `turn` | nothing but the runs before it |
+
+An attempt that gives a run back to the queue stores what it found in `runs.wait_for`, in the same update. The limit of an
+agent, the places and what holds memory are counted when the queue is read. `held_by_others` and `others_ahead` stand for
+work the caller may not see. They never carry a name or a number.
+
+A run stands in line from its creation. `place` counts the tenant's runs that wait for the same. A run leaves memory for
+those ahead of it that need no more than it does, so runs of one size start in line. One that needs less may start before a
+larger one for 5 minutes. An agent's free places go to its first runs in line.
+
 ## The instance registry
 
 Every container is a row in `runtime_instances`, written before the container starts. The enforcement proxy reads it:

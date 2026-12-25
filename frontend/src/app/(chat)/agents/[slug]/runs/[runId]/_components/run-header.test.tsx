@@ -20,7 +20,7 @@ const view = (over: Partial<RunView> = {}): RunView =>
     ...over,
   }) as RunView;
 
-const LABELS = /Starting|Working|Completed|Failed|Waiting for a reply|Budget spent/;
+const LABELS = /Queued|Starting|Working|Completed|Failed|Waiting for a reply|Budget spent/;
 
 describe('RunHeader state label', () => {
   it('shows no state label while the state is unknown', () => {
@@ -28,9 +28,37 @@ describe('RunHeader state label', () => {
     expect(container.textContent).not.toMatch(LABELS);
   });
 
-  it('reads "Starting" for a pending run', () => {
+  it('reads "Queued" for a pending run, as the list of runs does', () => {
     const { container } = render(<RunHeader run={view({ state: 'pending' })} />);
+    expect(container.textContent).toContain('Queued');
+    expect(container.textContent).not.toContain('Starting');
+  });
+
+  it('reads "Starting" for a starting run', () => {
+    const { container } = render(<RunHeader run={view({ state: 'starting' })} />);
     expect(container.textContent).toContain('Starting');
+  });
+});
+
+describe('RunHeader wait', () => {
+  it('says under the title what a queued run waits for', () => {
+    render(
+      <RunHeader
+        run={view({ state: 'pending' })}
+        wait={{
+          run_id: 'run-1',
+          agent: { id: 'a', slug: 'code-reviewer', name: 'Code reviewer' },
+          reason: 'agent_limit',
+          since: '2026-11-11T01:00:00Z',
+          running: 2,
+          limit: 2,
+          place: 1,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText('Waiting for Code reviewer: 2 of 2 runs are at work. First in line.'),
+    ).toBeInTheDocument();
   });
 });
 

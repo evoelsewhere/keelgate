@@ -645,33 +645,22 @@ func TestHandleGetPersonalBudget_LimitReached(t *testing.T) {
 	}
 }
 
-func TestHandleGetPersonalBudget_SpendCounterError(t *testing.T) {
+// An error, not a status without a limit: a console from before this answer says
+// for an error that the limits did not load.
+func TestHandleGetPersonalBudget_NotKnown(t *testing.T) {
 	t.Parallel()
-	// Counter error → GetPersonalBudget fails open: 200 with empty BudgetStatus.
-	eval := &stubEvaluator{}
-	counter := &mockSpendCounter{getSpendErr: errTestInternal}
-	c := newPersonalBudgetController(t, eval, counter)
+	c := newPersonalBudgetController(t, &stubEvaluator{}, &mockSpendCounter{getSpendErr: errTestInternal})
 
 	req := httptest.NewRequest(http.MethodGet, "/usage/budget", nil)
 	req = req.WithContext(token.WithClaims(req.Context(), humanClaimsForHandler("t1", "u1")))
 	w := httptest.NewRecorder()
 	c.handleGetPersonalBudget(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d (fail-open on counter error)", w.Code, http.StatusOK)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusServiceUnavailable, w.Body)
 	}
-	var status BudgetStatus
-	if err := json.NewDecoder(w.Body).Decode(&status); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if status.HasLimit {
-		t.Error("HasLimit = true, want false (fail-open → no limit info)")
-	}
-	if status.SpendLimitReached {
-		t.Error("SpendLimitReached = true, want false (fail-open)")
-	}
-	if status.CurrentSpendUSD != 0 {
-		t.Errorf("CurrentSpendUSD = %v, want 0 (fail-open)", status.CurrentSpendUSD)
+	if body := w.Body.String(); strings.Contains(body, "has_limit") || !strings.Contains(body, `"budget_unknown"`) || strings.Contains(body, errTestInternal.Error()) {
+		t.Errorf("body = %s, want the code budget_unknown, no has_limit and no cause", body)
 	}
 }
 

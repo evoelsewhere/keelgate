@@ -264,6 +264,7 @@ func parsePosIntParam(raw, paramLabel string, defaultVal int) (int, *api.APIErro
 
 // handleGetPersonalBudget handles GET /v1/usage/budget.
 // Returns the caller's current budget status: spend limit, current spend, and whether the limit is reached.
+// Answers 503 budget_unknown when the budget cannot be read, so that nobody takes it for "no limit".
 func (c *Controller) handleGetPersonalBudget(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -274,6 +275,10 @@ func (c *Controller) handleGetPersonalBudget(w http.ResponseWriter, r *http.Requ
 	}
 
 	status, err := c.svc.GetPersonalBudget(ctx, claims.Keelgate.TenantID, claims.Subject)
+	if errors.Is(err, ErrBudgetUnknown) {
+		api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError("budget_unknown", "the spending limits cannot be read now; a limit may apply", nil), err)
+		return
+	}
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to get budget status", nil), err)
 		return
