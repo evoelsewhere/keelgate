@@ -46,12 +46,12 @@ export function useAgentsInsights(
     );
     if (loaded.length === 0) return { insights: undefined, status };
 
-    // Budgets do not depend on the window, so any loaded period's will do.
-    const rows = toBudgetRows(loaded[0]?.[1].budgets ?? [], agents);
+    // Budgets do not depend on the window, so any loaded period that has them will do.
+    const budgets = loaded.find(([, v]) => v.budgets !== undefined)?.[1].budgets;
     return {
       insights: {
         byPeriod: Object.fromEntries(loaded.map(([p, v]) => [p, v.data])),
-        ...(rows.length > 0 ? { budgets: rows } : {}),
+        ...(budgets ? { budgets: toBudgetRows(budgets, agents) } : {}),
       },
       status,
     };

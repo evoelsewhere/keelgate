@@ -38,6 +38,8 @@ export interface MockRun {
   chain?: RunLinkChainResponse | { status: number };
   /** What the run waits for while it is queued. */
   wait?: QueuedRun;
+  /** A move to the front finds only runs that were passed often. */
+  stays?: boolean;
 }
 
 /** Wraps a payload in the stream's envelope, `seconds` after `start`. */
@@ -564,6 +566,10 @@ const chainRun = (
   created_at: new Date(Date.parse(START) - minutesBefore * 60_000).toISOString(),
   summary: 'Upgrade constellation-template to Go 1.27',
   link_chain_id: 'chain-con-355',
+  usage: {
+    ...reviewerRun({}).usage!,
+    cost_usd: [0.04, 0.11, 6.83, 1.27, 0.94, 2.36, 0.58][i] ?? 0,
+  },
 });
 
 const FACTORY = [
@@ -582,11 +588,12 @@ const AFTER = [
 /**
  * The Code Reviewer on the pull request the Factory Builder opened for CON-355 in Plane. It
  * inherits the issue from the run that started the chain. `long` adds the runs after it, and
- * `failed` makes the chain's read fail.
+ * `failed` makes the chain's read fail. `othersHidden` leaves out runs the viewer may not read.
  */
 export function chainedRun(
   chain: 'short' | 'long' | { failed: number },
   run: MockRun = runningRun(),
+  othersHidden = false,
 ): MockRun {
   const data: RunWithAttribution = {
     ...run.body.data,
@@ -614,10 +621,16 @@ export function chainedRun(
     created_at: r.created_at,
   }));
   const runs = [...FACTORY, { ...data, handed_to }, ...after];
+  const total = {
+    cost_usd: runs.reduce((sum, r) => sum + (r.usage?.cost_usd ?? 0), 0),
+    runs: runs.length,
+    others_hidden: othersHidden,
+  };
   return {
     ...run,
     body: { ...run.body, data },
-    chain: typeof chain === 'object' ? { status: chain.failed } : { runs, linked_by: 'CON-355' },
+    chain:
+      typeof chain === 'object' ? { status: chain.failed } : { runs, linked_by: 'CON-355', total },
   };
 }
 
@@ -652,12 +665,17 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
   const byId = (path: string) => runs.find((r) => path.includes(r.body.data.id)) ?? runs[0];
   return [
     (Story) => (
-      <StaticPermissionsProvider scopes={['platform:budgets:write']}>
+      <StaticPermissionsProvider scopes={['platform:budgets:write', 'agents:runs:write']}>
         <Story />
       </StaticPermissionsProvider>
     ),
     mockApi({
-      'GET /api/agents/runs/queue': { data: runs.flatMap((r) => r.wait ?? []) },
+      'GET /api/agents/runs/queue': () => ({ data: runs.flatMap((r) => r.wait ?? []) }),
+      'POST /api/agents/runs/:id/front': ({ url }: MockRequest) => {
+        const run = byId(url.pathname);
+        if (run?.wait && !run.stays) run.wait = { ...run.wait, place: 1 };
+        return { run: run?.wait, moved: !run?.stays };
+      },
       'GET /api/agents/runs/:id': ({ url }: MockRequest) => byId(url.pathname)?.body,
       'GET /api/agents/runs/:id/usage': ({ url }: MockRequest) => byId(url.pathname)?.usage,
       'GET /api/agents/runs/:id/grades': ({ url }: MockRequest) => ({

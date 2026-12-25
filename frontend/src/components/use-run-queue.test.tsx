@@ -30,16 +30,29 @@ describe('useRunQueue', () => {
       initialProps: { ids: ['a'] },
     });
     await settle();
-    expect(result.current.get('a')?.reason).toBe('turn');
+    expect(result.current.queue.get('a')?.reason).toBe('turn');
     expect(fetchMock).toHaveBeenCalledWith('/api/agents/runs/queue?run_id=a', {
       cache: 'no-store',
     });
     await settle(5_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     rerender({ ids: [] });
-    expect(result.current.size).toBe(0);
+    expect(result.current.queue.size).toBe(0);
     await settle(10_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads at once when it is told to, and keeps the newest answer', async () => {
+    let first = (_: Response) => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (first = resolve)));
+    fetchMock.mockImplementation(async () => answer(['a']));
+    const { result } = renderHook(() => useRunQueue(['a']));
+    act(() => result.current.reload());
+    await settle();
+    expect(result.current.queue.size).toBe(1);
+    first(answer([]));
+    await settle();
+    expect(result.current.queue.size).toBe(1);
   });
 
   it('shows no old reason after a read that failed', async () => {
@@ -47,8 +60,8 @@ describe('useRunQueue', () => {
     fetchMock.mockImplementation(async () => new Response(null, { status: 502 }));
     const { result } = renderHook(() => useRunQueue(['a']));
     await settle();
-    expect(result.current.size).toBe(1);
+    expect(result.current.queue.size).toBe(1);
     await settle(5_000);
-    expect(result.current.size).toBe(0);
+    expect(result.current.queue.size).toBe(0);
   });
 });

@@ -21,6 +21,8 @@ import (
 // compiled policy bundle, the Redis attribution counters, and the usage log.
 // Requires the platform:budgets:read scope, enforced by the route registration
 // in inferenceRoutes(). TenantID is always sourced from the verified JWT.
+// Answers 503 budget_unknown when the budgets cannot be read, so that nobody
+// takes it for a tenant that has set none.
 func (c *Controller) handleListBudgetPrincipals(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -34,6 +36,10 @@ func (c *Controller) handleListBudgetPrincipals(w http.ResponseWriter, r *http.R
 	}
 
 	resp, err := c.svc.ListBudgetPrincipals(ctx, p.TenantID)
+	if errors.Is(err, ErrBudgetUnknown) {
+		api.ErrorResponse(ctx, w, c.logger, budgetUnknownResponse(), err)
+		return
+	}
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return

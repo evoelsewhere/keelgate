@@ -120,6 +120,22 @@ export const ShorterRetention: Story = {
   },
 };
 
+const DAY = 24 * 60 * 60 * 1000;
+const backupMade = (ago: number) =>
+  withSettings(() =>
+    Response.json({
+      data: view(CHANGED_SETTINGS, {
+        last_backup: { at: new Date(Date.now() - ago).toISOString() },
+      }),
+    }),
+  );
+
+/** `make backup` ran on the host this night. */
+export const BackupMade: Story = { decorators: [backupMade(DAY / 4)] };
+
+/** Backups were made, and no more for some days. */
+export const BackupOld: Story = { decorators: [backupMade(4 * DAY)] };
+
 export const NotThePlatformOrganization: Story = {
   args: { themeInUse: IN_USE },
   decorators: [

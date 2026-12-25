@@ -24,6 +24,8 @@ type fakeBundle struct {
 	principals map[policy.BudgetKey]policy.PrincipalBudget
 	// granted answers Check, Query and Scopes with the platform covers rule.
 	granted []string
+	// budgetsErr is returned by ListBudgets.
+	budgetsErr error
 }
 
 func (f fakeBundle) allows(resource string, segments []string, action string) bool {
@@ -50,7 +52,7 @@ func (f fakeBundle) Scopes(context.Context, policy.ScopesInput) ([]string, error
 }
 
 func (f fakeBundle) ListBudgets(context.Context, string) (map[policy.BudgetKey]policy.PrincipalBudget, map[string]policy.RoleBudget, error) {
-	return f.principals, nil, nil
+	return f.principals, nil, f.budgetsErr
 }
 
 func ak(id string) policy.BudgetKey { return policy.BudgetKey{Type: "AGENT", ID: id} }
@@ -144,6 +146,40 @@ func TestAgentBudgets(t *testing.T) {
 	}
 	if idle := out.Budgets[1]; len(idle.Windows) != 1 || idle.Windows[0].SpendUSD != 0 {
 		t.Errorf("idle = %+v, want one window at zero spend", idle)
+	}
+}
+
+// No budgets is an empty list. Budgets that cannot be read are left out, and the
+// rest of the answer stands.
+func TestInsights_TellsNoBudgetsFromUnreadOnes(t *testing.T) {
+	limited := map[policy.BudgetKey]policy.PrincipalBudget{ak(agentNS + "coder"): {EffectiveLimits: map[string]float64{"monthly": 100}}}
+	down := errors.New("down")
+	for _, tc := range []struct {
+		name     string
+		bundle   fakeBundle
+		spendErr error
+		want     string // the budgets on the wire, "" for left out
+	}{
+		{"no agent has one", fakeBundle{}, nil, `[]`},
+		{"the policy cannot be read", fakeBundle{budgetsErr: down}, nil, ""},
+		{"the spend cannot be read", fakeBundle{principals: limited}, down, ""},
+	} {
+		repo := &mockInferenceUsageRepository{agentBuckets: make([]float64, 7), agentRows: []AgentModelUsage{row("coder", "m", 1, 2)}, agentSpendErr: tc.spendErr}
+		out, err := newInsights(repo, tc.bundle).Insights(context.Background(), "t1", usagewindow.Period7d, AgentFilter{All: true}, testEnd)
+		if err != nil || out.TotalCostUSD != 2 {
+			t.Fatalf("%s: total = %v, err = %v, want the figures", tc.name, out.TotalCostUSD, err)
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(wire["budgets"]); got != tc.want {
+			t.Errorf("%s: budgets = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

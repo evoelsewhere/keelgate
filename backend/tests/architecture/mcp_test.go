@@ -527,6 +527,7 @@ var toolsWithoutBody = []string{
 	"models.providers.refresh",
 	"models.providers.test", // the body is a key to try, which a tool does not take
 	"runs.interrupt",
+	"runs.move_to_front",
 	"runs.run_again",
 }
 

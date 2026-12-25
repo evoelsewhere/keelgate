@@ -83,6 +83,7 @@ export interface PeriodData {
 export interface AgentsInsights {
   /** A period that is not in the map has not been loaded. */
   byPeriod: Partial<Record<Period, PeriodData>>;
+  /** Empty when no agent has one; absent when the gateway could not read them. */
   budgets?: BudgetRow[];
 }
 

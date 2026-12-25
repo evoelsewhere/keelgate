@@ -1195,6 +1195,9 @@ func (s *Service) GetRunUsage(ctx context.Context, tenantID, runID string) (RunU
 // OIDC role but has made no requests this period has no attribution counter
 // yet and appears without that category until their next request. Zero spend
 // means zero budget risk, so this does not affect enforcement.
+//
+// Budgets that cannot be read are ErrBudgetUnknown: without them every principal
+// would read as one that nothing limits.
 func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (BudgetPrincipalsResponse, error) {
 	now := time.Now().UTC()
 	resp := BudgetPrincipalsResponse{
@@ -1203,27 +1206,14 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 	}
 
 	// Grant budgets and role budget definitions from the compiled bundle.
-	// ListBudgets fails open (empty maps) on bundle unavailability.
 	principalBudgets, roleBudgets, err := s.policy.ListBudgets(ctx, tenantID)
 	if err != nil {
-		principalBudgets, roleBudgets = nil, nil
+		return resp, fmt.Errorf("%w: %w", ErrBudgetUnknown, err)
 	}
 
 	// Tenant rollup cap with its period spend (DB-authoritative).
-	if tb, tbErr := s.policy.GetTenantBudget(ctx, tenantID); tbErr == nil && tb != nil {
-		capSpend, spErr := s.usage.GetTenantSpendSince(ctx, tenantID, periodStart(tb.ResetCadence, now))
-		if spErr != nil {
-			s.logger.Warn(ctx, "budget.tenant_cap_spend_unavailable",
-				logging.Field{Key: "error", Value: spErr.Error()},
-			)
-		} else {
-			resp.TenantCap = &TenantCapStatus{
-				LimitUSD:     tb.LimitUSD,
-				ResetCadence: tb.ResetCadence,
-				SpendUSD:     capSpend,
-				Reached:      capSpend >= tb.LimitUSD,
-			}
-		}
+	if resp.TenantCap, err = s.tenantCap(ctx, tenantID, now); err != nil {
+		return resp, err
 	}
 
 	resp.TenantSpendUSD, err = s.usage.GetTenantSpendSince(ctx, tenantID, periodStart(cadenceMonthly, now))
@@ -1256,10 +1246,7 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 	// weekly and monthly role budgets are both covered.
 	roleHolders, err := s.usage.GetActiveRoleHolders(ctx, tenantID, periodStart("monthly", now))
 	if err != nil {
-		s.logger.Warn(ctx, "budget.role_holders_unavailable",
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		roleHolders = nil
+		return resp, fmt.Errorf("%w: read the holders of the roles: %w", ErrBudgetUnknown, err)
 	}
 
 	keys, spendByKey := budgetPrincipalKeys(spenders, principalBudgets, roleHolders, roleBudgets)
@@ -1277,6 +1264,23 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 
 	sortBudgetPrincipals(resp.Data)
 	return resp, nil
+}
+
+// tenantCap returns the tenant's rollup cap with its period spend, or nil when
+// none is set. One that cannot be read is ErrBudgetUnknown.
+func (s *Service) tenantCap(ctx context.Context, tenantID string, now time.Time) (*TenantCapStatus, error) {
+	tb, err := s.policy.GetTenantBudget(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBudgetUnknown, err)
+	}
+	if tb == nil {
+		return nil, nil
+	}
+	spend, err := s.usage.GetTenantSpendSince(ctx, tenantID, periodStart(tb.ResetCadence, now))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read the spend under the tenant cap: %w", ErrBudgetUnknown, err)
+	}
+	return &TenantCapStatus{LimitUSD: tb.LimitUSD, ResetCadence: tb.ResetCadence, SpendUSD: spend, Reached: spend >= tb.LimitUSD}, nil
 }
 
 // budgetPrincipalKeys returns the union of principals that appear in any

@@ -234,6 +234,8 @@ export function eventSummary(e: KeelgateEvent): string {
       return 'Run queued';
     case 'agents.run.placed':
       return 'Run placed on an agent container';
+    case 'agents.run.moved':
+      return 'Run moved to the front of the queue';
     case 'agents.run.started':
       return 'Run started';
     case 'agents.run.resumed':

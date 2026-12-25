@@ -70,6 +70,8 @@ type RunRepository interface {
 	SetRunState(ctx context.Context, id string, from, to RunState) error
 	// RunLine reads the tenant's queued runs in line, and what holds the host's memory.
 	RunLine(ctx context.Context, tenantID string) (line, error)
+	// MoveRunToFront moves a queued run to the front of the tenant's line, and reports whether it passed another run.
+	MoveRunToFront(ctx context.Context, tenantID, runID string) (bool, error)
 	// AssignInstance sets instance_id and transitions pending→starting atomically,
 	// only while the run is still held under the claim taken at claimedAt.
 	AssignInstance(ctx context.Context, runID string, claimedAt time.Time, instanceID string) error

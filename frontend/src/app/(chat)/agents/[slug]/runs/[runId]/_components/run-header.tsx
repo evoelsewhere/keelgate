@@ -95,6 +95,7 @@ function MoreMenu({ traceUrl }: { traceUrl: string }) {
 export function RunHeader({
   run,
   wait,
+  waitAction,
   folded = false,
   onSessions,
   onDetails,
@@ -102,6 +103,8 @@ export function RunHeader({
   run: RunView;
   /** What a queued run waits for, once it is known. */
   wait?: QueuedRun | undefined;
+  /** What a person can do about it. */
+  waitAction?: ReactNode;
   /** A phone reading down the thread keeps one title line. */
   folded?: boolean;
   /** Opens the sessions drawer when the pane is folded away. */
@@ -225,9 +228,12 @@ export function RunHeader({
   );
 
   const waiting = wait && (
-    <Text size="supporting" color="muted">
-      {waitWords(wait, clockOf)}
-    </Text>
+    <>
+      <Text size="supporting" color="muted">
+        {waitWords(wait, clockOf)}
+      </Text>
+      {waitAction}
+    </>
   );
 
   const bar = progress && (

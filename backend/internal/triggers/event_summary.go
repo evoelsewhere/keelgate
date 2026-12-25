@@ -234,6 +234,7 @@ func scheduledSummary(t Trigger) *agentsclient.RunEventSummary {
 var platformEventVerbs = map[string]string{
 	"run.created":               "created run",
 	"run.placed":                "placed run",
+	"run.moved":                 "gave the front of the queue to run",
 	"run.started":               "started run",
 	"run.resumed":               "resumed run",
 	"run.completed":             "completed run",

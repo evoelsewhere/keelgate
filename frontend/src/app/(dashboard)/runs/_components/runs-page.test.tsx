@@ -24,7 +24,7 @@ vi.mock('@keelgate/components', async (original) => ({
   ...(await original<typeof import('@keelgate/components')>()),
   useRunQueue: (ids: readonly string[]) => {
     queue.asked = ids;
-    return queue.answer;
+    return { queue: queue.answer, reload: vi.fn() };
   },
 }));
 vi.mock('../_services/runs-api', () => ({
