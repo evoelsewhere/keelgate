@@ -7,6 +7,21 @@
 
 keelgate is an open source control plane for agents such as Claude Code, Codex and OpenCode. It starts them when there is work, runs each one in its own sandbox on a host you own, and decides what every request may do.
 
+Triggers for these platforms are built in. Any other system can start an agent through a webhook.
+
+<table>
+  <tr>
+    <td align="center" width="130"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/platforms/github-dark.svg"><img src=".github/assets/platforms/github-light.svg" alt="" width="36" height="36"></picture><br>GitHub</td>
+    <td align="center" width="130"><img src=".github/assets/platforms/gitlab.svg" alt="" width="36" height="36"><br>GitLab</td>
+    <td align="center" width="130"><img src=".github/assets/platforms/slack.svg" alt="" width="36" height="36"><br>Slack</td>
+  </tr>
+  <tr>
+    <td align="center" width="130"><img src=".github/assets/platforms/atlassian.svg" alt="" width="36" height="36"><br>Atlassian Jira</td>
+    <td align="center" width="130"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/platforms/plane-dark.svg"><img src=".github/assets/platforms/plane-light.svg" alt="" width="36" height="36"></picture><br>Plane</td>
+    <td align="center" width="130"><img src=".github/assets/platforms/alertmanager.svg" alt="" width="36" height="36"><br>Alertmanager</td>
+  </tr>
+</table>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">
   <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention and what each agent spent." width="100%">
