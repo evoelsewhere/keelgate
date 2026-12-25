@@ -21,6 +21,13 @@ var (
 	errClaimMaintenance = errors.New("pending claim maintenance failed")
 )
 
+// workerStore is the queue the worker drains, and the transaction it removes
+// orphaned fires in.
+type workerStore interface {
+	PendingQueue
+	txRunner
+}
+
 // Worker drains the pending-delivery queue.
 //
 // Every fire is durably queued before it dispatches, so this is the only thing
@@ -29,7 +36,7 @@ var (
 // between the acknowledgement and the dispatch.
 type Worker struct {
 	svc    *Service
-	repo   PendingQueue
+	repo   workerStore
 	logger logging.Logger
 
 	// interval is how often the queue is polled. Short because it is the
@@ -84,7 +91,7 @@ const (
 )
 
 // NewWorker constructs the pending-delivery worker.
-func NewWorker(svc *Service, repo PendingQueue, logger logging.Logger) *Worker {
+func NewWorker(svc *Service, repo workerStore, logger logging.Logger) *Worker {
 	return &Worker{
 		svc:        svc,
 		repo:       repo,
@@ -210,14 +217,28 @@ func (w *Worker) sweep(ctx context.Context) {
 // ever would: claiming requires an enabled trigger, and the stale-claim reaper
 // only touches rows a worker already holds, so such a fire waits forever.
 func (w *Worker) collectOrphaned(ctx context.Context) {
-	orphans, err := w.repo.DrainOrphanedPending(ctx, w.batch)
+	var orphans []OrphanedPending
+	var landed []*DeliveryRun
+	// One transaction, so a fire is never removed without its outcome.
+	err := w.repo.InTransaction(ctx, func(ctx context.Context) error {
+		var err error
+		if orphans, err = w.repo.DrainOrphanedPending(ctx, w.batch); err != nil {
+			return err
+		}
+		runs := make([]*DeliveryRun, len(orphans))
+		for i, o := range orphans {
+			runs[i] = orphanOutcome(o)
+		}
+		landed = w.svc.outcomes.recordAll(ctx, w.repo, runs)
+		return nil
+	})
 	if err != nil {
 		w.logger.Error(ctx, "failed to collect orphaned pending deliveries",
 			logging.Field{Key: "error", Value: err.Error()})
 		return
 	}
-	for _, o := range orphans {
-		w.svc.RecordOrphanedPending(ctx, o)
+	for _, dr := range landed {
+		w.svc.outcomes.count(ctx, dr)
 	}
 	if len(orphans) > 0 {
 		w.logger.Info(ctx, "dropped fires whose trigger can no longer run them",

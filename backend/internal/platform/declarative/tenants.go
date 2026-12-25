@@ -47,8 +47,9 @@ type tenant struct {
 }
 
 // Registry reads the tenants registry the config command writes. It re-reads
-// the file when its modification time or size changes. A file that fails to
-// parse, or disappears, keeps the last good contents and reports the error. An
+// the file when its modification time or size changes, and on every call while
+// it cannot be read or parsed. Such a file, or one that disappears, keeps the
+// last good contents and reports the error. An
 // unset path, or a file that was never there, lists no tenants and leaves API
 // authoring enabled.
 type Registry struct {
@@ -176,10 +177,10 @@ func (r *Registry) read() (map[string]tenant, error) {
 	if err != nil {
 		return r.tenants, fmt.Errorf("stat tenant registry: %w", err)
 	}
-	if !r.modTime.IsZero() && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
-		return r.tenants, r.err
+	// A file that failed is read again on the next call: a read can fail once and leave no trace on the file.
+	if r.err == nil && !r.modTime.IsZero() && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
+		return r.tenants, nil
 	}
-	// A file that fails to parse is not read again until it changes.
 	r.modTime, r.size = info.ModTime(), info.Size()
 	tenants, err := parseRegistry(r.path)
 	if err != nil {

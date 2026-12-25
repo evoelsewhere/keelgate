@@ -663,6 +663,19 @@ func TestHandleRedeliver(t *testing.T) {
 	}
 }
 
+func TestHandleRedeliver_RefusesAnOversizedBody(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	_, _ = deps.repo.InsertDelivery(context.Background(), &Delivery{ID: "d1", TenantID: testTenant, Status: StatusSkipped})
+	w := call(t, c.handleRedeliver, http.MethodPost, "/trigger-deliveries/d1/redeliver", map[string]string{"id": "d1"},
+		map[string]string{"trigger_id": strings.Repeat("a", maxManagementBodyBytes)})
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d (%s), want 413", w.Code, w.Body.String())
+	}
+	if n := len(deps.repo.deliveries); n != 1 {
+		t.Errorf("deliveries = %d, want nothing replayed", n)
+	}
+}
+
 // Replaying an event delivery needs events:read: the replay puts the event in a run.
 func TestHandleRedeliver_EventNeedsEventsRead(t *testing.T) {
 	c, deps, svc := newTestController(t)
