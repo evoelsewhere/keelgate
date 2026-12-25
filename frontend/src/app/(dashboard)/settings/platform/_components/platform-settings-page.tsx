@@ -9,6 +9,7 @@ import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import type { PlatformSetting, PlatformSettingsView, SettingKey, ThemeValues } from '../_types';
 import { fetchPlatformSettings, type Failure } from '../_services/settings-api';
+import { LastBackup } from './last-backup';
 import { ProductNameCard } from './product-name-setting';
 import { RetentionCard } from './retention-setting';
 import { SettingRegion } from './setting-card';
@@ -108,6 +109,11 @@ export function PlatformSettingsPage({
         )}
         {mayWrite && locked && (
           <Alert variant="info">This organization takes its changes from files.</Alert>
+        )}
+        {view.last_backup && (
+          <Stack paddingBottom="relaxed">
+            <LastBackup backup={view.last_backup} />
+          </Stack>
         )}
         {name && (
           <ProductNameCard

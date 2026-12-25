@@ -93,7 +93,7 @@ KEELGATE_BACKUP_PASSPHRASE_FILE=/etc/keelgate/backup.passphrase
 0 3 * * * cd /opt/keelgate && make backup >>/var/log/keelgate-backup.log 2>&1 && rsync -a backups/ backup@other-machine:keelgate/
 ```
 
-A backup on the same disk is gone with the disk, so **copy it to another machine**, as `rsync` does here. Without `--delete` the other machine keeps files longer than this one. The command ends with an error when there is no new file. Restore a backup on a spare host from time to time: only that shows that it works and that the keys are at hand.
+A backup on the same disk is gone with the disk, so **copy it to another machine**, as `rsync` does here. Without `--delete` the other machine keeps files longer than this one. The command ends with an error when there is no new file. The platform settings of the console say when the last backup was made, and warn when it is more than 2 days old. Restore a backup on a spare host from time to time: only that shows that it works and that the keys are at hand.
 
 | Setting, in `.env` or the environment | Default |
 |---------|---------|

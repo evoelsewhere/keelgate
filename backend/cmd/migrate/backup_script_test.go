@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/backup"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 )
 
 // TestMain is also the backup command that testdata/docker.sh starts, on folders and with cheap encryption.
@@ -162,6 +163,10 @@ func TestBackupScript(t *testing.T) {
 	if err := tool.cat("postgres"); err != nil || dump.String() != "PGDMP the start and the end" {
 		t.Errorf("dump = %q, %v", dump.String(), err)
 	}
+	last, err := platformsettings.ReadLastBackup(h.path("registry/" + platformsettings.LastBackupName))
+	if err != nil || last == nil || "keelgate-"+last.At.Format("20060102T150405Z")+".tar.age" != filepath.Base(file) {
+		t.Errorf("the note for the settings = %+v, %v, want the time of %s", last, err, filepath.Base(file))
+	}
 	for _, seen := range []string{"calls", "seen-environment"} {
 		if strings.Contains(h.read(seen), backupPassphrase) {
 			t.Errorf("the passphrase is in %s", seen)
@@ -205,6 +210,9 @@ func TestBackupScriptFails(t *testing.T) {
 		h.write("fail-"+step, "", 0o600)
 		if out, err := h.run("backup"); err == nil || len(h.files()) != 0 {
 			t.Errorf("%s fails: %v, files %q\n%s", step, err, h.files(), out)
+		}
+		if _, err := os.Stat(h.path("registry/" + platformsettings.LastBackupName)); err == nil {
+			t.Errorf("%s fails, and a backup is noted", step)
 		}
 	}
 	h := newHost(t)
