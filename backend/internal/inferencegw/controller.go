@@ -179,7 +179,7 @@ func inferenceErrorResponse(err error) *api.APIError {
 	case errors.Is(err, ErrBudgetExceeded):
 		// 403, not 429: budget exhaustion is not transient — the ceiling holds
 		// until the window resets or an admin raises it. Agent runtimes
-		// (Claude Code, Codex, OpenCode) auto-retry 429 with minutes of
+		// (Claude Code, Codex) auto-retry 429 with minutes of
 		// backoff, leaving runs spinning on doomed calls; none retry 403, so
 		// the first rejection is final and the run can settle immediately.
 		// When checkBudget named the breached ceiling scope(s) (principal, run,

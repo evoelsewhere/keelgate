@@ -350,7 +350,7 @@ func TestAnthropicEventToOpenAIChunk_MessageDelta(t *testing.T) {
 
 // TestAnthropicEventToOpenAIChunk_CombinedUsage verifies that the full
 // message_start → message_delta sequence surfaces all token counts, including
-// cache read tokens in PromptTokensDetails.CachedTokens (used by ccusage/OpenCode).
+// cache read tokens in PromptTokensDetails.CachedTokens (used by ccusage).
 func TestAnthropicEventToOpenAIChunk_CombinedUsage(t *testing.T) {
 	t.Parallel()
 	s := convert.NewAnthropicStreamState()

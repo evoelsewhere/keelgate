@@ -139,7 +139,7 @@ func sessionManagerEnv(cfg *agentsConfig.Config) []string {
 		"KEELGATE_SAMPLING_RATE="+observability.SamplingRateString(),
 		// keelgate-agents URL for live event push.
 		"KEELGATE_AGENTS_URL="+rt.AgentsURL,
-		// Codex, OpenCode and MCP URLs.
+		// Codex, Evo and MCP URLs.
 		"KEELGATE_INFERENCE_GATEWAY_URL="+rt.InferenceGatewayURL,
 		"KEELGATE_TOOL_GATEWAY_URL="+rt.ToolGatewayURL,
 		"KEELGATE_SKILLS_SERVICE_URL="+rt.SkillsServiceURL,

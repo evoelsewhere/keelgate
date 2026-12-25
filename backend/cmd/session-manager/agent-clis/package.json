@@ -3,7 +3,6 @@
   "private": true,
   "description": "Agent CLIs installed into the session-manager image with npm ci.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.355",
-    "opencode-ai": "1.19.6"
+    "@anthropic-ai/claude-code": "2.1.355"
   }
 }

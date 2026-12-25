@@ -5,13 +5,13 @@
 import { deriveSlug } from '@keelgate/lib/slug';
 import type { ReasoningEffort } from '@keelgate/shared/api';
 
-export type CliTool = 'claude-code' | 'codex' | 'opencode';
+export type CliTool = 'claude-code' | 'codex' | 'evo';
 export type CliSystem = 'posix' | 'windows';
 
 export const TOOL_LABELS: Record<CliTool, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex CLI',
-  opencode: 'OpenCode',
+  evo: 'Evo Harness',
 };
 
 export interface SetupInput {
@@ -45,7 +45,7 @@ const FALLBACK_SLUG = 'provider';
 /** Each tool has its own variable, so setting up one does not take the key from another. */
 export const KEY_VARIABLES = {
   codex: 'KEELGATE_CODEX_KEY',
-  opencode: 'KEELGATE_OPENCODE_KEY',
+  evo: 'KEELGATE_EVO_KEY',
 } as const;
 
 /**
@@ -66,6 +66,12 @@ export function setupPlan(input: SetupInput): SetupPlan {
     model: oneLine(input.model),
     efforts: input.efforts ?? [],
   };
+}
+
+/** The last line a command prints. Evo's config names no default model, so its line does. */
+export function startLine({ tool, toolLabel, slug, model }: SetupPlan): string {
+  const line = `Open a new terminal, then start ${toolLabel}`;
+  return tool === 'evo' ? `${line}: evo --model ${slug}/${model}` : `${line}.`;
 }
 
 export interface Markers {
@@ -122,39 +128,36 @@ export function codexConfig({ slug, productName, baseUrl, model, efforts }: Setu
   };
 }
 
-/** One variant for each level, which OpenCode offers beside the model. */
-function openCodeModel(efforts: ReasoningEffort[]) {
-  if (efforts.length === 0) return {};
-  return {
-    variants: Object.fromEntries(efforts.map((level) => [level, { reasoningEffort: level }])),
-  };
-}
+/** Evo's levels that its models have unless the config says otherwise. */
+const EVO_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
-export function openCodeConfig({
-  slug,
-  productName,
-  baseUrl,
-  model,
-  efforts,
-}: SetupPlan): string[] {
-  const NAME = '__NAME__';
-  const json = JSON.stringify(
-    {
-      $schema: 'https://opencode.ai/config.json',
-      model: `${slug}/${model}`,
-      provider: {
-        [slug]: {
-          npm: '@ai-sdk/openai-compatible',
-          name: NAME,
-          options: { baseURL: `${baseUrl}/v1`, apiKey: `{env:${KEY_VARIABLES.opencode}}` },
-          models: { [model]: openCodeModel(efforts) },
-        },
+/**
+ * The whole `models.json` of Evo, between comment lines that mark it as ours. Evo has no setting
+ * that names a second file, so a file of the person's own is never written to.
+ */
+export function evoConfig(plan: SetupPlan): { block: Markers; lines: string[] } {
+  const { slug, productName, baseUrl, model, efforts } = plan;
+  const block = {
+    begin: `// >>> ${slug} evo setup >>>`,
+    end: `// <<< ${slug} evo setup <<<`,
+  };
+  const thinking = {
+    reasoning: true,
+    // Evo hides xhigh and max unless they are mapped, and offers the others unless they are null.
+    thinkingLevelMap: Object.fromEntries(
+      EVO_LEVELS.map((level) => [level, (efforts as string[]).includes(level) ? level : null]),
+    ),
+  };
+  const config = {
+    providers: {
+      [slug]: {
+        name: productName,
+        baseUrl: `${baseUrl}/v1`,
+        api: 'openai-completions',
+        apiKey: `$${KEY_VARIABLES.evo}`,
+        models: [{ id: model, ...(efforts.length > 0 && thinking) }],
       },
     },
-    null,
-    2,
-  );
-  // OpenCode replaces {env:…} and {file:…} anywhere in its config, so the name escapes its braces.
-  const name = JSON.stringify(productName).replace(/\{/g, '\\u007b');
-  return json.replace(`"${NAME}"`, () => name).split('\n');
+  };
+  return { block, lines: JSON.stringify(config, null, 2).split('\n') };
 }

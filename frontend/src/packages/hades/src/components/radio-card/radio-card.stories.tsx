@@ -23,7 +23,7 @@ type Story = StoryObj<typeof RadioCard>;
 const FRAMEWORKS = [
   { id: 'claude-code', name: 'Claude Code', desc: 'Anthropic coding agent.' },
   { id: 'codex', name: 'Codex', desc: 'OpenAI coding agent.' },
-  { id: 'opencode', name: 'Open Code', desc: 'Open source, works with any model.' },
+  { id: 'evo', name: 'Evo Harness', desc: 'Open source, works with any model.' },
 ];
 
 function FrameworkPicker() {

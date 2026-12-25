@@ -247,8 +247,26 @@ const OpenAIMark = mark('openai', [
     clipRule: 'evenodd',
   },
 ]);
-const OpenCodeMark = mark('opencode', [
-  { d: 'M16 6H8v12h8V6zm4 16H4V2h16v20z', fillRule: 'evenodd', clipRule: 'evenodd' },
+const evoStroke = { fill: 'none', strokeWidth: '8', strokeLinecap: 'round' };
+const EvoMark = mark('evo', [
+  {
+    d: 'M8 -17H-9A8 8 0 0 0 -17 -9V5',
+    ...evoStroke,
+    stroke: 'currentColor',
+    transform: 'translate(12 12) rotate(-30) scale(0.5)',
+  },
+  {
+    d: 'M8 -17H-9A8 8 0 0 0 -17 -9V5',
+    ...evoStroke,
+    stroke: 'currentColor',
+    transform: 'translate(12 12) rotate(150) scale(0.5)',
+  },
+  {
+    d: 'M-3 0H3',
+    ...evoStroke,
+    stroke: '#0072F5',
+    transform: 'translate(12 12) rotate(-30) scale(0.5)',
+  },
 ]);
 const CursorMark = mark('cursor', [
   {
@@ -381,8 +399,8 @@ export type IconName =
   | 'claude'
   | 'anthropic'
   | 'codex'
+  | 'evo'
   | 'openai'
-  | 'opencode'
   | 'cursor'
   | 'bedrock'
   | 'azure'
@@ -558,6 +576,7 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   'dollar-sign': DollarSign,
   edit: Pencil,
   ellipsis: Ellipsis,
+  evo: EvoMark,
   'external-link': ExternalLink,
   eye: Eye,
   'eye-off': EyeOff,
@@ -566,7 +585,6 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   anthropic: AnthropicMark,
   codex: CodexMark,
   openai: OpenAIMark,
-  opencode: OpenCodeMark,
   cursor: CursorMark,
   bedrock: BedrockMark,
   azure: AzureMark,

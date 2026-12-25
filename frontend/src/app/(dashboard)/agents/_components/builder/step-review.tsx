@@ -103,7 +103,7 @@ export function StepReview() {
               : []),
             {
               label: 'Framework',
-              value: FRAMEWORK_LABELS[fields.framework],
+              value: FRAMEWORK_LABELS[fields.framework] ?? fields.framework,
               icon: brandIcon(fields.framework),
             },
           ]}

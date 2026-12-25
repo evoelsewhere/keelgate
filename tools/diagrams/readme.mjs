@@ -74,7 +74,7 @@ ${node(228, 88, 144, 60, "Console and API", ["sign-in, roles"])}
 ${node(228, 208, 144, 60, "Triggers", ["choose the agent"])}
 ${node(410, 146, 134, 64, "Agents", ["runs, budgets, grades"])}
 ${node(228, 362, 144, 60, "Policy", ["roles and grants"])}
-${node(612, 72, 144, 68, "Agent", ["Claude Code, Codex", "or OpenCode"])}
+${node(612, 72, 144, 68, "Agent", ["Claude Code, Codex", "or Evo Harness"])}
 ${node(612, 208, 144, 68, "Sandbox", ["files, commands", "and services"])}
 <rect x="801" y="73" width="134" height="202" rx="8" fill="${c.tint}" stroke="${c.accent}" stroke-width="1.5"/>
 ${text(868, 146, "Egress gateway", { size: 14, weight: 600, fill: c.ink })}

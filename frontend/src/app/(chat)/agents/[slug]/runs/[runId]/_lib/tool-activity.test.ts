@@ -87,21 +87,14 @@ describe('describeTool across runtimes', () => {
     ['wait', { prompt: null, receiver_thread_ids: ['t1'] }, 'other', 'Waited for', '1 subagent'],
     ['webSearch', { query: 'keelgate identity' }, 'web', 'Searched the web', 'keelgate identity'],
     ['mcp__runtime__provision_sandbox', {}, 'platform', 'provision sandbox', ''],
-    // OpenCode
-    ['bash', { command: 'echo a', cwd: '/w' }, 'command', 'Ran', 'echo a'],
-    ['read', { filePath: '/etc/hostname' }, 'read', 'Read', '/etc/hostname'],
-    ['write', { filePath: '/w/a.txt', content: 'x' }, 'write', 'Wrote', '/w/a.txt'],
-    ['edit', { filePath: '/w/a.go', oldString: 'a', newString: 'b' }, 'write', 'Edited', '/w/a.go'],
-    ['glob', { pattern: '**/*.go' }, 'search', 'Found files', '**/*.go'],
-    ['grep', { pattern: 'TODO', path: 'src' }, 'search', 'Searched', 'TODO in src'],
-    [
-      'task',
-      { description: 'Count entries', prompt: 'Run ls', subagent_type: 'general' },
-      'agent',
-      'Subagent',
-      'Count entries',
-    ],
-    ['runtime_provision_sandbox', {}, 'platform', 'provision sandbox', ''],
+    // Evo
+    ['bash', { command: 'echo a' }, 'command', 'Ran', 'echo a'],
+    ['read', { path: 'AGENTS.md' }, 'read', 'Read', 'AGENTS.md'],
+    ['write', { path: 'a.txt', content: 'x' }, 'write', 'Wrote', 'a.txt'],
+    ['edit', { path: 'a.go', edits: [{ oldText: 'a', newText: 'b' }] }, 'write', 'Edited', 'a.go'],
+    ['agent', { description: 'look', prompt: 'Run ls' }, 'agent', 'Subagent', 'look'],
+    ['skill', { name: 'review' }, 'other', 'Used skill', 'review'],
+    ['message_agent', { message: 'go on' }, 'other', 'Messaged', 'subagent'],
   ])('%s', (name, input, kind, label, target) => {
     expect(describeTool(name, input)).toMatchObject({ kind, label, target });
   });

@@ -62,9 +62,9 @@ describe('console provider rules', () => {
     expect(clisFor(['openai', 'responses', 'anthropic'])).toEqual([
       'Claude Code',
       'Codex',
-      'OpenCode',
+      'Evo Harness',
     ]);
-    expect(clisFor(['openai', 'responses'])).toEqual(['Codex', 'OpenCode']);
+    expect(clisFor(['openai', 'responses'])).toEqual(['Codex', 'Evo Harness']);
     expect(clisFor([])).toEqual([]);
   });
 

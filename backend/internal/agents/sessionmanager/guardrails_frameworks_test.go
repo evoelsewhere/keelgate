@@ -23,8 +23,8 @@ func TestLoopGuard_RepeatedCallsPerRuntime(t *testing.T) {
 			return map[string]any{"command": "cat missing.txt", "cwd": "/workspaces/r"}
 		}},
 		{"codex mcp", "mcp__runtime__provision_sandbox", func(int) map[string]any { return map[string]any{} }},
-		{"opencode", "bash", func(int) map[string]any {
-			return map[string]any{"command": "cat missing.txt", "cwd": "/workspaces/r", "description": "Read it"}
+		{"evo", "bash", func(int) map[string]any {
+			return map[string]any{"command": "cat missing.txt", "timeout": 5}
 		}},
 	}
 	for _, tt := range tests {
@@ -53,7 +53,7 @@ func TestNormaliseCall_DifferentCommandsDiffer(t *testing.T) {
 
 // Sleeps in every runtime's shell tool count as wait re-arms.
 func TestLoopGuard_WaitsPerRuntime(t *testing.T) {
-	for runtime, name := range map[string]string{"claude-code": "Bash", "codex": "commandExecution", "opencode": "bash"} {
+	for runtime, name := range map[string]string{"claude-code": "Bash", "codex": "commandExecution", "evo": "bash"} {
 		t.Run(runtime, func(t *testing.T) {
 			g := &loopGuard{}
 			var got []loopVerdict
@@ -70,14 +70,14 @@ func TestLoopGuard_WaitsPerRuntime(t *testing.T) {
 	}
 }
 
-// A look-only OpenCode read between re-arms is not progress.
-func TestLoopGuard_OpenCodeReadIsNotProgress(t *testing.T) {
+// A look-only Evo read between re-arms is not progress.
+func TestLoopGuard_EvoReadIsNotProgress(t *testing.T) {
 	g := &loopGuard{}
 	var got []loopVerdict
 	for n := range testLimits.WaitRearmPause {
 		r, s := fmt.Sprintf("r%d", n), fmt.Sprintf("s%d", n)
 		for _, ev := range []Event{
-			toolUse(t, r, "read", map[string]any{"filePath": fmt.Sprintf("/w/log%d", n)}), toolResult(t, r, false),
+			toolUse(t, r, "read", map[string]any{"path": fmt.Sprintf("/w/log%d", n)}), toolResult(t, r, false),
 			toolUse(t, s, "bash", map[string]any{"command": fmt.Sprintf("sleep %d", n+1)}), toolResult(t, s, false),
 		} {
 			if v, _ := g.observe(ev, testLimits, "Acme"); v != loopOK {
@@ -93,7 +93,7 @@ func TestLoopGuard_OpenCodeReadIsNotProgress(t *testing.T) {
 // The loop guard reads the shell call each profile records from its adapter's
 // updates as a shell command, so its repeated-call and wait counts apply to all three.
 func TestRunnerParity_GuardSeesEachRunnersShellCall(t *testing.T) {
-	for _, subject := range []paritySubject{claudeACPSubject(), codexACPSubject(), openCodeACPSubject()} {
+	for _, subject := range []paritySubject{claudeACPSubject(), codexACPSubject(), evoACPSubject()} {
 		t.Run(subject.name, func(t *testing.T) {
 			var use *ToolUsePayload
 			for _, ev := range subject.toolCall(t) {

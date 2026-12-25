@@ -185,7 +185,7 @@ func TestResolveRunSkills_PluginSkillNames(t *testing.T) {
 	for framework, want := range map[AgentFramework][]string{
 		AgentFrameworkClaudeCode: {"", "one:review", "two:review", ""},
 		AgentFrameworkCodex:      {"", "one:review", "two:review", ""},
-		AgentFrameworkOpenCode:   {"", "one-review", "two-review", ""},
+		AgentFrameworkEvo:        {"", "one-review", "two-review", ""},
 	} {
 		res := pluginSkills(first, second)
 		res.Skills = []skillsclient.RunSkill{skill("loose", ""), skill("official", "one"), skill("other", "two"), skill("late", "")}
@@ -207,8 +207,8 @@ func TestResolveRunSkills_PluginSkillNames(t *testing.T) {
 	}
 }
 
-// With no loose skill of the name, OpenCode gives the first plugin's skill the bare name.
-func TestResolveRunSkills_OpenCodeBareName(t *testing.T) {
+// With no loose skill of the name, Evo gives the first plugin's skill the bare name.
+func TestResolveRunSkills_EvoBareName(t *testing.T) {
 	first, second := reviewPlugin(), reviewPlugin()
 	first.Name, second.Name = "one", "two"
 	res := pluginSkills(first, second)
@@ -218,7 +218,7 @@ func TestResolveRunSkills_OpenCodeBareName(t *testing.T) {
 	}
 	f, _, _, _ := schedulerService(t)
 	f.run.SetSkillResolver(&fakeSkillResolver{res: res})
-	got := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Framework: AgentFrameworkOpenCode, Bundles: []string{"platform"}}, "run-1")
+	got := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Framework: AgentFrameworkEvo, Bundles: []string{"platform"}}, "run-1")
 	var record skillsclient.RunSkills
 	if err := json.Unmarshal(got.record, &record); err != nil || record.Skills[0].Load != "" || record.Skills[1].Load != "two-review" {
 		t.Errorf("record = %s, %v", got.record, err)

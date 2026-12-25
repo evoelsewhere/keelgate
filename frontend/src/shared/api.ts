@@ -2342,7 +2342,7 @@ export type PluginComponentKind =
   | 'mod'
   | 'other';
 
-export type HarnessId = 'claude-code' | 'codex' | 'opencode';
+export type HarnessId = 'claude-code' | 'codex' | 'evo';
 
 /** What one harness does with a skill or a part of a plugin. */
 export interface PluginUse {

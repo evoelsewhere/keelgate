@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,9 +38,8 @@ const (
 	// catalogPlugin names the folder of the run's own skills in a run without
 	// repository content.
 	catalogPlugin = "catalog"
-	// codexAgentsDir and openCodeDir are in the config folder.
+	// codexAgentsDir is in the config folder.
 	codexAgentsDir = "codex-agents"
-	openCodeDir    = "opencode"
 	// maxRuleBytes bounds the rule text added to the instructions.
 	maxRuleBytes = 32 << 10
 )
@@ -184,7 +184,7 @@ func (r *runPlugins) wrapLoose(workDir string) {
 }
 
 // planSkills takes the run's skills that are the plugin's and marks them as
-// placed. taken are the names OpenCode, which has no namespace, has given out.
+// placed. taken are the names a harness without namespaces has given out.
 func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []bool, taken map[string]bool) {
 	// A skill that moves takes no folder the author has.
 	folderNames := map[string]bool{}
@@ -205,7 +205,7 @@ func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []
 		placed[i] = true
 		name := smclient.PluginFolder(s.Name)
 		load := smclient.PluginPartName(harness, "skill", rp.folder, name)
-		if harness == harnesses.OpenCode {
+		if harnesses.FlatSkills(harness) {
 			// A taken name gets the plugin's in front.
 			if rp.Origin == smclient.OriginRepository || taken[name] {
 				name = unique(rp.folder+"-"+name, taken)
@@ -292,7 +292,7 @@ func (rp *runPlugin) planProgram(harness string, c skillsclient.Component, serve
 	switch {
 	case rp.Origin == smclient.OriginRepository:
 	case c.Kind == skillsclient.KindHook:
-		if harness == harnesses.ClaudeCode && usableHook(c.Hook) {
+		if harnesses.RunsHooks(harness) && usableHook(c.Hook) {
 			rp.hooks = append(rp.hooks, c)
 		}
 	case c.Server != nil && c.Server.Transport == skillsclient.TransportStdio && c.Server.Command != "":
@@ -335,7 +335,7 @@ var (
 
 // programs is plugins.json: what the platform's binaries run in the sandbox.
 func (r *runPlugins) programs() pluginfile.File {
-	var out pluginfile.File
+	out := pluginfile.File{Harness: r.harness}
 	for _, rp := range r.plugins {
 		for _, c := range rp.hooks {
 			h := c.Hook
@@ -363,6 +363,11 @@ func (r *runPlugins) programs() pluginfile.File {
 		}
 	}
 	return out
+}
+
+// hasHooks reports whether a delivered plugin has a hook that a person accepted.
+func (r *runPlugins) hasHooks() bool {
+	return r != nil && slices.ContainsFunc(r.plugins, func(rp *runPlugin) bool { return len(rp.hooks) > 0 })
 }
 
 // serverNames are the local MCP servers the harness declares.
@@ -444,7 +449,7 @@ func (r *runPlugins) write(workDir string, store *skillStore) error {
 		return err
 	}
 	defer func() { _ = config.Close() }()
-	for _, stale := range []string{"plugins.json", codexAgentsDir, openCodeDir + "/agent", openCodeDir + "/command"} {
+	for _, stale := range []string{"plugins.json", codexAgentsDir, evoConfigDir + "/agents", evoConfigDir + "/commands"} {
 		if err = config.RemoveAll(stale); err != nil {
 			return fmt.Errorf("clear %s: %w", stale, err)
 		}
@@ -568,8 +573,8 @@ func (r *runPlugins) writePlugin(skills, config *os.Root, rp *runPlugin, store *
 	switch r.harness {
 	case harnesses.Codex:
 		return r.writeCodexParts(w, config, rp, texts)
-	case harnesses.OpenCode:
-		return r.writeOpenCodeParts(config, rp, texts)
+	case harnesses.Evo:
+		return r.writeEvoParts(config, rp, texts)
 	}
 	return nil
 }
@@ -830,38 +835,116 @@ func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlu
 	return nil
 }
 
-// writeOpenCodeParts writes agents and commands as files of OpenCode's config
-// folder. OpenCode 1.19.6 reads them as they stand: unlike in its config, it
-// puts no variable or file in place of {env:} or {file:} there.
-func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts pluginTexts) error {
-	write := func(file, text string) error {
+// maxEvoDescription is the longest description, in bytes, of an agent Evo takes.
+const maxEvoDescription = 1024
+
+// evoTools are Evo's tools by the names Claude Code has for what they do. Evo
+// searches with commands, and has no notebooks.
+var evoTools = map[string]string{
+	"Read": "read", "LS": "bash", "Glob": "bash", "Grep": "bash", "Bash": "bash", "BashOutput": "bash", "KillShell": "bash", "KillBash": "bash",
+	"Edit": "edit", "MultiEdit": "edit", "Write": "write", "Skill": "skill", "Agent": "agent", "Task": "agent", "SendMessage": "message_agent",
+	"TodoRead": "update_todos", "TodoWrite": "update_todos",
+}
+
+// evoReadOnlyCommands is the access of an agent whose commands may only read.
+// Its other tools are those of its lists.
+const evoReadOnlyCommands = "read-only-commands"
+
+// evoToolLimits are the tool limits of a plugin's agent in the form of Evo's
+// agent files. Evo searches with commands, so an agent that may search and not
+// run commands gets commands that only read. So does one whose commands are
+// limited to a pattern, such as Bash(git log:*), which Evo does not have.
+func evoToolLimits(allowed, denied []string) map[string]any {
+	allowed, denied = knownTools(allowed), knownTools(denied)
+	commands := (len(allowed) == 0 || slices.Contains(allowed, "Bash")) &&
+		!slices.ContainsFunc(denied, func(name string) bool { return name == "Bash" || strings.HasPrefix(name, "Bash(") })
+	out := map[string]any{}
+	hasBash := true
+	if len(allowed) > 0 {
+		tools := evoAllowed(allowed, denied)
+		out["tools"], hasBash = tools, slices.Contains(tools, "bash")
+	} else if without := evoDenied(denied); len(without) > 0 {
+		out["disallowedTools"], hasBash = without, !slices.Contains(without, "bash")
+	}
+	if hasBash && !commands {
+		out["access"] = evoReadOnlyCommands
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// evoAllowed are Evo's tools for the allowed ones that are not denied. It is
+// never nil, as Evo takes no list for no limit.
+func evoAllowed(allowed, denied []string) []string {
+	tools := []string{}
+	for _, name := range allowed {
+		plain, _, _ := strings.Cut(name, "(")
+		tool := evoTools[plain]
+		if strings.HasPrefix(plain, "mcp__") {
+			tool = plain
+		}
+		if tool != "" && !slices.Contains(denied, plain) && !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
+}
+
+// evoDenied are the tools of Evo that the denied ones leave nothing of. A list
+// of what is denied, and not of the rest, keeps the MCP tools.
+func evoDenied(denied []string) []string {
+	var tools []string
+	for _, name := range denied {
+		tool := evoTools[name]
+		if strings.HasPrefix(name, "mcp__") {
+			tool = name
+		}
+		search := tool == "bash" && slices.ContainsFunc([]string{"Bash", "Glob", "Grep"}, func(n string) bool { return !slices.Contains(denied, n) })
+		if tool != "" && !search && !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
+}
+
+// writeEvoParts writes agents and commands as files of Evo's config folder. Evo
+// names an agent by its name field, and a command by its path.
+func (r *runPlugins) writeEvoParts(config *os.Root, rp *runPlugin, texts pluginTexts) error {
+	write := func(file string, meta map[string]any, body string) error {
 		if err := config.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return fmt.Errorf("create folder for %s: %w", file, err)
 		}
-		if err := config.WriteFile(file, []byte(text), 0o600); err != nil {
+		if err := config.WriteFile(file, []byte(withFrontmatter(meta, body)), 0o600); err != nil {
 			return fmt.Errorf("write %s: %w", file, err)
 		}
 		return nil
 	}
 	for _, p := range rp.agents {
-		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
-		file := filepath.Join(openCodeDir, "agent", smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)+".md")
-		agent := withFrontmatter(map[string]any{"description": partDescription(p.component), "mode": "subagent"}, body)
-		if err := write(file, agent); err != nil {
+		front, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
+		name := smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)
+		meta := map[string]any{"description": bounded(partDescription(p.component), maxEvoDescription), "name": name}
+		maps.Copy(meta, evoToolLimits(frontmatterList(front, "tools"), frontmatterList(front, "disallowedTools")))
+		if err := write(filepath.Join(evoConfigDir, "agents", name+".md"), meta, body); err != nil {
 			return err
 		}
 	}
 	for _, p := range rp.commands {
-		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
-		file := filepath.Join(openCodeDir, "command", rp.folder, p.name+".md")
-		if err := write(file, withFrontmatter(map[string]any{"description": partDescription(p.component)}, body)); err != nil {
+		front, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
+		meta := map[string]any{"description": partDescription(p.component)}
+		// The author's word that only a person starts it. Evo offers the model every other command.
+		if frontmatterTrue(front, personOnlyKey) {
+			meta[personOnlyKey] = true
+		}
+		if err := write(filepath.Join(evoConfigDir, "commands", rp.folder, p.name+".md"), meta, body); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// skillPaths are the folders OpenCode reads the plugins' skills from.
+// skillPaths are the folders Evo reads the plugins' skills from.
 func (r *runPlugins) skillPaths() []string {
 	var out []string
 	if r == nil {

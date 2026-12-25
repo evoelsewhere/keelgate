@@ -212,6 +212,7 @@ func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, 
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
+	req.ModelFacts = s.factsOfModel(ctx, *at, run.ID)
 	req.Skills = skills.deliver
 	req.Plugins = skills.plugins
 	if !at.repositoryContentOn() {
@@ -425,6 +426,10 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 			return placement{}, false
 		}
 		s.releaseStart(ctx, span, run.ID, claimedAt, errAgentProvisioning)
+		return placement{}, false
+	}
+	if err = checkStoredFramework(*at); err != nil {
+		s.failStart(ctx, span, err, run.ID, RunStatePending, fmt.Sprintf("The agent's framework %q is not supported. Choose another one in its settings.", at.Framework))
 		return placement{}, false
 	}
 	ahead, err := s.placement.RunsAhead(ctx, run.ID)

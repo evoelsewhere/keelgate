@@ -287,7 +287,7 @@ func TestSanitizeTools_TrulyUnknownTypeDropped(t *testing.T) {
 
 func TestSanitizeInputItems_AiSDKShapeBackfillsType(t *testing.T) {
 	t.Parallel()
-	// This is the exact shape ai-sdk (OpenCode's LLM runtime) sends: a message
+	// This is the exact shape ai-sdk sends: a message
 	// item with "role" and "content" but no "type". Without sanitizeInputItems,
 	// the SDK's discriminator can't classify it and drops the whole input array.
 	body := []byte(`{"model":"openai/gpt-5-6-terra","input":[` +

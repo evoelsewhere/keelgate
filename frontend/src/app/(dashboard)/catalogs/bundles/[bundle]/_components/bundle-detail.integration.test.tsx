@@ -119,7 +119,7 @@ describe('BundleDetail', () => {
     );
     expect(
       screen.getByText(
-        'This plugin loses 2 hooks and 1 language server on Claude Code, and 4 hooks on Codex.',
+        'This plugin loses 2 hooks and 1 language server on Claude Code and Evo Harness, and 4 hooks on Codex.',
       ),
     ).toBeVisible();
     // The agent's row says what its own harness loses.

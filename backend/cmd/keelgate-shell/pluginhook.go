@@ -1,8 +1,8 @@
 package main
 
-// `keelgate-shell plugin-hook` is the one hook the managed settings declare for
-// every event.
-// It runs the run's accepted plugin hooks in the sandbox and hands Claude Code
+// `keelgate-shell plugin-hook` is the one hook that Claude Code's managed settings
+// and Evo's settings declare for every event.
+// It runs the run's accepted plugin hooks in the sandbox and hands the harness
 // only a block, a denial, changed input and added context. It runs nothing
 // here, never provisions a sandbox, and does nothing when it cannot work.
 
@@ -57,7 +57,7 @@ const (
 	eventSubagentStop       = "SubagentStop"
 )
 
-// hookEvent is what the relay reads of Claude Code's hook input.
+// hookEvent is what the relay reads of a harness's hook input.
 type hookEvent struct {
 	Event          string `json:"hook_event_name"`
 	SessionID      string `json:"session_id"`
@@ -70,37 +70,38 @@ type hookEvent struct {
 	Reason         string `json:"reason"`
 }
 
-// matchValue is what a matcher is compared with, per event.
-func (e hookEvent) matchValue() (string, bool) {
+// matchValues are what a matcher is compared with, per event, or nil for an
+// event without one.
+func (e harnessEvent) matchValues() []string {
 	switch e.Event {
 	case eventPreToolUse, eventPostToolUse, eventPostToolUseFailure:
-		return e.ToolName, true
+		return e.names
 	case eventSessionStart:
-		return e.Source, true
+		return []string{e.Source}
 	case "PreCompact":
-		return e.Trigger, true
+		return []string{e.Trigger}
 	case eventSubagentStart, eventSubagentStop:
-		return e.AgentType, true
+		return []string{e.AgentType}
 	case "SessionEnd":
-		return e.Reason, true
+		return []string{e.Reason}
 	}
-	return "", false
+	return nil
 }
 
 // matches is Claude Code's matcher: empty or * is all, names with | or , are
 // exact, and anything else is a regular expression. An event without a value to
 // match takes every hook. A pattern Go cannot read matches nothing.
-func matches(matcher string, e hookEvent) bool {
-	value, matched := e.matchValue()
-	if !matched || matcher == "" || matcher == "*" {
+func matches(matcher string, e harnessEvent) bool {
+	values := e.matchValues()
+	if values == nil || matcher == "" || matcher == "*" {
 		return true
 	}
 	if harnesses.ExactHookMatcher(matcher) {
 		return slices.ContainsFunc(strings.FieldsFunc(matcher, func(r rune) bool { return r == '|' || r == ',' }),
-			func(name string) bool { return strings.TrimSpace(name) == value })
+			func(name string) bool { return slices.Contains(values, strings.TrimSpace(name)) })
 	}
 	re, err := regexp.Compile(matcher)
-	return err == nil && re.MatchString(value)
+	return err == nil && slices.ContainsFunc(values, re.MatchString)
 }
 
 // hookRun is what one hook did.
@@ -118,13 +119,16 @@ func runPluginHook(ctx context.Context, stdin io.Reader, stdout, stderr io.Write
 	workspace := os.Getenv("WORKSPACE")
 	file, err := pluginfile.Load(workspace)
 	if err != nil || len(file.Hooks) == 0 {
-		// Read the event so that Claude Code's write does not fail.
+		// Read the event so that the harness's write does not fail.
 		_, _ = io.Copy(io.Discard, io.LimitReader(stdin, maxEventBytes))
 		return 0
 	}
 	input, err := io.ReadAll(io.LimitReader(stdin, maxEventBytes))
-	var event hookEvent
-	if err != nil || json.Unmarshal(input, &event) != nil || event.Event == "" {
+	if err != nil {
+		return 0
+	}
+	event, ok := readEvent(file.Harness, input)
+	if !ok {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(ctx, relayLimit)
@@ -133,11 +137,14 @@ func runPluginHook(ctx context.Context, stdin io.Reader, stdout, stderr io.Write
 	if state.silenced(event.Event) {
 		return 0
 	}
-	result := relayEvent(ctx, state, file.Hooks, event, input)
+	result := relayEvent(ctx, state, file.Hooks, event)
 	state.count(event.Event, result)
 	if result.exit2 != "" {
 		_, _ = io.WriteString(stderr, result.exit2)
 		return exitBlock
+	}
+	if result.input != nil && event.evoTool != "" {
+		result.input = evoInput(event.evoTool, result.input)
 	}
 	if out := result.json(event.Event); out != nil {
 		_, _ = stdout.Write(out)
@@ -171,7 +178,7 @@ func (s hookState) count(event string, result hookResult) {
 // deferredStart is the SessionStart hooks still to run before event's own, and
 // the source they are matched with. They wait for a sandbox, then run once
 // before the hooks of the next prompt or tool result.
-func deferredStart(state hookState, hooks []pluginfile.Hook, event hookEvent) ([]pluginfile.Hook, string) {
+func deferredStart(state hookState, hooks []pluginfile.Hook, event harnessEvent) ([]pluginfile.Hook, string) {
 	if event.Event != eventUserPromptSubmit && event.Event != eventPostToolUse || state.started() {
 		return nil, ""
 	}
@@ -182,7 +189,7 @@ func deferredStart(state hookState, hooks []pluginfile.Hook, event hookEvent) ([
 
 // relayEvent runs the hooks of event in the sandbox and combines what they say.
 // Without hooks to run or a sandbox it says nothing.
-func relayEvent(ctx context.Context, state hookState, hooks []pluginfile.Hook, event hookEvent, input []byte) hookResult {
+func relayEvent(ctx context.Context, state hookState, hooks []pluginfile.Hook, event harnessEvent) hookResult {
 	selected := selectHooks(hooks, event)
 	deferred, source := deferredStart(state, hooks, event)
 	if len(selected) == 0 && len(deferred) == 0 {
@@ -209,12 +216,12 @@ func relayEvent(ctx context.Context, state hookState, hooks []pluginfile.Hook, e
 		if event.Event == eventSessionStart {
 			state.claimStart()
 		}
-		runs = append(runs, runHooks(ctx, sb, state.workspace, event.Cwd, selected, input)...)
+		runs = append(runs, runHooks(ctx, sb, state.workspace, event.Cwd, selected, event.payload)...)
 	}
 	return combine(event.Event, runs)
 }
 
-func selectHooks(hooks []pluginfile.Hook, event hookEvent) []pluginfile.Hook {
+func selectHooks(hooks []pluginfile.Hook, event harnessEvent) []pluginfile.Hook {
 	var out []pluginfile.Hook
 	for _, h := range hooks {
 		if h.Event == event.Event && h.Command != "" && matches(h.Matcher, event) {
@@ -408,7 +415,7 @@ func (r *hookResult) read(run hookRun, own bool) {
 // contextEvents are the events whose answer may add context.
 var contextEvents = []string{eventPreToolUse, eventPostToolUse, eventPostToolUseFailure, eventUserPromptSubmit, eventSessionStart, eventSubagentStart}
 
-// json is the answer for Claude Code, or nil for none. Nothing but the fields
+// json is the answer for the harness, or nil for none. Nothing but the fields
 // built here can reach it.
 func (r hookResult) json(event string) []byte {
 	out := map[string]any{}

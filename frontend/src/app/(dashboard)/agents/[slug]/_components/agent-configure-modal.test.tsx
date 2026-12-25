@@ -12,6 +12,7 @@ const agent = {
 };
 let current = agent;
 let savedEffort = '';
+let framework = 'claude-code';
 let dirty = true;
 let changed: string[] = ['the instructions', 'the run budget'];
 let removed = false;
@@ -32,7 +33,7 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     description: '',
     models: [],
     systemPrompt: 'Review every pull request.\nBe brief.',
-    framework: 'claude-code',
+    framework,
     setFramework: vi.fn(),
     modelId: 'anthropic/claude-sonnet-4-6',
     reasoningEffort: savedEffort,
@@ -95,6 +96,7 @@ describe('AgentConfigureModal', () => {
     removed = false;
     current = agent;
     savedEffort = '';
+    framework = 'claude-code';
     handleSave.mockClear();
   });
 
@@ -233,6 +235,17 @@ describe('AgentConfigureModal', () => {
     expect(screen.getByText('Read-only')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+  });
+
+  it('shows a stored framework it does not know by its id, and offers the ones it does', () => {
+    framework = 'bogus';
+    const { unmount } = renderModal({ initialSection: 'behaviour' });
+    expect(screen.getByRole('radio', { name: 'Evo Harness' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Codex' })).not.toBeChecked();
+    unmount();
+    current = { ...agent, declared: true };
+    renderModal({ initialSection: 'behaviour' });
+    expect(screen.getByText('bogus')).toBeInTheDocument();
   });
 
   it('has no Danger zone for an agent managed in git', () => {

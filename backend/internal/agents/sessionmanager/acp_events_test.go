@@ -135,7 +135,7 @@ func TestACPEvents_ClaudeToolCallsFromRecordedWire(t *testing.T) {
 func TestACPEvents_ToolInputFromEarlierUpdate(t *testing.T) {
 	evs := acpTurn(t, &fakeACPProfile{}, func(a *fakeACPAgent) {
 		a.update(toolUpdate("tool_call", "c1", "pending", map[string]any{"rawInput": map[string]string{"command": "ls"}}))
-		a.update(toolUpdate("tool_call_update", "c1", "completed", map[string]any{"rawOutput": map[string]any{"output": "a.txt", "metadata": map[string]bool{"truncated": false}}}))
+		a.update(toolUpdate("tool_call_update", "c1", "completed", map[string]any{"rawOutput": "a.txt"}))
 	}, stop("end_turn"))
 	use := payloadOf[ToolUsePayload](t, evs[0])
 	if string(use.Input) != `{"command":"ls"}` || use.Name != "bash" {
@@ -396,7 +396,7 @@ func TestACPEvents_StreamingInputWaits(t *testing.T) {
 			"rawInput": map[string]any{"command": "make"},
 			"content":  []map[string]any{{"type": "content", "content": map[string]string{"type": "text", "text": "running"}}},
 		}))
-		a.update(toolUpdate("tool_call_update", "c1", "completed", map[string]any{"rawOutput": map[string]any{"output": "ok"}}))
+		a.update(toolUpdate("tool_call_update", "c1", "completed", map[string]any{"rawOutput": "ok"}))
 	}, stop("end_turn"))
 	wantTypes(t, evs, EventTypeToolUse, EventTypeToolResult, EventTypeMessageComplete, EventTypeMessageStop)
 	if u := payloadOf[ToolUsePayload](t, evs[0]); !strings.Contains(string(u.Input), `"make"`) {

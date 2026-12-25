@@ -104,7 +104,7 @@ func usable(c source.Component, harness string) (state, note string) {
 	case skillsclient.KindCommand, skillsclient.KindRule:
 		return useYes, ""
 	case skillsclient.KindAgent:
-		if harness != harnesses.ClaudeCode && c.Agent != nil && len(c.Agent.Tools) > 0 {
+		if harness == harnesses.Codex && c.Agent != nil && len(c.Agent.Tools) > 0 {
 			return useYes, "Tool limits do not apply in " + label + "."
 		}
 		return useYes, ""
@@ -129,7 +129,7 @@ func harnessLabel(id string) string {
 }
 
 func hookUse(h *source.HookPart, harness, label string) (string, string) {
-	if harness != harnesses.ClaudeCode {
+	if !harnesses.RunsHooks(harness) {
 		return useNo, label + " does not run hooks from plugins here."
 	}
 	if h == nil {
@@ -139,7 +139,7 @@ func hookUse(h *source.HookPart, harness, label string) (string, string) {
 	case h.Format != "" && h.Format != string(source.FormatClaude) && h.Format != string(source.FormatCodex):
 		return useNo, fmt.Sprintf("Only hooks in the Claude Code format run. This one is in the %s format.", formatLabel(h.Format))
 	case h.Type != "command":
-		return useNo, "Only Claude Code hooks of the type command run. " + hookTypeNote(h.Type)
+		return useNo, "Only hooks of the type command run. " + hookTypeNote(h.Type)
 	case h.If != "":
 		return useNo, `Hooks with an "if" condition do not run.`
 	case !slices.Contains(harnesses.ClaudeHookEvents, h.Event):

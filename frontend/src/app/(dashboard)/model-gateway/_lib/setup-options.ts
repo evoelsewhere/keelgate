@@ -17,7 +17,7 @@ export interface SetupModel {
 const TOOL_API: Record<CliTool, { dialect: APIDialect; name: string }> = {
   'claude-code': { dialect: 'anthropic', name: 'Messages' },
   codex: { dialect: 'responses', name: 'Responses' },
-  opencode: { dialect: 'openai', name: 'Chat Completions' },
+  evo: { dialect: 'openai', name: 'Chat Completions' },
 };
 
 export const apiNameOf = (tool: CliTool) => TOOL_API[tool].name;

@@ -265,14 +265,13 @@ describe('tool calls', () => {
 
   it('reads the sandbox provision and an MCP call by their tool names', () => {
     expect(stepOf(acpCallOf(tool('mcp__runtime__provision_sandbox', {}))).kind).toBe('sandbox');
-    expect(stepOf(acpCallOf(tool('runtime_provision_sandbox', {}))).kind).toBe('sandbox');
     expect(stepOf(acpCallOf(tool('mcp__github__get_pull_request', {})))).toMatchObject({
       kind: 'mcp',
       target: 'github, get_pull_request',
     });
   });
 
-  it('reads TodoWrite as the plan', () => {
+  it.each(['TodoWrite', 'update_todos'])('reads %s as the plan', (name) => {
     const { entries } = entriesOf(
       [
         {
@@ -282,7 +281,7 @@ describe('tool calls', () => {
           elements: [
             {
               kind: 'tool',
-              tool: tool('TodoWrite', {
+              tool: tool(name, {
                 todos: [
                   { content: 'Read the diff', status: 'completed' },
                   { content: 'Post a review', status: 'in_progress' },

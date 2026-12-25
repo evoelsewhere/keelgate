@@ -7,11 +7,11 @@ import (
 
 func TestStartingRunAllowancesFor(t *testing.T) {
 	const mi = 1 << 20
-	a := NewStartingRunAllowances(180*mi, 60*mi, 440*mi)
+	a := NewStartingRunAllowances(180*mi, 60*mi, 200*mi)
 	for framework, want := range map[AgentFramework]int64{
 		AgentFrameworkClaudeCode: 180 * mi,
 		AgentFrameworkCodex:      60 * mi,
-		AgentFrameworkOpenCode:   440 * mi,
+		AgentFrameworkEvo:        200 * mi,
 		"":                       180 * mi, // empty is claude-code, as the session-manager treats it
 	} {
 		if got, err := a.For(framework); err != nil || got != want {

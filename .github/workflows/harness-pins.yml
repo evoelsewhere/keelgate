@@ -1,6 +1,6 @@
 name: Harness pins
 
-# The session-manager image pins claude-agent-acp, codex-acp and codex in
+# The session-manager image pins claude-agent-acp, codex-acp, codex and evo-keelgate in
 # Dockerfile ARGs, which Dependabot cannot update, and Claude Code in the
 # agent-clis package.json, for which Dependabot proposes only security updates.
 # This keeps one issue open while any of them is behind upstream.

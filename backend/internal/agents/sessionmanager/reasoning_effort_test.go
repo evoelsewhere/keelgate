@@ -1,6 +1,7 @@
 package sessionmanager
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,14 +40,15 @@ func TestHarnessReasoningEffort(t *testing.T) {
 			t.Errorf("codex with effort %q:\n%s", effort, data)
 		}
 
-		openCode := testOpenCodeProfile().cfg
-		openCode.ReasoningEffort = effort
-		config, err := openCodeConfig(openCode, t.TempDir())
+		evo := testEvoProfile()
+		evo.cfg.ReasoningEffort = effort
+		config, err := json.Marshal(evoModels(evo.cfg))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(config), `"options":{"reasoningEffort":"max"}`) != (effort != "") {
-			t.Errorf("opencode with effort %q: %s", effort, config)
+		_, args := evo.Command(t.TempDir())
+		if strings.Contains(string(config), `"thinkingLevelMap":{"max":"max"}`) != (effort != "") || slices.Contains(args, "--thinking") != (effort != "") {
+			t.Errorf("evo with effort %q: %s, args %v", effort, config, args)
 		}
 	}
 }

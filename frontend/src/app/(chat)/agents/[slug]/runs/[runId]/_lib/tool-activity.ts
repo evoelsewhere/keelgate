@@ -19,8 +19,6 @@ export interface ToolDescription {
 }
 
 const RUNTIME_PREFIX = 'mcp__runtime__';
-// OpenCode names MCP tools <server>_<tool>.
-const OPENCODE_RUNTIME_PREFIX = 'runtime_';
 const SERVICE_NAMES: Record<string, string> = { github: 'GitHub', gitlab: 'GitLab' };
 
 function str(v: unknown): string {
@@ -59,6 +57,11 @@ function keyArgs(input: Record<string, unknown>): string {
     .join(' ');
 }
 
+/** The file a call names: Claude Code's file_path, Evo's path. */
+function filePath(input: Record<string, unknown>): string {
+  return str(input.file_path) || str(input.path);
+}
+
 /** The paths a Codex fileChange touched. */
 function changedPaths(changes: unknown): string {
   if (!Array.isArray(changes)) return '';
@@ -77,7 +80,7 @@ function subagents(input: Record<string, unknown>): string {
 /**
  * Describes a call by its name and its own arguments, the shape every runtime
  * records. Claude Code, Codex (commandExecution, fileChange, spawnAgent, ...)
- * and OpenCode (bash, read, task, ...) name the same actions differently.
+ * and Evo Harness (bash, read, agent, ...) name the same actions differently.
  */
 export function describeTool(name: string, input: Record<string, unknown>): ToolDescription {
   switch (name) {
@@ -93,10 +96,10 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
       };
     case 'Read':
     case 'read':
-      return { kind: 'read', label: 'Read', target: str(input.file_path) || str(input.filePath) };
+      return { kind: 'read', label: 'Read', target: filePath(input) };
     case 'Write':
     case 'write':
-      return { kind: 'write', label: 'Wrote', target: str(input.file_path) || str(input.filePath) };
+      return { kind: 'write', label: 'Wrote', target: filePath(input) };
     case 'Edit':
     case 'edit':
     case 'MultiEdit':
@@ -104,15 +107,13 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
       return {
         kind: 'write',
         label: 'Edited',
-        target: str(input.file_path) || str(input.filePath) || str(input.notebook_path),
+        target: filePath(input) || str(input.notebook_path),
       };
     case 'fileChange':
       return { kind: 'write', label: 'Changed files', target: changedPaths(input.changes) };
     case 'Glob':
-    case 'glob':
       return { kind: 'search', label: 'Found files', target: str(input.pattern) };
     case 'Grep':
-    case 'grep':
       return {
         kind: 'search',
         label: 'Searched',
@@ -120,15 +121,13 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
       };
     case 'WebFetch':
       return { kind: 'web', label: 'Fetched', target: str(input.url) };
-    case 'webfetch':
-      return { kind: 'web', label: 'Fetched', target: str(input.url) };
     case 'WebSearch':
     case 'webSearch':
       return { kind: 'web', label: 'Searched the web', target: str(input.query) };
     case 'Agent':
     case 'Task':
-    case 'task':
     case 'spawnAgent':
+    case 'agent':
       return {
         kind: 'agent',
         label: 'Subagent',
@@ -137,25 +136,23 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
     case 'wait':
       return { kind: 'other', label: 'Waited for', target: subagents(input) || 'subagent' };
     case 'sendInput':
+    case 'message_agent':
       return { kind: 'other', label: 'Messaged', target: subagents(input) || 'subagent' };
     case 'resumeAgent':
       return { kind: 'other', label: 'Resumed', target: subagents(input) || 'subagent' };
     case 'closeAgent':
       return { kind: 'other', label: 'Closed', target: subagents(input) || 'subagent' };
     case 'TodoWrite':
-    case 'todowrite':
+    case 'update_todos':
       return { kind: 'other', label: 'Updated the plan', target: '' };
     case 'Skill':
+    case 'skill':
       return { kind: 'other', label: 'Used skill', target: str(input.skill) || str(input.name) };
     case 'ToolSearch':
       return { kind: 'other', label: 'Loaded tools', target: str(input.query) };
   }
-  if (name.startsWith(RUNTIME_PREFIX) || name.startsWith(OPENCODE_RUNTIME_PREFIX)) {
-    return {
-      kind: 'platform',
-      label: words(name.replace(/^mcp__runtime__|^runtime_/, '')),
-      target: '',
-    };
+  if (name.startsWith(RUNTIME_PREFIX)) {
+    return { kind: 'platform', label: words(name.slice(RUNTIME_PREFIX.length)), target: '' };
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) {

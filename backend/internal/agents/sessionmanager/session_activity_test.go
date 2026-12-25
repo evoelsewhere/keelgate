@@ -27,7 +27,7 @@ type scriptRunner struct {
 	sendErr error
 	sent    []string
 	partial string // text the turn has streamed, for RecordText
-	// survives makes Interrupt leave the process running, as Codex and OpenCode do.
+	// survives makes Interrupt leave the process running, as Codex and Evo do.
 	survives bool
 	resume   *scriptRunner
 	stopped  sync.Once
@@ -398,7 +398,7 @@ func (n *provisionPhaseNotifier) ProvisionSandbox(context.Context, string, strin
 	return testSandbox(n.endpoint), nil
 }
 
-// Codex and OpenCode stop a turn without exiting: the session carries on, idles
+// Codex and Evo stop a turn without exiting: the session carries on, idles
 // normally, and the next message still carries the stop note.
 func TestInterrupt_RuntimeThatSurvivesTheStop(t *testing.T) {
 	reg, r, n := startScripted(t, time.Minute)

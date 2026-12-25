@@ -139,7 +139,8 @@ agents:
     startingRunAllowance:
       claudeCode: 220Mi
       codex: 60Mi
-      openCode: 440Mi
+      # Measured with two subagents at work: 38 MB for its processes.
+      evo: 60Mi
     startingRunWindowSecs: 30
     warmAfterSecs: 300
     coldAfterSecs: 1800

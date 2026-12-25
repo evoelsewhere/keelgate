@@ -30,7 +30,7 @@ type fakeMsg struct {
 }
 
 // fakeACPAgent is a scripted ACP agent on in-memory pipes. Its defaults follow
-// the wire recorded from claude-agent-acp, codex-acp and opencode; scripts set
+// the wire recorded from claude-agent-acp and codex-acp; scripts set
 // the rest. Every client message is recorded; requests are answered on their
 // own goroutine, so a script may wait on the client.
 type fakeACPAgent struct {

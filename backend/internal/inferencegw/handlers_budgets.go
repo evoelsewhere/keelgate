@@ -62,8 +62,8 @@ func (c *Controller) handleGetRunBudget(w http.ResponseWriter, r *http.Request) 
 	ctx, span := tracer.Start(ctx, "inferencegw.Controller.handleGetRunBudget")
 	defer span.End()
 
-	if !mw.IsSystemCaller(ctx, runBudgetCaller) {
-		api.ErrorResponse(ctx, w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, "only "+runBudgetCaller+" may read a run's budget stop", nil), nil)
+	if !mw.IsSystemCaller(ctx, agentsCaller) {
+		api.ErrorResponse(ctx, w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, "only "+agentsCaller+" may read a run's budget stop", nil), nil)
 		return
 	}
 	runID, tenantID := r.PathValue("runID"), r.URL.Query().Get("tenant_id")
@@ -86,8 +86,8 @@ func (c *Controller) handleGetRunBudget(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// runBudgetCaller is the only SYSTEM component that reads a run's budget stop.
-const runBudgetCaller = "keelgate-agents"
+// agentsCaller is the only SYSTEM component that reads a run's budget stop and the whole list of models.
+const agentsCaller = "keelgate-agents"
 
 // errSpanRunBudget is the static span status of a failed run budget lookup.
 var errSpanRunBudget = errors.New("read run budget")

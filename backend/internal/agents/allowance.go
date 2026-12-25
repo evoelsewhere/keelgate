@@ -12,9 +12,11 @@ var ErrNoStartingRunAllowance = errors.New("no starting-run allowance for the ag
 // and the next memory reading, by framework.
 type StartingRunAllowances map[AgentFramework]int64
 
-// NewStartingRunAllowances keys the claudeCode, codex and openCode values by the framework each names.
-func NewStartingRunAllowances(claudeCode, codex, openCode int64) StartingRunAllowances {
-	return StartingRunAllowances{AgentFrameworkClaudeCode: claudeCode, AgentFrameworkCodex: codex, AgentFrameworkOpenCode: openCode}
+// NewStartingRunAllowances keys the claudeCode, codex and evo values by the framework each names.
+func NewStartingRunAllowances(claudeCode, codex, evo int64) StartingRunAllowances {
+	return StartingRunAllowances{
+		AgentFrameworkClaudeCode: claudeCode, AgentFrameworkCodex: codex, AgentFrameworkEvo: evo,
+	}
 }
 
 // For returns the allowance for framework in bytes. Empty is claude-code, as the session-manager treats it.

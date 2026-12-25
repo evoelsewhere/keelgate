@@ -204,7 +204,7 @@ export function clisFor(dialects: readonly string[]): string[] {
   const clis: string[] = [];
   if (dialects.includes('anthropic')) clis.push('Claude Code');
   if (dialects.includes('responses')) clis.push('Codex');
-  if (dialects.includes('openai')) clis.push('OpenCode');
+  if (dialects.includes('openai')) clis.push('Evo Harness');
   return clis;
 }
 

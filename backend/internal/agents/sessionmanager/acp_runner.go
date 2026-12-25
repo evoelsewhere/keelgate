@@ -199,6 +199,12 @@ func newACPRunner(cfg acpRunnerConfig) *acpRunner {
 	r.tr = newACPTranslator(r.emit, cfg.Profile.ClassifyError)
 	r.tr.view = cfg.Profile.ToolView
 	r.tr.notice = cfg.Profile.IsNotice
+	if p, ok := cfg.Profile.(planner); ok {
+		r.tr.planTool = p.PlanTool()
+	}
+	if p, ok := cfg.Profile.(commander); ok {
+		r.tr.commandTool = p.CommandTool()
+	}
 	go r.out.run()
 	return r
 }
@@ -933,8 +939,15 @@ func (r *acpRunner) NewResumeRunner() Runner {
 	return newACPRunner(cfg)
 }
 
-// InFlightWork is the background task count the profile last read.
-func (r *acpRunner) InFlightWork() int { return int(r.inFlightWork.Load()) }
+// InFlightWork is the background task count the profile last read. In a turn, a
+// command of a commander's harness is work too.
+func (r *acpRunner) InFlightWork() int {
+	n := int(r.inFlightWork.Load())
+	if n == 0 && r.TurnPending() && r.tr.commandRunning() {
+		return 1
+	}
+	return n
+}
 
 // WorkChanged signals that InFlightWork, or the work's progress, was reported.
 func (r *acpRunner) WorkChanged() <-chan struct{} { return r.workChanged }

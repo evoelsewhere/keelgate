@@ -61,6 +61,19 @@ func acpPluginServers(names []string, sessionManagerURL, runID, workDir string) 
 	return servers
 }
 
+// planner is a profile whose harness sends its to-do list as an ACP plan.
+type planner interface {
+	// PlanTool is the tool the list is recorded as a call of.
+	PlanTool() string
+}
+
+// commander is a profile whose harness says nothing while a command runs, and
+// lets it run for longer than a run may be silent.
+type commander interface {
+	// CommandTool is the tool a running call of which counts as work.
+	CommandTool() string
+}
+
 // sideReader is a profile that learns of skill reads apart from the protocol.
 type sideReader interface {
 	// threadOpened is called once the session is open, resumed or new.
@@ -86,8 +99,7 @@ type acpToolView struct {
 // records its latest input and reads the result from rawOutput or the content
 // blocks. Profiles whose adapter needs nothing else use it.
 func acpDefaultToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
-	out, failed := acpToolOutput(acpContent(u), acpRaw(u.RawOutput))
-	return acpToolView{Name: c.toolName(), Input: c.input, Output: out, IsError: failed}
+	return acpToolView{Name: c.toolName(), Input: c.input, Output: acpToolOutput(acpContent(u), acpRaw(u.RawOutput))}
 }
 
 // acpSessionParams is what a profile contributes to the ACP session.

@@ -55,6 +55,7 @@ type acpToolCall struct {
 	// output is streamed output a profile collects across updates.
 	output     strings.Builder
 	recorded   bool // tool_use emitted
+	command    bool // a call of the translator's commandTool
 	done       bool // tool_result emitted
 	startedAt  time.Time
 	progressAt time.Time
@@ -81,7 +82,11 @@ type acpTranslator struct {
 	lastChunk string // the turn's latest reply chunk
 	view      func(*acpToolCall, acp.ToolCallUpdate) acpToolView
 	notice    func(chunk string) bool // a chunk to leave out of the reply
-	now       func() time.Time
+	planTool  string                  // records a plan as a call of this tool; empty drops it
+	lastPlan  string                  // the plan recorded last
+	// commandTool is the tool commandRunning looks for; empty finds none.
+	commandTool string
+	now         func() time.Time
 }
 
 func newACPTranslator(emit func(EventType, any), classify func(acpTurnEnd) acpTurnVerdict) *acpTranslator {
@@ -142,11 +147,8 @@ func (t *acpTranslator) adapterMessage(msg acpAdapterMessage, retry *APIRetryPay
 func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	parent := ""
-	switch {
-	case t.subagents[session]:
-		parent = session
-	case t.root != "" && session != t.root:
+	parent, known := t.parentSession(session)
+	if !known {
 		return false
 	}
 	switch {
@@ -162,6 +164,8 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			t.thinking.WriteString(c.Text)
 			t.emit(EventTypeThinkingDelta, ThinkingDeltaPayload{Delta: c.Text})
 		}
+	case u.Plan != nil && parent == "":
+		t.plan(u.Plan.Entries)
 	case u.ToolCall != nil:
 		c := u.ToolCall
 		status := c.Status
@@ -181,6 +185,34 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 		}, parent, false)
 	}
 	return true
+}
+
+// plan records the harness's to-do list as a finished call, when it changed.
+func (t *acpTranslator) plan(entries []acp.PlanEntry) {
+	if t.planTool == "" {
+		return
+	}
+	todos := make([]map[string]string, 0, len(entries))
+	for _, e := range entries {
+		todos = append(todos, map[string]string{"content": e.Content, "status": string(e.Status)})
+	}
+	data, err := json.Marshal(todos)
+	if err != nil || string(data) == t.lastPlan {
+		return
+	}
+	t.lastPlan = string(data)
+	id := "plan-" + uuid.NewString()
+	t.recordToolUse(id, &acpToolCall{}, acpToolView{Name: t.planTool, Input: map[string]any{"todos": todos}})
+	t.emit(EventTypeToolResult, newToolResult(id, "", false, ""))
+}
+
+// parentSession is session when it is an announced child's, and empty for the
+// run's own. known is false for any other session.
+func (t *acpTranslator) parentSession(session string) (parent string, known bool) {
+	if t.subagents[session] {
+		return session, true
+	}
+	return "", t.root == "" || session == t.root
 }
 
 func (t *acpTranslator) setRoot(session string) {
@@ -263,13 +295,24 @@ func (t *acpTranslator) callKey(parent, id string, initial bool, claude map[stri
 	return key
 }
 
+// acpCallMeta is what Claude's adapter says of a call, and the call's parent.
+// Evo names the call of a subagent's agent on each of its updates.
+func acpCallMeta(u acp.ToolCallUpdate, parent string) (claude map[string]any, of string) {
+	meta := acpMeta(u)
+	claude, _ = meta["claudeCode"].(map[string]any)
+	if evo, _ := meta["evo"].(map[string]any); evo != nil && parent == "" {
+		parent, _ = evo["parentToolCallId"].(string)
+	}
+	return claude, parent
+}
+
 // toolCall follows a tool call through its updates. Name, title and rawInput
 // carry forward, since adapters stream the input over several updates after the
 // pending one, and tool_use waits for the first update past pending that has a
 // complete input (one the view does not mark streaming) or a running status.
 func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bool) {
 	id := string(u.ToolCallId)
-	claude, _ := acpMeta(u)["claudeCode"].(map[string]any)
+	claude, parent := acpCallMeta(u, parent)
 	key := t.callKey(parent, id, initial, claude)
 	c, ok := t.tools[key]
 	if !ok {
@@ -309,7 +352,7 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bo
 }
 
 // carry keeps the first title and kind, the name, the latest non-empty input
-// and the read location. OpenCode can retitle a shell call with its command.
+// and the read location. An adapter can retitle a call as it goes on.
 func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
 	locations, _ := u.Locations.Value()
 	for _, loc := range locations {
@@ -334,6 +377,7 @@ func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
 
 func (t *acpTranslator) recordToolUse(id string, c *acpToolCall, view acpToolView) {
 	c.recorded, c.progressAt = true, t.now()
+	c.command = t.commandTool != "" && view.Name == t.commandTool
 	if c.parent == "" && t.text.wasTaken() {
 		t.hadText = true
 	}
@@ -367,26 +411,26 @@ func hasACPInput(v any) bool {
 	return v != nil
 }
 
-// acpToolOutput is a tool's output as text, and whether a shell command exited
-// non-zero. OpenCode's rawOutput wins over content blocks.
-func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
-	if out, failed, ok := openCodeToolOutput(raw); ok {
-		return out, failed
-	}
+// acpToolOutput is a tool's output as text.
+func acpToolOutput(content []acp.ToolCallContent, raw any) string {
 	var parts []string
 	for _, c := range content {
-		if c.Content != nil && c.Content.Content.Text != nil {
+		switch {
+		case c.Content == nil:
+		case c.Content.Content.Text != nil:
 			parts = append(parts, c.Content.Content.Text.Text)
+		case c.Content.Content.Image != nil:
+			parts = append(parts, "[image]")
 		}
 	}
 	if len(parts) > 0 {
-		return strings.Join(parts, "\n"), false
+		return strings.Join(parts, "\n")
 	}
 	switch v := raw.(type) {
 	case nil:
-		return "", false
+		return ""
 	case string:
-		return v, false
+		return v
 	case []any:
 		for _, e := range v {
 			if m, ok := e.(map[string]any); ok {
@@ -396,26 +440,11 @@ func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
 			}
 		}
 		if len(parts) > 0 {
-			return strings.Join(parts, "\n"), false
+			return strings.Join(parts, "\n")
 		}
 	}
 	b, _ := json.Marshal(raw)
-	return string(b), false
-}
-
-// openCodeToolOutput reads OpenCode's rawOutput {output, metadata: {exit}}; ok
-// is false for any other shape.
-func openCodeToolOutput(raw any) (out string, failed, ok bool) {
-	m, _ := raw.(map[string]any)
-	out, ok = m["output"].(string)
-	if !ok {
-		return "", false, false
-	}
-	meta, _ := m["metadata"].(map[string]any)
-	if exit, isNum := meta["exit"].(float64); isNum && exit != 0 {
-		return fmt.Sprintf("Exit code %d\n%s", int(exit), out), true, true
-	}
-	return out, false, true
+	return string(b)
 }
 
 // flushPartial emits the text of a cut-short turn, marked interrupted.
@@ -438,6 +467,19 @@ func (t *acpTranslator) pruneTools(cutShort bool) {
 			c.done = true
 		}
 	}
+}
+
+// commandRunning reports a recorded call of commandTool that has not ended and
+// is younger than the limit of background work.
+func (t *acpTranslator) commandRunning() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, c := range t.tools {
+		if c.command && !c.done && t.now().Sub(c.startedAt) < workHoldLimit {
+			return true
+		}
+	}
+	return false
 }
 
 // endTurn translates a session/prompt response.

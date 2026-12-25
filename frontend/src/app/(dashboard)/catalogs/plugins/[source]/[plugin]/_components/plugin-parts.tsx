@@ -14,13 +14,15 @@ type OpenFile = (path: string) => void;
 
 /** How the other harnesses name these parts, said once for the whole list. */
 export function otherNames(kind: 'skill' | 'command' | 'agent', plugin: string) {
-  const [, codex, opencode] = harnessNames(kind, plugin, 'name');
-  const others =
-    codex!.value === opencode!.value
-      ? `Codex and OpenCode call each ${codex!.value}.`
-      : kind === 'skill'
-        ? `Codex calls each ${codex!.value}, OpenCode by its name alone unless that is taken.`
-        : `Codex calls each ${codex!.value}, OpenCode ${opencode!.value}.`;
+  const [, codex, evo] = harnessNames(kind, plugin, 'name');
+  const others = {
+    skill: `Codex calls each ${codex!.value}, Evo Harness by its name alone unless that is taken.`,
+    command: `Codex calls each ${codex!.value}. Evo Harness uses the same name as Claude Code.`,
+    agent:
+      evo!.value === codex!.value
+        ? `Codex and Evo Harness call each ${codex!.value}.`
+        : `Codex calls each ${codex!.value}, Evo Harness ${evo!.value}.`,
+  }[kind];
   return `Named as Claude Code calls them. ${others}`;
 }
 

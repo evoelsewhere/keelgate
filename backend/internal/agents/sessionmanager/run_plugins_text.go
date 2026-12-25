@@ -105,6 +105,19 @@ func frontmatterList(front, key string) []string {
 	return out
 }
 
+// personOnlyKey marks a command or a skill that the model must not start by itself.
+const personOnlyKey = "disable-model-invocation"
+
+// frontmatterTrue reports whether key is true.
+func frontmatterTrue(front, key string) bool {
+	var values map[string]any
+	if yaml.Unmarshal([]byte(front), &values) != nil {
+		return frontmatterLine(front, key) == "true"
+	}
+	value, _ := values[key].(string)
+	return values[key] == true || strings.EqualFold(value, "true")
+}
+
 // frontmatterLine is the value of a plain `key: value` line.
 func frontmatterLine(front, key string) string {
 	for line := range strings.SplitSeq(front, "\n") {
@@ -146,18 +159,4 @@ func withFrontmatter(values map[string]any, body string) string {
 func tomlString(s string) string {
 	data, _ := json.Marshal(s) // a string cannot fail
 	return strings.ReplaceAll(string(data), "\x7f", `\u007f`)
-}
-
-// openCodeSubstitutions are what OpenCode replaces in its config, with the text
-// of an environment variable or a file.
-var openCodeSubstitutions = []string{"{env:", "{file:"}
-
-// escapeOpenCodeConfig writes the brace of each substitution in marshaled JSON
-// as an escape, which OpenCode leaves alone and reads back as the brace.
-func escapeOpenCodeConfig(config []byte) []byte {
-	s := string(config)
-	for _, sub := range openCodeSubstitutions {
-		s = strings.ReplaceAll(s, sub, `\u007b`+sub[1:])
-	}
-	return []byte(s)
 }

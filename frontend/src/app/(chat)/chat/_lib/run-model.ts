@@ -7,11 +7,11 @@ import { hasScopeCovering } from '@keelgate/lib/permissions';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import type { ModelObject, ReasoningEffort, StartRunRequest } from '@keelgate/shared/api';
 
-/** The API dialect each harness speaks to the gateway; a model without it cannot run the agent. */
-const DIALECT: Record<string, ModelObject['dialects'][number]> = {
-  'claude-code': 'anthropic',
-  codex: 'responses',
-  opencode: 'openai',
+/** The API dialects each harness speaks to the gateway; a model with none of them cannot run the agent. */
+const DIALECTS: Record<string, ModelObject['dialects']> = {
+  'claude-code': ['anthropic'],
+  codex: ['responses'],
+  evo: ['anthropic', 'responses', 'openai'],
 };
 
 function scopesFor(modelId: string | undefined): string[] | null {
@@ -39,12 +39,11 @@ export function offeredModels(
   scopes: string[],
 ): ModelObject[] {
   const own = models.find((m) => m.id === agent.modelId) ?? unlisted(agent.modelId);
-  const dialect = DIALECT[agent.frameworkKey];
+  const spoken = DIALECTS[agent.frameworkKey] ?? [];
   const others = models.filter(
     (m) =>
       m.id !== agent.modelId &&
-      !!dialect &&
-      m.dialects?.includes(dialect) &&
+      m.dialects?.some((d) => spoken.includes(d)) &&
       (scopesFor(m.id)?.every((s) => hasScopeCovering(scopes, s)) ?? false),
   );
   return [own, ...others];

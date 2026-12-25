@@ -253,7 +253,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("agents.environments: %w", err)
 	}
 	allowance := cfg.Agents.Scheduling.StartingRunAllowance
-	allowances := agents.NewStartingRunAllowances(allowance.ClaudeCode.Int64(), allowance.Codex.Int64(), allowance.OpenCode.Int64())
+	allowances := agents.NewStartingRunAllowances(allowance.ClaudeCode.Int64(), allowance.Codex.Int64(), allowance.Evo.Int64())
 	imageStore := agents.NewSandboxImageStore(pool)
 	// The services look images up by tenant ID, so the catalog has no prefix to strip.
 	images := agents.NewSandboxImageCatalog(imageStore, "", b, cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)
@@ -435,6 +435,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// A budget stop records the ceiling the gateway says the run reached.
 	if url := cfg.Platform.InferenceGatewayURL; url != "" {
 		runSvc.SetBudgetReader(inferenceclient.NewClient(url, logger), selfToken)
+		runSvc.SetModelFactsReader(inferenceclient.NewClient(url, logger), selfToken)
 		// Ended runs are graded as the tenant's grading principal.
 		decisions := inferenceclient.NewClientWithTimeout(url, logger, agents.GradeClientTimeout)
 		go agents.NewGradeWorker(repo, grader, decisions, agents.GradeWorkerConfig{

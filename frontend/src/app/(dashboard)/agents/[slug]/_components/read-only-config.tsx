@@ -94,7 +94,11 @@ export function ReadOnlyConfig({
           facts={[
             {
               label: 'Framework',
-              value: <Branded name={cfg.framework}>{FRAMEWORK_LABELS[cfg.framework]}</Branded>,
+              value: (
+                <Branded name={cfg.framework}>
+                  {FRAMEWORK_LABELS[cfg.framework] ?? cfg.framework}
+                </Branded>
+              ),
             },
             {
               label: 'Model',

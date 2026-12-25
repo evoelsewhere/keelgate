@@ -129,6 +129,22 @@ func TestHandleListModels_NoRoutesMatchesNoFilter(t *testing.T) {
 	}
 }
 
+// keelgate-agents reads the whole list with its own token, which holds no grants. No other component does.
+func TestHandleListModels_AgentsCaller(t *testing.T) {
+	t.Parallel()
+	c := newModelsCapabilityController(t)
+	c.svc.policy = &stubEvaluator{}
+	for name, want := range map[string]bool{"keelgate-agents": true, "keelgate-triggers": false} {
+		claims := &token.PlatformClaims{Keelgate: token.KeelgateClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: name}}
+		req := httptest.NewRequest(http.MethodGet, "/v1/models?capability=chat", nil)
+		w := httptest.NewRecorder()
+		c.handleListModels(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+		if got := strings.Contains(w.Body.String(), "acme/"); w.Code != http.StatusOK || got != want {
+			t.Errorf("%s: status %d, lists models %v, want %v: %s", name, w.Code, got, want, w.Body.String())
+		}
+	}
+}
+
 func TestHandleListModels_UnknownCapability(t *testing.T) {
 	t.Parallel()
 	c := newModelsCapabilityController(t)

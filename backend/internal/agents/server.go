@@ -539,7 +539,7 @@ func startRunError(err error) (apiErr *api.APIError, logged error) {
 	case errors.Is(err, ErrDelegationUnavailable):
 		return api.InternalError(api.ErrCodeInternalError,
 			"this agent uses the delegated identity model and no delegation could be minted; the run was not started", nil), err
-	case errors.Is(err, ErrRunModelFixed), errors.Is(err, ErrRunModelInvalid), errors.Is(err, ErrInvalidReasoningEffort):
+	case errors.Is(err, ErrRunModelFixed), errors.Is(err, ErrRunModelInvalid), errors.Is(err, ErrInvalidReasoningEffort), errors.Is(err, ErrInvalidFramework):
 		return api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil), nil
 	// The message names the scope a person lacks.
 	case errors.Is(err, ErrRunChoiceRefused), errors.Is(err, ErrRunModelNotHeld):

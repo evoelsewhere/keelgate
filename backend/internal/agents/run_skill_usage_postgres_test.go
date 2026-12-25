@@ -29,17 +29,17 @@ func TestConfirmedSkillLoad(t *testing.T) {
 		want  bool
 	}{
 		{"claude", skillResult("1", "", "review", "claude-code", "native", false), true},
-		{"child", skillResult("1", "agent", "review", "opencode", "native", false), true},
+		{"child", skillResult("1", "agent", "review", "evo", "native", false), true},
 		{"manifest", skillResult("2", "", "review", "codex", "manifest_read", false), true},
 		{"failed", skillResult("3", "", "review", "claude-code", "native", true), false},
 		{"wrong kind", skillResult("3", "", "review", "codex", "native", false), false},
 		{"unknown harness", skillResult("3", "", "review", "other", "native", false), false},
-		{"oversized id", skillResult(strings.Repeat("x", maxSkillCallIDBytes+1), "", "review", "opencode", "native", false), false},
-		{"no id", skillResult("", "", "review", "opencode", "native", false), false},
+		{"oversized id", skillResult(strings.Repeat("x", maxSkillCallIDBytes+1), "", "review", "evo", "native", false), false},
+		{"no id", skillResult("", "", "review", "evo", "native", false), false},
 		{"no name", skillResult("3", "", "", "claude-code", "native", false), false},
 		{"ordinary result", RunEvent{EventType: "tool_result", Payload: json.RawMessage(`{"tool_use_id":"x","is_error":false,"content":"skill_load"}`)}, false},
 		{"incomplete", RunEvent{EventType: "tool_result", Payload: json.RawMessage(`{"tool_use_id":"x","skill_load":{"name":"review","harness":"claude-code","kind":"native"}}`)}, false},
-		{"request", RunEvent{EventType: "tool_use", Payload: skillResult("1", "", "review", "opencode", "native", false).Payload}, false},
+		{"request", RunEvent{EventType: "tool_use", Payload: skillResult("1", "", "review", "evo", "native", false).Payload}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := confirmedSkillLoad(tc.event); (got != nil) != tc.want {

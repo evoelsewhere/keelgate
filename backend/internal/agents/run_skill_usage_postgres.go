@@ -91,7 +91,7 @@ func confirmedSkillLoad(e RunEvent) *skillLoadResult {
 		return nil
 	}
 	l := result.Load
-	if (l.Kind == harnesses.SkillLoadNative && (l.Harness == AgentFrameworkClaudeCode || l.Harness == AgentFrameworkOpenCode)) ||
+	if (l.Kind == harnesses.SkillLoadNative && (l.Harness == AgentFrameworkClaudeCode || l.Harness == AgentFrameworkEvo)) ||
 		(l.Kind == harnesses.SkillLoadManifestRead && l.Harness == AgentFrameworkCodex) {
 		return &result
 	}

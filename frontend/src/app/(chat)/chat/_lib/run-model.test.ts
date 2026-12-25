@@ -51,6 +51,21 @@ describe('offeredModels', () => {
     expect(ids).toEqual(['anthropic/sonnet', 'anthropic/opus', 'anthropic/haiku']);
   });
 
+  it('offers Evo Harness every model it has an API for', () => {
+    const ids = offeredModels(
+      [...models, model('acme/chat', 'openai'), { id: 'acme/embed', dialects: [] } as never],
+      agent({ frameworkKey: 'evo' }),
+      ['inference:invoke', 'inference:anthropic:use', 'inference:openai:use', 'inference:acme:use'],
+    ).map((m) => m.id);
+    expect(ids).toEqual([
+      'anthropic/sonnet',
+      'anthropic/opus',
+      'openai/gpt',
+      'anthropic/haiku',
+      'acme/chat',
+    ]);
+  });
+
   it('keeps the agent’s model alone for a caller who holds no model', () => {
     expect(offeredModels(models, agent(), ['agents:types:read']).map((m) => m.id)).toEqual([
       'anthropic/sonnet',

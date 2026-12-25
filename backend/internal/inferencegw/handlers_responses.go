@@ -114,7 +114,7 @@ func sanitizeTools(b []byte) ([]byte, []droppedTool) {
 // sanitizeInputItems returns a copy of b where any "input" array element that
 // has a "role" but no "type" has "type":"message" added. The OpenAI Responses
 // API accepts message items without "type" (the "easy input message" shape
-// used by ai-sdk/OpenCode), but the openai-go SDK's apijson discriminator for
+// used by ai-sdk), but the openai-go SDK's apijson discriminator for
 // ResponseInputItemUnionParam is keyed on "type" and drops the *entire* input
 // array — not just the unrecognized item — when it can't classify one element.
 // Backfilling "type":"message" here mirrors sanitizeTools' role: patch the
@@ -412,7 +412,7 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	bodyBytes, dropped := sanitizeTools(bodyBytes)
 
 	// sanitizeInputItems backfills "type":"message" onto input items that carry
-	// a "role" but no "type" (the ai-sdk/OpenCode "easy input message" shape).
+	// a "role" but no "type" (the ai-sdk "easy input message" shape).
 	// Without this, the SDK's discriminator can't classify the item and drops
 	// the entire input array rather than just that element — see sanitizeInputItems.
 	rawInputCount := countRawInputItems(bodyBytes)
@@ -479,8 +479,8 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 
 // responsesErrorEventPayload builds the payload for a Responses API "error"
 // SSE event: a flat object — {"type":"error","code":...,"message":...,
-// "param":...,"sequence_number":...} — matching the schema ai-sdk (OpenCode's
-// runtime) validates streamed events against. seq is the sequence number to
+// "param":...,"sequence_number":...} — matching the schema ai-sdk
+// validates streamed events against. seq is the sequence number to
 // assign, normally one past the last event actually forwarded.
 func responsesErrorEventPayload(apiErr *api.APIError, seq int64) map[string]any {
 	return map[string]any{
@@ -572,8 +572,8 @@ func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWrite
 			)
 			apiErr := inferenceErrorResponse(result.Err)
 			// The Responses API "error" event is a flat object, not the
-			// chat-completions {"error":{...}} envelope; ai-sdk (OpenCode's
-			// runtime) validates streamed events against the Responses schema
+			// chat-completions {"error":{...}} envelope; ai-sdk
+			// validates streamed events against the Responses schema
 			// and raises AI_TypeValidationError on a mismatch, masking the
 			// real upstream message with a client-side schema error.
 			_ = writeSSEEvent("error", responsesErrorEventPayload(apiErr, lastSeq+1))

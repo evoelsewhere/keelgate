@@ -109,16 +109,18 @@ type RunService struct {
 	queue      runQueue
 	placement  placementStore
 	// setups runs the setup scripts of environments. Nil runs none.
-	setups    *setups
-	metrics   *Metrics // run outcome and duration; nil = not recorded
-	budgets   runBudgetReader
-	names     personNames // reads a joined message sender's display name; nil = the agent reads the outside account
-	selfToken ServiceTokenSource
-	grades    gradeReader
-	chains    linkChainReader
-	tickets   ticketReader
-	stages    stagePrefixes
-	skills    runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	setups  *setups
+	metrics *Metrics // run outcome and duration; nil = not recorded
+	budgets runBudgetReader
+	// modelFacts names what a run's model takes; see SetModelFactsReader.
+	modelFacts modelFactsReader
+	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
+	selfToken  ServiceTokenSource
+	grades     gradeReader
+	chains     linkChainReader
+	tickets    ticketReader
+	stages     stagePrefixes
+	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused
@@ -267,7 +269,7 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 }
 
 // authorizeStartRun runs StartRun's authorization steps in order: may this
-// caller start this agent, may it also say a trigger is why, is the causal chain
+// caller start this agent, does its framework run here, may it also say a trigger is why, is the causal chain
 // valid, may it record the sources and event, and may it choose a model. A trigger's request to run its lost run again
 // is filled from that run first.
 func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, asked *StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, runModelRequest, error) {
@@ -283,6 +285,9 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, ask
 	at, err := s.authorizeStart(ctx, span, req, tenantID)
 	if err != nil {
 		return nil, nil, runChain{}, nil, none, err
+	}
+	if err = checkStoredFramework(*at); err != nil {
+		return nil, nil, runChain{}, nil, none, fmt.Errorf("the agent cannot run: %w", err)
 	}
 	startedBy, err := s.authorizeAttribution(ctx, span, req)
 	if err != nil {

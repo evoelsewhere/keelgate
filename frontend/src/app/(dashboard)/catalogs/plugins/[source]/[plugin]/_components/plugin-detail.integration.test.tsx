@@ -14,7 +14,14 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { FILE_MANAGED } from '../../../../../mcp-gateway/_components/server-form';
 import { BUNDLES_WRITE_SCOPE, SKILLS_WRITE_SCOPE } from '../../../../_types';
 import { PluginDetailView } from './plugin-detail';
-import { commandLine, connectionOf, programSettings, scriptsOf, supportRows } from './plugin-words';
+import {
+  commandLine,
+  connectionOf,
+  harnessNames,
+  programSettings,
+  scriptsOf,
+  supportRows,
+} from './plugin-words';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -197,9 +204,29 @@ describe('plugin words', () => {
     const rows = Object.fromEntries(
       supportRows(CLAUDE_PLUGIN).map((r) => [r.key, r.cells.map((c) => c.word)]),
     );
-    expect(rows.hooks).toEqual(['After you accept it', 'No', 'No']);
+    expect(rows.hooks).toEqual(['After you accept it', 'No', 'After you accept it']);
     expect(rows.remote).toEqual(Array(3).fill('Through the tool gateway'));
     expect(rows.other).toEqual(Array(3).fill('No'));
+  });
+
+  it('names a part as each harness does', () => {
+    const names = (kind: 'skill' | 'command' | 'agent') =>
+      harnessNames(kind, 'Review Kit', 'Deep_Check').map((h) => `${h.name}: ${h.value}`);
+    expect(names('skill')).toEqual([
+      'Claude Code: Review-Kit:Deep_Check',
+      'Codex: $Review-Kit:Deep_Check',
+      'Evo Harness: Deep_Check',
+    ]);
+    expect(names('command')).toEqual([
+      'Claude Code: /Review-Kit:Deep_Check',
+      'Codex: $Review-Kit:Deep_Check',
+      'Evo Harness: /Review-Kit:Deep_Check',
+    ]);
+    expect(names('agent')).toEqual([
+      'Claude Code: Review-Kit:Deep_Check',
+      'Codex: Review-Kit-Deep_Check',
+      'Evo Harness: review-kit-deep-check',
+    ]);
   });
 
   it('keeps a connection while the server list cannot be read', () => {

@@ -20,14 +20,13 @@ func TestACPSkillLoads(t *testing.T) {
 	manifest := dir + "/SKILL.md"
 	claude := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"Preparing","_meta":{"claudeCode":{"toolName":"Skill"}},"rawInput":{}}`
 	input := `{"sessionUpdate":"tool_call_update","toolCallId":"c","rawInput":{"skill":"review"}}`
-	oc := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"skill","status":"pending","rawInput":{}}`
-	ocIn := `{"sessionUpdate":"tool_call_update","toolCallId":"c","title":"skill","status":"in_progress","rawInput":{"name":"review"}}`
-	ocOut := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","title":"Loaded skill: review","rawOutput":{"output":"instructions","metadata":{"name":"review","dir":"` + dir + `"}}}`
 	read := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"Read file","kind":"read","status":"in_progress","locations":[{"path":"` + manifest + `"}]}`
 	done := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"}`
 	success := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"exit_code":0}}`
 	failed := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed"}`
-	cx, op, cc := &codexProfile{}, &openCodeProfile{}, &claudeProfile{}
+	ev := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"review","rawInput":{"name":"review"},"_meta":{"evo":{"toolName":"skill"}}}`
+	evOut := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","_meta":{"evo":{"toolName":"skill","skill":{"name":"review","path":"` + manifest + `"}}}}`
+	cx, cc, eo := &codexProfile{}, &claudeProfile{}, &evoProfile{}
 	for _, tt := range []struct {
 		name    string
 		profile acpProfile
@@ -38,10 +37,12 @@ func TestACPSkillLoads(t *testing.T) {
 		{"claude failed", cc, []string{claude, input, failed}, ""},
 		{"claude different skill", cc, []string{claude, strings.Replace(input, "review", "other", 1), done}, ""},
 		{"title alone", cc, []string{`{"sessionUpdate":"tool_call","toolCallId":"c","title":"Skill"}`, input, done}, ""},
-		{"opencode", op, []string{oc, ocIn, ocOut}, `{"name":"review","harness":"opencode","kind":"native"}`},
-		{"opencode checkout", op, []string{oc, ocIn, strings.Replace(ocOut, dir, work+"/.agents/skills/review", 1)}, ""},
-		{"opencode different name", op, []string{oc, strings.Replace(ocIn, "review", "other", 1), ocOut}, ""},
-		{"opencode no metadata", op, []string{oc, ocIn, done}, ""},
+		{"evo", eo, []string{ev, evOut}, `{"name":"review","harness":"evo","kind":"native"}`},
+		{"evo checkout", eo, []string{ev, strings.Replace(evOut, dir, work+"/.agents/skills/review", 1)}, ""},
+		{"evo different name", eo, []string{ev, strings.Replace(evOut, `"name":"review"`, `"name":"other"`, 1)}, ""},
+		{"evo other file", eo, []string{ev, strings.Replace(evOut, "SKILL.md", "notes.md", 1)}, ""},
+		{"evo no metadata", eo, []string{ev, done}, ""},
+		{"evo failed", eo, []string{ev, strings.Replace(evOut, "completed", "failed", 1)}, ""},
 		{"codex", cx, []string{read, success}, `{"name":"review","harness":"codex","kind":"manifest_read"}`},
 		{"codex real path", cx, []string{strings.Replace(read, ".agents", ".claude", 1), success}, `{"name":"review","harness":"codex","kind":"manifest_read"}`},
 		{"codex no status", cx, []string{read, done}, ""},

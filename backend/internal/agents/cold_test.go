@@ -277,6 +277,24 @@ func TestStartClaimed_ColdWakeOfADeletedAgent(t *testing.T) {
 	}
 }
 
+// An agent whose framework is not supported starts no run. It does not keep its tenant's pool from being sized, and its
+// own idle instances go like any other's.
+func TestScalerUnsupportedFramework(t *testing.T) {
+	left := scaleTestAgent
+	left.Framework = "bogus"
+	insts := readyInstances(1)
+	insts[0].Config = agentConfigHash(left)
+	f := &scalerFake{t: t, insts: scaleTestInstances(insts), memory: fullInstance, agents: []AgentType{left},
+		lastCompleted: time.Now().Add(-2 * time.Hour)}
+	newColdScaler(f).pass(context.Background())
+	if waits, ok := f.sized[scaleTestTenant]; !ok || waits != 0 {
+		t.Errorf("sized %v, want the tenant's pool sized", f.sized)
+	}
+	if len(f.deleted) != 1 {
+		t.Errorf("deleted %v, want the idle instance", f.deleted)
+	}
+}
+
 // A tenant with an agent whose check failed keeps its pool size for the pass.
 func TestScalerKeepsThePoolSizeAfterAFailedCheck(t *testing.T) {
 	f := &scalerFake{t: t, insts: scaleTestInstances(nil), memory: fullInstance, agents: []AgentType{scaleTestAgent},

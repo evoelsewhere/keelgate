@@ -30,7 +30,7 @@ runner:
 claude:
   bare: false # bare mode restricts Claude to only Bash/Edit/Read; full tool set requires non-bare
 
-# inferenceGateway is the base for per-run Codex, OpenCode and summarizer URLs;
+# inferenceGateway is the base for per-run Codex, Evo and summarizer URLs;
 # keelgate-agents overrides it with KEELGATE_INFERENCE_GATEWAY_URL.
 inferenceGateway:
   url: "http://inference-gateway:8081"

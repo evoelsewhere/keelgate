@@ -23,6 +23,8 @@ const maxSize = 4 << 20
 
 // File is plugins.json.
 type File struct {
+	// Harness is the run's harness. A file without one is of a Claude Code run.
+	Harness string   `json:"harness,omitempty"`
 	Hooks   []Hook   `json:"hooks"`
 	Servers []Server `json:"servers"`
 }

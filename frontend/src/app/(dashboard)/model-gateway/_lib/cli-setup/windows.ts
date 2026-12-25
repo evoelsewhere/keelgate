@@ -9,8 +9,9 @@ import {
   KEY_VARIABLES,
   claudeVariables,
   codexConfig,
+  evoConfig,
   markers,
-  openCodeConfig,
+  startLine,
   type Markers,
   type SetupPlan,
 } from './plan';
@@ -197,29 +198,30 @@ function codex(plan: SetupPlan) {
   };
 }
 
-function openCode(plan: SetupPlan) {
-  const config = openCodeConfig(plan);
-  const relative = `.config\\${plan.slug}\\opencode.json`;
+function evo(plan: SetupPlan) {
+  const { block, lines: config } = evoConfig(plan);
   return {
     manual: [
-      `Merge this into your OpenCode config, or save it as ${relative}:`,
+      'Merge this into .evo\\agent\\models.json:',
       ...config,
-      'These user environment variables:',
-      `OPENCODE_CONFIG=<your profile>\\${relative}`,
-      `${KEY_VARIABLES.opencode}=${plan.key}`,
+      'This user environment variable:',
+      `${KEY_VARIABLES.evo}=${plan.key}`,
     ],
     body: `${FILE_HELPERS}
-  $path = Join-Path $env:USERPROFILE ${powershellQuote(relative)}
-  $old = Get-Setting 'OPENCODE_CONFIG'
-  if ($old -and $old -ne $path) { Write-Refusal "OPENCODE_CONFIG already names $old."; return }
-  $config = ${list(config)}
-  Write-SetupFile $path (($config -join "\`n") + "\`n") $false
-  Set-Setting 'OPENCODE_CONFIG' $path
-  Set-Setting ${powershellQuote(KEY_VARIABLES.opencode)} ${powershellQuote(plan.key)}`,
+  ${BLOCK_HELPERS}
+  $agentDir = $env:EVO_CODING_AGENT_DIR
+  if (-not $agentDir) { $agentDir = Join-Path $env:USERPROFILE '.evo\\agent' }
+  $path = Join-Path $agentDir 'models.json'
+  $file = Read-SetupFile $path
+  $split = Split-Block $file.Text ${powershellQuote(block.begin)} ${powershellQuote(block.end)}
+  if (-not $split.Sound) { Write-Refusal "the setup markers in $path are incomplete or repeated. Repair them first."; return }
+  if (($split.Before + $split.After).Trim()) { Write-Refusal "$path already has settings of yours."; return }
+  Write-SetupFile $path ((${blockText(block, config)} -join "\`n") + "\`n") $false
+  Set-Setting ${powershellQuote(KEY_VARIABLES.evo)} ${powershellQuote(plan.key)}`,
   };
 }
 
-const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode };
+const TOOLS = { 'claude-code': claudeCode, codex, evo };
 
 export function powershellCommand(
   plan: SetupPlan,
@@ -233,6 +235,6 @@ export function powershellCommand(
   $manual = ${list(manual)}
   ${HELPERS}
   ${body}
-  Write-Host ${powershellQuote(`Open a new terminal, then start ${plan.toolLabel}.`)}
+  Write-Host ${powershellQuote(startLine(plan))}
 }`;
 }

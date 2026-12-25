@@ -578,7 +578,7 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 // The openai-go response types have no omitempty on their struct fields, so
 // encoding/json emits every zero value (e.g. "role":"", "tool_calls":null).
 // Strict client validators — notably the Zod schemas in the openai npm package
-// used by OpenCode and Codex CLI — reject those values. The private types below
+// used by the Codex CLI and others — reject those values. The private types below
 // carry omitempty on all optional fields; marshalStreamChunk uses them to
 // produce clean outbound SSE frames regardless of which provider emitted the
 // chunk.
