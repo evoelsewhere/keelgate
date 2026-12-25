@@ -335,3 +335,53 @@ func TestPostgres_MovesAtOnce(t *testing.T) {
 		t.Errorf("a run was passed %d times (%v), want at most %d", most, err, maxTimesPassed)
 	}
 }
+
+// setPause stores a pause of new runs that ends after d, and removes it with the test.
+func setPause(t *testing.T, r *PostgresRepository, d time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM run_pause`) })
+	if _, err := r.pool.Exec(ctx, `
+		INSERT INTO run_pause (reason, started_at, ends_at) VALUES ('deployment', now() - interval '1 day', now() + make_interval(secs => $1))
+		ON CONFLICT (id) DO UPDATE SET ends_at = EXCLUDED.ends_at`, d.Seconds()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Nothing is claimed while new runs are paused. A run that a worker holds already still starts, and once the end has
+// passed the queue goes on with nobody turning it off.
+func TestPostgres_APauseHoldsTheQueue(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Hour)
+	held := queueRun(t, r, tenant, at.ID, past, &past)
+	claimedAt := time.Now()
+	if got := runIDs(claimOwn(t, r, tenant, claimedAt)); !slices.Equal(got, []string{held}) {
+		t.Fatalf("claimed %v, want %s", got, held)
+	}
+	waiting := queueRun(t, r, tenant, at.ID, past, &past)
+
+	setPause(t, r, time.Hour)
+	if got := claimOwn(t, r, tenant, time.Now()); len(got) != 0 {
+		t.Fatalf("claimed %v during a pause", runIDs(got))
+	}
+	l, err := r.RunLine(ctx, tenant)
+	if err != nil || l.pause == nil || l.pause.Reason != "deployment" || len(l.runs) != 2 || !l.runs[0].Claimed && !l.runs[1].Claimed {
+		t.Errorf("line = %+v, %v, want the pause and the run that starts", l, err)
+	}
+	if err := r.AssignInstance(ctx, held, claimedAt, "inst-1"); err != nil {
+		t.Errorf("a run that was starting when the pause began: %v", err)
+	}
+
+	setPause(t, r, -time.Second)
+	if got := runIDs(claimOwn(t, r, tenant, time.Now())); !slices.Equal(got, []string{waiting}) {
+		t.Errorf("claimed %v after the end of the pause, want %s", got, waiting)
+	}
+	if end, err := r.PauseEnd(ctx); err != nil || time.Since(end) < 0 || time.Since(end) > time.Minute {
+		t.Errorf("end of the pause = %v, %v", end, err)
+	}
+	if l, err = r.RunLine(ctx, tenant); err != nil || l.pause != nil {
+		t.Errorf("pause after its end = %+v, %v", l.pause, err)
+	}
+}

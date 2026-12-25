@@ -188,6 +188,22 @@ func TestStartClaimed(t *testing.T) {
 				e.f.run.hostFullAt.Store(time.Now().Add(-time.Second).UnixNano())
 			},
 			wantState: RunStatePending, wantReleased: 1, wantProvMiss: 1},
+		{name: "the start budget counts from the end of a pause",
+			setup: func(e *startClaimedEnv) {
+				e.rt.noReady = true
+				e.f.run.cfg.StartBudget = time.Minute
+				e.repo.runs[e.run.ID].CreatedAt = time.Now().Add(-2 * time.Hour)
+				e.repo.pauseEnd = time.Now().Add(-time.Second)
+			},
+			wantState: RunStatePending, wantReleased: 1, wantProvMiss: 1},
+		{name: "a pause that ended before the start budget gives no more time",
+			setup: func(e *startClaimedEnv) {
+				e.rt.noReady = true
+				e.f.run.cfg.StartBudget = time.Minute
+				e.repo.runs[e.run.ID].CreatedAt = time.Now().Add(-2 * time.Hour)
+				e.repo.pauseEnd = time.Now().Add(-2 * time.Minute)
+			},
+			wantState: RunStateFailed, wantErr: "No agent instance could take the run within 1m0s."},
 		{name: "a run of a trigger waits a day for an instance",
 			setup: func(e *startClaimedEnv) {
 				e.rt.noReady = true
@@ -250,6 +266,14 @@ func TestStartClaimed(t *testing.T) {
 				e.repo.agentTypes["at-1"].State = AgentTypeStateProvisioning
 			},
 			wantState: RunStateFailed, wantErr: "The agent did not finish provisioning within 1m0s."},
+		{name: "the provisioning budget counts from the end of a pause",
+			setup: func(e *startClaimedEnv) {
+				e.f.run.cfg.ProvisionBudget = time.Minute
+				e.repo.runs[e.run.ID].CreatedAt = time.Now().Add(-2 * time.Hour)
+				e.repo.agentTypes["at-1"].State = AgentTypeStateProvisioning
+				e.repo.pauseEnd = time.Now().Add(-time.Second)
+			},
+			wantState: RunStatePending, wantReleased: 1},
 		{name: "a deleted agent fails the run",
 			setup: func(e *startClaimedEnv) {
 				if err := e.repo.SoftDeleteAgentType(context.Background(), "at-1"); err != nil {

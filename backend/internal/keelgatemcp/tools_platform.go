@@ -44,6 +44,31 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 			return jc.Delete(ctx, caller(ctx), settings, "/{key}", nil, a.Key)
 		})
 
+	pause := settings + "/run-pause"
+	forward(srv, "platform.run_pause.get",
+		"Tell whether new runs of the whole install are paused, why and until when, and how many runs are still at work. A run "+
+			"that waits for a reply is not at work.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), pause, "", nil)
+		})
+
+	forward(srv, "platform.run_pause.set",
+		"Pause new runs of the whole install, such as before a deployment. Runs at work go on, and new ones wait in the queue. "+
+			"It ends by itself after `minutes`: 120 unless given, 1440 at most. Everybody can read the reason. Pausing again "+
+			"replaces the reason and the end. Only a person may.",
+		func(ctx context.Context, a runPauseArgs) (json.RawMessage, error) {
+			if err := given("reason", a.Reason); err != nil {
+				return nil, err
+			}
+			return jc.Put(ctx, caller(ctx), pause, "", a)
+		})
+
+	forward(srv, "platform.run_pause.end",
+		"End the pause of new runs. The queue goes on at once. Only a person may.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Delete(ctx, caller(ctx), pause, "", nil)
+		})
+
 	forward(srv, "agents.defaults.get",
 		"Get the defaults every agent of the tenant starts from.",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
@@ -55,6 +80,11 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 		func(ctx context.Context, a agentDefaultsArgs) (json.RawMessage, error) {
 			return jc.Put(ctx, caller(ctx), defaults, "", a)
 		})
+}
+
+type runPauseArgs struct {
+	Reason  string `json:"reason" jsonschema:"why new runs are paused, one line, which everybody can read"`
+	Minutes *int   `json:"minutes,omitempty" jsonschema:"how long from now, 1 to 1440 (default 120)"`
 }
 
 type settingKeyArgs struct {
