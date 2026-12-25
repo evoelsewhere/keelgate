@@ -359,6 +359,12 @@ export function ProviderCatalogSection({
             onPriced();
           }}
           onToggleEnabled={toggle}
+          onLimits={(limits) =>
+            onChange(detailModel.provider, detailModel.modelId, {
+              override_context_window: limits.context_window ?? undefined,
+              override_max_output_tokens: limits.max_output_tokens ?? undefined,
+            })
+          }
         />
       )}
     </Stack>

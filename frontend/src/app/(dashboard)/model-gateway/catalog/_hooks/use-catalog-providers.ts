@@ -8,7 +8,12 @@ import type {
 import { listProviderModels, listProviders } from '../_utils/providers-api';
 
 /** What can change of a provider model in the catalog. */
-export type ProviderModelChange = Partial<Pick<ApiProviderModel, 'enabled' | 'pricing'>>;
+export type ProviderModelChange = Partial<
+  Pick<
+    ApiProviderModel,
+    'enabled' | 'pricing' | 'override_context_window' | 'override_max_output_tokens'
+  >
+>;
 
 const PENDING_POLL_MS = 3000;
 const PENDING_POLLS = 10;

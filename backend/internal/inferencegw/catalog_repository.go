@@ -50,9 +50,9 @@ type CatalogRepository interface {
 	// by (family, name, priority).
 	ListVirtualModels(ctx context.Context) ([]VirtualModel, error)
 
-	// SetProviderModelEnabled records an admin enable/disable decision for a
-	// specific provider-discovered model. Upserts on (provider, model_id).
-	SetProviderModelEnabled(ctx context.Context, provider ProviderName, modelID string, enabled bool) error
+	// ChangeProviderModel records whether an admin enables a specific
+	// provider-discovered model, and the limits they set. Upserts on (provider, model_id).
+	ChangeProviderModel(ctx context.Context, provider ProviderName, modelID string, change ProviderModelChange) error
 
 	// ListProviderModelOverrides returns all non-default (admin-set) overrides.
 	ListProviderModelOverrides(ctx context.Context) ([]ProviderModelOverride, error)
@@ -319,16 +319,21 @@ func (r *PostgresCatalogRepository) ListVirtualModels(ctx context.Context) ([]Vi
 	return r.listAll(ctx, r.pool)
 }
 
-// SetProviderModelEnabled upserts an admin override for a provider model.
-func (r *PostgresCatalogRepository) SetProviderModelEnabled(
-	ctx context.Context, provider ProviderName, modelID string, enabled bool,
+// ChangeProviderModel upserts an admin override for a provider model and keeps
+// what change leaves out.
+func (r *PostgresCatalogRepository) ChangeProviderModel(
+	ctx context.Context, provider ProviderName, modelID string, change ProviderModelChange,
 ) error {
 	const q = `
-		INSERT INTO provider_model_overrides (provider, model_id, enabled, updated_at)
-		VALUES ($1, $2, $3, now())
+		INSERT INTO provider_model_overrides AS o (provider, model_id, enabled, context_window, max_output_tokens, updated_at)
+		VALUES ($1, $2, COALESCE($3, TRUE), $5, $7, now())
 		ON CONFLICT (provider, model_id) DO UPDATE
-		SET enabled=$3, updated_at=now()`
-	_, err := r.pool.Exec(ctx, q, string(provider), modelID, enabled)
+		SET enabled = COALESCE($3, o.enabled),
+		    context_window = CASE WHEN $4 THEN $5 ELSE o.context_window END,
+		    max_output_tokens = CASE WHEN $6 THEN $7 ELSE o.max_output_tokens END,
+		    updated_at = now()`
+	_, err := r.pool.Exec(ctx, q, string(provider), modelID, change.Enabled,
+		change.ContextWindow.Set, change.ContextWindow.Value, change.MaxOutputTokens.Set, change.MaxOutputTokens.Value)
 	if err != nil {
 		return fmt.Errorf("set provider model override %s/%s: %w", provider, modelID, err)
 	}
@@ -364,7 +369,11 @@ func (r *PostgresCatalogRepository) LoadSnapshot(ctx context.Context) (*virtualC
 	}
 
 	disabledRoutes := make(map[string]bool, len(overrides))
+	limits := map[string]ModelLimits{}
 	for _, o := range overrides {
+		if o.Limits != (ModelLimits{}) {
+			limits[string(o.Provider)+"/"+o.ModelID] = o.Limits
+		}
 		if !o.Enabled {
 			disabledRoutes[string(o.Provider)+"/"+o.ModelID] = true
 		}
@@ -399,6 +408,7 @@ func (r *PostgresCatalogRepository) LoadSnapshot(ctx context.Context) (*virtualC
 		list:           list,
 		all:            vms,
 		disabledRoutes: disabledRoutes,
+		limits:         limits,
 		byRouteKey:     byRouteKey,
 	}, nil
 }
@@ -528,7 +538,7 @@ func (r *PostgresCatalogRepository) listAll(ctx context.Context, q rowQuerier) (
 
 // queryOverrides fetches all provider model overrides using the given querier.
 func (r *PostgresCatalogRepository) queryOverrides(ctx context.Context, q rowQuerier) ([]ProviderModelOverride, error) {
-	const sql = `SELECT provider, model_id, enabled, updated_at FROM provider_model_overrides ORDER BY provider, model_id`
+	const sql = `SELECT provider, model_id, enabled, COALESCE(context_window, 0), COALESCE(max_output_tokens, 0), updated_at FROM provider_model_overrides ORDER BY provider, model_id`
 	rows, err := q.Query(ctx, sql)
 	if err != nil {
 		return nil, fmt.Errorf("list provider model overrides: %w", err)
@@ -539,7 +549,7 @@ func (r *PostgresCatalogRepository) queryOverrides(ctx context.Context, q rowQue
 	for rows.Next() {
 		var o ProviderModelOverride
 		var provider string
-		if err := rows.Scan(&provider, &o.ModelID, &o.Enabled, &o.UpdatedAt); err != nil {
+		if err := rows.Scan(&provider, &o.ModelID, &o.Enabled, &o.Limits.ContextWindow, &o.Limits.MaxOutputTokens, &o.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan provider model override: %w", err)
 		}
 		o.Provider = ProviderName(provider)

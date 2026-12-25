@@ -145,5 +145,18 @@ export const testNewProvider = (body: ConnectionBody) =>
 export const testSavedProvider = (resource: string, credential: CredentialBody = {}) =>
   send<{ data: TestResult }>('POST', `${named(resource)}/test`, { ...credential });
 
+/** The limits an admin sets of a model, in tokens. Null goes back to the known one. */
+export interface ModelLimits {
+  context_window: number | null;
+  max_output_tokens: number | null;
+}
+
+export const changeProviderModel = (provider: string, modelId: string, limits: ModelLimits) =>
+  send<undefined>(
+    'PUT',
+    `/api/catalog/provider-models/${encodeURIComponent(provider)}/${encodeURIComponent(modelId)}`,
+    { ...limits },
+  );
+
 export const createVirtualModel = (body: Record<string, unknown>) =>
   send<{ data: ApiVirtualModel }>('POST', '/api/catalog/virtual-models', body);

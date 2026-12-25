@@ -230,6 +230,9 @@ type modelObject struct {
 	// ReasoningEfforts are the efforts the model takes, lowest first. A model
 	// without the field takes none.
 	ReasoningEfforts []Effort `json:"reasoning_efforts,omitempty"`
+	// ContextWindow and MaxOutputTokens are left out when they are not known.
+	ContextWindow   int64 `json:"context_window,omitempty"`
+	MaxOutputTokens int64 `json:"max_output_tokens,omitempty"`
 }
 
 // modelsResponse is the unified /v1/models response shape supporting both OpenAI and Anthropic clients.
@@ -544,7 +547,10 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		limits := vmLimits(vm, snap, pmIdx, c.svc.router.connectorMap())
 		data = append(data, modelObject{
+			ContextWindow:    limits.ContextWindow,
+			MaxOutputTokens:  limits.MaxOutputTokens,
 			ID:               vm.FullID(),
 			Object:           "model",
 			Type:             "model",

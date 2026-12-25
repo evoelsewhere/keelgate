@@ -257,6 +257,11 @@ type ProviderModel struct {
 	// Operator-curated aliases will be merged in by the routing engine.
 	Aliases []string
 
+	// ContextWindow is how many tokens a request and its answer may have
+	// together, and MaxOutputTokens how many the answer may. 0 is not known.
+	ContextWindow   int64
+	MaxOutputTokens int64
+
 	// InputModalities describes what content types this model accepts as input.
 	// e.g. ["text"] for text-only LLMs, ["text","image"] for vision models.
 	InputModalities []Modality

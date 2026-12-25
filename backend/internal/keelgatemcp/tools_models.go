@@ -136,12 +136,28 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 		})
 
 	addTool(srv, "models.providers.set_enabled",
-		"Enable or disable a provider model (whether it can be used as a virtual-model route target).",
+		"Change a provider model: enabled says whether virtual models can route to it. context_window and "+
+			"max_output_tokens set its limits in tokens, 0 goes back to the known limit. What you omit stays.",
 		func(ctx context.Context, a setProviderEnabledArgs) (*sdk.CallToolResult, error) {
 			if a.Provider == "" || a.ModelID == "" {
 				return toolError(errors.New("provider and model_id are required")), nil
 			}
-			body := map[string]any{"enabled": a.Enabled}
+			body := map[string]any{}
+			if a.Enabled != nil {
+				body["enabled"] = *a.Enabled
+			}
+			for field, limit := range map[string]*int64{"context_window": a.ContextWindow, "max_output_tokens": a.MaxOutputTokens} {
+				switch {
+				case limit == nil:
+				case *limit == 0:
+					body[field] = nil
+				default:
+					body[field] = *limit
+				}
+			}
+			if len(body) == 0 {
+				return toolError(errors.New("give enabled, context_window or max_output_tokens")), nil
+			}
 			return jsonResult(jc.Put(ctx, caller(ctx), catalog, "/provider-models/{provider}/{modelID}", body, a.Provider, a.ModelID))
 		})
 }
@@ -279,7 +295,10 @@ type updateVirtualModelArgs struct {
 type setProviderEnabledArgs struct {
 	Provider string `json:"provider" jsonschema:"the provider (bedrock, vertexai, azure)"`
 	ModelID  string `json:"model_id" jsonschema:"the provider model id"`
-	Enabled  bool   `json:"enabled" jsonschema:"whether to enable the provider model"`
+	Enabled  *bool  `json:"enabled,omitempty" jsonschema:"whether to enable the provider model"`
+
+	ContextWindow   *int64 `json:"context_window,omitempty" jsonschema:"tokens a request and its answer may have together"`
+	MaxOutputTokens *int64 `json:"max_output_tokens,omitempty" jsonschema:"tokens an answer may have"`
 }
 
 type providerModelArgs struct {

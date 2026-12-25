@@ -1,5 +1,5 @@
 {
-  "source": "https://github.com/evoelsewhere/evo-harness/blob/039917c03e05d1d2120a917077ba9b30060ce43a/crates/evo-runtime/data/provider_catalog.json",
+  "source": "https://github.com/evoelsewhere/evo-harness/blob/c907df125fa831ce90196fc6a5017b1c33c12f21/crates/evo-runtime/data/provider_catalog.json",
   "license": "Copyright 2025-2026 evo contributors, Apache-2.0. Changed: reduced to what keelgate needs. The providers of the group catalog come from models.dev, Copyright (c) 2025 models.dev, MIT.",
   "hosts": [
     "api.deepseek.com",

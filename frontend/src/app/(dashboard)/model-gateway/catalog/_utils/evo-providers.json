@@ -1,5 +1,5 @@
 {
-  "source": "https://github.com/evoelsewhere/evo-harness/blob/039917c03e05d1d2120a917077ba9b30060ce43a/crates/evo-runtime/data/provider_catalog.json",
+  "source": "https://github.com/evoelsewhere/evo-harness/blob/c907df125fa831ce90196fc6a5017b1c33c12f21/crates/evo-runtime/data/provider_catalog.json",
   "license": "Copyright 2025-2026 evo contributors, Apache-2.0. Changed: reduced to what keelgate needs. The providers of the group catalog come from models.dev, Copyright (c) 2025 models.dev, MIT.",
   "providers": [
     {"id": "xiaomi", "name": "Xiaomi MiMo", "group": "recommended", "address": "https://api.xiaomimimo.com/v1", "apis": ["chatCompletions"], "keysUrl": "https://xiaomimimo.com"},
@@ -33,6 +33,7 @@
     {"id": "bedrock", "name": "Amazon Bedrock", "group": "more", "address": "", "apis": [], "form": "bedrock", "keysUrl": "https://console.aws.amazon.com/bedrock"},
     {"id": "vertexai", "name": "Google Vertex AI", "group": "more", "address": "https://aiplatform.googleapis.com/v1/publishers/google", "apis": ["generateContent"], "keysUrl": "https://console.cloud.google.com/vertex-ai"},
     {"id": "foundry", "name": "Microsoft Foundry", "group": "more", "address": "", "apis": [], "form": "foundry", "keysUrl": "https://ai.azure.com"},
+    {"id": "typesafe", "name": "TypeSafe", "group": "more", "address": "https://api.typesafe.ai/v1", "apis": ["systemone"], "kind": "decision", "keysUrl": "https://console.typesafe.ai/keys"},
     {"id": "302ai", "name": "302.AI", "group": "catalog", "address": "https://api.302.ai/v1", "apis": ["chatCompletions"], "docsUrl": "https://doc.302.ai"},
     {"id": "fiftyx", "name": "50X", "group": "catalog", "address": "https://api.ai.50x.energy/v1", "apis": ["chatCompletions"], "docsUrl": "https://ai.50x.energy/docs"},
     {"id": "abacus", "name": "Abacus", "group": "catalog", "address": "https://routellm.abacus.ai/v1", "apis": ["chatCompletions"], "docsUrl": "https://abacus.ai/help/api"},

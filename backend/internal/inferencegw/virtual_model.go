@@ -76,11 +76,13 @@ type VirtualModelRoute struct {
 // ─── ProviderModelOverride ────────────────────────────────────────────────────
 
 // ProviderModelOverride records a platform admin's enable/disable decision for
-// a specific provider-discovered model. Absence of a row means enabled.
+// a specific provider-discovered model, and the limits they set for it. Absence
+// of a row means enabled, with the limits that are known.
 type ProviderModelOverride struct {
 	Provider  ProviderName
 	ModelID   string
 	Enabled   bool
+	Limits    ModelLimits
 	UpdatedAt time.Time
 }
 
@@ -110,6 +112,9 @@ type virtualCatalogSnapshot struct {
 	// disabledRoutes is the set of provider models disabled by platform admins.
 	// key: "{provider}/{modelID}", e.g. "bedrock/us.anthropic.claude-sonnet-4-6"
 	disabledRoutes map[string]bool
+
+	// limits are those set by platform admins, by the same key.
+	limits map[string]ModelLimits
 }
 
 // isRouteDisabled reports whether a provider+model pair has been disabled.

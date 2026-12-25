@@ -72,6 +72,11 @@ export interface ProviderModel {
   dialects: string[];
   enabled: boolean;
   pricing?: PricingEntryWire;
+  /** The limits as they are known, in tokens, and those an admin set, which count first. */
+  context_window?: number;
+  max_output_tokens?: number;
+  override_context_window?: number;
+  override_max_output_tokens?: number;
 }
 
 export interface PricingEntryWire {

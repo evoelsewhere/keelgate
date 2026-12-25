@@ -2,7 +2,8 @@
 
 `make evo-providers` runs it at the pinned commit; `make evo-providers EVO_COMMIT=<sha>` moves the pin.
 
-It writes two files. The console reads the list. The gateway reads the hosts that want a model's earlier reasoning back.
+It writes three files. The console reads the list. The gateway reads the hosts that want a model's earlier reasoning
+back, and the limits of the models from evo's copy of models.dev.
 """
 
 import ipaddress
@@ -17,8 +18,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIST = ROOT / "frontend/src/app/(dashboard)/model-gateway/catalog/_utils/evo-providers.json"
 HOSTS = ROOT / "backend/internal/inferencegw/providers/compatible/reasoning_hosts.json"
 
+FACTS = ROOT / "backend/internal/inferencegw/model_facts.json"
+
 REPOSITORY = "https://github.com/evoelsewhere/evo-harness"
 CATALOG = "crates/evo-runtime/data/provider_catalog.json"
+MODELS = "crates/evo-runtime/data/models_dev_snapshot.json"
 NOTICE = (
     "Copyright 2025-2026 evo contributors, Apache-2.0. Changed: reduced to what keelgate needs. "
     "The providers of the group catalog come from models.dev, Copyright (c) 2025 models.dev, MIT."
@@ -30,6 +34,7 @@ APIS = {
     "openai-responses": ["responses"],
     "anthropic-messages": ["messages"],
     "google-generative-ai": ["generateContent"],
+    "systemone": ["systemone"],
 }
 # The providers that need more than a key: the dialog has fields for them, and the gateway a connector of their own.
 FORMS = {"bedrock": "bedrock", "foundry": "foundry"}
@@ -89,6 +94,8 @@ def entry(p, group):
     }
     if form:
         out["form"] = form
+    if p.get("kind"):
+        out["kind"] = p["kind"]
     if p["docsUrl"].startswith("https://"):
         # A person wrote the links of the curated rows, which lead to the keys. The others lead to documentation.
         out["keysUrl" if p["source"] == "curated" else "docsUrl"] = p["docsUrl"]
@@ -124,6 +131,36 @@ def build(catalog, commit):
     )
 
 
+def facts(catalog, models_dev, commit):
+    """The context window, the most output tokens and whether it sees pictures, of each model by the provider's host."""
+    # A cloud without one host is found by its type.
+    types = {"bedrock": "bedrock", "foundry": "azure"}
+    out = {}
+    for p in catalog["providers"]:
+        models = models_dev.get(p.get("modelsDevId") or "", {}).get("models", {})
+        host = types.get(p["id"]) or urllib.parse.urlsplit(p["baseUrl"]).hostname
+        if not host or (left_out(p) and p["id"] != "anthropic"):
+            continue
+        # Two entries can share a host. The first is the one a person wrote.
+        known = out.setdefault(host, {})
+        for m in models.values():
+            limit = m.get("limit") or {}
+            if limit.get("context"):
+                sees = "image" in m.get("modalities", {}).get("input", [])
+                known.setdefault(m["id"], [int(limit["context"]), int(limit.get("output") or 0), int(sees)])
+    return {
+        "source": f"{REPOSITORY}/blob/{commit}/{MODELS}",
+        "license": "From models.dev, Copyright (c) 2025 models.dev, MIT. Changed: reduced to what keelgate needs.",
+        "providers": [{"host": host, "models": out[host]} for host in sorted(out) if out[host]],
+    }
+
+
+def fetch(commit, path):
+    raw = f"{REPOSITORY.replace('github.com', 'raw.githubusercontent.com')}/{commit}/{path}"
+    with urllib.request.urlopen(raw, timeout=60) as answer:
+        return json.load(answer)
+
+
 def lines(value):
     """JSON with one entry of a list on each line, so that a change of the catalog is readable."""
     fields = []
@@ -143,12 +180,11 @@ def main():
     commit = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else pinned()
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         sys.exit("give the full SHA of a commit of evo-harness")
-    raw = f"{REPOSITORY.replace('github.com', 'raw.githubusercontent.com')}/{commit}/{CATALOG}"
-    with urllib.request.urlopen(raw, timeout=60) as answer:
-        catalog = json.load(answer)
+    catalog = fetch(commit, CATALOG)
     listed, hosts, reasons = build(catalog, commit)
     LIST.write_bytes(lines(listed))
     HOSTS.write_bytes(lines(hosts))
+    FACTS.write_bytes(lines(facts(catalog, fetch(commit, MODELS), commit)))
     print(f"{len(listed['providers'])} of {len(catalog['providers'])} providers listed")
     for reason, ids in reasons.items():
         print(f"  {len(ids)} left out, {reason}: {', '.join(ids)}")

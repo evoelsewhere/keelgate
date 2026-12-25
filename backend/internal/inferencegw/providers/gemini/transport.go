@@ -41,7 +41,9 @@ func Transport(inner http.RoundTripper, key string) http.RoundTripper {
 
 // ListsModels reports whether the endpoint at host lists its models for an API
 // key. Vertex AI does not, and what it answers says nothing about the key.
-func ListsModels(host string) bool { return !strings.HasSuffix(strings.ToLower(host), "aiplatform.googleapis.com") }
+func ListsModels(host string) bool {
+	return !strings.HasSuffix(strings.ToLower(host), "aiplatform.googleapis.com")
+}
 
 func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if base, ok := strings.CutSuffix(req.URL.Path, "/chat/completions"); ok && req.Method == http.MethodPost {

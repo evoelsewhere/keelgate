@@ -98,7 +98,7 @@ func (c *CatalogController) Boot(mux *api.Mux) {
 	mux.Handle("POST /providers/{name}/test", c.handleTestSavedProvider)
 	mux.Handle("GET /provider-models", c.handleListProviderModels)
 	mux.Handle("POST /provider-models/refresh", c.handleRefreshProviderModels)
-	mux.Handle("PUT /provider-models/{provider}/{modelId}", c.handleSetProviderModelEnabled)
+	mux.Handle("PUT /provider-models/{provider}/{modelId}", c.handleChangeProviderModel)
 	mux.Handle("GET /pricing", c.handleListPricing)
 	mux.Handle("PUT /pricing/{provider}/{modelId}/override", c.handleSetPricingOverride)
 	mux.Handle("DELETE /pricing/{provider}/{modelId}/override", c.handleClearPricingOverride)
@@ -173,11 +173,14 @@ type routeInput struct {
 	Enabled  bool   `json:"enabled"`
 }
 
-type setProviderModelEnabledRequest struct {
-	Enabled bool `json:"enabled"`
-}
-
 type providerModelJSON struct {
+	// The limits as the provider or models.dev gives them, and those an admin
+	// set, which count first. A limit left out is not known or not set.
+	ContextWindow           int64 `json:"context_window,omitempty"`
+	MaxOutputTokens         int64 `json:"max_output_tokens,omitempty"`
+	OverrideContextWindow   int64 `json:"override_context_window,omitempty"`
+	OverrideMaxOutputTokens int64 `json:"override_max_output_tokens,omitempty"`
+
 	Provider         string            `json:"provider"`
 	ModelID          string            `json:"model_id"`
 	DisplayName      string            `json:"display_name"`
@@ -458,7 +461,9 @@ func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *h
 		return
 	}
 	disabledSet := make(map[string]bool, len(overrides))
+	limits := make(map[string]ModelLimits, len(overrides))
 	for _, o := range overrides {
+		limits[string(o.Provider)+"/"+o.ModelID] = o.Limits
 		if !o.Enabled {
 			disabledSet[string(o.Provider)+"/"+o.ModelID] = true
 		}
@@ -495,7 +500,10 @@ func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *h
 		for i, d := range m.Dialects {
 			dialects[i] = string(d)
 		}
+		set := limits[string(m.Provider)+"/"+m.ModelID]
 		items = append(items, providerModelJSON{
+			ContextWindow: m.ContextWindow, MaxOutputTokens: m.MaxOutputTokens,
+			OverrideContextWindow: set.ContextWindow, OverrideMaxOutputTokens: set.MaxOutputTokens,
 			Provider:         string(m.Provider),
 			ModelID:          m.ModelID,
 			DisplayName:      m.DisplayName,
@@ -525,7 +533,9 @@ func (c *CatalogController) handleRefreshProviderModels(w http.ResponseWriter, r
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"data": map[string]any{"refreshed": true}})
 }
 
-func (c *CatalogController) handleSetProviderModelEnabled(w http.ResponseWriter, r *http.Request) {
+// handleChangeProviderModel enables or disables a provider model and sets its
+// limits: a number sets one, null clears it, and a field left out stays.
+func (c *CatalogController) handleChangeProviderModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	provider := ProviderName(r.PathValue("provider"))
 	if !provider.Valid() {
@@ -538,15 +548,23 @@ func (c *CatalogController) handleSetProviderModelEnabled(w http.ResponseWriter,
 	}
 	modelID := r.PathValue("modelId")
 
-	var req setProviderModelEnabledRequest
+	var req ProviderModelChange
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	if req.Enabled == nil && !req.ContextWindow.Set && !req.MaxOutputTokens.Set {
+		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request", "give enabled, context_window or max_output_tokens", nil), nil)
+		return
+	}
+	if !req.ContextWindow.valid() || !req.MaxOutputTokens.valid() {
+		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request", "a limit must be a whole number from 1 to 100000000", nil), nil)
 		return
 	}
 
 	// Enabled state is stored per alias — each Bedrock account can be independently
 	// enabled/disabled. Contrast with pricing overrides, which normalise to the
 	// canonical "bedrock" key and are shared across all accounts.
-	if err := c.store.SetProviderModelEnabled(ctx, provider, modelID, req.Enabled); err != nil {
+	if err := c.store.ChangeProviderModel(ctx, provider, modelID, req); err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to update provider model", nil), err)
 		return
 	}

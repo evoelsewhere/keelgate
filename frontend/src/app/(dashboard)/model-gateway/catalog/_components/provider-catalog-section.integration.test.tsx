@@ -260,3 +260,63 @@ describe('on a phone', () => {
     expect(screen.getByRole('button', { name: /Show 20 more \(25 left\)/ })).toBeInTheDocument();
   });
 });
+
+describe('the limits of a model', () => {
+  const open = (overrides: Partial<ProviderModel>, onChange = vi.fn()) => {
+    renderWithProviders(
+      <ProviderCatalogSection
+        models={[model({ provider: 'compatible:a', contextWindow: 200000, ...overrides })]}
+        onChange={onChange}
+        onPriced={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('Test Model'));
+    return onChange;
+  };
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('shows the known limit, saves what is typed and clears what is emptied', async () => {
+    const fetchSpy = vi
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 204 }));
+    const onChange = open({ ownMaxOutputTokens: 9 });
+    expect(screen.getByLabelText('Context window, tokens')).toHaveAttribute(
+      'placeholder',
+      '200000',
+    );
+    type('Context window, tokens', '64000');
+    type('Longest answer, tokens', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    const [url, init] = fetchSpy.mock.calls.at(-1)!;
+    expect(url).toBe('/api/catalog/provider-models/compatible%3Aa/test-model');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      context_window: 64000,
+      max_output_tokens: null,
+    });
+    expect(onChange).toHaveBeenCalledWith('compatible:a', 'test-model', {
+      override_context_window: 64000,
+      override_max_output_tokens: undefined,
+    });
+  });
+
+  it('refuses what is no whole number and says when saving failed', async () => {
+    const fetchSpy = vi
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () =>
+        Response.json({ message: 'The gateway is busy.' }, { status: 502 }),
+      );
+    open({});
+    for (const wrong of ['1.5', '-1', '0', 'many', '100000001']) {
+      type('Context window, tokens', wrong);
+      fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+      expect(screen.getByText(/Enter each limit as a whole number/)).toBeInTheDocument();
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    type('Context window, tokens', '5');
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+    expect(await screen.findByText('The gateway is busy.')).toBeInTheDocument();
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+});

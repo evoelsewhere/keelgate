@@ -216,7 +216,7 @@ describe('the own prices of a provider model', () => {
     const { user, openDialog, comeBack } = await openProviderModels();
     const dialog = await openDialog();
     await user.clear(dialog.getByLabelText(INPUT));
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await user.click(dialog.getByRole('button', { name: 'Save price' }));
     await closed();
     expect(sent.bodies).toEqual([{ input_cost_per_1m: null, output_cost_per_1m: 10 }]);
     // The synced input price applies again.
@@ -233,7 +233,7 @@ describe('the own prices of a provider model', () => {
     const dialog = await openDialog();
     await user.clear(dialog.getByLabelText(INPUT));
     await user.clear(dialog.getByLabelText(OUTPUT));
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await user.click(dialog.getByRole('button', { name: 'Save price' }));
     await closed();
     expect(sent.bodies).toEqual([{ input_cost_per_1m: null, output_cost_per_1m: null }]);
     expect(screen.getByText('$12.00')).toBeInTheDocument();
@@ -247,7 +247,7 @@ describe('the own prices of a provider model', () => {
     const { user, openDialog } = await openProviderModels();
     const dialog = await openDialog();
     await user.clear(dialog.getByLabelText(INPUT));
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await user.click(dialog.getByRole('button', { name: 'Save price' }));
     expect(await dialog.findByText('both prices are needed')).toBeInTheDocument();
     expect(screen.getByText('$1.25')).toBeInTheDocument();
   });
@@ -266,10 +266,10 @@ describe('the own prices of a provider model', () => {
     const sent = gateway(synced);
     const { user, openDialog } = await openProviderModels(synced);
     const dialog = await openDialog();
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await user.click(dialog.getByRole('button', { name: 'Save price' }));
     expect(dialog.getByText('Enter an input or an output price.')).toBeInTheDocument();
     await user.type(dialog.getByLabelText(OUTPUT), '20');
-    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await user.click(dialog.getByRole('button', { name: 'Save price' }));
     await closed();
     expect(sent.bodies).toEqual([{ output_cost_per_1m: 20 }]);
   });

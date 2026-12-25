@@ -8,6 +8,8 @@ export interface ListedProvider {
   group: ListedGroup;
   /** What a provider asks for that needs more than a key and is no endpoint of one address. */
   form?: 'bedrock' | 'foundry';
+  /** Set for a provider whose models cannot chat. */
+  kind?: 'decision';
   /** Empty for a provider with a form and for an endpoint of the person's own. */
   address: string;
   apis: string[];
@@ -35,29 +37,19 @@ export const OWN_ENDPOINT: ListedProvider = {
   apis: [],
 };
 
-/** Offered by keelgate and not in the catalog of evo. */
-const OTHERS: ListedProvider[] = [
-  {
-    id: 'typesafe',
-    name: 'TypeSafe',
-    group: 'other',
-    address: 'https://api.typesafe.ai/v1',
-    apis: ['systemone'],
-  },
-  OWN_ENDPOINT,
-];
-
 /** Loads the list. It is a file of its own, so that no page carries it before it is asked for. */
 export async function loadListedProviders(): Promise<ListedProvider[]> {
   const { default: file } = await import('./evo-providers.json');
-  return [...(file.providers as ListedProvider[]), ...OTHERS];
+  return [...(file.providers as ListedProvider[]), OWN_ENDPOINT];
 }
 
 /** The host of a listed address, which tells apart the providers with much the same name. */
-export function listedHost({ address, form }: ListedProvider): string {
+export function listedHost({ address, form, kind }: ListedProvider): string {
   if (form === 'bedrock') return 'The AWS region you choose';
   if (form === 'foundry') return 'Your Azure resource';
-  return address ? new URL(address).host : 'An address you enter';
+  if (!address) return 'An address you enter';
+  const { host } = new URL(address);
+  return kind === 'decision' ? `${host}, decision models only` : host;
 }
 
 /**
