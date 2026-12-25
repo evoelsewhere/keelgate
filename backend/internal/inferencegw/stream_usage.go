@@ -95,7 +95,8 @@ func (t *streamTally) messages(e AnthropicStreamEvent) {
 func (t *streamTally) responses(r ResponsesStreamResult) {
 	switch kind := r.Event.Type; {
 	case kind == "response.completed" || kind == "response.incomplete":
-		t.usageSeen, t.finishSeen = true, true
+		u := r.Event.Response.Usage
+		t.usageSeen, t.finishSeen = u.InputTokens > 0 || u.OutputTokens > 0, true
 	case kind == "response.failed":
 		t.failedUsage, t.failedCacheWrite = r.Event.Response.Usage, int(r.CacheCreationTokens)
 	case strings.HasSuffix(kind, ".delta") && !strings.Contains(kind, "audio"):
@@ -124,6 +125,15 @@ func streamStatus(ctx context.Context, tally *streamTally, streamErr error) Usag
 // tokenCounts are a call's tokens in the disjoint buckets that are priced.
 type tokenCounts struct {
 	prompt, completion, cacheRead, cacheWrite int
+}
+
+// settle fills the counts of a stream that ended well when its provider did not
+// send them.
+func (t *streamTally) settle(params any, c tokenCounts) tokenCounts {
+	if t.usageSeen {
+		return c
+	}
+	return estimateUnfinished(params, c, t.outputBytes)
 }
 
 // estimateUnfinished fills the counts the provider of an unfinished stream did
