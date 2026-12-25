@@ -203,6 +203,15 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/runs/queue", newQuery().str("run_id", a.RunID).values())
 		})
 
+	forward(srv, "runs.tickets",
+		"List the tickets, which are the issues and pull requests with runs the caller may read: first those that wait for a "+
+			"person's reply (group waiting), then those at work or in the queue (working), then the rest (resting), newest activity "+
+			"first in each. Each has its objects, its stage and since when, the run that says where it is, and what the caller's "+
+			"runs cost. stage_unknown says that its labels are not known. Pass run.id to runs.linked for all its runs.",
+		func(ctx context.Context, a listTicketsArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/runs/tickets", newQuery().num("limit", a.Limit).str("cursor", a.Cursor).values())
+		})
+
 	forward(srv, "runs.move_to_front",
 		"Move a queued run to the front of the tenant's queue. Only a person may, with the agents:runs:write scope. The run "+
 			"changes places with the tenant's own runs and passes none that three moved runs have passed already. Returns "+
@@ -256,6 +265,11 @@ type runIDArgs struct {
 
 type runQueueArgs struct {
 	RunID string `json:"run_id,omitempty" jsonschema:"only this run (optional)"`
+}
+
+type listTicketsArgs struct {
+	Cursor string `json:"cursor,omitempty" jsonschema:"the previous response's next_cursor, to fetch the next page"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"max tickets to return (default 50, max 200)"`
 }
 
 type periodArgs struct {

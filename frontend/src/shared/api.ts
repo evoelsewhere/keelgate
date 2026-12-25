@@ -1130,6 +1130,57 @@ export interface RunLinkChainResponse {
   };
 }
 
+/** Mirrors Go: agents.TicketStage. */
+export interface TicketStage {
+  name: string;
+  /** When the label was set. Null when that was not seen. */
+  since: string | null;
+}
+
+/** Mirrors Go: agents.TicketObject, an issue or a pull request of a ticket. */
+export interface TicketObject {
+  key: string;
+  kind: 'issue' | 'pull_request';
+  provider: string;
+  /** The reference people read, such as "acme/api#12". */
+  label: string;
+  /** Empty when no delivery told it. */
+  title: string;
+  url: string;
+  stage: TicketStage | null;
+  stage_unknown: boolean;
+  /** When the provider last sent something about it. Null when it never did. */
+  heard_at: string | null;
+}
+
+/** Mirrors Go: agents.Ticket. State, cost and runs are those of the runs the caller may read. */
+export interface Ticket {
+  id: string;
+  /** Whether it waits for a person, is at work or in the queue, or neither. */
+  group: 'waiting' | 'working' | 'resting';
+  title: string;
+  /** The first one names the ticket. */
+  objects: TicketObject[];
+  stage: TicketStage | null;
+  /** There is no stage to show, and the labels of at least one object are not known. */
+  stage_unknown: boolean;
+  /** The run that says where the ticket is. */
+  run: { id: string; agent: RunAgentRef; state: RunState; since: string };
+  runs: number;
+  cost_usd: number;
+  others_hidden: boolean;
+}
+
+/** Mirrors Go: agents.TicketPage, GET /api/v1/runs/tickets. */
+export interface TicketPage {
+  tickets: Ticket[];
+  /** Empty when the organization shows no stage. */
+  stage_prefix: string;
+  stage_prefix_declared: boolean;
+  next_cursor: string | null;
+  limit: number;
+}
+
 /** GET /api/agents/runs/{runId}/grades */
 export interface RunGradesResponse {
   grades: RunGrade[];
@@ -3264,9 +3315,13 @@ export interface CheckSkillSourceResponse {
   draft: SkillDraft | null;
 }
 
-/** GET and PUT /api/v1/agent-defaults. */
+/** GET and PUT /api/v1/agent-defaults. A PUT leaves out what stays as it is. */
 export interface AgentDefaults {
   repository_content: boolean;
+  /** What the label starts with that names a ticket's stage. Empty shows no stage. Absent from older servers. */
+  stage_label_prefix?: string;
+  /** The organization's file sets the prefix, so the console cannot. */
+  stage_label_prefix_declared?: boolean;
   /** Who saved them last; absent for the built-in ones. */
   updated_by?: string;
   updated_by_name?: string;

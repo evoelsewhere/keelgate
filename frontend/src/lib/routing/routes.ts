@@ -79,6 +79,8 @@ export const APP_ROUTES = {
   dashboard: '/dashboard',
   /** Every run the viewer can read. */
   runs: '/runs',
+  /** The issues and pull requests with runs, and where each is. */
+  tickets: '/runs/tickets',
   agents: {
     list: '/agents' as const,
     /** Opens the agent builder modal over the agents list (?agent=new). */

@@ -58,7 +58,15 @@ function single(
 const HOME: NavPlace[] = [
   // Not at `/`: a place is active on every page beneath its path.
   single('dashboard', 'Dashboard', 'place-dashboard', APP_ROUTES.dashboard),
-  single('runs', 'Runs', 'place-runs', APP_ROUTES.runs),
+  {
+    id: 'runs',
+    label: 'Runs',
+    icon: 'place-runs',
+    pages: [
+      { id: 'runs.page', label: 'Runs', href: APP_ROUTES.runs },
+      { id: 'runs.tickets', label: 'Tickets', href: APP_ROUTES.tickets },
+    ],
+  },
 ];
 
 const BUILD: NavPlace[] = [

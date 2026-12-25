@@ -101,6 +101,7 @@ describe('NAV_GROUPS', () => {
       [
         '/dashboard',
         '/runs',
+        '/runs/tickets',
         '/agents',
         '/triggers',
         '/triggers?tab=deliveries',

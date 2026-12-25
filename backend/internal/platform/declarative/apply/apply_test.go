@@ -573,6 +573,9 @@ func TestProjections(t *testing.T) {
 	if got := reg.EventRetentionDays()["example"]; got != 30 {
 		t.Errorf("retention = %d", got)
 	}
+	if got := reg.StageLabelPrefix("example"); got != "stage:" {
+		t.Errorf("stage label prefix = %q", got)
+	}
 	if !reg.APIAuthoringEnabled("example") {
 		t.Error("api authoring must default to Enabled")
 	}

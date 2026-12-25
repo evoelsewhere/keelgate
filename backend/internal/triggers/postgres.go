@@ -206,6 +206,11 @@ func (r *postgresRepository) UpdateSource(ctx context.Context, s *WebhookSource)
 			storage.NullIfZero(s.Integration)); err != nil {
 			return sourceWriteError("update webhook source", err)
 		}
+		if before.Enabled != s.Enabled {
+			if err = r.forgetTicketLabels(ctx, s.ID); err != nil {
+				return err
+			}
+		}
 		after, err := r.GetSource(ctx, s.TenantID, s.ID)
 		if err != nil {
 			return err
@@ -226,6 +231,9 @@ func (r *postgresRepository) DeleteSource(ctx context.Context, tenantID, id stri
 		deleted, err := getOne(ctx, r.pool, "deleted webhook source", ErrSourceNotFound, scanSource,
 			`DELETE FROM webhook_sources WHERE id = $1 AND tenant_id = $2 RETURNING `+sourceColumns, id, tenantID)
 		if err != nil {
+			return err
+		}
+		if err := r.forgetTicketLabels(ctx, id); err != nil {
 			return err
 		}
 		return publishSource(ctx, r.pool, events.SourceDeleted, deleted)

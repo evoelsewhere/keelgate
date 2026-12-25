@@ -170,7 +170,7 @@ func registryEntry(t *manifest.Resource, spec v1.KeelgateTenantSpec) declarative
 		OIDC: declarative.RegistryOIDC{
 			IssuerURL: spec.OIDC.IssuerURL, ClientID: spec.OIDC.ClientID, Scopes: scopes, EmailDomains: spec.OIDC.EmailDomains,
 		},
-		APIAuthoring: spec.APIAuthoring, TicketLimit: spec.TicketLimitUSD, ManagesPlatform: spec.ManagesPlatform,
+		APIAuthoring: spec.APIAuthoring, TicketLimit: spec.TicketLimitUSD, StageLabelPrefix: spec.StageLabelPrefix, ManagesPlatform: spec.ManagesPlatform,
 	}
 	if a := spec.Admins; a != nil {
 		e.Admins = &declarative.Admins{Groups: a.Groups, Emails: a.Emails, Subjects: a.Subjects}

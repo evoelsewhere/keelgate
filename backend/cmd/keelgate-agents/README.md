@@ -154,6 +154,34 @@ clock of the database, so a pause holds over a restart, counts for every process
 before goes on, and so does everything of a run at work, a new container for it included. The start and provisioning budgets
 of a run count from the end of the last pause.
 
+## Tickets
+
+`GET /api/v1/runs/tickets?limit=&cursor=` lists the issues and pull requests with runs the caller may read. A ticket is a
+link chain that holds one, or a run in no chain that does. `group` gives the order of the list, newest activity first in
+each:
+
+| `group` | The ticket |
+| --- | --- |
+| `waiting` | has a run that waits for a person's reply, and no later event started another run on it |
+| `working` | has a run at work or in the queue |
+| `resting` | has neither, also when its last run failed |
+
+`run` is the run that says so. The state, the cost and the number of runs are those of the runs the caller may read, and
+`others_hidden` says that there are others. `GET /api/v1/runs/{id}/link-chain` of `run.id` lists the runs.
+
+**The stage** is the part of a label after the tenant's prefix, and of several the one set last. The prefix is
+`stage_label_prefix` of `PUT /api/v1/agent-defaults`, or `spec.stageLabelPrefix` of the declared tenant, which wins.
+Without one no stage is shown. keelgate reads no label from GitHub for this. keelgate-triggers keeps the title and all
+labels of an issue or a pull request in `trigger_tickets`, from the deliveries it takes:
+
+- An `issues` or `pull_request` event starts a record, since these events tell every change of a label. A comment or a
+  review only corrects one. GitHub's `updated_at` decides which delivery is newer.
+- `since` is the time of the event that set the label, and empty when that event was not seen.
+- `stage_unknown` says that the labels are not known: no such event came yet, the provider is not GitHub, or the trigger
+  source was turned off or removed. Turning a source off forgets the labels it told of.
+- A delivery that never arrived cannot be noticed. `heard_at` says when the provider last sent something.
+- A record that no run holds goes with the tenant's payload retention.
+
 ## The instance registry
 
 Every container is a row in `runtime_instances`, written before the container starts. The enforcement proxy reads it:

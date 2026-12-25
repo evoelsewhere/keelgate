@@ -14,6 +14,7 @@ import (
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -103,6 +104,7 @@ type pipelineStore interface {
 	InsertDelivery(ctx context.Context, d *Delivery) (inserted bool, err error)
 	InsertScheduledDelivery(ctx context.Context, d *Delivery) (inserted bool, err error)
 	InsertEventDelivery(ctx context.Context, d *Delivery) (inserted bool, err error)
+	RecordTicket(ctx context.Context, tenantID, sourceID string, t integrations.Ticket) error
 	InTransaction(ctx context.Context, fn func(ctx context.Context) error) error
 	InSavepoint(ctx context.Context, fn func(ctx context.Context) error) error
 	ListMatchableEventTriggers(ctx context.Context, tenantID, eventType string) ([]Trigger, error)

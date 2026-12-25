@@ -18,6 +18,7 @@ import type {
   EffectiveAccessPreviewRequest,
   GraderDetail,
   QueuedRun,
+  TicketPage,
   RunGradesResponse,
   RunLinkChainResponse,
   RunsPage,
@@ -213,6 +214,17 @@ export async function fetchQueuedRuns(
     `/api/v1/runs/queue${query ? `?${query}` : ''}`,
     accessToken,
   );
+}
+
+/** A page of the issues and pull requests with runs the caller may read. */
+export async function fetchTickets(
+  accessToken: string,
+  params: { limit?: string | null; cursor?: string | null },
+): Promise<TicketPage | undefined> {
+  const query = new URLSearchParams();
+  if (params.limit) query.set('limit', params.limit);
+  if (params.cursor) query.set('cursor', params.cursor);
+  return request<TicketPage>(`/api/v1/runs/tickets?${query.toString()}`, accessToken);
 }
 
 /** Run stats across every agent type whose runs the caller may read, over days of `timeZone`. */
