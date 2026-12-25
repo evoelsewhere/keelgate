@@ -59,7 +59,16 @@ export interface ConsentFlowProps {
   csrfToken: string;
 }
 
-type View = 'consent' | 'authorizing' | 'connected' | 'cancelled';
+type View = 'consent' | 'authorizing' | 'connected' | 'cancelling' | 'cancelled';
+
+/** The screens of each decision: while the route is asked, and once it has answered. */
+const SCREENS = {
+  approve: { asking: 'authorizing', done: 'connected' },
+  deny: { asking: 'cancelling', done: 'cancelled' },
+} as const;
+
+/** How long a refusal waits for its answer, so that a silent server does not hold the person here. */
+const CANCEL_TIMEOUT_MS = 15_000;
 
 /** A group of tools shows this many before "Show more". */
 const FOLD_AFTER = 6;
@@ -91,34 +100,39 @@ export function ConsentFlow(props: ConsentFlowProps) {
   useEffect(() => onTenantSwitch(() => window.location.reload()), []);
 
   async function decide(decision: 'approve' | 'deny') {
-    if (decision === 'deny') {
-      setView('cancelled');
-      return;
-    }
+    const { asking, done } = SCREENS[decision];
+    const notTold = `${props.clientName} was not told that you cancelled, and got no access. Press Cancel to try again, or close this window and stop the request in ${props.clientName}.`;
     setFailed('');
-    setView('authorizing');
+    setView(asking);
     try {
       const res = await fetch(props.actionUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ decision, csrf_token: props.csrfToken }),
+        ...(decision === 'deny' && { signal: AbortSignal.timeout(CANCEL_TIMEOUT_MS) }),
       });
       const body = (await res.json()) as { redirect?: string; error?: string };
       if (!res.ok || !body.redirect) {
         setFailed(
-          `Access was not given. Try again, or start the connection again from ${props.clientName}.`,
+          decision === 'deny'
+            ? notTold
+            : `Access was not given. Try again, or start the connection again from ${props.clientName}.`,
         );
         setView('consent');
         return;
       }
       setRedirect(body.redirect);
-      setView('connected');
-      // Deliver the code to the client's loopback after a beat on the success screen.
+      setView(done);
+      // Deliver the code or the refusal to the client after a beat on the result screen.
       window.setTimeout(() => {
         window.location.href = body.redirect as string;
       }, 1400);
     } catch {
-      setFailed('The server did not answer. Check your connection and try again.');
+      setFailed(
+        decision === 'deny'
+          ? notTold
+          : 'The server did not answer. Check your connection and try again.',
+      );
       setView('consent');
     }
   }
@@ -132,28 +146,31 @@ export function ConsentFlow(props: ConsentFlowProps) {
       </AuthShell>
     );
   }
-  if (view === 'connected') {
+  if (view === 'cancelling') {
     return (
       <AuthShell
         wide
-        title={`${props.clientName} is connected`}
-        description={`Return to ${props.clientName}. You can close this window.`}
+        title="Cancelling"
+        description={`Telling ${props.clientName} that you gave no access.`}
       >
-        <Button variant="outline" fullWidth onClick={() => (window.location.href = redirect)}>
-          Continue
-        </Button>
+        <Stack align="center" role="status" aria-label="Cancelling">
+          <Icon name="loader" size="lg" color="subtle" spin />
+        </Stack>
       </AuthShell>
     );
   }
-  if (view === 'cancelled') {
+  if (view === 'connected' || view === 'cancelled') {
+    const back = `Return to ${props.clientName}. You can close this window.`;
     return (
       <AuthShell
         wide
-        title="Request cancelled"
-        description="Access was not granted and nothing changed."
+        title={view === 'connected' ? `${props.clientName} is connected` : 'Request cancelled'}
+        description={
+          view === 'connected' ? back : `Access was not granted and nothing changed. ${back}`
+        }
       >
-        <Button variant="outline" fullWidth onClick={() => setView('consent')}>
-          Back to request
+        <Button variant="outline" fullWidth onClick={() => (window.location.href = redirect)}>
+          Continue
         </Button>
       </AuthShell>
     );
