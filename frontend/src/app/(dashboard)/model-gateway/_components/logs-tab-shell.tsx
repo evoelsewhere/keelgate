@@ -25,6 +25,7 @@ interface LogsTabShellProps {
   initialScope?: UsageScope;
   selectedKeyId?: string;
   selectedAgent?: string;
+  selectedStatus?: string;
   agents?: NamedAgent[];
 }
 
@@ -37,6 +38,7 @@ export function LogsTabShell({
   initialScope,
   selectedKeyId,
   selectedAgent,
+  selectedStatus,
   agents,
 }: LogsTabShellProps) {
   return (
@@ -47,9 +49,14 @@ export function LogsTabShell({
       initialPats={initialPats}
       initialError={initialError}
       initialScope={initialScope}
-      initialFilter={{ key: selectedKeyId, agent: selectedAgent }}
+      initialFilter={{ key: selectedKeyId, agent: selectedAgent, status: selectedStatus }}
     >
-      <LogsTab selectedKeyId={selectedKeyId} selectedAgent={selectedAgent} agents={agents} />
+      <LogsTab
+        selectedKeyId={selectedKeyId}
+        selectedAgent={selectedAgent}
+        selectedStatus={selectedStatus}
+        agents={agents}
+      />
     </LogsProvider>
   );
 }

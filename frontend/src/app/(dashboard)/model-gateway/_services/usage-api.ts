@@ -20,7 +20,8 @@ export interface FetchUsageResult {
  * Fetch usage records from the BFF proxy route.
  *
  * Pass an optional `key` (PAT UUID) to filter by a specific API key, an optional
- * `agent` (slug) and an optional `cursor` for cursor-based pagination.
+ * `agent` (slug), an optional `status` (results, comma-separated) and an optional `cursor` for
+ * cursor-based pagination.
  *
  * Returns a normalised result object — never throws — so callers can
  * pattern-match on `error` without a try/catch at every call site.
@@ -28,6 +29,7 @@ export interface FetchUsageResult {
 export async function fetchUsage(params?: {
   key?: string;
   agent?: string;
+  status?: string;
   cursor?: string;
 }): Promise<FetchUsageResult> {
   const empty = {

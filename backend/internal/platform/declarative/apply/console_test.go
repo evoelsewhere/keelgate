@@ -523,9 +523,15 @@ func TestSync_WritesNoTenantAndNoOtherKind(t *testing.T) {
 func TestSync_WithoutConsoleItemsLeavesTheFilesAlone(t *testing.T) {
 	b := newBoth(t)
 	b.apply(t, exampleDir)
+	before := b.registries(t)
 
-	if rep := b.sync(t); len(rep.Written) != 0 || !rep.OK() {
-		t.Errorf("wrote %v\n%s", rep.Written, rep.Summary())
+	// It only says that nothing of the console is missing from the two lists the gateways prune by.
+	want := []string{declarative.RegistryWritersFile(connectionsPath), declarative.RegistryWritersFile(serversPath)}
+	if rep := b.sync(t); !slices.Equal(rep.Written, want) || !rep.OK() {
+		t.Errorf("wrote %v, want %v\n%s", rep.Written, want, rep.Summary())
+	}
+	if rep := b.sync(t); len(rep.Written) != 0 || b.registries(t) != before {
+		t.Errorf("a second run wrote %v, or the files changed", rep.Written)
 	}
 }
 

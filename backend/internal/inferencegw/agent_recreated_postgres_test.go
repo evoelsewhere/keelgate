@@ -162,3 +162,44 @@ func TestPostgres_AgentBudgetCounterStartsAtTheAgentsCreation(t *testing.T) {
 		t.Errorf("filled from the log = %v, want 1", got)
 	}
 }
+
+// Only an open run of the present agent counts as its run.
+func TestPostgres_AgentHasRun(t *testing.T) {
+	repo, pool, tenant, _ := recreated(t)
+	ctx := context.Background()
+	add := func(slug, state string, present bool) string {
+		t.Helper()
+		id := uuid.NewString()
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO runs (id, tenant_id, agent_type_id, state)
+			SELECT $1, $2, id, $3 FROM agent_types WHERE tenant_id = $2 AND slug = $4 AND (deleted_at IS NULL) = $5`,
+			id, tenant, state, slug, present); err != nil {
+			t.Fatalf("insert run: %v", err)
+		}
+		return id
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM runs WHERE tenant_id = $1`, tenant) })
+	open := add("coder", "active", true)
+	for _, tc := range []struct {
+		name, tenant, run string
+		want              bool
+	}{
+		{"an open run", tenant, open, true},
+		{"a run that waits for its instance", tenant, add("coder", "pending", true), true},
+		{"a run that starts", tenant, add("coder", "starting", true), true},
+		{"a run that waits for a message", tenant, add("coder", "idle", true), true},
+		{"a run that closes", tenant, add("coder", "completing", true), true},
+		{"a run that completed", tenant, add("coder", "completed", true), false},
+		{"a run that failed", tenant, add("coder", "failed", true), false},
+		{"a run that reached its budget", tenant, add("coder", "budget_exhausted", true), false},
+		{"a run that a person stopped", tenant, add("coder", "terminated", true), false},
+		{"a run of another agent", tenant, add("steady", "active", true), false},
+		{"a run of the deleted agent of that name", tenant, add("coder", "active", false), false},
+		{"another tenant", "other-" + tenant, open, false},
+		{"no such run", tenant, uuid.NewString(), false},
+	} {
+		if got, err := repo.AgentHasRun(ctx, tc.tenant, "coder", tc.run); err != nil || got != tc.want {
+			t.Errorf("%s: AgentHasRun = %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+}

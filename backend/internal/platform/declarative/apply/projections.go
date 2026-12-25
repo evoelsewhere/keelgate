@@ -169,7 +169,7 @@ func (rn *run) projectConnections() error {
 		}
 	}
 	key := func(e connectionEntry) (string, string) { return e.TenantID, e.Name }
-	if err := writeEntries(rn, pathJoin(ConnectionsDir, ConnectionsFile), entries, key, false); err != nil {
+	if err := writeList(rn, pathJoin(ConnectionsDir, ConnectionsFile), entries, key, false); err != nil {
 		return err
 	}
 	return rn.writeSet(ConnectionSecretsDir, secrets)
@@ -353,7 +353,7 @@ func (rn *run) projectMCPServers() error {
 		entries = append(entries, e)
 	}
 	key := func(e mcpEntry) (string, string) { return e.TenantID, e.Name }
-	if err := writeEntries(rn, pathJoin(MCPServersDir, MCPServersFile), entries, key, true); err != nil {
+	if err := writeList(rn, pathJoin(MCPServersDir, MCPServersFile), entries, key, true); err != nil {
 		return err
 	}
 	return rn.writeSet(MCPServerSecretsDir, secrets)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"slices"
 	"testing"
@@ -270,6 +271,51 @@ func TestPostgres_ListNamesAndFiltersByAgent(t *testing.T) {
 	notes := "notes"
 	if got := slugs(InferenceUsageFilter{AgentSlug: &notes}); !slices.Equal(got, []string{"notes"}) {
 		t.Errorf("filtered = %q, want notes", got)
+	}
+}
+
+// The failures of a caller are found however many requests that succeeded are newer,
+// page by page.
+func TestPostgres_ListFiltersByResult(t *testing.T) {
+	repo, pool, tenant := testUsageRepo(t)
+	statuses := []string{"success", "success", "success", "timeout", "provider_error", "success", "budget_exceeded", "canceled"}
+	for i, status := range statuses {
+		if _, err := pool.Exec(context.Background(), `
+			INSERT INTO inference_usage (id, tenant_id, principal_id, principal_type, model_id, status, created_at)
+			VALUES ($1, $2, 'alice', 'HUMAN', 'm', $3, $4)`,
+			uuid.NewString(), tenant, status, time.Now().Add(-time.Duration(i)*time.Minute)); err != nil {
+			t.Fatalf("insert %s: %v", status, err)
+		}
+	}
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	c := &Controller{svc: &Service{usage: repo, policy: fakeBundle{}, logger: logger}, logger: logger}
+	list := func(status string) []string {
+		t.Helper()
+		var got []string
+		for cursor := ""; ; {
+			w := getUsage(t, c, humanClaimsForHandler(tenant, "alice"), map[string]string{"status": status, "limit": "2", "cursor": cursor})
+			if w.Code != http.StatusOK {
+				t.Fatalf("status=%s: %d %s", status, w.Code, w.Body)
+			}
+			page := decodeUsageResponse(t, w)
+			for _, r := range page.Data {
+				got = append(got, string(r.Status))
+			}
+			if page.NextCursor == nil {
+				return got
+			}
+			cursor = *page.NextCursor
+		}
+	}
+	for status, want := range map[string][]string{
+		"":                 statuses,
+		"success":          {"success", "success", "success", "success"},
+		"failed":           {"timeout", "provider_error", "budget_exceeded", "canceled"},
+		"canceled,timeout": {"timeout", "canceled"},
+	} {
+		if got := list(status); !slices.Equal(got, want) {
+			t.Errorf("status=%q lists %v, want %v", status, got, want)
+		}
 	}
 }
 

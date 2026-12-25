@@ -17,14 +17,14 @@ func TestLoadServers(t *testing.T) {
 	log := testLogger()
 
 	t.Run("empty path → not found", func(t *testing.T) {
-		servers, found, err := loadServers(ctx, "", log)
+		servers, found, _, err := loadServers(ctx, "", log)
 		if err != nil || found || servers != nil {
 			t.Errorf("empty path → (%v,%v,%v), want (nil,false,nil)", servers, found, err)
 		}
 	})
 
 	t.Run("absent file → not found", func(t *testing.T) {
-		_, found, err := loadServers(ctx, filepath.Join(t.TempDir(), "nope.json"), log)
+		_, found, _, err := loadServers(ctx, filepath.Join(t.TempDir(), "nope.json"), log)
 		if err != nil || found {
 			t.Errorf("absent file → found=%v err=%v, want false,nil", found, err)
 		}
@@ -35,7 +35,7 @@ func TestLoadServers(t *testing.T) {
 		if err := os.WriteFile(p, []byte("[]"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		servers, found, err := loadServers(ctx, p, log)
+		servers, found, _, err := loadServers(ctx, p, log)
 		if err != nil || !found || len(servers) != 0 {
 			t.Errorf("empty array → (%v,%v,%v), want ([],true,nil)", servers, found, err)
 		}
@@ -47,7 +47,7 @@ func TestLoadServers(t *testing.T) {
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		servers, found, err := loadServers(ctx, p, log)
+		servers, found, _, err := loadServers(ctx, p, log)
 		if err != nil || !found || len(servers) != 1 {
 			t.Fatalf("parse → (%v,%v,%v)", servers, found, err)
 		}
@@ -62,7 +62,7 @@ func TestLoadServers(t *testing.T) {
 		if err := os.WriteFile(p, []byte("{not json"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := loadServers(ctx, p, log); err == nil {
+		if _, _, _, err := loadServers(ctx, p, log); err == nil {
 			t.Error("malformed JSON should error")
 		}
 	})

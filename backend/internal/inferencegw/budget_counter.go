@@ -52,6 +52,9 @@ type SpendScopes struct {
 	PoolWindows map[string]string
 	// RunID is the request's run identity ("" = none).
 	RunID string
+	// PerRunLimited reports a ceiling on each run, the agent's or, under
+	// delegation, the delegator's.
+	PerRunLimited bool
 	// DelegatorID is the person a delegated request acts on behalf of, from
 	// the VERIFIED delegation context ("" = not delegated). Their canonical
 	// window counters are read and written alongside the agent's

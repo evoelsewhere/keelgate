@@ -104,7 +104,7 @@ var usageParamBinders = []usageParamBinder{
 		return parseEnumParam(q.Get("api_dialect"), "'api_dialect'", apiDialects, &f.APIDialect), nil
 	},
 	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
-		return parseEnumParam(q.Get("status"), "'status'", usageStatuses, &f.Status), nil
+		return parseUsageStatuses(strings.Join(q["status"], ","), &f.Statuses), nil
 	},
 	func(q url.Values, f *InferenceUsageFilter) (*api.APIError, error) {
 		v, apiErr, err := parseTimeParam(q.Get("from"), "'from'")
@@ -148,7 +148,7 @@ var usageParamBinders = []usageParamBinder{
 //	model_family — filter by model family (e.g. "claude")
 //	provider     — filter by provider name  (bedrock | vertexai | azure)
 //	api_dialect  — filter by API dialect    (openai | anthropic)
-//	status       — filter by status         (any value in AllUsageStatuses)
+//	status       — filter by status         (values of AllUsageStatuses, comma-separated; failed is all but success)
 //	from         — lower bound on created_at (RFC3339)
 //	to           — upper bound on created_at (RFC3339)
 //	limit        — page size, default 20
@@ -176,6 +176,34 @@ func parseEnumParam[T ~string](raw, paramLabel string, allowed []T, dest **T) *a
 		return nil
 	}
 	return api.BadRequestError("invalid_param", paramLabel+" must be one of: "+joinEnumValues(allowed), nil)
+}
+
+// usageStatusFailed stands for every status but success in the 'status' filter,
+// as failed_requests does in the analytics. No record is written with it.
+const usageStatusFailed UsageStatus = "failed"
+
+// parseUsageStatuses reads a comma-separated list of statuses into dest, each at most once.
+func parseUsageStatuses(raw string, dest *[]UsageStatus) *api.APIError {
+	if raw == "" {
+		return nil
+	}
+	var out []UsageStatus
+	for part := range strings.SplitSeq(raw, ",") {
+		chosen := []UsageStatus{UsageStatus(strings.TrimSpace(part))}
+		if chosen[0] == usageStatusFailed {
+			chosen = slices.DeleteFunc(AllUsageStatuses(), func(s UsageStatus) bool { return s == UsageStatusSuccess })
+		} else if !slices.Contains(usageStatuses, chosen[0]) {
+			return api.BadRequestError("invalid_param", "'status' must be a comma-separated list of: "+
+				joinEnumValues(append(AllUsageStatuses(), usageStatusFailed)), nil)
+		}
+		for _, s := range chosen {
+			if !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	*dest = out
+	return nil
 }
 
 // joinEnumValues returns a comma-separated string of the allowed enum values

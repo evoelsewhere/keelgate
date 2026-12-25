@@ -6,14 +6,16 @@ import { getSession, isSessionValid } from '@keelgate/server/session';
 import { fetchUsageFromGateway } from '../_services/usage-server';
 import { listPATsFromIdentity } from '../_services/tokens-server';
 import { listAgentNames } from '../_services/agent-names-server';
+import { chosenResults, resultFilter } from '../_components/log-words';
 import { LogsTabShell } from '../_components/logs-tab-shell';
 
 export default async function LogsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ key?: string; agent?: string }>;
+  searchParams: Promise<{ key?: string; agent?: string; status?: string | string[] }>;
 }) {
-  const { key, agent } = await searchParams;
+  const { key, agent, status: asked = '' } = await searchParams;
+  const status = resultFilter(chosenResults(String(asked)));
   const session = await getSession();
 
   if (!isSessionValid(session)) {
@@ -21,6 +23,7 @@ export default async function LogsPage({
       <LogsTabShell
         selectedKeyId={key}
         selectedAgent={agent}
+        selectedStatus={status}
         initialRecords={[]}
         initialHasNextPage={false}
         initialNextCursor={null}
@@ -35,6 +38,7 @@ export default async function LogsPage({
       scope: 'tenant',
       tokenId: key,
       agentSlug: agent,
+      status,
     }),
     listPATsFromIdentity(session.accessToken),
     listAgentNames(session.accessToken, session.tenantId),
@@ -56,6 +60,7 @@ export default async function LogsPage({
       initialError={initialError}
       initialScope={usageResult.ok ? usageResult.scope : 'personal'}
       selectedAgent={agent}
+      selectedStatus={status}
       agents={agents}
     />
   );

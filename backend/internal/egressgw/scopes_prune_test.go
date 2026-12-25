@@ -12,22 +12,29 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
 // The policy service takes a scope that a registration leaves out from every
-// grant and role, for good. A list of connections that was never read must not
-// ask for that.
-func TestScopePublisher_PrunesOnlyAfterTheRegistryWasRead(t *testing.T) {
+// grant and role, for good. Only a list that holds the connections of both the
+// files and the console may ask for that.
+func TestScopePublisher_PrunesOnlyWithACompleteList(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
+		writers    string
 		absent     bool
 		wantPrune  bool
 	}{
 		{name: "no file yet", absent: true},
-		{name: "a file with nothing in it", body: " \n"},
-		{name: "a list with no connection", body: `[]`, wantPrune: true},
-		{name: "a list of connections", body: `[{"tenant_id":"acme","name":"github","adapter":"github_app","base_host":"github.com"}]`, wantPrune: true},
+		{name: "a file with nothing in it", body: " \n", writers: `["console","files"]`},
+		{name: "a lost file", absent: true, writers: `["console","files"]`},
+		{name: "a list of an earlier version", body: `[]`},
+		{name: "a list keelgate apply alone wrote", body: `[]`, writers: `["files"]`},
+		{name: "a list config-sync alone wrote", body: `[]`, writers: `["console"]`},
+		{name: "a list whose writers cannot be read", body: `[]`, writers: `["console",`},
+		{name: "a list with no connection", body: `[]`, writers: `["console","files"]`, wantPrune: true},
+		{name: "a list of connections", body: `[{"tenant_id":"acme","name":"github","adapter":"github_app","base_host":"github.com"}]`, writers: `["console","files"]`, wantPrune: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got struct {
@@ -44,6 +51,11 @@ func TestScopePublisher_PrunesOnlyAfterTheRegistryWasRead(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "connections.json")
 			if !tc.absent {
 				if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.writers != "" {
+				if err := os.WriteFile(declarative.RegistryWritersFile(path), []byte(tc.writers), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

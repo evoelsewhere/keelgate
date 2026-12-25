@@ -829,6 +829,7 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	// the delegator's); the write path sets RunID unconditionally so per-run
 	// cost is always attributed.
 	scopes.RunID = runCounterID(ctx, perRunLimit, delegatorPerRunLimit)
+	scopes.PerRunLimited = perRunLimit > 0 || delegatorPerRunLimit > 0
 
 	return scopes, append(grantCats, roleCats...), roles
 }
@@ -914,6 +915,8 @@ func (s *Service) evaluateBudget(ctx context.Context, p principal, delegatorID, 
 	scopes, _, roles := s.budgetScopesFor(ctx, p, delegatorID)
 	if runID != "" {
 		scopes.RunID = runID
+	} else if err := s.requireRun(ctx, p, scopes); err != nil {
+		return policy.BudgetResult{}, err
 	}
 	spends, err := s.budgetCounter.GetSpends(ctx, scopes)
 	if err != nil {
@@ -932,6 +935,37 @@ func (s *Service) evaluateBudget(ctx context.Context, p principal, delegatorID, 
 	}
 	return result, nil
 }
+
+// requireRun refuses a call of an agent under a ceiling on each run unless it
+// names an open run of that agent: without one the ceiling has nothing to count,
+// and with another's it counts for the wrong run. Every harness sends its calls
+// under its run. Like the rest of the budget check, it lets the call pass when
+// the runs cannot be read.
+func (s *Service) requireRun(ctx context.Context, p principal, scopes SpendScopes) error {
+	_, slug, isAgent := token.ParseAgentPrincipalID(p.PrincipalID)
+	if !scopes.PerRunLimited || !isAgent || s.usage == nil {
+		return nil
+	}
+	if scopes.RunID == "" {
+		return errRunNotNamed
+	}
+	open, err := s.usage.AgentHasRun(ctx, p.TenantID, slug, scopes.RunID)
+	if err != nil {
+		s.logger.Error(ctx, "budget.fail_open",
+			logging.Field{Key: "reason", Value: "run lookup failed"},
+			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "principal_id", Value: p.PrincipalID},
+		)
+		return nil
+	}
+	if !open {
+		return errRunNotNamed
+	}
+	return nil
+}
+
+// errRunNotNamed refuses as a reached ceiling does, so a client does not retry.
+var errRunNotNamed = fmt.Errorf("%w: a limit applies to each run, and the call names no open run of this agent", ErrBudgetExceeded)
 
 // Steps of evaluateBudget that can fail, as checkBudget logs them.
 const (
@@ -970,6 +1004,14 @@ func (s *Service) checkBudget(ctx context.Context, p principal) error {
 	defer span.End()
 
 	result, err := s.evaluateBudget(ctx, p, verifiedDelegator(ctx), "")
+	if errors.Is(err, errRunNotNamed) {
+		s.logger.Warn(ctx, "budget.run_not_named",
+			logging.Field{Key: "principal_id", Value: p.PrincipalID},
+			logging.Field{Key: "tenant_id", Value: p.TenantID},
+		)
+		observability.RecordFailure(span, err, ErrBudgetExceeded)
+		return err
+	}
 	if err != nil {
 		// A counter failure is an infrastructure fault and logs at error; a policy failure at warn.
 		log := s.logger.Warn

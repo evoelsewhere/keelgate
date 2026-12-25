@@ -246,7 +246,7 @@ type InferenceUsageFilter struct {
 	ModelID          *string // filter by model_id column value
 	ModelFamily      *string // filter by model_family column value
 	APIDialect       *APIDialect
-	Status           *UsageStatus
+	Statuses         []UsageStatus // rows with any of these statuses; empty returns all
 	From             *time.Time
 	To               *time.Time
 	Limit            int
