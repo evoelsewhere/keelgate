@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -36,6 +37,53 @@ func newRoutesController() *Controller {
 		routeRepo:  newFakeRouteRepo(),
 	}
 	return &Controller{svc: s, logger: s.logger}
+}
+
+// pruneVocab records what a prune was asked to leave.
+type pruneVocab struct {
+	orphanVocab
+	prunes [][]string
+}
+
+func (v *pruneVocab) DeleteOrphans(_ context.Context, _ string, _, keepPrefixes []string, _ func(context.Context, string) error) ([]string, error) {
+	v.prunes = append(v.prunes, keepPrefixes)
+	return nil, nil
+}
+
+// prune_except asks for the prune beside skip_prune, which holds back a policy
+// service that does not know the field.
+func TestHandleRegisterRoutes_Prune(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want [][]string
+	}{
+		{`{}`, [][]string{nil}},
+		{`{"skip_prune":true}`, nil},
+		{`{"skip_prune":true,"prune_except":["thing:a:"]}`, [][]string{{"thing:a:"}}},
+	} {
+		c := newRoutesController()
+		vocab := &pruneVocab{}
+		c.svc.vocabRepo = vocab
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(tc.body), &fields); err != nil {
+			t.Fatal(err)
+		}
+		fields["service"] = "egress-gateway"
+		fields["scopes"] = []routes.ScopeDeclaration{{Scope: "thing:read", ResourceType: "thing", Action: "read"}}
+		body, _ := json.Marshal(fields)
+		req := httptest.NewRequest(http.MethodPost, "/policy/routes/register", bytes.NewReader(body))
+		req = req.WithContext(token.WithClaims(req.Context(), &token.PlatformClaims{
+			RegisteredClaims: jwt.RegisteredClaims{Subject: "system:egress-gateway"},
+			Keelgate:         token.KeelgateClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: "egress-gateway"},
+		}))
+		rec := httptest.NewRecorder()
+
+		c.handleRegisterRoutes(rec, req)
+
+		if rec.Code != http.StatusNoContent || !reflect.DeepEqual(vocab.prunes, tc.want) {
+			t.Errorf("%s: status %d, prunes %v, want %v", tc.body, rec.Code, vocab.prunes, tc.want)
+		}
+	}
 }
 
 func TestHandleRegisterRoutes_CallerService(t *testing.T) {
