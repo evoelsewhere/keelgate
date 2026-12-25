@@ -269,7 +269,7 @@ export function AgentTriggersTab() {
           sourceName={sourceName}
           sourceCategory={sourceCategory}
           onOpen={openTrigger}
-          onToggle={(t) => void toggleTrigger(t)}
+          onToggle={(t) => void toggleTrigger(t, !t.enabled)}
           canRunAgent={canRunAgent}
           emptyMessage="No triggers for this agent."
           hideAgent
@@ -300,10 +300,7 @@ export function AgentTriggersTab() {
         sources={sources}
         ingestHost={ingestHost}
         onClose={() => setModalTrigger(null)}
-        onToggleEnabled={(t) => {
-          setModalTrigger(null);
-          void toggleTrigger(t);
-        }}
+        onToggleEnabled={toggleTrigger}
         onDelete={(t) => {
           setModalTrigger(null);
           setDeleteCandidate(t);

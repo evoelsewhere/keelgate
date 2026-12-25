@@ -464,7 +464,7 @@ export function TriggersPage({
                 sourceName={sourceName}
                 sourceCategory={sourceCategory}
                 onOpen={openTrigger}
-                onToggle={(t) => void toggleTrigger(t)}
+                onToggle={(t) => void toggleTrigger(t, !t.enabled)}
                 canRunAgent={canRunAgent}
                 emptyMessage="No triggers yet"
               />
@@ -566,10 +566,7 @@ export function TriggersPage({
           setModalTrigger(null);
           forgetLink();
         }}
-        onToggleEnabled={(t) => {
-          setModalTrigger(null);
-          void toggleTrigger(t);
-        }}
+        onToggleEnabled={toggleTrigger}
         onDelete={(t) => {
           setModalTrigger(null);
           setDeleteCandidate(t);

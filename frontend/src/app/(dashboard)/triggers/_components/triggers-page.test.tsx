@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   deleteSource: vi.fn(),
   fireTrigger: vi.fn(),
   redeliverDelivery: vi.fn(),
+  updateTrigger: vi.fn(),
 }));
 vi.mock('../_services/triggers-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../_services/triggers-api')>()),
@@ -721,5 +722,55 @@ describe('running and redelivering in the dialog', () => {
       await within(dialog).findByRole('row', { name: 'Show payload for delivery dlv-new' }),
     ).toBeInTheDocument();
     expect(within(dialog).getByText('Replayed as a new delivery.')).toBeInTheDocument();
+  });
+});
+
+describe('turning a trigger on or off in its dialog', () => {
+  const coder = {
+    id: 'at-1',
+    slug: 'coder',
+    name: 'Coder',
+    identityMode: 'autonomous' as const,
+    canRun: true,
+  };
+  const props = { agents: [coder] };
+
+  /** Opens a trigger and types a new name, unsaved. */
+  async function openAndEdit() {
+    const view = renderWithProviders(page(props));
+    fireEvent.click(screen.getByText('on-push'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(within(dialog).getByRole('tab', { name: 'Configuration' }), { button: 0 });
+    fireEvent.change(await within(dialog).findByLabelText(/Trigger name/), {
+      target: { value: 'on-push-main' },
+    });
+    return { ...view, dialog };
+  }
+
+  it('keeps the dialog open with the unsaved edit, and the switch follows', async () => {
+    api.updateTrigger.mockReset().mockResolvedValue({ trigger: null, error: null });
+    const { dialog, rerender } = await openAndEdit();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Disable on-push' }));
+    await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
+
+    expect(api.updateTrigger).toHaveBeenCalledWith('w1', { enabled: false });
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('switch', { name: 'Enable on-push' })).not.toBeChecked();
+
+    // The refreshed page brings the stored row.
+    const stored = TRIGGERS.map((t) => (t.id === 'w1' ? { ...t, enabled: false } : t));
+    rerender(page({ ...props, triggers: stored }));
+    expect(within(dialog).getByRole('switch', { name: 'Enable on-push' })).not.toBeChecked();
+    expect(within(dialog).getByText('Unsaved changes')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('on-push-main');
+  });
+
+  it('puts the switch back and says why when the change is refused', async () => {
+    api.updateTrigger.mockReset().mockResolvedValue({ trigger: null, error: 'not allowed' });
+    const { dialog } = await openAndEdit();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Disable on-push' }));
+    expect(await within(dialog).findByText('on-push: not allowed')).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: 'Disable on-push' })).toBeChecked();
+    expect(within(dialog).getByLabelText(/Trigger name/)).toHaveValue('on-push-main');
   });
 });

@@ -105,14 +105,17 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
     [refresh],
   );
 
+  /** Turns a trigger on or off, resolving with whether that was saved. */
   const toggleTrigger = useCallback(
-    async (row: TriggerRow) => {
-      const result = await updateTrigger(row.id, toTriggerUpdateRequest({ enabled: !row.enabled }));
+    async (row: TriggerRow, enabled: boolean): Promise<boolean> => {
+      notify(null);
+      const result = await updateTrigger(row.id, toTriggerUpdateRequest({ enabled }));
       if (result.error) {
         notify({ ok: false, message: `${row.name}: ${result.error}` });
-        return;
+        return false;
       }
       refresh();
+      return true;
     },
     [refresh, notify],
   );

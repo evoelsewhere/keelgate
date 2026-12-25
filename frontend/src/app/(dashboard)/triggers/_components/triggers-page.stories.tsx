@@ -266,6 +266,27 @@ export const ManualRunRefused: Story = {
   },
 };
 
+/** Turned off with an edit not saved yet: the dialog stays, and so does the edit. */
+export const TurnedOffWhileEditing: Story = {
+  decorators: [
+    dashboardPage({ ...catalogRoutes, 'PATCH /api/triggers/:id': { data: TRIGGERS[0] } }),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // A phone's list shows ten triggers at a time, so the one to open is searched for.
+    await userEvent.click(await canvas.findByPlaceholderText(/^Search triggers/));
+    await userEvent.paste('review-opened-prs');
+    await userEvent.click(await canvas.findByText('review-opened-prs'));
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('tab', { name: 'Configuration' }));
+    // A change event: typed keys do not reach React's state on a field in a dialog.
+    fireEvent.change(await body.findByLabelText(/Trigger name/), {
+      target: { value: 'review-every-pr' },
+    });
+    await userEvent.click(body.getByRole('switch', { name: 'Disable review-opened-prs' }));
+  },
+};
+
 /** The new-trigger wizard on its first step, choosing what starts the run. */
 export const WizardOpen: Story = {
   decorators: frame,

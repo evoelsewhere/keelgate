@@ -171,7 +171,8 @@ interface TriggerDetailModalProps {
   /** Public base URL webhook senders post to. */
   ingestHost: string;
   onClose: () => void;
-  onToggleEnabled: (t: TriggerRow, enabled: boolean) => void;
+  /** Turns the trigger on or off, resolving with whether that was saved. The dialog stays open. */
+  onToggleEnabled: (t: TriggerRow, enabled: boolean) => Promise<boolean>;
   onDelete: (t: TriggerRow) => void;
   /**
    * Persists a correction to the trigger's configuration, resolving with the
@@ -441,6 +442,17 @@ function TriggerDetailModalBody({
   const history = useTriggerDeliveries(
     trigger === null ? null : { triggerId: trigger.id, status: deliveryFilter, window: range },
   );
+  // The switch shows what was asked for until the refreshed row arrives, and goes back on a failure.
+  const [asked, setAsked] = useState<{ row: TriggerRow; enabled: boolean } | null>(null);
+  const [turning, setTurning] = useState(false);
+  const turn = async (enabled: boolean) => {
+    if (trigger === null || turning) return;
+    setTurning(true);
+    setAsked({ row: trigger, enabled });
+    const saved = await onToggleEnabled(trigger, enabled);
+    if (!saved) setAsked(null);
+    setTurning(false);
+  };
   const { reload } = history;
   // Both stay busy until the history shows the new delivery, so nobody presses again to see it.
   const [firing, setFiring] = useState(false);
@@ -777,6 +789,7 @@ function TriggerDetailModalBody({
           ? `Platform event, ${firesOn}`
           : 'Manual, run on demand';
 
+  const enabled = asked?.row === trigger ? asked.enabled : trigger.enabled;
   const canTurn = canShapeRuns && triggerToggleOpen(trigger, tenantLocked);
 
   // The newest failure in the history in hand, for the callout: the trigger carries no reason.
@@ -1025,13 +1038,13 @@ function TriggerDetailModalBody({
             )}
             <Stack direction="horizontal" align="center" gap="snug">
               <Text as="span" size="supporting" color="muted">
-                {trigger.enabled ? 'On' : 'Off'}
+                {enabled ? 'On' : 'Off'}
               </Text>
               <Toggle
-                checked={trigger.enabled}
-                onChange={(next) => onToggleEnabled(trigger, next)}
+                checked={enabled}
+                onChange={(next) => void turn(next)}
                 disabled={!canTurn}
-                aria-label={`${trigger.enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
+                aria-label={`${enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
               />
             </Stack>
           </Stack>
@@ -1551,7 +1564,7 @@ function TriggerDetailModalBody({
                   trigger={trigger}
                   failure={lastFailure}
                   canTurnOn={canTurn}
-                  onTurnOn={() => onToggleEnabled(trigger, true)}
+                  onTurnOn={() => void turn(true)}
                   onSeeFailed={seeFailed}
                 />
                 {notice}
@@ -1597,7 +1610,7 @@ function TriggerDetailModalBody({
                           <PermissionHint allowed={canFire} action="fire this trigger">
                             <Button
                               size={actionSize}
-                              disabled={!canFire || !trigger.enabled || firing}
+                              disabled={!canFire || !enabled || firing}
                               // The declared inputs are what the API validates, so a trigger that
                               // has some is run from their form.
                               onClick={() =>
