@@ -13,8 +13,6 @@ import (
 	"testing/iotest"
 	"time"
 
-	acp "github.com/coder/acp-go-sdk"
-
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -23,21 +21,6 @@ func prompt(t *testing.T, r *acpRunner, text string) {
 	if err := r.Send(t.Context(), text); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-}
-
-func waitPending(t *testing.T, r *acpRunner, key string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		r.mu.Lock()
-		_, ok := r.pending[key]
-		r.mu.Unlock()
-		if ok {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("request %q never became pending", key)
 }
 
 func TestACPRunner_StartHandshake(t *testing.T) {
@@ -62,18 +45,16 @@ func TestACPRunner_StartHandshake(t *testing.T) {
 	var init struct {
 		ProtocolVersion int `json:"protocolVersion"`
 		Caps            struct {
-			Terminal bool            `json:"terminal"`
-			FS       map[string]bool `json:"fs"`
-			Elic     struct {
-				Form json.RawMessage `json:"form"`
-			} `json:"elicitation"`
+			Terminal  bool            `json:"terminal"`
+			FS        map[string]bool `json:"fs"`
+			Elic      json.RawMessage `json:"elicitation"`
 			Subagents json.RawMessage `json:"subagents"`
 		} `json:"clientCapabilities"`
 	}
 	if err := json.Unmarshal(a.waitMethod("initialize").Params, &init); err != nil {
 		t.Fatal(err)
 	}
-	if init.ProtocolVersion != 1 || init.Caps.Terminal || init.Caps.FS["readTextFile"] || init.Caps.FS["writeTextFile"] || len(init.Caps.Elic.Form) == 0 || string(init.Caps.Subagents) != "{}" {
+	if init.ProtocolVersion != 1 || init.Caps.Terminal || init.Caps.FS["readTextFile"] || init.Caps.FS["writeTextFile"] || init.Caps.Elic != nil || string(init.Caps.Subagents) != "{}" {
 		t.Errorf("initialize params = %+v", init)
 	}
 	params := string(a.waitMethod("session/new").Params)
@@ -302,40 +283,6 @@ func TestACPRunner_InterruptCancelsPrompt(t *testing.T) {
 	}
 }
 
-func TestACPRunner_InterruptAnswersPendingQuestionCancelled(t *testing.T) {
-	a := newFakeACPAgent(t)
-	respCh := make(chan (<-chan fakeMsg), 1)
-	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
-		respCh <- a.request("session/request_permission", map[string]any{
-			"sessionId": "sess-1",
-			"toolCall":  map[string]any{"toolCallId": "q1", "title": "AskUserQuestion"},
-			"options":   []map[string]string{{"optionId": "yes", "name": "Yes", "kind": "allow_once"}},
-		})
-		a.waitMethod("session/cancel")
-		a.respond(id, map[string]any{"stopReason": "cancelled"})
-	}
-	prof := &fakeACPProfile{question: func(u acp.ToolCallUpdate) bool { title, _ := u.Title.Value(); return title == "AskUserQuestion" }}
-	r := startACP(t, a, prof, nil)
-	prompt(t, r, "ask")
-	ch := <-respCh
-	waitPending(t, r, "q1")
-	if err := r.Interrupt(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case resp := <-ch:
-		if !strings.Contains(string(resp.Result), `"cancelled"`) {
-			t.Errorf("permission answered %s, want cancelled", resp.Result)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("pending permission never answered")
-	}
-	eventsUntilStop(t, r)
-	if err := r.SendToolResult(t.Context(), "q1", "yes"); !errors.Is(err, ErrNoPendingRequest) {
-		t.Errorf("SendToolResult after cancel = %v, want ErrNoPendingRequest", err)
-	}
-}
-
 func TestACPRunner_OrdinaryPermissionIsAutoAllowed(t *testing.T) {
 	cases := []struct {
 		name string
@@ -360,81 +307,122 @@ func TestACPRunner_OrdinaryPermissionIsAutoAllowed(t *testing.T) {
 	}
 }
 
-func TestACPRunner_SendToolResultResolvesPermissionQuestion(t *testing.T) {
-	a := newFakeACPAgent(t)
-	r := startACP(t, a, &fakeACPProfile{question: func(acp.ToolCallUpdate) bool { return true }}, nil)
-	ch := a.request("session/request_permission", map[string]any{
-		"sessionId": "sess-1", "toolCall": map[string]any{"toolCallId": "q1"},
-		"options": []map[string]string{{"optionId": "opt-a", "name": "Alpha", "kind": "allow_once"}, {"optionId": "opt-b", "name": "Beta", "kind": "allow_once"}},
-	})
-	waitPending(t, r, "q1")
-	if err := r.SendToolResult(t.Context(), "q1", "nonsense"); !errors.Is(err, errACPNoMatchingOpt) {
-		t.Errorf("unmatched answer = %v, want a rejection that keeps the request pending", err)
+// formQuestion sends an MCP server's form question of the tool call, if any.
+func formQuestion(a *fakeACPAgent, toolCallID, message string) <-chan fakeMsg {
+	params := map[string]any{
+		"mode": "form", "sessionId": "sess-1", "message": message,
+		"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"colour": map[string]string{"type": "string"}}},
 	}
-	if err := r.SendToolResult(t.Context(), "q1", "beta"); err != nil {
-		t.Fatal(err)
+	if toolCallID != "" {
+		params["toolCallId"] = toolCallID
 	}
-	if resp := <-ch; !strings.Contains(string(resp.Result), `"optionId":"opt-b"`) {
-		t.Errorf("result = %s", resp.Result)
-	}
-	if err := r.SendToolResult(t.Context(), "q1", "beta"); !errors.Is(err, ErrNoPendingRequest) {
-		t.Errorf("second answer = %v", err)
-	}
-	if err := r.SendToolResult(t.Context(), "unknown", "x"); !errors.Is(err, ErrNoPendingRequest) {
-		t.Errorf("unknown id = %v", err)
-	}
+	return a.request("elicitation/create", params)
 }
 
-// elicitation/create in the recorded form shape. A plain answer goes under the
-// first schema property in document order; a JSON object is the whole form.
-func TestACPRunner_SendToolResultResolvesElicitation(t *testing.T) {
+// askInTurn runs a turn in which the questions are asked one after the other, and returns its events.
+func askInTurn(t *testing.T, a *fakeACPAgent, r *acpRunner, questions ...func() <-chan fakeMsg) []Event {
+	t.Helper()
+	answers := make(chan string, len(questions))
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		for _, ask := range questions {
+			answers <- string((<-ask()).Result)
+		}
+		a.respond(id, map[string]any{"stopReason": "end_turn"})
+	}
+	prompt(t, r, "go")
+	for i := range questions {
+		select {
+		case got := <-answers:
+			if got != `{"action":"decline"}` {
+				t.Errorf("answer %d = %s, want a decline", i, got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("the question got no answer, so the tool call waits")
+		}
+	}
+	return eventsUntilStop(t, r)
+}
+
+// Nobody can answer an MCP server's question. It is declined at once, the turn
+// goes on, and the run shows what was asked, once for each question of a turn.
+func TestACPRunner_FormQuestionIsDeclinedAndRecorded(t *testing.T) {
 	a := newFakeACPAgent(t)
 	r := startACP(t, a, &fakeACPProfile{}, nil)
-	elicit := func(toolCallID string, props string) <-chan fakeMsg {
-		return a.request("elicitation/create", map[string]any{
-			"mode": "form", "sessionId": "sess-1", "toolCallId": toolCallID, "message": "Which colour do you prefer?",
-			"requestedSchema": map[string]any{"type": "object", "properties": json.RawMessage(props)},
-		})
+	ask := func() <-chan fakeMsg {
+		a.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "paint", "status": "in_progress", "rawInput": map[string]any{"wall": 1}})
+		return formQuestion(a, "t1", "Which colour?")
 	}
-
-	one := elicit("toolu_1", `{"question_0":{"type":"string","oneOf":[{"const":"Red"},{"const":"Blue"}]},"question_0_custom":{"type":"string"}}`)
-	waitPending(t, r, "toolu_1")
-	if err := r.SendToolResult(t.Context(), "toolu_1", "Blue"); err != nil {
-		t.Fatal(err)
-	}
-	if got := string((<-one).Result); got != `{"action":"accept","content":{"question_0":"Blue"}}` {
-		t.Errorf("plain answer = %s", got)
-	}
-
-	two := elicit("toolu_2", `{"zeta":{"type":"string"},"alpha":{"type":"string"}}`)
-	waitPending(t, r, "toolu_2")
-	if err := r.SendToolResult(t.Context(), "toolu_2", "z"); err != nil {
-		t.Fatal(err)
-	}
-	if got := string((<-two).Result); !strings.Contains(got, `"zeta":"z"`) {
-		t.Errorf("answer keyed by %s, want the first property in document order", got)
-	}
-
-	three := elicit("toolu_3", `{"a":{},"b":{}}`)
-	waitPending(t, r, "toolu_3")
-	if err := r.SendToolResult(t.Context(), "toolu_3", `{"a":"1","b":"2"}`); err != nil {
-		t.Fatal(err)
-	}
-	if got := string((<-three).Result); !strings.Contains(got, `"a":"1"`) || !strings.Contains(got, `"b":"2"`) {
-		t.Errorf("object answer = %s", got)
+	for turn := range 2 {
+		uses, results := toolCalls(t, askInTurn(t, a, r, ask, ask))
+		if turn == 0 {
+			if len(uses) == 0 || uses[0].Name != "paint" {
+				t.Fatalf("calls = %+v, want the call that asks first", uses)
+			}
+			uses = uses[1:]
+		}
+		if len(uses) != 1 || len(results) != 1 {
+			t.Fatalf("turn %d: calls = %+v, results = %+v, want one question", turn, uses, results)
+		}
+		if uses[0].Name != mcpQuestionTool || string(uses[0].Input) != `{"question":"Which colour?"}` {
+			t.Errorf("question = %+v", uses[0])
+		}
+		if results[0].ToolUseID != uses[0].ID || !results[0].IsError || !strings.Contains(results[0].Content, "declined") {
+			t.Errorf("answer = %+v", results[0])
+		}
 	}
 }
 
-func TestACPRunner_ElicitationWithoutToolCallDeclined(t *testing.T) {
+// A question without a tool call, or of another mode, is declined and recorded too.
+func TestACPRunner_EveryQuestionIsDeclined(t *testing.T) {
 	a := newFakeACPAgent(t)
-	startACP(t, a, &fakeACPProfile{}, nil)
-	resp := <-a.request("elicitation/create", map[string]any{"mode": "form", "sessionId": "sess-1", "message": "x",
-		"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"x": map[string]string{"type": "string"}}}})
-	if !strings.Contains(string(resp.Result), "decline") {
-		t.Errorf("elicitation = %s", resp.Result)
+	r := startACP(t, a, &fakeACPProfile{}, nil)
+	uses, _ := toolCalls(t, askInTurn(t, a, r,
+		func() <-chan fakeMsg { return formQuestion(a, "", "Which colour?") },
+		func() <-chan fakeMsg {
+			return a.request("elicitation/create", map[string]any{"mode": "url", "sessionId": "sess-1", "message": "Sign in", "url": "https://example.com", "elicitationId": "e1"})
+		},
+	))
+	if len(uses) != 2 || string(uses[0].Input) != `{"question":"Which colour?"}` || string(uses[1].Input) != `{"question":"Sign in"}` {
+		t.Errorf("recorded questions = %+v", uses)
 	}
 	if resp := <-a.request("fs/read_text_file", map[string]any{"sessionId": "sess-1", "path": "/x"}); resp.Error == nil || resp.Error.Code != -32601 {
 		t.Errorf("fs request answered %+v, want method not found", resp.Error)
+	}
+}
+
+// Between turns a question is declined without an event, which would mark the idle run active with no turn to end.
+func TestACPRunner_QuestionBetweenTurnsLeavesTheRunIdle(t *testing.T) {
+	a := newFakeACPAgent(t)
+	r := startACP(t, a, &fakeACPProfile{}, nil)
+	select {
+	case resp := <-formQuestion(a, "t1", "Which colour?"):
+		if string(resp.Result) != `{"action":"decline"}` {
+			t.Errorf("answer = %s, want a decline", resp.Result)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the question got no answer")
+	}
+	noACPEvent(t, r, 50*time.Millisecond)
+}
+
+// A server that asks without end does not fill the run: the record of a turn ends at a limit, and each text is cut.
+func TestACPRunner_RecordedQuestionsAreBounded(t *testing.T) {
+	a := newFakeACPAgent(t)
+	r := startACP(t, a, &fakeACPProfile{}, nil)
+	var questions []func() <-chan fakeMsg
+	for i := range maxTurnQuestions + 5 {
+		questions = append(questions, func() <-chan fakeMsg {
+			return formQuestion(a, "", fmt.Sprintf("%d %s", i, strings.Repeat("x", 2*maxQuestionBytes)))
+		})
+	}
+	uses, _ := toolCalls(t, askInTurn(t, a, r, questions...))
+	if len(uses) != maxTurnQuestions {
+		t.Errorf("recorded %d questions, want %d", len(uses), maxTurnQuestions)
+	}
+	for _, u := range uses {
+		if len(u.Input) > maxQuestionBytes+100 {
+			t.Errorf("a recorded question has %d bytes", len(u.Input))
+		}
 	}
 }
 

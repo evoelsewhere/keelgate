@@ -1214,8 +1214,12 @@ func buildFilter(f InferenceUsageFilter) (string, []any) {
 	if f.APIDialect != nil {
 		add("api_dialect = $%d", string(*f.APIDialect))
 	}
-	if f.Status != nil {
-		add("status = $%d", string(*f.Status))
+	if len(f.Statuses) > 0 {
+		statuses := make([]string, len(f.Statuses))
+		for i, s := range f.Statuses {
+			statuses[i] = string(s)
+		}
+		add("status = ANY($%d)", statuses)
 	}
 	if f.From != nil {
 		add("created_at >= $%d", *f.From)

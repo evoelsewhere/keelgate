@@ -1,14 +1,33 @@
+import { Fragment } from 'react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 
-const nav = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn(), search: '' }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: nav.refresh, replace: nav.replace }),
-  usePathname: () => '/triggers',
-  useSearchParams: () => new URLSearchParams(nav.search),
+const nav = vi.hoisted(() => ({
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  listeners: new Set<() => void>(),
 }));
+// The page reads the address and writes it through the history API, which Next syncs into
+// `useSearchParams`, as it does going back and forward.
+vi.mock('next/navigation', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    nav.listeners.add(listener);
+    window.addEventListener('popstate', listener);
+    return () => {
+      nav.listeners.delete(listener);
+      window.removeEventListener('popstate', listener);
+    };
+  };
+  return {
+    useRouter: () => ({ refresh: nav.refresh, replace: nav.replace }),
+    usePathname: () => '/triggers',
+    useSearchParams: () =>
+      new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)),
+  };
+});
 const api = vi.hoisted(() => ({
   listDeliveryPage: vi.fn(),
   getDelivery: vi.fn(),
@@ -28,6 +47,7 @@ api.listDeliveryPage.mockResolvedValue({ deliveries: [], nextCursor: null, error
 import { TriggersPage } from './triggers-page';
 import type { SourceRow } from '../_types';
 import { makeTrigger } from '../_types/fixtures';
+import { PermissionsProvider } from '../../_components/permissions-provider';
 import { mockViewport } from './viewport-test-support';
 
 const SOURCE: Omit<SourceRow, 'id' | 'name' | 'provider' | 'category'> = {
@@ -48,9 +68,18 @@ const TRIGGERS = [
   makeTrigger({ id: 'c2', name: 'dm-helper', sourceId: 'sl', eventType: 'direct_message' }),
 ];
 
+/** Opens the page's address with this query, as a link or a reload does. */
+const visit = (query: string) => window.history.replaceState(null, '', `/triggers?${query}`);
+
 beforeEach(() => {
   mockViewport(true);
-  nav.search = '';
+  for (const method of ['pushState', 'replaceState'] as const) {
+    const write = window.history[method].bind(window.history);
+    vi.spyOn(window.history, method).mockImplementation((...args) => {
+      write(...args);
+      nav.listeners.forEach((listener) => listener());
+    });
+  }
   api.listDeliveryPage.mockReset();
   api.listDeliveryPage.mockResolvedValue({ deliveries: [], nextCursor: null, error: null });
   api.getDelivery.mockReset();
@@ -133,7 +162,7 @@ describe('the kind filter', () => {
 
 describe('the source filter from a link', () => {
   it('lists only the triggers on the named source, and clears', () => {
-    nav.search = 'source=slack-example-org';
+    visit('source=slack-example-org');
     renderPage();
     expect(screen.getByText('answer-mentions')).toBeTruthy();
     expect(screen.getByText('dm-helper')).toBeTruthy();
@@ -245,8 +274,7 @@ describe('the attention filter', () => {
   });
 
   it('is on when the address says so, and keeps the rest of the address', () => {
-    window.history.replaceState(null, '', '/triggers?window=7d&attention=1');
-    nav.search = 'window=7d&attention=1';
+    visit('window=7d&attention=1');
     renderWithProviders(page({ triggers: FAILING, range: '7d' }));
     expect(screen.queryByText('on-push')).toBeNull();
     press();
@@ -254,8 +282,7 @@ describe('the attention filter', () => {
   });
 
   it('goes from the deliveries to the triggers it lists', () => {
-    window.history.replaceState(null, '', '/triggers?window=7d&tab=deliveries');
-    nav.search = 'window=7d&tab=deliveries';
+    visit('window=7d&tab=deliveries');
     renderWithProviders(page({ triggers: FAILING, range: '7d' }));
     expect(screen.getByRole('heading', { name: 'Deliveries' })).toBeInTheDocument();
     press();
@@ -263,8 +290,7 @@ describe('the attention filter', () => {
   });
 
   it('closes a linked delivery to the deliveries, and forgets the link', async () => {
-    window.history.replaceState(null, '', '/triggers?delivery=dlv-1');
-    nav.search = 'delivery=dlv-1';
+    visit('delivery=dlv-1');
     api.getDelivery.mockResolvedValue({ delivery: null, error: 'Not found.' });
     renderWithProviders(page({ triggers: FAILING }));
     await waitFor(() => expect(window.location.search).toBe('?tab=deliveries'));
@@ -325,7 +351,7 @@ describe('the person filter on deliveries', () => {
   };
 
   it('asks for my deliveries, and offers the people the loaded deliveries came from', async () => {
-    nav.search = 'tab=deliveries';
+    visit('tab=deliveries');
     api.listDeliveryPage.mockResolvedValue({
       deliveries: [fromPerson],
       nextCursor: null,
@@ -371,9 +397,118 @@ describe('choosing a filter', () => {
   });
 });
 
+describe('the filters in the address', () => {
+  const status = () => screen.getByRole('combobox', { name: 'Filter deliveries by status' });
+  const person = () => screen.getByRole('combobox', { name: 'Filter deliveries by person' });
+  const kind = (name: RegExp) =>
+    within(screen.getByRole('group', { name: 'Filter triggers by kind' })).getByRole('button', {
+      name,
+    });
+  /** The page under another key, which is how the route shows another period. */
+  const inPeriod = (range: '24h' | '7d') => <Fragment key={range}>{page({ range })}</Fragment>;
+
+  it('keep the kind when the period changes', () => {
+    const { rerender } = renderWithProviders(inPeriod('24h'));
+    fireEvent.click(kind(/^Chat/));
+    rerender(inPeriod('7d'));
+    expect(kind(/^Chat/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('on-push')).toBeNull();
+  });
+
+  it('keep the status and the person when the period changes', async () => {
+    visit('tab=deliveries');
+    const { rerender } = renderWithProviders(inPeriod('24h'));
+    fireEvent.change(status(), { target: { value: 'failed' } });
+    fireEvent.change(person(), { target: { value: 'me' } });
+    rerender(inPeriod('7d'));
+    expect(status()).toHaveValue('failed');
+    expect(person()).toHaveValue('me');
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'failed', senderUser: 'me' }),
+      ),
+    );
+  });
+
+  it('leave the rest of the address, and leave it when they are cleared', async () => {
+    visit('window=7d&tab=deliveries');
+    renderWithProviders(page({ range: '7d' }));
+    fireEvent.change(status(), { target: { value: 'failed' } });
+    fireEvent.change(person(), { target: { value: 'me' } });
+    expect(window.location.search).toBe('?window=7d&tab=deliveries&status=failed&person=me');
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(window.location.search).toBe('?window=7d&tab=deliveries');
+    expect(status()).toHaveValue('all');
+    expect(person()).toHaveValue('');
+  });
+
+  it('come back with the page when the viewer goes back and forward', async () => {
+    visit('kind=chat');
+    renderWithProviders(page());
+    act(() => window.history.pushState(null, '', '/triggers?kind=webhook'));
+    expect(kind(/^Webhook/)).toHaveAttribute('aria-pressed', 'true');
+    act(() => window.history.back());
+    await waitFor(() => expect(kind(/^Chat/)).toHaveAttribute('aria-pressed', 'true'));
+    act(() => window.history.forward());
+    await waitFor(() => expect(kind(/^Webhook/)).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('go back with the attention and the source filter too', async () => {
+    visit('attention=1&source=acme%2Fwidgets');
+    renderWithProviders(page({ triggers: FAILING }));
+    expect(screen.queryByText('on-push')).toBeNull();
+    act(() => window.history.pushState(null, '', '/triggers'));
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByText('on-push')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Clear source filter' })).toBeInTheDocument();
+  });
+
+  it('are off for a value the page does not know', () => {
+    visit('kind=carrier-pigeon');
+    const { unmount } = renderWithProviders(page());
+    expect(kind(/^All/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+    unmount();
+
+    visit('tab=deliveries&status=lost&person=');
+    renderWithProviders(page());
+    expect(status()).toHaveValue('all');
+    expect(person()).toHaveValue('');
+    const query = api.listDeliveryPage.mock.lastCall?.[0];
+    expect(query.status).toBeUndefined();
+    expect(query.senderUser).toBeUndefined();
+  });
+
+  it('are off for a kind that no trigger has a choice for', () => {
+    visit('kind=event');
+    renderWithProviders(page());
+    expect(kind(/^All/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+  });
+
+  it('show that a person is chosen before their name is known', async () => {
+    visit('tab=deliveries&person=usr_9');
+    renderWithProviders(page());
+    expect(person()).toHaveDisplayValue('From this person');
+    expect(
+      await screen.findByText('No deliveries from this person in the last 24 hours'),
+    ).toBeInTheDocument();
+  });
+
+  it('call the viewer "me" in a link that someone else shared', async () => {
+    visit('tab=deliveries&person=usr_me');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(Response.json({ user: { sub: 'usr_me' }, permissions: { scopes: [] } })),
+    );
+    renderWithProviders(<PermissionsProvider>{page()}</PermissionsProvider>);
+    await waitFor(() => expect(person()).toHaveDisplayValue('From me'));
+  });
+});
+
 describe('the delivery filters', () => {
   it('offer a way back when they leave no delivery', async () => {
-    nav.search = 'tab=deliveries';
+    visit('tab=deliveries');
     renderWithProviders(page());
     const status = screen.getByRole('combobox', { name: 'Filter deliveries by status' });
     fireEvent.change(status, { target: { value: 'failed' } });
@@ -385,7 +520,7 @@ describe('the delivery filters', () => {
   });
 
   it('link a delivery to its run where the trigger runs one agent', async () => {
-    nav.search = 'tab=deliveries';
+    visit('tab=deliveries');
     api.listDeliveryPage.mockResolvedValue({
       deliveries: [
         {
@@ -422,19 +557,19 @@ describe('links from the Events page', () => {
   });
 
   it('opens the trigger named by ?trigger=', () => {
-    nav.search = 'trigger=c1';
+    visit('trigger=c1');
     renderPage();
     expect(screen.getByRole('dialog')).toHaveTextContent('answer-mentions');
   });
 
   it('opens nothing for a trigger it does not know', () => {
-    nav.search = 'trigger=gone';
+    visit('trigger=gone');
     renderPage();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('opens the delivery named by ?delivery= by id, whatever the page range', async () => {
-    nav.search = 'tab=deliveries&delivery=dlv-old';
+    visit('tab=deliveries&delivery=dlv-old');
     api.getDelivery.mockResolvedValue({ delivery: raw('dlv-old'), error: null });
     renderPage();
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Delivery dlv-old'));
@@ -444,7 +579,7 @@ describe('links from the Events page', () => {
   });
 
   it('says so when the linked delivery cannot be fetched', async () => {
-    nav.search = 'tab=deliveries&delivery=dlv-gone';
+    visit('tab=deliveries&delivery=dlv-gone');
     api.getDelivery.mockResolvedValue({ delivery: null, error: 'Not found.' });
     renderPage();
     expect(

@@ -228,20 +228,6 @@ func TestProfileFor(t *testing.T) {
 	}
 }
 
-// An answer for a tool-use id with no pending request is accepted.
-func TestHandleSendToolResult_UnknownIDIsAccepted(t *testing.T) {
-	reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), NoopNotifier{}, 0, testBrand)
-	reg.sessions["run-1"] = &session{runID: "run-1", runner: newACPRunner(testACPConfig(newFakeACPAgent(t), &fakeACPProfile{})), done: make(chan struct{})}
-	ctrl := &Controller{logger: logging.NewLoggerWithOutput(io.Discard), registry: reg}
-	req := httptest.NewRequest(http.MethodPost, "/session/run-1/tool-results", strings.NewReader(`{"tool_use_id":"stale","content":"x"}`))
-	req.SetPathValue("runID", "run-1")
-	rec := httptest.NewRecorder()
-	ctrl.handleSendToolResult(rec, req)
-	if rec.Code != http.StatusAccepted {
-		t.Errorf("status = %d, want 202: %s", rec.Code, rec.Body.String())
-	}
-}
-
 // A Claude subprocess gets only the OTEL_* env the run sets. The session-manager's
 // own identity, endpoint and metric exporters do not reach it.
 func TestClaudeSubprocessTelemetryEnv(t *testing.T) {
@@ -323,9 +309,8 @@ func TestSessionCallsForASessionThatIsNotReadyAnswer503(t *testing.T) {
 		handler http.HandlerFunc
 		body    string
 	}{
-		"message":     {ctrl.handleSendMessage, `{"content":"hi"}`},
-		"tool result": {ctrl.handleSendToolResult, `{"tool_use_id":"t","content":"x"}`},
-		"interrupt":   {ctrl.handleInterruptSession, ""},
+		"message":   {ctrl.handleSendMessage, `{"content":"hi"}`},
+		"interrupt": {ctrl.handleInterruptSession, ""},
 	}
 	for name, call := range calls {
 		req := httptest.NewRequest(http.MethodPost, "/session/run-1", strings.NewReader(call.body))

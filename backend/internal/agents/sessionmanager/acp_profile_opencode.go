@@ -133,9 +133,6 @@ func (p *openCodeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 // IsNotice is false: OpenCode sends no notices as reply text.
 func (p *openCodeProfile) IsNotice(string) bool { return false }
 
-// IsQuestion is false: every OpenCode permission request is auto-allowed.
-func (p *openCodeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
-
 // AdapterSignal reads nothing: OpenCode sends no retry or background-work signals.
 func (p *openCodeProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
 

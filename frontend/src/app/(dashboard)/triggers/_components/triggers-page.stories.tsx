@@ -48,13 +48,14 @@ type Story = StoryObj<typeof TriggersShell>;
 
 // Decorators stack across meta and story, so each story installs its own frame once.
 const frame = [dashboardPage(catalogRoutes)];
-/** The address of the deliveries. */
-const onDeliveries = {
+/** The deliveries' address, with these filters. */
+const deliveriesAt = (query: Record<string, string>) => ({
   nextjs: {
     appDirectory: true,
-    navigation: { pathname: '/triggers', query: { tab: 'deliveries' } },
+    navigation: { pathname: '/triggers', query: { tab: 'deliveries', ...query } },
   },
-};
+});
+const onDeliveries = deliveriesAt({});
 
 /** A frame whose Deliveries tab lists these deliveries. */
 const frameWith = (rows: typeof DELIVERIES) => [
@@ -161,13 +162,31 @@ export const DeliveriesTab: Story = {
 /** The Deliveries tab narrowed to the deliveries whose sender was matched to the viewer. */
 export const DeliveriesFromMe: Story = {
   decorators: frame,
-  parameters: onDeliveries,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.selectOptions(
-      await canvas.findByRole('combobox', { name: 'Filter deliveries by person' }),
-      'me',
-    );
+  parameters: deliveriesAt({ person: 'me' }),
+};
+
+/** Another period with the filters still on: the address holds the status, as it does the period. */
+export const DeliveriesFailedInSevenDays: Story = {
+  decorators: frame,
+  args: { range: '7d' },
+  parameters: deliveriesAt({ window: '7d', status: 'failed' }),
+};
+
+/** A shared link to a person with no delivery in the period: the filter says it is on, unnamed. */
+export const DeliveriesFromAnUnnamedPerson: Story = {
+  decorators: frame,
+  parameters: deliveriesAt({ person: 'usr_0a91c3' }),
+};
+
+/** Another period with the kind still chosen, from the address. */
+export const KindInSevenDays: Story = {
+  decorators: frame,
+  args: { range: '7d' },
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/triggers', query: { window: '7d', kind: 'chat' } },
+    },
   },
 };
 

@@ -20,12 +20,14 @@ import type { PAT } from '@keelgate/shared/api';
 
 export type LoadStatus = 'idle' | 'loading' | 'success' | 'error';
 
-/** What the gateway narrows the list by, as opposed to the filters on the loaded page. */
+/** What the gateway narrows the list by, as opposed to the search of the loaded page. */
 export interface LogsFilter {
   /** An API key (PAT UUID). */
   key?: string;
   /** An agent's slug. */
   agent?: string;
+  /** Results, as the gateway's `status` filter takes them. */
+  status?: string;
 }
 
 export interface LogsStateShape {
@@ -92,18 +94,26 @@ export function useLogs(
   // Active filter, tracked so goNext/goPrev can pass it through.
   const active = useRef<LogsFilter>(initialFilter);
 
+  // The filter that the records on screen were read with.
+  const shown = useRef<LogsFilter>(initialFilter);
+  // The newest request. The answer of an older one is dropped, as its filter is no longer chosen.
+  const newest = useRef(0);
+
   const load = useCallback(
     async (filter: LogsFilter, cursor: string | undefined): Promise<boolean> => {
+      const request = ++newest.current;
       setStatus('loading');
       setError(null);
 
       const result = await fetchUsage({ ...filter, cursor });
+      if (request !== newest.current) return true;
 
       if (result.error) {
         setError(result.error);
         setStatus('error');
         return false;
       } else {
+        shown.current = filter;
         setRecords(result.records);
         setHasNextPage(result.hasNextPage);
         setNextCursor(result.nextCursor);
@@ -121,7 +131,13 @@ export function useLogs(
       active.current = filter;
       cursorStack.current = [];
       setHasPrevPage(false);
-      await load(filter, undefined);
+      const ok = await load(filter, undefined);
+      const { key, agent, status: results } = shown.current;
+      if (ok || (key === filter.key && agent === filter.agent && results === filter.status)) return;
+      // The rows and the cursor are those of another filter.
+      setRecords([]);
+      setHasNextPage(false);
+      setNextCursor(null);
     },
     [load],
   );

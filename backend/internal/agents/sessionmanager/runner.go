@@ -23,11 +23,6 @@ type Runner interface {
 	// turn runs (ACP ADR, D3).
 	Send(ctx context.Context, text string) error
 
-	// SendToolResult answers the pending question or elicitation keyed by
-	// toolUseID, the id from its tool_use event. It returns ErrNoPendingRequest
-	// when none is pending.
-	SendToolResult(ctx context.Context, toolUseID, content string) error
-
 	// Events returns a read-only channel of the run's keelgate events. The channel
 	// is closed when the subprocess exits or Close is called.
 	Events() <-chan Event
@@ -172,10 +167,6 @@ func (t *turnText) wasTaken() bool {
 	defer t.mu.Unlock()
 	return t.taken
 }
-
-// ErrNoPendingRequest is returned by SendToolResult when the ACP agent has no
-// pending question or elicitation under that tool-use id.
-var ErrNoPendingRequest = errors.New("no pending request for tool use id")
 
 // ErrNoPromptInFlight is returned by an ACP runner's Interrupt when no turn is
 // running, so nothing will end it and the session must not wait for a restart.
