@@ -342,6 +342,16 @@ export const EditWizardAccessWithoutConnections: Story = {
   args: { connections: null },
 };
 
+/** The access step when a connection that was chosen has been deleted since. */
+export const EditWizardAccessConnectionGone: Story = {
+  args: { connections: MOCK_CATALOG.filter((c) => c.name !== 'slack-engineering') },
+  play: async (ctx) => {
+    await EditWizardAccess.play?.(ctx);
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    (await dialog.findByText(/no longer exists/)).scrollIntoView({ block: 'center' });
+  },
+};
+
 /** Update on an outdated environment opens its software. */
 export const EditWizardOutdated: Story = {
   play: async ({ canvasElement }) => {
