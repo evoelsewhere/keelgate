@@ -12,10 +12,14 @@ function validateCreateRequest(body: TriggerCreateRequest): string | null {
   if (!body.name?.trim()) return 'name is required';
   if (body.target_kind === 'routed') {
     if (!body.routing) return 'routing is required when target_kind is routed';
+  } else if (body.target_kind === 'message') {
+    if (!body.message) return 'message is required when target_kind is message';
   } else if (!body.agent_type_id) {
     return 'agent_type_id is required';
   }
-  if (!body.prompt_template?.trim()) return 'prompt_template is required';
+  // An empty text of a message is its default text.
+  if (body.target_kind !== 'message' && !body.prompt_template?.trim())
+    return 'prompt_template is required';
   const kind = body.kind ?? 'webhook';
   switch (kind) {
     case 'webhook':
@@ -73,6 +77,7 @@ export const POST = withAuth(async (req: NextRequest, session) => {
     agent_type_id: body.agent_type_id,
     target_kind: body.target_kind,
     routing: body.routing,
+    message: body.message,
     event_type: body.event_type,
     match_condition: body.match_condition ?? {},
     match_contains: body.match_contains,
@@ -88,6 +93,7 @@ export const POST = withAuth(async (req: NextRequest, session) => {
     timeout_seconds: body.timeout_seconds,
     dedupe_enabled: body.dedupe_enabled,
     autopause_enabled: body.autopause_enabled,
+    run_again_on_loss: body.run_again_on_loss,
     idle_timeout_secs: body.idle_timeout_secs,
   });
   return NextResponse.json({ data: created }, { status: 201 });

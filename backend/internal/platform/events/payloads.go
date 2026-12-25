@@ -19,6 +19,7 @@ const (
 	RunErrorLoopDetected    = "loop_detected"
 	RunErrorEmptyTurn       = "empty_turn"
 	RunErrorSubprocessExit  = "subprocess_exit"
+	RunErrorOutOfMemory     = "out_of_memory"
 	RunErrorBudgetExhausted = "budget_exhausted"
 	RunErrorStartFailed     = "start_failed"
 	RunErrorStalled         = "run_stalled"
@@ -43,18 +44,18 @@ var enums = map[string][]string{
 	"run_source_kind":   {"trigger", "pull_request", "repository", "branch", "issue", "thread", "link"},
 	"run_source_origin": {"direct", "observed", "inferred", "inherited"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
-		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
+		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorOutOfMemory, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
 		RunErrorTasksEnded, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
 	"agent_state":           {"provisioning", "active", "deleting", "deleted"},
 	"identity_mode":         {"autonomous", "delegated"},
 	"trigger_kind":          {"webhook", "scheduled", "manual", "event"},
-	"target_kind":           {"agent", "routed"},
+	"target_kind":           {"agent", "routed", "message"},
 	"overflow":              {"wait", "replace", "refuse"},
 	"resource_source":       {"api", "declared"},
 	"delivery_status":       {"failed", "denied"},
-	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "run_loop", "agents_unavailable", "timeout", "dispatch_failed"},
+	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "run_loop", "agents_unavailable", "timeout", "dispatch_failed", "message_not_sent"},
 	"feedback_reason":       {"unavailable", "refused", "mint_failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
@@ -92,6 +93,7 @@ type RunPayload struct {
 	CompletedAt      *time.Time        `json:"completed_at,omitempty" doc:"When the run ended."`
 	DeletedAt        *time.Time        `json:"deleted_at,omitempty" doc:"When the run was terminated."`
 	Error            string            `json:"error,omitempty" doc:"The error code of an errored turn, or of a failed run's last run error." enum:"run_error"`
+	CutOff           bool              `json:"cut_off,omitempty" doc:"Whether the platform cut a failed run off in the middle of a turn: its container or its sandbox was lost. Set on agents.run.failed."`
 	Guardrail        *GuardrailFinding `json:"guardrail,omitempty" doc:"The loop guard finding of a warning."`
 	SenderTriggerID  string            `json:"sender_trigger_id,omitempty" doc:"The trigger that sent the run a message."`
 	StartedByUserID  string            `json:"started_by_user_id,omitempty" doc:"The person who started the run, linked to the account behind the delivery that started it."`
@@ -239,7 +241,8 @@ type TriggerPayload struct {
 	ID               string           `json:"id" doc:"The trigger id."`
 	Name             string           `json:"name" doc:"The trigger name."`
 	Kind             string           `json:"kind" doc:"What starts the trigger." enum:"trigger_kind"`
-	TargetKind       string           `json:"target_kind" doc:"Whether the trigger runs one agent or chooses one." enum:"target_kind"`
+	TargetKind       string           `json:"target_kind" doc:"Whether the trigger runs one agent, chooses one or sends a message." enum:"target_kind"`
+	MessageTo        string           `json:"message_to,omitempty" doc:"Where a message trigger sends: the Slack integration and channel, or the host of a web address."`
 	SourceID         string           `json:"source_id,omitempty" doc:"The webhook source of a webhook trigger."`
 	AgentTypeID      string           `json:"agent_type_id,omitempty" doc:"The agent the trigger runs."`
 	AgentSlug        string           `json:"agent_slug,omitempty" doc:"The slug of the agent the trigger runs."`
@@ -256,6 +259,7 @@ type TriggerPayload struct {
 	IdleTimeoutSecs  *int             `json:"idle_timeout_secs,omitempty" doc:"How long a run the trigger starts may stay idle, in seconds."`
 	DedupeEnabled    bool             `json:"dedupe_enabled" doc:"Whether a repeated delivery is dropped."`
 	AutopauseEnabled bool             `json:"autopause_enabled" doc:"Whether the trigger pauses after repeated failures."`
+	RunAgainOnLoss   bool             `json:"run_again_on_loss" doc:"Whether a delivery's run starts once more when the platform cut the first one off."`
 	Source           string           `json:"source" doc:"Whether the trigger was made through the API or declared." enum:"resource_source"`
 	Repository       string           `json:"repository,omitempty" doc:"The repository that declares the trigger."`
 }
@@ -287,7 +291,7 @@ type DeliveryPayload struct {
 	TriggerID        string `json:"trigger_id" doc:"The trigger that fired."`
 	TriggerName      string `json:"trigger_name,omitempty" doc:"The trigger name."`
 	Status           string `json:"status" doc:"The outcome." enum:"delivery_status"`
-	Reason           string `json:"reason" doc:"Why the run did not start." enum:"delivery_reason"`
+	Reason           string `json:"reason" doc:"Why the run did not start or the message was not sent." enum:"delivery_reason"`
 	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery is from, linked to the account that caused it."`
 	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
 	SenderMatch      string `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
@@ -339,6 +343,12 @@ type IntegrationLinkPayload struct {
 	UserID              string `json:"user_id" doc:"The person the account belongs to."`
 	Method              string `json:"method" doc:"How the account was linked: by sign-in or by email." enum:"link_method"`
 	Reason              string `json:"reason,omitempty" doc:"Why the link was removed." enum:"link_removal"`
+}
+
+// RunPausePayload is a pause of new runs.
+type RunPausePayload struct {
+	Reason string    `json:"reason" doc:"Why new runs are paused."`
+	EndsAt time.Time `json:"ends_at" doc:"When the pause ends by itself, or when it was ended."`
 }
 
 // PlatformSettingPayload is a change of one setting of the install. Before and After hold the field of the setting

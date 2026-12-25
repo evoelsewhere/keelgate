@@ -185,8 +185,14 @@ type StartRunRequest struct {
 	// principal may set it, with the trigger it names.
 	Sender *RunSender `json:"sender,omitempty"`
 
-	// rerunOf is the failed run this one runs again. RunAgain sets it, never a request.
+	// RerunOf is the lost run of the same trigger, delivery and agent to run again. Only a trigger may set it. The
+	// message, event, sender and chain are then the first run's, and those of the request are not read.
+	RerunOf string `json:"rerun_of,omitempty"`
+
+	// rerunOf is the failed run this one runs again, once the caller was found to be allowed to, and attempt the
+	// number of the run among those of its delivery, 0 for the first.
 	rerunOf string
+	attempt int
 }
 
 // SendMessageRequest is the body of POST /api/v1/runs/{id}/messages.

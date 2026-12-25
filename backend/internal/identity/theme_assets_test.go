@@ -191,7 +191,7 @@ func TestThemeAssetRoutes(t *testing.T) {
 		base := NewController(authService, &scopeGate{allow: allow}, routes, "/api/v1", logger)
 		mux := api.NewMux(context.Background(), logger)
 		mux.SetBasePath("/identity")
-		NewPlatformSettingsController(base, settings).Boot(mux)
+		NewPlatformSettingsController(base, settings, nil).Boot(mux)
 		req := httptest.NewRequestWithContext(t.Context(), method, "/identity"+path, bytes.NewReader(body))
 		if signedIn {
 			raw, err := authService.signToken(&Principal{ID: "user-1", Type: PrincipalTypeHuman, TenantID: "t1"}, "jti", "", "", time.Now(), time.Hour)

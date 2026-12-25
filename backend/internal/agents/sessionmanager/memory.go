@@ -160,7 +160,7 @@ func (reg *Registry) takeNewest() *session {
 	}
 	if newest != nil {
 		delete(reg.sessions, newest.runID)
-		newest.failure.Store(&RunErrorPayload{Code: events.RunErrorSubprocessExit, Message: outOfMemoryMessage})
+		newest.failure.Store(&RunErrorPayload{Code: events.RunErrorOutOfMemory, Message: outOfMemoryMessage})
 	}
 	return newest
 }

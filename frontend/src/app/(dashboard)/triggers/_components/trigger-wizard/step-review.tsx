@@ -40,6 +40,17 @@ function routingRows(routing: RoutingDraft, options: RoutingOptions, joinable: b
 }
 
 function targetRows(state: WizardState, context: StepComponentProps['context'], joins: boolean) {
+  if (state.sendsMessage)
+    return state.message.channel === 'slack'
+      ? [
+          { label: 'Target', value: 'A message in Slack' },
+          { label: 'Integration', value: state.message.integration },
+          { label: 'Channel', value: state.message.slackChannel, mono: true },
+        ]
+      : [
+          { label: 'Target', value: 'A message to a web address' },
+          { label: 'Host', value: new URL(state.message.url).host, mono: true },
+        ];
   if (context.routing !== undefined && isRouted(state, context))
     return routingRows(state.routing, context.routing, joins);
   const agent = context.agents.find((a) => a.id === state.agentTypeId);
@@ -85,10 +96,11 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
               truncate it, so it gets its own block under the rows. */}
           <Stack gap="tight" paddingBlock="snug">
             <Text as="span" size="caption" color="subtle">
-              Prompt
+              {state.sendsMessage ? 'Text' : 'Prompt'}
             </Text>
             <Text size="caption" mono color="muted" preserveWhitespace>
-              {state.promptTemplate || '—'}
+              {state.promptTemplate ||
+                (state.sendsMessage ? 'The title and the link of what happened' : '—')}
             </Text>
           </Stack>
         </Wizard.ReviewCard>
@@ -106,17 +118,26 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
           onEdit={onGoTo ? () => onGoTo('delivery') : undefined}
           rows={[
             {
-              label: 'Overlapping runs',
+              label: state.sendsMessage ? 'At the same time' : 'Overlapping runs',
               value: `${parallelWord(state.maxParallel)}, then ${state.overflow}`,
             },
-            { label: 'Timeout', value: `${state.timeoutSeconds}s`, mono: true },
-            {
-              label: 'Idle timeout',
-              value: idle === undefined ? 'Platform default' : `${idle} seconds`,
-            },
+            ...(state.sendsMessage
+              ? []
+              : [
+                  { label: 'Timeout', value: `${state.timeoutSeconds}s`, mono: true },
+                  {
+                    label: 'Idle timeout',
+                    value: idle === undefined ? 'Platform default' : `${idle} seconds`,
+                  },
+                ]),
             ...coalesceRows,
             { label: 'Suppress duplicates', value: state.dedupeEnabled ? 'On' : 'Off' },
             { label: 'Auto-pause on failure', value: state.autopauseEnabled ? 'On' : 'Off' },
+            ...(state.sendsMessage
+              ? []
+              : [
+                  { label: 'Run again when cut off', value: state.runAgainOnLoss ? 'Once' : 'Off' },
+                ]),
           ]}
         />
       </Wizard.ReviewStep>
@@ -124,8 +145,9 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
       <Stack direction="horizontal" align="start" gap="snug">
         <Icon name="shield-check" size="xs" color="subtle" />
         <Text size="supporting" color="muted">
-          A trigger starts work as the agent it targets. Every run it starts is checked against that
-          agent&apos;s grants before anything executes.
+          {state.sendsMessage
+            ? 'The message leaves this console: everyone in the channel or behind the address reads it. The same thing is said once an hour.'
+            : "A trigger starts work as the agent it targets. Every run it starts is checked against that agent's grants before anything executes."}
         </Text>
       </Stack>
     </Stack>

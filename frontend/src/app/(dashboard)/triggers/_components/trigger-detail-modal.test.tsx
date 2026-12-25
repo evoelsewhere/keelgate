@@ -981,6 +981,7 @@ describe('delivery editing', () => {
         timeoutSeconds: expect.any(Number),
         dedupeEnabled: expect.any(Boolean),
         autopauseEnabled: expect.any(Boolean),
+        runAgainOnLoss: expect.any(Boolean),
       }),
     );
   });
@@ -1557,5 +1558,61 @@ describe('the Overview', () => {
     const overview = screen.getByRole('tabpanel').textContent ?? '';
     expect(overview.indexOf('Run this agent')).toBeLessThan(overview.indexOf('Capacity'));
     expect(overview.indexOf('Run this agent')).toBeLessThan(overview.indexOf('Last fired'));
+  });
+});
+
+describe('a trigger that sends a message', () => {
+  const messageTrigger = (message: TriggerRow['message']) =>
+    trigger({ targetKind: 'message', agentTypeId: '', agentSlug: '', promptTemplate: '', message });
+
+  function renderMessage(message: TriggerRow['message'], onSaveMessage = vi.fn()) {
+    renderWithProviders(
+      <TriggerDetailModal
+        window="24h"
+        canRunAgent
+        trigger={messageTrigger(message)}
+        sources={SOURCES}
+        ingestHost="api.example.com"
+        onClose={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onDelete={vi.fn()}
+        onEdit={vi.fn().mockResolvedValue(null)}
+        onSaveMessage={onSaveMessage}
+      />,
+    );
+    return onSaveMessage;
+  }
+
+  it('says where it sends and names no agent', () => {
+    renderMessage({ channel: 'slack', integration: 'team-slack', slackChannel: 'C0123ABCD' });
+    expect(screen.getByText('Slack channel C0123ABCD with team-slack')).toBeTruthy();
+    expect(screen.queryByText('Agent')).toBeNull();
+  });
+
+  it('never shows a stored address, and shows the key of a new one', async () => {
+    const save = renderMessage(
+      { channel: 'webhook', urlHost: 'hooks.example.com' },
+      vi.fn().mockResolvedValue({ error: null, signingKey: 'key-1' }),
+    );
+    await openSection('Target');
+    const address = screen.getByLabelText<HTMLInputElement>(/Address/);
+    expect(address.value).toBe('');
+    expect(address.type).toBe('password');
+    fireEvent.change(address, { target: { value: 'https://hooks.example.com/new' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save target' }));
+    expect(await screen.findByText('key-1')).toBeTruthy();
+    expect(save).toHaveBeenCalledWith(expect.anything(), {
+      channel: 'webhook',
+      url: 'https://hooks.example.com/new',
+    });
+    expect(address.value).toBe('');
+  });
+
+  it('leaves out what only a run has', async () => {
+    renderMessage({ channel: 'webhook', urlHost: 'hooks.example.com' });
+    await openSection('Delivery');
+    expect(screen.queryByText('Idle timeout')).toBeNull();
+    expect(screen.queryByText(/Run again once/)).toBeNull();
+    expect(screen.getByText('Suppress duplicates')).toBeTruthy();
   });
 });

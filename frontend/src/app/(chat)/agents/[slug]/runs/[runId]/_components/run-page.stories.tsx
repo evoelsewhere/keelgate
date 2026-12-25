@@ -8,6 +8,7 @@ import {
   eventStartedRun,
   failedRun,
   joinedByPersonRun,
+  pausedRun,
   queuedRun,
   rerunRun,
   runStory,
@@ -16,6 +17,7 @@ import {
   unreadRunStory,
   waitingRun,
 } from '../_lib/run-page-mock-data';
+import ChatLayout from '../../../../../layout';
 import { RunShell } from './run-shell';
 
 /**
@@ -87,6 +89,19 @@ export const QueuedBehindOthers: Story = {
   decorators: runStory([
     queuedRun({ held_by: [], held_by_others: true, others_ahead: true, place: 1 }),
   ]),
+};
+
+/** New runs are paused: the line stands over the page, whose composer stays in view. */
+export const Paused: Story = {
+  args: args(pausedRun()),
+  decorators: [
+    (Story) => (
+      <ChatLayout>
+        <Story />
+      </ChatLayout>
+    ),
+    ...runStory([pausedRun()]),
+  ],
 };
 
 /** The agent waits for an answer: the composer says so, and takes the focus on a wide screen. */
@@ -173,6 +188,12 @@ export const InAChain: Story = {
 export const LongChain: Story = {
   args: args(chainedRun('long')),
   decorators: runStory([chainedRun('long')]),
+};
+
+/** The chain holds runs the viewer may not read: the total says that it leaves them out. */
+export const ChainWithHiddenRuns: Story = {
+  args: args(chainedRun('short', runningRun(), true)),
+  decorators: runStory([chainedRun('short', runningRun(), true)]),
 };
 
 /** Four agents went on with a run that is still open: they stand under its last words. */

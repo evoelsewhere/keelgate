@@ -57,7 +57,7 @@ function openTrigger(name: string, tab?: Tab, section?: string): Story['play'] {
     if (tab !== undefined) await userEvent.click(await body().findByRole('tab', { name: tab }));
     if (section !== undefined) {
       // Below lg the section rail folds into a select, so the same story works at every width.
-      const folded = body().queryByRole('combobox', { name: 'Configuration section' });
+      const folded = body().queryByRole('combobox', { name: 'Configuration sections' });
       if (folded !== null) {
         const option = within(folded)
           .getAllByRole('option')
@@ -86,6 +86,26 @@ export const WebhookRoutedOverview: Story = { play: openTrigger('webhook-routed'
 
 /** A routed chat command joins a Slack thread to its open run by key. */
 export const ChatRoutedOverview: Story = { play: openTrigger('chat-routed') };
+
+/** It sends a message: where to, and what went out, was left out or failed. */
+export const WebhookMessageOverview: Story = { play: openTrigger('webhook-message') };
+
+/** The Slack integration and the channel of a message. */
+export const WebhookMessageConfigurationTarget: Story = {
+  play: openTrigger('webhook-message', 'Configuration', 'Target'),
+};
+
+/** A web address: only its host is known, and a new one gets a new signing key, shown once. */
+export const EventMessageConfigurationTarget: Story = {
+  play: async (context) => {
+    await openTrigger('event-message', 'Configuration', 'Target')?.(context);
+    fireEvent.change(await body().findByLabelText(/Address/), {
+      target: { value: 'https://hooks.example.com/services/new' },
+    });
+    await userEvent.click(await body().findByRole('button', { name: 'Save target' }));
+    await body().findByText(/It is shown once/);
+  },
+};
 
 /** A scheduled trigger has no endpoint and no secret, only the stats. */
 export const ScheduledAgentOverview: Story = { play: openTrigger('scheduled-agent') };
@@ -168,6 +188,27 @@ export const WebhookAgentManagedInGitConfigurationTarget: Story = {
 /** Capacity, overflow, timeout, coalescing and safety, saved together. */
 export const WebhookAgentConfigurationDelivery: Story = {
   play: openTrigger('webhook-agent', 'Configuration', 'Delivery'),
+};
+
+/** The second run after the platform cut one off, turned on and not saved yet. */
+export const WebhookAgentConfigurationRunAgain: Story = {
+  play: async (ctx) => {
+    await openTrigger('webhook-agent', 'Configuration', 'Delivery')?.(ctx);
+    const option = await body().findByRole('switch', { name: /^Run again once/ });
+    await userEvent.click(option);
+    option.scrollIntoView({ block: 'center' });
+  },
+};
+
+/** A delivery whose first run the platform cut off links both of its runs. */
+export const ScheduledAgentRunAgainDelivery: Story = {
+  play: async (ctx) => {
+    await openTrigger('scheduled-agent')?.(ctx);
+    // The deliveries are cards on a phone and a table elsewhere. A click on the event opens either.
+    const events = await within(await body().findByRole('dialog')).findAllByText('scheduled');
+    await userEvent.click(events[0]!);
+    (await body().findByText('run_4a1c77e0b2')).scrollIntoView({ block: 'center' });
+  },
 };
 
 /** Choosing Refuse on a webhook: the unsaved-changes dot on the rail, the refuse summary, no queue fields. */

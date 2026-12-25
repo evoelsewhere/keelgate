@@ -15,6 +15,7 @@ const (
 	RunCreated         Type = "agents.run.created.v1"
 	RunPlaced          Type = "agents.run.placed.v1"
 	RunStarted         Type = "agents.run.started.v1"
+	RunMoved           Type = "agents.run.moved.v1"
 	RunResumed         Type = "agents.run.resumed.v1"
 	RunCompleted       Type = "agents.run.completed.v1"
 	RunFailed          Type = "agents.run.failed.v1"
@@ -120,6 +121,8 @@ const (
 	PlatformSettingUpdated Type = "platform.setting.updated.v1"
 	PlatformSettingReset   Type = "platform.setting.reset.v1"
 	ThemeAssetUploaded     Type = "platform.theme_asset.uploaded.v1"
+	RunsPaused             Type = "platform.runs.paused.v1"
+	RunsResumed            Type = "platform.runs.resumed.v1"
 
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
@@ -136,6 +139,7 @@ var catalog = map[Type]entry{
 	RunCreated:         {kind[RunPayload](), "A run was created and queued."},
 	RunPlaced:          {kind[RunPayload](), "A run was placed on an agent instance."},
 	RunStarted:         {kind[RunPayload](), "A run began executing."},
+	RunMoved:           {kind[RunPayload](), "A person moved a queued run to the front of the line."},
 	RunResumed:         {kind[RunPayload](), "An idle run began a new turn."},
 	RunCompleted:       {kind[RunPayload](), "A run finished, including a run that ended after its idle timeout."},
 	RunFailed:          {kind[RunPayload](), "A run failed."},
@@ -240,6 +244,8 @@ var catalog = map[Type]entry{
 	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
 	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
 	ThemeAssetUploaded:     {kind[ThemeAssetPayload](), "A logo, favicon or font was uploaded for the theme in the console."},
+	RunsPaused:             {kind[RunPausePayload](), "A person paused new runs of the whole install, or changed the pause."},
+	RunsResumed:            {kind[RunPausePayload](), "A person ended the pause of new runs."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
@@ -251,7 +257,7 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[AgentPayload](): {"description", "system_prompt", "framework", "grant_scopes", "connectivity", "connectors",
 		"mcp_tools", "guardrails", "max_concurrent_runs", "repository", "idle_timeout_secs", "reasoning_effort", "run_model_choice", "repository_content"},
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository", "variables", "setup_script"},
-	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
+	kind[TriggerPayload](): {"message_address", "match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
 	kind[SourcePayload]():         {"config"},
 	kind[IntegrationPayload]():    {"account_linking", "credential_updated_at", "feedback", "tools"},

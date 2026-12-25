@@ -1199,6 +1199,38 @@ func TestCallToLostInstanceEndsRun(t *testing.T) {
 	}
 }
 
+// Only a run that lost its container in the middle of a turn was cut off. One whose container ran out of memory would
+// run out again.
+func TestLostInstance_SaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		outOfMemory []string
+		want        string
+	}{
+		"gone":          {nil, `{"code":"subprocess_exit","message":"The agent's container stopped before the turn finished. Start a new run to continue.","cut_off":true}`},
+		"out of memory": {[]string{"inst-0"}, `{"code":"out_of_memory","message":"The agent's container ran out of memory and stopped before the turn finished."}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, repo, rt, sm := newTestService(t)
+			at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive, InstanceID: "inst-0"})
+			rt.finished, rt.outOfMemory = []string{"inst-0"}, tc.outOfMemory
+			sm.sendMessageErr = errors.New("connection refused")
+			if err := svc.SendMessage(context.Background(), "run-1", "hello"); !errors.Is(err, ErrRunNotAcceptingMessages) {
+				t.Fatalf("err = %v", err)
+			}
+			var got string
+			for _, e := range repo.events["run-1"] {
+				if e.EventType == "run_error" {
+					got = string(e.Payload)
+				}
+			}
+			if got != tc.want {
+				t.Errorf("run_error = %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
 // The registry row can go while the message is on its way to the instance.
 func TestSendMessage_InstanceRemovedDuringSend(t *testing.T) {
 	svc, repo, rt, sm := newTestService(t)

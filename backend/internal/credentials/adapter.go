@@ -104,6 +104,13 @@ type StandaloneMinter interface {
 	MintStandalone(ctx context.Context, permissions map[string]string) (Credential, error)
 }
 
+// Checker is the optional Connector capability behind the egress gateway's
+// internal check endpoint: it uses the connection once and tells what the
+// upstream answered. An error is a fault of the gateway, not of the connection.
+type Checker interface {
+	Check(ctx context.Context) (connections.CheckResult, error)
+}
+
 // RequestOwners is what a request names that can tie it to the upstream
 // account it addresses.
 type RequestOwners struct {

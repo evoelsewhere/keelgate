@@ -77,6 +77,8 @@ const (
 	RunStatusDropped    = "dropped"    // refused at the ceiling, or evicted from the backlog
 	RunStatusPaused     = "paused"     // the trigger was auto-paused when this fire arrived
 	RunStatusCancelled  = "cancelled"  // the trigger was deleted while this fire waited; an admin act, not a failure
+	RunStatusSent       = "sent"       // a message trigger sent its message
+	RunStatusRepeated   = "repeated"   // a message trigger said the same thing less than an hour before
 )
 
 // TenantDeliveryStatuses are the values ?status= accepts on the tenant-wide
@@ -107,6 +109,7 @@ var TriggerStatuses = []string{
 var triggerStatusOf = map[string]string{
 	RunStatusDispatched: TriggerStatusStarted,
 	RunStatusJoined:     TriggerStatusStarted,
+	RunStatusSent:       TriggerStatusStarted,
 	RunStatusFailed:     TriggerStatusFailed,
 	RunStatusDenied:     TriggerStatusFailed,
 	RunStatusDropped:    TriggerStatusFailed,
@@ -114,6 +117,7 @@ var triggerStatusOf = map[string]string{
 	RunStatusUnrouted:   TriggerStatusSkipped,
 	RunStatusPaused:     TriggerStatusSkipped,
 	RunStatusCancelled:  TriggerStatusSkipped,
+	RunStatusRepeated:   TriggerStatusSkipped,
 	RunStatusSuperseded: TriggerStatusSuperseded,
 	StatusMissed:        TriggerStatusMissed,
 	StatusVerified:      TriggerStatusVerified,
@@ -137,11 +141,11 @@ func triggerStatusMembers(status string) (outcomes, recorded []string) {
 	return outcomes, recorded
 }
 
-// startedOutcomes are the outcome statuses where a run took the delivery.
+// startedOutcomes are the outcome statuses where the trigger did its work: a run took the delivery, or a message went out.
 var startedOutcomes, _ = triggerStatusMembers(TriggerStatusStarted)
 
 // attemptedStatuses are the outcomes that count towards a trigger's last fire.
-var attemptedStatuses = []string{RunStatusDispatched, RunStatusJoined, RunStatusFailed, RunStatusDenied}
+var attemptedStatuses = []string{RunStatusDispatched, RunStatusJoined, RunStatusSent, RunStatusFailed, RunStatusDenied}
 
 // recordedStatuses are the delivery statuses that stand in for a trigger's
 // outcome on a delivery recorded against it: pending or missed.
@@ -163,16 +167,19 @@ var TerminalRunStatuses = map[string]bool{
 	RunStatusPaused:     true,
 	RunStatusUnrouted:   true,
 	RunStatusCancelled:  true,
+	RunStatusSent:       true,
+	RunStatusRepeated:   true,
 }
 
 // Target kinds: what a trigger starts. Triggers are the platform's front door
 // for starting work; what gets started is a separate concern. 'agent' starts
 // one agent, 'routed' chooses among candidate agents per delivery,
-// and 'workflow' becomes legal when
+// 'message' sends a message and starts nothing, and 'workflow' becomes legal when
 // that pillar lands (ADR Decision 8).
 const (
-	TargetKindAgent  = "agent"
-	TargetKindRouted = "routed"
+	TargetKindAgent   = "agent"
+	TargetKindRouted  = "routed"
+	TargetKindMessage = "message"
 )
 
 // Sentinel errors. Callers branch on these with errors.Is.
@@ -491,6 +498,9 @@ type Trigger struct {
 	// Routing holds the candidates and settings of a routed trigger; nil on
 	// every other trigger.
 	Routing *RoutingConfig `json:"routing,omitempty"`
+	// Message is where a message trigger sends; nil on every other trigger. The prompt template is then the text, and
+	// an empty one is the default text.
+	Message *MessageTarget `json:"message,omitempty"`
 	// IgnoreOwnRuns skips an event about a run this trigger started or messaged.
 	// Set on event triggers only.
 	IgnoreOwnRuns *bool `json:"ignore_own_runs,omitempty"`
@@ -521,6 +531,9 @@ type Trigger struct {
 	TimeoutSeconds   int16 `json:"timeout_seconds"`
 	DedupeEnabled    bool  `json:"dedupe_enabled"`
 	AutopauseEnabled bool  `json:"autopause_enabled"`
+	// RunAgainOnLoss starts a delivery's run once more when the platform cut the first one off: its container or its
+	// sandbox was lost. Off by default, since the agent may have pushed or commented before.
+	RunAgainOnLoss bool `json:"run_again_on_loss"`
 	// IdleTimeout is how long, in seconds, a run this trigger starts may stay
 	// idle before its session closes. Nil takes the install's
 	// agents.idleTimeout.triggerSecs.
@@ -742,6 +755,8 @@ type CreateTriggerRequest struct {
 	// webhook or event trigger that sets Routing instead of AgentTypeID.
 	TargetKind string         `json:"target_kind,omitempty"`
 	Routing    *RoutingConfig `json:"routing,omitempty"`
+	// Message is set with target_kind "message", for webhook and event triggers. PromptTemplate may then be empty.
+	Message *MessageRequest `json:"message,omitempty"`
 	// IgnoreOwnRuns applies to event triggers only. Omitted, it is on.
 	IgnoreOwnRuns *bool `json:"ignore_own_runs,omitempty"`
 
@@ -768,6 +783,7 @@ type AdmissionSettings struct {
 	TimeoutSeconds   *int16  `json:"timeout_seconds,omitempty"`
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty"`
+	RunAgainOnLoss   *bool   `json:"run_again_on_loss,omitempty"`
 	// IdleTimeoutSecs is how long a run the trigger starts may stay idle, at
 	// least 1. Omitted, the stored value is left as it is. 0 clears it, so the run
 	// takes the install's trigger idle timeout.
@@ -798,6 +814,8 @@ type UpdateTriggerRequest struct {
 	AgentTypeID *string `json:"agent_type_id,omitempty"`
 	// Routing replaces the stored routing object of a routed trigger.
 	Routing *RoutingConfig `json:"routing,omitempty"`
+	// Message replaces where a message trigger sends.
+	Message *MessageRequest `json:"message,omitempty"`
 	// IgnoreOwnRuns applies to event triggers only.
 	IgnoreOwnRuns *bool `json:"ignore_own_runs,omitempty"`
 	// Editable after creation with exactly the create-time bounds. Changes

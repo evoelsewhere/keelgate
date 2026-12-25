@@ -36,7 +36,11 @@ function answer<T>(value: T | undefined): T {
 
 export async function loadPlatformSettings(accessToken: string): Promise<PlatformSettingsView> {
   const data = answer(
-    await keelgateClient.get<{ settings: PlatformSetting[] }>(path(), auth(accessToken)),
+    await keelgateClient.get<{
+      settings: PlatformSetting[];
+      /** Absent from an identity service of an earlier release. */
+      last_backup?: PlatformSettingsView['last_backup'];
+    }>(path(), auth(accessToken)),
   );
   const names = await resolveUserDisplayNames(
     accessToken,
@@ -57,6 +61,7 @@ export async function loadPlatformSettings(accessToken: string): Promise<Platfor
     theme_file: mounted.theme !== null,
     theme_errors: themeErrors,
     release: mounted.keelgateVersion,
+    last_backup: data.last_backup ?? null,
   };
 }
 

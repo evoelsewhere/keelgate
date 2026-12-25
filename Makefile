@@ -474,6 +474,18 @@ reset: ## DESTRUCTIVE: stop the stack and delete every volume (database, Redis, 
 	@docker network ls -q --filter label=keelgate.managed=true | xargs -r docker network rm >/dev/null
 	@$(MAKE) --no-print-directory up
 
+# The commands of deploy/compose/Makefile, on the stack with the development overlay. The passphrase is typed, or read from
+# the file KEELGATE_BACKUP_PASSPHRASE_FILE names.
+BACKUP = COMPOSE_FILE=compose.yaml:compose.dev.yaml COMPOSE_ENV_FILES=../../.env $(COMPOSE_DIR)/backup.sh
+
+.PHONY: backup
+backup: ## Write an encrypted backup of the install to deploy/compose/backups, and keep the last 7
+	@$(BACKUP) backup
+
+.PHONY: restore
+restore: ## Restore FILE=<backup>. REPLACE=1 replaces the data of this install, LOST_KEYS=1 goes on without the old encryption keys
+	@$(BACKUP) restore "$(FILE)" $(if $(REPLACE),--replace) $(if $(LOST_KEYS),--lost-keys)
+
 .PHONY: logs
 logs: ## Follow the logs of the stack (SERVICE=<name> narrows it to one service)
 	@$(COMPOSE) logs -f --tail=100 $(SERVICE)
@@ -518,9 +530,12 @@ auth-refresh: ## Refresh the access token in /tmp/keelgate_credentials.json
 grafana: ## Print the local Grafana address (the development overlay runs it)
 	@echo "http://localhost:3000"
 
+# compose.yaml requires the keys that .env.example leaves empty. Each gets a stand-in here, which also
+# goes before the value of a real .env. A required key that .env.example does not name still fails.
 .PHONY: bundle
 bundle: ## Validate the shipped Compose bundle (deploy/compose/compose.yaml) without the development overlay
-	@docker compose --project-directory $(COMPOSE_DIR) --env-file $(COMPOSE_DIR)/.env.example -f $(COMPOSE_DIR)/compose.yaml config --quiet
+	@env $$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=$$/\1=stand-in/p' $(COMPOSE_DIR)/.env.example) \
+		docker compose --project-directory $(COMPOSE_DIR) --env-file $(COMPOSE_DIR)/.env.example -f $(COMPOSE_DIR)/compose.yaml config --quiet
 	@echo "$(COLOR_GREEN)✓ deploy/compose/compose.yaml is valid$(COLOR_RESET)"
 
 # ===========================================

@@ -33,6 +33,7 @@ export function makeTrigger(overrides: Partial<TriggerRow> = {}): TriggerRow {
     timeoutSeconds: 30,
     dedupeEnabled: true,
     autopauseEnabled: true,
+    runAgainOnLoss: false,
     consecutiveFailures: 0,
     autoPausedAt: null,
     pendingCount: 0,

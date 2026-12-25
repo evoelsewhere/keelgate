@@ -176,10 +176,10 @@ func writeEntries[T any](rn *run, rel string, own []T, key func(T) (tenantID, na
 	}, 0o644)
 }
 
-// writeList is writeEntries for a list whose reader takes away what it leaves
-// out: it also names this run as a writer of the list, for
-// declarative.ReadRegistryList.
-func writeList[T any](rn *run, rel string, own []T, key func(T) (tenantID, name string), indent bool) error {
+// writeList is writeEntries for the list of a kind whose reader takes away what
+// it leaves out: it also names this run as a writer of the list, and the items
+// it refused, for declarative.ReadRegistryList.
+func writeList[T any](rn *run, kind, rel string, own []T, key func(T) (tenantID, name string), indent bool) error {
 	if !rn.files.present[rel] {
 		if rn.console() && len(own) == 0 {
 			return nil
@@ -189,9 +189,9 @@ func writeList[T any](rn *run, rel string, own []T, key func(T) (tenantID, name 
 		if err := rn.writeWriters(rel, []string{rn.writer()}); err != nil {
 			return err
 		}
-		return writeEntries(rn, rel, own, key, indent)
+		return writeWithRefused(rn, kind, rel, own, key, indent)
 	}
-	if err := writeEntries(rn, rel, own, key, indent); err != nil {
+	if err := writeWithRefused(rn, kind, rel, own, key, indent); err != nil {
 		return err
 	}
 	// Without a tenant config-sync leaves out every item, so its entries are still to come.
@@ -205,6 +205,67 @@ func writeList[T any](rn *run, rel string, own []T, key func(T) (tenantID, name 
 		writers = []string{declarative.OriginFiles}
 	}
 	return rn.writeWriters(rel, append(writers, rn.writer()))
+}
+
+// writeWithRefused writes the entries, and beside them the names of the items
+// this run refused. An item is named before the list leaves it out, and until
+// the list holds it again, so that no reader finds it in neither.
+func writeWithRefused[T any](rn *run, kind, rel string, own []T, key func(T) (tenantID, name string), indent bool) error {
+	refused, err := declarative.RegistryRefused(filepath.Join(rn.r.opts.OutDir, rel))
+	if err != nil {
+		// What the other writer refused is lost, so its name goes until it has run again.
+		if err := rn.writeWriters(rel, []string{}); err != nil {
+			return err
+		}
+	}
+	if refused == nil {
+		refused = declarative.RefusedItems{}
+	}
+	now := rn.refusedNames(kind)
+	before := refused[rn.writer()]
+	refused[rn.writer()] = append(slices.Clone(now), before...)
+	if err := rn.writeRefused(rel, refused); err != nil {
+		return err
+	}
+	if err := writeEntries(rn, rel, own, key, indent); err != nil {
+		return err
+	}
+	refused[rn.writer()] = now
+	return rn.writeRefused(rel, refused)
+}
+
+// refusedNames are the names of the items of kind that this run has and did not
+// serve. An Integration that projects nothing has none of its children, and may
+// have had one of either kind.
+func (rn *run) refusedNames(kind string) []string {
+	var names []string
+	for _, o := range rn.report.Outcomes {
+		if o.Status == StatusRefused && (o.Kind == kind || o.Kind == v1.KindIntegration) {
+			names = append(names, o.Name)
+		}
+	}
+	for _, ig := range rn.igs {
+		if ig.problem != "" && ig.last == nil {
+			names = append(names, ig.res.Name)
+		}
+	}
+	return names
+}
+
+// writeRefused writes the names of the refused items. Without any it makes no file.
+func (rn *run) writeRefused(rel string, refused declarative.RefusedItems) error {
+	named := declarative.RefusedItems{}
+	for writer, names := range refused {
+		if len(names) > 0 {
+			slices.Sort(names)
+			named[writer] = slices.Compact(names)
+		}
+	}
+	file := declarative.RegistryRefusedFile(rel)
+	if _, err := os.Stat(filepath.Join(rn.r.opts.OutDir, file)); len(named) == 0 && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return rn.write(file, func() ([]byte, error) { return json.Marshal(named) }, 0o644)
 }
 
 // writer is the name of this run among the writers of a list.

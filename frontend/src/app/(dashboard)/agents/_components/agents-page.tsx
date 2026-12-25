@@ -444,6 +444,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
               trend={windowData?.trend}
               previousTotal={windowData?.previousTotal}
               budgets={insights?.budgets}
+              budgetsFailed={insights !== undefined && insights.budgets === undefined}
               emptyText={
                 windowStatus === 'ready'
                   ? undefined

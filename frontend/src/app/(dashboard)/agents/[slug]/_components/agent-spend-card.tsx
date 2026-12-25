@@ -24,8 +24,8 @@ export interface AgentSpendCardProps {
   models: SpendRow[];
   trend: { labels: string[]; values: number[] };
   total: number;
-  /** The agent's own budget; null hides the Budget view. */
-  budget: BudgetRow | null;
+  /** The agent's own budget; null hides the Budget view, and undefined says that it did not load. */
+  budget: BudgetRow | null | undefined;
 }
 
 export function AgentSpendCard({ models, trend, total, budget }: AgentSpendCardProps) {
@@ -97,6 +97,11 @@ export function AgentSpendCard({ models, trend, total, budget }: AgentSpendCardP
               rows={models.map((m) => ({ ...m, name: shortModel(m.name) }))}
               total={total}
             />
+          )}
+          {budget === undefined && (
+            <Text size="caption" color="muted">
+              The agent&apos;s budget did not load.
+            </Text>
           )}
         </Stack>
       </CardContent>

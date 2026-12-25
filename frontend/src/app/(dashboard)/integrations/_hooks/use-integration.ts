@@ -9,6 +9,9 @@ export const CONNECT_POLL_MS = 2000;
 /** One minute of polls. */
 export const CONNECT_POLLS = 30;
 
+/** How often one that is checked is read again. The checks go on while its page is open. */
+export const CHECK_POLL_MS = 60_000;
+
 export interface IntegrationLoad {
   load: Load<Integration>;
   /** Takes the item a change answered with, or reads it again when there is none. */
@@ -18,7 +21,10 @@ export interface IntegrationLoad {
   stillConnecting: boolean;
 }
 
-/** One integration. While it is connecting, it is read again for a short while. */
+/**
+ * One integration. While it is connecting, it is read again for a short while. One that is checked
+ * is read again while the page shows.
+ */
 export function useIntegration(name: string): IntegrationLoad {
   const [attempt, setAttempt] = useState(0);
   const first = useLoad(name, fetchIntegration, attempt);
@@ -44,6 +50,26 @@ export function useIntegration(name: string): IntegrationLoad {
       controller.abort();
     };
   }, [name, connecting, polls]);
+
+  const checked = load.status === 'ready' && load.data.check !== undefined;
+  useEffect(() => {
+    if (!checked) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      // What was read stays when a later read fails. A read that a change overtook is dropped.
+      void fetchIntegration(name, controller.signal).then(({ data }) => {
+        if (!data || controller.signal.aborted) return;
+        setNewer((known) =>
+          (known?.console?.version ?? 0) > (data.console?.version ?? 0) ? known : data,
+        );
+      });
+    }, CHECK_POLL_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [name, checked]);
 
   async function setIntegration(next?: Integration) {
     const data = next ?? (await fetchIntegration(name, new AbortController().signal)).data;

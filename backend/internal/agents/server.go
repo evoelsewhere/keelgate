@@ -179,6 +179,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("DELETE /api/v1/runs/{id}", c.handleTerminateRun)
 	mux.Handle("POST /api/v1/runs/{id}/messages", c.handleSendMessage)
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
+	mux.Handle("POST /api/v1/runs/{id}/front", c.handleMoveRunToFront)
 	mux.Handle("POST /api/v1/runs/{id}/run-again", c.handleRunAgain)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
@@ -577,6 +578,10 @@ func startRunRequestError(err error) *api.APIError {
 			"trigger_id is required when attributing a run to a trigger", nil)
 	case errors.Is(err, ErrRunLoop):
 		return api.ConflictError(api.ErrCodeConflict, ErrRunLoop.Error(), map[string]any{"reason": "run_loop"})
+	case errors.Is(err, ErrRerunRefused), errors.Is(err, ErrRunAgainOpen):
+		return api.ConflictError(api.ErrCodeConflict, err.Error(), map[string]any{"reason": "rerun_refused"})
+	case errors.Is(err, ErrRunAgainRefused):
+		return api.ForbiddenError(api.ErrCodeForbidden, "only a trigger may name a run in rerun_of", nil)
 	case errors.Is(err, ErrRunSourcesRefused), errors.Is(err, ErrRunEventRefused):
 		return api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 	case errors.Is(err, ErrInvalidChain), errors.Is(err, ErrRunSourcesInvalid), errors.Is(err, ErrRunEventInvalid), errors.Is(err, ErrTriggerKindInvalid), errors.Is(err, ErrTriggerIdleTimeoutInvalid),

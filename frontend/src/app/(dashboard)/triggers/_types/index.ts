@@ -23,6 +23,8 @@ import type {
   TriggerCoalesce as TriggerCoalesceWire,
   TriggerDelivery,
   TriggerKind,
+  TriggerMessage,
+  TriggerMessageRequest,
   TriggerOverflow,
   TriggerRouteOutcome,
   TriggerRouteLevel,
@@ -166,6 +168,11 @@ export interface SourceRow {
   repository?: string;
 }
 
+/** Where a message trigger sends, as stored. */
+export type TriggerMessageRow =
+  | { channel: 'slack'; integration: string; slackChannel: string }
+  | { channel: 'webhook'; urlHost: string };
+
 export interface TriggerRow {
   id: string;
   kind: TriggerKind;
@@ -179,12 +186,14 @@ export interface TriggerRow {
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
   name: string;
-  /** "routed" triggers have no single agent: both agent fields are empty. */
+  /** "routed" and "message" triggers have no single agent: both agent fields are empty. */
   targetKind: TriggerTargetKind;
   agentTypeId: string;
   agentSlug: string;
   /** Routed triggers only. */
   routing: TriggerRoutingRow | null;
+  /** Message triggers only. */
+  message?: TriggerMessageRow;
   /** Webhook triggers only. */
   eventType: string;
   matchCondition: Record<string, string[]>;
@@ -213,6 +222,7 @@ export interface TriggerRow {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  runAgainOnLoss: boolean;
   /** How long an idle run stays open. Absent takes the install default. */
   idleTimeoutSecs?: number;
   consecutiveFailures: number;
@@ -360,8 +370,9 @@ export interface AgentOption {
 
 // ── Transformers ──────────────────────────────────────────────────────────────
 
-/** The agents a trigger can start: its bound agent, or every candidate of a routed trigger. */
-export function runTargets(t: Pick<TriggerRow, 'agentTypeId' | 'routing'>): string[] {
+/** The agents a trigger can start: its bound agent, every candidate of a routed trigger, or none for a message. */
+export function runTargets(t: Pick<TriggerRow, 'agentTypeId' | 'routing' | 'message'>): string[] {
+  if (t.message) return [];
   return t.routing ? t.routing.candidates : [t.agentTypeId];
 }
 
@@ -396,6 +407,16 @@ export function triggerToggleOpen(t: TriggerRow, tenantLocked: boolean): boolean
   return t.autoPausedAt !== null && !t.enabled;
 }
 
+function toMessageRow(m: TriggerMessage): TriggerMessageRow {
+  return m.channel === 'slack'
+    ? {
+        channel: 'slack',
+        integration: m.integration ?? '',
+        slackChannel: m.slack_channel ?? '',
+      }
+    : { channel: 'webhook', urlHost: m.url_host ?? '' };
+}
+
 export function toTriggerRow(t: Trigger): TriggerRow {
   return {
     id: t.id,
@@ -410,6 +431,7 @@ export function toTriggerRow(t: Trigger): TriggerRow {
     agentTypeId: t.agent_type_id ?? '',
     agentSlug: t.agent_slug ?? '',
     routing: t.routing ? toRoutingRow(t.routing) : null,
+    ...(t.message !== undefined && { message: toMessageRow(t.message) }),
     eventType: t.event_type ?? '',
     matchCondition: t.match_condition ?? {},
     matchContains: t.match_contains ?? {},
@@ -436,6 +458,7 @@ export function toTriggerRow(t: Trigger): TriggerRow {
     timeoutSeconds: t.timeout_seconds ?? 30,
     dedupeEnabled: t.dedupe_enabled ?? true,
     autopauseEnabled: t.autopause_enabled ?? true,
+    runAgainOnLoss: t.run_again_on_loss ?? false,
     ...(t.idle_timeout_secs ? { idleTimeoutSecs: t.idle_timeout_secs } : {}),
     consecutiveFailures: t.consecutive_failures ?? 0,
     autoPausedAt: t.auto_paused_at ?? null,
@@ -588,12 +611,15 @@ export interface TriggerPatch {
   coalesce?: TriggerCoalesce | null;
   /** Replaces what the trigger starts. */
   target?: TargetPatch;
+  /** Message triggers only. Replaces where it sends. */
+  message?: TriggerMessageRequest;
   /** Event only. */
   ignoreOwnRuns?: boolean;
   scheduleConfig?: TriggerScheduleDraft;
   enabled?: boolean;
   dedupeEnabled?: boolean;
   autopauseEnabled?: boolean;
+  runAgainOnLoss?: boolean;
   maxParallel?: number;
   overflow?: TriggerOverflow;
   maxQueueDepth?: number;
@@ -642,6 +668,7 @@ export function toTriggerUpdateRequest(patch: TriggerPatch): TriggerUpdateReques
       ('routing' in patch.target
         ? { target_kind: 'routed' as const, routing: toRoutingRequest(patch.target.routing) }
         : { target_kind: 'agent' as const, agent_type_id: patch.target.agentTypeId })),
+    ...(patch.message !== undefined && { message: patch.message }),
     ...(patch.ignoreOwnRuns !== undefined && { ignore_own_runs: patch.ignoreOwnRuns }),
     ...(patch.scheduleConfig !== undefined && {
       schedule_config: toScheduleConfigRequest(patch.scheduleConfig),
@@ -649,6 +676,7 @@ export function toTriggerUpdateRequest(patch: TriggerPatch): TriggerUpdateReques
     ...(patch.enabled !== undefined && { enabled: patch.enabled }),
     ...(patch.dedupeEnabled !== undefined && { dedupe_enabled: patch.dedupeEnabled }),
     ...(patch.autopauseEnabled !== undefined && { autopause_enabled: patch.autopauseEnabled }),
+    ...(patch.runAgainOnLoss !== undefined && { run_again_on_loss: patch.runAgainOnLoss }),
     ...(patch.maxParallel !== undefined && { max_parallel: patch.maxParallel }),
     ...(patch.overflow !== undefined && { overflow: patch.overflow }),
     ...(patch.maxQueueDepth !== undefined && { max_queue_depth: patch.maxQueueDepth }),
@@ -705,9 +733,12 @@ export function deliveryStatusTone(status: string): 'healthy' | 'degraded' | 'er
   switch (status) {
     case 'dispatched':
     case 'joined':
+    case 'sent':
       return 'healthy';
     case 'verified':
     case 'skipped':
+    // The same message went out less than an hour before.
+    case 'repeated':
     // A routed trigger that was not sure enough and had no fallback worked as configured.
     case 'unrouted':
     // A repeat arrival and a tick that fired while the platform was away are

@@ -138,6 +138,12 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 		return false, nil
 	}
 
+	if t.TargetKind == TargetKindMessage {
+		return s.dispatchMessage(ctx, *t, p)
+	}
+	if p.Fields[lostRunField] != "" {
+		return s.dispatchLostRun(ctx, *t, p)
+	}
 	if t.TargetKind == TargetKindRouted {
 		return s.dispatchRouted(ctx, *t, p)
 	}

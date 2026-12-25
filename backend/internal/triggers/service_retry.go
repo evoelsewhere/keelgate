@@ -42,8 +42,11 @@ func (e *startAgainError) Unwrap() error { return e.err }
 // mayWait reports whether a fire that failed with err is tried again later. A
 // trigger that refuses rather than queues answers at once.
 func mayWait(t Trigger, p PendingDelivery, err error) bool {
-	return t.Overflow != OverflowRefuse && time.Since(p.EnqueuedAt) < maxQueueWait && passingFault(err)
+	return t.Overflow != OverflowRefuse && fresh(p) && passingFault(err)
 }
+
+// fresh reports whether a fire was queued recently enough to be tried again.
+func fresh(p PendingDelivery) bool { return time.Since(p.EnqueuedAt) < maxQueueWait }
 
 // passingFault reports whether err is a fault of the platform that passes by
 // itself, and says nothing about the trigger or the fire.
@@ -80,8 +83,13 @@ func neverSent(err error) bool {
 // delivery why it waits. The wait grows with the age of the fire. A returned
 // error leaves putting it back to the worker.
 func (s *Service) waitToStart(ctx context.Context, t Trigger, p PendingDelivery, cause error) error {
+	return s.waitAtLeast(ctx, t, p, cause, 0)
+}
+
+// waitAtLeast is waitToStart for a fault that says how long to wait.
+func (s *Service) waitAtLeast(ctx context.Context, t Trigger, p PendingDelivery, cause error, atLeast time.Duration) error {
 	observability.RecordFailure(trace.SpanFromContext(ctx), cause, errDispatchFailed)
-	delay := min(max(time.Since(p.EnqueuedAt)/2, minRetryDelay), maxRetryDelay)
+	delay := min(max(time.Since(p.EnqueuedAt)/2, minRetryDelay, atLeast), max(maxRetryDelay, min(atLeast, time.Hour)))
 	s.logger.Warn(ctx, "pending dispatch met a platform fault; the fire waits",
 		logging.Field{Key: "trigger_id", Value: t.ID},
 		logging.Field{Key: "delivery_id", Value: p.DeliveryID},

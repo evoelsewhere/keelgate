@@ -191,6 +191,9 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"webhook or event trigger which open run, takes each event. routing.multiple lets it start up to 3 agents, which needs "+
 			"max_parallel of 3 or more and joins no run. The caller must be able to run every candidate and hold inference:invoke "+
 			"and the model's use scope. "+
+			"A webhook or event trigger with target_kind message has no agent either: it posts to the Slack channel in message "+
+			"and starts no run. prompt_template is then the text, and empty takes a default of the title and the link. The same "+
+			"thing is said once an hour. Only a person who may post with that integration can create or change one. "+
 			"scheduled: fires on a cron schedule; schedule_config (cron_expression, timezone, catch_up) is required and "+
 			"source_id and event_type are not used. Check it with triggers.schedule_preview first. "+
 			"manual: fires when someone runs it; source_id and event_type are not used, and manual_config.inputs declares the "+
@@ -238,7 +241,8 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"schedule and manual_config replaces a manual trigger's inputs; coalesce replaces a webhook trigger's coalescing "+
 			"and an empty object removes it; agent_type_id gives the trigger another agent; routing replaces a routed trigger's "+
 			"routing object. target_kind switches a trigger between one agent and routing: routed needs routing and agent needs "+
-			"agent_type_id in the same call. Deliveries still waiting go to the new target. The trigger's kind cannot be changed. "+
+			"agent_type_id in the same call. Deliveries still waiting go to the new target. The trigger's kind cannot be changed, and a trigger "+
+			"cannot switch between a message and an agent. "+
 			"Changing the target, prompt, manual inputs, schedule, event filters, sender restriction or enabled needs permission to run the trigger's agent.",
 		func(ctx context.Context, a updateTriggerArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
@@ -472,7 +476,8 @@ type createTriggerArgs struct {
 	PromptTemplate    string              `json:"prompt_template,omitempty" jsonschema:"the prompt the run starts with; {{ path }} placeholders name delivery fields (e.g. {{ comment.body }}), whose values follow in an untrusted data block; a manual trigger's inputs fill {{ var.key }} placeholders"`
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"optional: only these senders can fire it; a sender passes when its id or any of its roles is listed"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"optional: start one run for a burst of events with the same rendered key (webhook and event triggers only)"`
-	TargetKind        string              `json:"target_kind,omitempty" jsonschema:"agent (default) starts agent_type_id; routed chooses among routing.candidates for each event"`
+	TargetKind        string              `json:"target_kind,omitempty" jsonschema:"agent (default) starts agent_type_id; routed chooses among routing.candidates for each event; message sends a message and starts nothing (webhook and event triggers only)"`
+	Message           *messageConfig      `json:"message,omitempty" jsonschema:"where a trigger with target_kind message sends; prompt_template is then the text, and empty takes a default with the title and the link. Only a person may set it"`
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"the candidates and settings of a routed trigger; required when target_kind is routed"`
 	ScheduleConfig    *scheduleConfig     `json:"schedule_config,omitempty" jsonschema:"the cron schedule (scheduled triggers only; required for them)"`
 	ManualConfig      *manualConfig       `json:"manual_config,omitempty" jsonschema:"the inputs the caller supplies when firing (manual triggers only)"`
@@ -495,6 +500,7 @@ type updateTriggerArgs struct {
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"replaces a routed trigger's routing object, or the target when target_kind is routed"`
 	ScheduleConfig    *scheduleConfig     `json:"schedule_config,omitempty" jsonschema:"replaces a scheduled trigger's schedule (cron_expression, timezone, catch_up)"`
 	ManualConfig      *manualConfig       `json:"manual_config,omitempty" jsonschema:"replaces a manual trigger's inputs"`
+	Message           *messageConfig      `json:"message,omitempty" jsonschema:"replaces where a message trigger sends. Only a person may set it"`
 	Enabled           *bool               `json:"enabled,omitempty" jsonschema:"enable or disable the trigger"`
 	MaxParallel       *int                `json:"max_parallel,omitempty" jsonschema:"new cap on runs of this trigger in flight at once"`
 	IgnoreOwnRuns     *bool               `json:"ignore_own_runs,omitempty" jsonschema:"skip events about runs this trigger started or messaged (event triggers only)"`
@@ -508,6 +514,7 @@ type admissionArgs struct {
 	TimeoutSeconds   *int    `json:"timeout_seconds,omitempty" jsonschema:"seconds the start of a run may take"`
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty" jsonschema:"whether a delivery that arrives again is left out"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty" jsonschema:"whether the trigger pauses after failing again and again"`
+	RunAgainOnLoss   *bool   `json:"run_again_on_loss,omitempty" jsonschema:"whether a delivery's run starts once more when the platform cut the first one off (its container or sandbox was lost); off by default, since the agent may have pushed or commented before"`
 	IdleTimeoutSecs  *int    `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run the trigger starts may stay idle; 0 takes the install's"`
 }
 
@@ -522,6 +529,9 @@ func (a updateTriggerArgs) addTarget(body map[string]any) {
 	if a.Routing != nil {
 		body["routing"] = a.Routing
 	}
+	if a.Message != nil {
+		body["message"] = a.Message
+	}
 }
 
 // addTo puts the settings the caller supplied into an update's body.
@@ -534,7 +544,7 @@ func (a admissionArgs) addTo(body map[string]any) {
 			body[key] = *value
 		}
 	}
-	for key, value := range map[string]*bool{"dedupe_enabled": a.DedupeEnabled, "autopause_enabled": a.AutopauseEnabled} {
+	for key, value := range map[string]*bool{"dedupe_enabled": a.DedupeEnabled, "autopause_enabled": a.AutopauseEnabled, "run_again_on_loss": a.RunAgainOnLoss} {
 		if value != nil {
 			body[key] = *value
 		}
@@ -544,6 +554,13 @@ func (a admissionArgs) addTo(body map[string]any) {
 type coalesceConfig struct {
 	Key           string `json:"key,omitempty" jsonschema:"template over the event in the prompt_template syntax, e.g. {{ repository.full_name }}#{{ pull_request.number }}; a render that is blank after trimming does not coalesce"`
 	WindowSeconds int    `json:"window_seconds,omitempty" jsonschema:"seconds the first event waits for others with the same key, 1 to 300; the window is not extended by later events"`
+}
+
+// messageConfig leaves the web address out: it is a secret, and the text of a tool call reaches a model.
+type messageConfig struct {
+	Channel      string `json:"channel" jsonschema:"slack; a web address can only be set in the console, since it is a secret"`
+	Integration  string `json:"integration" jsonschema:"the name of the Slack integration to post with"`
+	SlackChannel string `json:"slack_channel" jsonschema:"the id of the Slack channel, such as C0123ABCD; the app must be in it"`
 }
 
 type routingConfig struct {

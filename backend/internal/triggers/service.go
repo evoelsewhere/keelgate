@@ -82,6 +82,8 @@ type pipelineStore interface {
 	outcomeStore
 	// The key-first lookup and the decision record of a routed trigger.
 	RoutingStore
+	lostRunStore
+	messageStore
 
 	AutoPause(ctx context.Context, triggerID string) error
 	RecordDispatchFailure(ctx context.Context, dr *DeliveryRun, reason string) error
@@ -140,6 +142,8 @@ type Service struct {
 	// feedback records a delivery's origin and follows its runs. Nil writes
 	// no feedback.
 	feedback *Feedback
+	// messenger sends the messages of message triggers. Nil sends none, and their deliveries say so.
+	messenger *Messenger
 	// tenants says which tenants may start work. Unset lets every tenant.
 	tenants activeTenants
 }
@@ -396,6 +400,9 @@ func (a AdmissionSettings) applyTo(t *Trigger) {
 	if a.AutopauseEnabled != nil {
 		t.AutopauseEnabled = *a.AutopauseEnabled
 	}
+	if a.RunAgainOnLoss != nil {
+		t.RunAgainOnLoss = *a.RunAgainOnLoss
+	}
 }
 
 // validateAdmissionCreate checks the free text and admission settings of a
@@ -462,9 +469,15 @@ func applyAdmissionCreate(t *Trigger, req CreateTriggerRequest) error {
 // Each kind's validator adds only its own clause on top, so a new common
 // requirement is one edit here, not one per kind.
 func validateCommonTriggerCreate(req CreateTriggerRequest) error {
+	if err := validateMessageCreate(req); err != nil {
+		return err
+	}
 	switch {
 	case strings.TrimSpace(req.Name) == "":
 		return fmt.Errorf("%w: name is required", ErrValidation)
+	case req.TargetKind == TargetKindMessage:
+		// It names no agent, and an empty text is the default one.
+		return validateAdmissionCreate(req)
 	case req.TargetKind == TargetKindRouted && req.AgentTypeID != "":
 		return fmt.Errorf("%w: a routed trigger names its agents in routing.candidates, not agent_type_id", ErrValidation)
 	case req.TargetKind != TargetKindRouted && req.AgentTypeID == "":
@@ -609,8 +622,12 @@ func validateTargetKind(targetKind string, routing *RoutingConfig) error {
 			return fmt.Errorf("%w: routing applies only when target_kind is %q", ErrValidation, TargetKindRouted)
 		}
 	case TargetKindRouted:
+	case TargetKindMessage:
+		if routing != nil {
+			return errMessageNoAgent
+		}
 	default:
-		return fmt.Errorf("%w: target_kind must be %q or %q", ErrValidation, TargetKindAgent, TargetKindRouted)
+		return fmt.Errorf("%w: target_kind must be %q, %q or %q", ErrValidation, TargetKindAgent, TargetKindRouted, TargetKindMessage)
 	}
 	return nil
 }

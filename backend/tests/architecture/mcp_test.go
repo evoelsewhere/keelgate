@@ -96,6 +96,7 @@ var routesWithoutTool = map[string]string{
 	"PUT /api/v1/identity/preferences":                            consoleOnly,
 	"DELETE /api/v1/identity/preferences":                         consoleOnly,
 	"GET /api/v1/identity/users/names":                            consoleOnly,
+	"GET /api/v1/identity/run-pause":                              "platform.run_pause.get reads the same with the runs at work, and runs.queue says it of a queued run",
 	"GET /api/v1/identity/appearance":                             consoleOnly,
 	"GET /api/v1/identity/theme-assets/{name}":                    consoleOnly,
 	"POST /api/v1/identity/platform-settings/theme-assets":        "it takes the bytes of a file",
@@ -503,6 +504,7 @@ var writeTools = map[string]struct {
 	"models.pricing.set_override":  {file: "inferencegw/pricing_catalog.go", body: "PricingOverrideChange"},
 	"models.providers.set_enabled": {file: "inferencegw/model_limits.go", body: "ProviderModelChange"},
 	"pats.update_scopes":           {file: "identity/models.go", body: "UpdatePATScopesRequest"},
+	"platform.run_pause.set":       {file: "identity/run_pause.go", body: "putRunPauseRequest"},
 	"platform.settings.set":        {file: "identity/handlers_platform_settings.go", body: "putSettingRequest"},
 	"policy.grants.create": {"policyservice/api/models.go", "createGrantRequest", []string{
 		"tenant_id",
@@ -512,7 +514,7 @@ var writeTools = map[string]struct {
 	"policy.roles.upsert":      {"policyservice/api/models.go", "upsertRoleRequest", []string{"tenant_id"}},
 	"runs.send_message":        {"agents/service.go", "SendMessageRequest", slices.Concat(runMentions, runCause)},
 	"runs.start": {"agents/service.go", "StartRunRequest", slices.Concat(runMentions, runCause, []string{
-		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs",
+		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs", "rerun_of",
 	})},
 	"triggers.deliveries.redeliver": {file: "triggers/models.go", body: "RedeliverRequest"},
 	"triggers.fire":                 {file: "triggers/models.go", body: "FireTriggerRequest"},
@@ -527,6 +529,7 @@ var toolsWithoutBody = []string{
 	"models.providers.refresh",
 	"models.providers.test", // the body is a key to try, which a tool does not take
 	"runs.interrupt",
+	"runs.move_to_front",
 	"runs.run_again",
 }
 

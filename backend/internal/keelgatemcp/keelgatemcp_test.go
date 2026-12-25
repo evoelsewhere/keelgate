@@ -507,6 +507,22 @@ func TestTriggerKindsCreateUpdateAndPreview(t *testing.T) {
 		}
 	})
 
+	t.Run("message trigger forwards where it sends", func(t *testing.T) {
+		to := map[string]any{"channel": "slack", "integration": "team-slack", "slack_channel": "C0123ABCD"}
+		if result := callTool("triggers.create", map[string]any{
+			"kind": "event", "name": "tell", "event_type": "agents.run.failed.v1", "target_kind": "message", "message": to,
+		}); isToolError(result) {
+			t.Fatalf("message create failed: %v", result)
+		}
+		if gotBody["target_kind"] != "message" || !reflect.DeepEqual(gotBody["message"], to) {
+			t.Errorf("message body = %v", gotBody)
+		}
+		callTool("triggers.update", map[string]any{"id": "trig-1", "message": to})
+		if gotMethod != http.MethodPatch || !reflect.DeepEqual(gotBody["message"], to) {
+			t.Errorf("update body = %v", gotBody)
+		}
+	})
+
 	t.Run("routed webhook forwards its routing", func(t *testing.T) {
 		result := callTool("triggers.create", map[string]any{
 			"name": "mentions", "source_id": "src-1", "event_type": "issue_comment", "target_kind": "routed",

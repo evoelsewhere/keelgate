@@ -26,6 +26,8 @@ type Repository interface {
 	SafetyStore
 	RetentionStore
 	RoutingStore
+	lostRunStore
+	messageStore
 	EventCursorStore
 	feedbackStore
 }
@@ -353,6 +355,8 @@ type RetentionStore interface {
 	PurgePayloads(ctx context.Context, defaultDays int) (int64, error)
 	// PruneReplayKeys drops fingerprints past the window.
 	PruneReplayKeys(ctx context.Context, window time.Duration) (int64, error)
+	// PruneMessages forgets what message triggers said longer ago than olderThan.
+	PruneMessages(ctx context.Context, olderThan time.Duration) (int64, error)
 	// GetRetention returns a tenant's chosen payload retention window.
 	// configured is false when the tenant has never set one, which the caller
 	// reports as the inherited default rather than inventing a stored value.

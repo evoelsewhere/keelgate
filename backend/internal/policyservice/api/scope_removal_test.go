@@ -48,7 +48,7 @@ func (v *orphanVocab) Upsert(context.Context, *vocabulary.ScopeEntry) (bool, err
 	return false, nil
 }
 
-func (v *orphanVocab) DeleteOrphans(ctx context.Context, _ string, _ []string, cascade func(context.Context, string) error) ([]string, error) {
+func (v *orphanVocab) DeleteOrphans(ctx context.Context, _ string, _, _ []string, cascade func(context.Context, string) error) ([]string, error) {
 	for _, scope := range v.orphans {
 		if err := cascade(ctx, scope); err != nil {
 			return nil, err
@@ -154,11 +154,19 @@ func TestPostgres_ScopeRemoval_IsAllOrNothing(t *testing.T) {
 		}
 		return [3]bool{listed, slices.Contains(g.Scopes, gone), slices.Contains(r.Scopes, gone)}
 	}
-	register := func() error {
-		return s.RegisterRoutesWithPrune(ctx, service, "", nil, keepOnly(kept), true)
+	register := func(keep ...string) error {
+		return s.RegisterRoutesWithPrune(ctx, service, "", nil, keepOnly(kept), true, keep...)
 	}
 
-	if err := register(); !errors.Is(err, errWrite) {
+	// Something the service has and does not declare now keeps its scopes.
+	if err := register("test:other:", "test:"+service+":go"); err != nil {
+		t.Errorf("registration that keeps the scope: %v", err)
+	}
+	if got := holders(); got != [3]bool{true, true, true} {
+		t.Fatalf("a kept scope is in the list, grant, role: %v; want all three", got)
+	}
+
+	if err := register("test:other:"); !errors.Is(err, errWrite) {
 		t.Errorf("registration with a failing purge = %v, want the failure", err)
 	}
 	if got := holders(); got != [3]bool{true, true, true} {

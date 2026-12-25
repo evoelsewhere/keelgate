@@ -11,7 +11,8 @@
 // destructive prune ONLY while the registry file holds the servers of both the
 // files and the console AND every listed server has been seen-or-retained this
 // lifetime; until then it publishes Upsert-only (prune=false), so a cold/partial
-// keep-list can add scopes but never revoke live ones.
+// keep-list can add scopes but never revoke live ones. A server that exists and
+// cannot be served now is not listed, and the prune leaves out its scopes.
 package toolgateway
 
 import (
@@ -24,7 +25,7 @@ import (
 )
 
 type scopeRegistrar interface {
-	RegisterWithPrune(context.Context, string, []routescopes.RouteScope, []routescopes.ScopeDeclaration, bool) error
+	RegisterWithPrune(context.Context, string, []routescopes.RouteScope, []routescopes.ScopeDeclaration, bool, ...string) error
 }
 
 // Publisher publishes the mcp scope vocabulary from introspection snapshots.
@@ -64,7 +65,7 @@ func (p *Publisher) Renew(ctx context.Context) error {
 // renewal can retry them without waiting for another discovery cycle.
 func (p *Publisher) Publish(ctx context.Context) error {
 	// One read of each source: see Registry.ServersAndComplete.
-	servers, complete := p.registry.ServersAndComplete()
+	servers, refused, complete := p.registry.ServersAndComplete()
 	snapshots := p.introspector.Snapshot()
 
 	decls, collisions := BuildScopes(snapshots)
@@ -80,10 +81,14 @@ func (p *Publisher) Publish(ctx context.Context) error {
 	}
 
 	prune := complete && AllSeenOrRetained(servers, snapshots)
+	keep := make([]string, len(refused))
+	for i, name := range refused {
+		keep[i] = serverScopePrefix(name)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.scopes = decls
-	if err := p.client.RegisterWithPrune(ctx, ServiceName, CoarseRoutes(), decls, prune); err != nil {
+	if err := p.client.RegisterWithPrune(ctx, ServiceName, CoarseRoutes(), decls, prune, keep...); err != nil {
 		return fmt.Errorf("register mcp scopes: %w", err)
 	}
 
@@ -91,6 +96,7 @@ func (p *Publisher) Publish(ctx context.Context) error {
 		logging.Field{Key: "service", Value: ServiceName},
 		logging.Field{Key: "scopes", Value: len(decls)},
 		logging.Field{Key: "servers", Value: len(servers)},
+		logging.Field{Key: "refused", Value: len(refused)},
 		logging.Field{Key: "collisions", Value: len(collisions)},
 		logging.Field{Key: "pruned", Value: prune})
 	return nil

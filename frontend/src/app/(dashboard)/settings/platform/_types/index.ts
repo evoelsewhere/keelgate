@@ -54,6 +54,8 @@ export interface PlatformSettingsView {
   theme_errors: ThemeFault[];
   /** The release of this console, or null for a development build. */
   release: string | null;
+  /** Null when no backup was made. `at` is null when the time cannot be read. */
+  last_backup: { at: string | null } | null;
 }
 
 /** A value for each mode; a mode the theme leaves out is absent. */

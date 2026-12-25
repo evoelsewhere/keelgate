@@ -184,7 +184,9 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "runs.linked",
-		"List the runs linked to a run, oldest first: runs about the same pull request, issue or thread, and runs it caused.",
+		"List the runs linked to a run, oldest first: runs about the same pull request, issue or thread, and runs it caused. "+
+			"Each has its cost, and total has what all of them that the caller may read cost together. others_hidden says that "+
+			"there are runs the caller may not read, whose cost is not in it.",
 		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
 			if err := given("run_id", a.RunID); err != nil {
 				return nil, err
@@ -199,6 +201,17 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			"Pass run_id for one run. At most 200 are listed, and total counts them all. A run that is not in the answer is not queued any more.",
 		func(ctx context.Context, a runQueueArgs) (json.RawMessage, error) {
 			return jc.Get(ctx, caller(ctx), base, "/runs/queue", newQuery().str("run_id", a.RunID).values())
+		})
+
+	forward(srv, "runs.move_to_front",
+		"Move a queued run to the front of the tenant's queue. Only a person may, with the agents:runs:write scope. The run "+
+			"changes places with the tenant's own runs and passes none that three moved runs have passed already. Returns "+
+			"what it waits for now and whether it moved.",
+		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
+			if err := given("run_id", a.RunID); err != nil {
+				return nil, err
+			}
+			return jc.Post(ctx, caller(ctx), base, "/runs/{runID}/front", nil, a.RunID)
 		})
 
 	forward(srv, "runs.stats",

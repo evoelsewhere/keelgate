@@ -1,4 +1,5 @@
 /** Mock answers of the platform settings BFF, for stories and tests. */
+import type { RunPause } from '@keelgate/shared/api';
 import type { PlatformSetting, PlatformSettingsView, SettingKey } from '../_types';
 
 export const THEME_DOCUMENT = `keelgateVersion: "1.0.0"
@@ -115,9 +116,21 @@ export const view = (
   theme_file: false,
   theme_errors: [],
   release: '1.0.0',
+  last_backup: null,
   ...more,
 });
 
 /** `settings` with one of them taken from a file. */
 export const fromFile = (key: SettingKey, settings = CHANGED_SETTINGS): PlatformSetting[] =>
   settings.map((s) => (s.key === key ? { ...s, source: 'file' as const } : s));
+
+/** New runs are not paused, and three are at work. */
+export const NO_PAUSE: RunPause = { paused: false, runs_at_work: 3 };
+
+export const PAUSED: RunPause = {
+  paused: true,
+  reason: 'Deployment of version 1.4',
+  started_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+  ends_at: new Date(Date.now() + 50 * 60_000).toISOString(),
+  runs_at_work: 2,
+};

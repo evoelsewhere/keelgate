@@ -4,19 +4,30 @@
  * handed to the parent. No React, so every rule is unit-testable.
  */
 
-import type { ModelObject, TriggerRoutingCandidate } from '@keelgate/shared/api';
+import type {
+  ModelObject,
+  TriggerMessageRequest,
+  TriggerRoutingCandidate,
+} from '@keelgate/shared/api';
 import { resolveBrowserZone, timezoneOptions } from './cron';
 import { LIMITS } from '../../_types';
 import { idleTimeoutOf, triggerIdleTimeoutError } from '../idle-timeout';
 import { firstUnknownChatField, placeholderKeys } from '../../_lib/chat';
 import { EMPTY_GENERIC_DRAFT, fixedEventType } from '../../_lib/generic-source';
 import { FIELD_PATH } from '../../_lib/field-path';
-import type { Senders, TargetPatch, TriggerCoalesce, TriggerRoutingRow } from '../../_types';
+import type {
+  Senders,
+  TargetPatch,
+  TriggerCoalesce,
+  TriggerMessageRow,
+  TriggerRoutingRow,
+} from '../../_types';
 import type { SenderRestrictionDraft } from '../sender-restriction-editor';
 import type { FilterOperator, FilterRow } from '../filter-rows-editor';
 import type {
   DecisionModel,
   KindStep,
+  MessageDraft,
   RoutingAgent,
   RoutingDraft,
   RoutingMode,
@@ -50,7 +61,8 @@ export function validateNamedPromptStep(
   if (!state.name.trim()) return { valid: false, hint: 'Give the trigger a name.' };
   const kind = inner(state);
   if (!kind.valid) return kind;
-  if (!state.promptTemplate.trim())
+  // A message with no text of its own says the title and the link.
+  if (!state.sendsMessage && !state.promptTemplate.trim())
     return { valid: false, hint: 'Write the prompt the run starts with.' };
   return VALID;
 }
@@ -112,6 +124,8 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
 
     agentTypeId: '',
     routing: DEFAULT_ROUTING,
+    sendsMessage: false,
+    message: EMPTY_MESSAGE,
     maxParallel: 4,
     overflow: 'wait',
     maxQueueDepth: 32,
@@ -120,6 +134,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     dedupeEnabled: true,
     idleTimeoutSecs: null,
     autopauseEnabled: true,
+    runAgainOnLoss: false,
 
     coalesceEnabled: false,
     coalesceKey: '',
@@ -244,6 +259,45 @@ export function describeMatchCondition(filters: FilterRow[]): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
+export const EMPTY_MESSAGE: MessageDraft = {
+  channel: 'slack',
+  integration: '',
+  slackChannel: '',
+  url: '',
+};
+
+/** The id of a channel, a private channel or a direct message. Mirrors Go: triggers.slackChannelPattern. */
+const SLACK_CHANNEL = /^[CDG][A-Z0-9]{2,30}$/;
+
+/** What is wrong with where a message goes, if anything. `stored` allows an empty address, which is then kept. */
+export function messageHint(m: MessageDraft, stored = false): string | undefined {
+  if (m.channel === 'slack') {
+    if (m.integration === '') return 'Choose the Slack integration to post with.';
+    if (!SLACK_CHANNEL.test(m.slackChannel))
+      return 'Enter the id of the channel, such as C0123ABCD.';
+    return undefined;
+  }
+  if (m.url === '') return stored ? undefined : 'Enter the address to send to.';
+  return m.url.startsWith('https://') && URL.canParse(m.url)
+    ? undefined
+    : 'The address must start with https://.';
+}
+
+/** Where a message goes, as the API takes it. */
+export function messageRequestOf(m: MessageDraft): TriggerMessageRequest {
+  return m.channel === 'slack'
+    ? { channel: 'slack', integration: m.integration, slack_channel: m.slackChannel }
+    : { channel: 'webhook', url: m.url };
+}
+
+/** Stored settings as the message fields edit them. */
+export function messageDraftOf(row: TriggerMessageRow | undefined): MessageDraft {
+  if (row === undefined) return EMPTY_MESSAGE;
+  return row.channel === 'slack'
+    ? { ...EMPTY_MESSAGE, integration: row.integration, slackChannel: row.slackChannel }
+    : { ...EMPTY_MESSAGE, channel: 'webhook' };
+}
+
 export const DEFAULT_ROUTING: RoutingDraft = {
   mode: 'one',
   candidateIds: [],
@@ -293,7 +347,7 @@ export function needsDescription(agent: RoutingAgent): boolean {
 
 /** Whether the Target step is set to a router. */
 export function isRouted(state: WizardState, context: WizardContext): boolean {
-  return context.routing !== undefined && state.routing.mode !== 'one';
+  return !state.sendsMessage && context.routing !== undefined && state.routing.mode !== 'one';
 }
 
 /** The router models the chosen target can use. */
@@ -453,7 +507,12 @@ export function coalesceFrom(c: CoalesceDraft): TriggerCoalesce | undefined {
  * they are configured together.
  */
 export function validateDelivery(state: WizardState): StepValidation {
-  if (state.routing.mode !== 'one' && state.routing.multiple && state.maxParallel < SEVERAL_AGENTS)
+  if (
+    !state.sendsMessage &&
+    state.routing.mode !== 'one' &&
+    state.routing.multiple &&
+    state.maxParallel < SEVERAL_AGENTS
+  )
     return {
       valid: false,
       hint: `A trigger that may start several agents needs at least ${SEVERAL_AGENTS} parallel runs.`,
@@ -532,18 +591,20 @@ export function joinable(def: TriggerKindDefinition): boolean {
 
 /** Builds the draft the parent submits: shared fields plus the kind's own. */
 export function toDraft(def: TriggerKindDefinition, state: WizardState): TriggerDraft {
-  const routed = state.routing.mode !== 'one';
-  return {
-    kind: def.apiKind,
-    name: state.name.trim(),
-    promptTemplate: state.promptTemplate,
-    ...(routed
+  const target = state.sendsMessage
+    ? { targetKind: 'message' as const, agentTypeId: '', message: messageRequestOf(state.message) }
+    : state.routing.mode !== 'one'
       ? {
           targetKind: 'routed' as const,
           agentTypeId: '',
           routing: routingRowOf(state.routing, joinable(def)),
         }
-      : { targetKind: 'agent' as const, agentTypeId: state.agentTypeId }),
+      : { targetKind: 'agent' as const, agentTypeId: state.agentTypeId };
+  return {
+    kind: def.apiKind,
+    name: state.name.trim(),
+    promptTemplate: state.promptTemplate,
+    ...target,
     maxParallel: state.maxParallel,
     overflow: state.overflow,
     maxQueueDepth: state.maxQueueDepth,
@@ -553,6 +614,7 @@ export function toDraft(def: TriggerKindDefinition, state: WizardState): Trigger
     }),
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
+    runAgainOnLoss: state.runAgainOnLoss && !state.sendsMessage,
     ...def.draftPatch(state),
   };
 }

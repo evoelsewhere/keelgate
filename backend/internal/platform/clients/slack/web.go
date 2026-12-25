@@ -56,6 +56,8 @@ type Post struct {
 	MarkdownText string
 	// Blocks is a Block Kit JSON array.
 	Blocks string
+	// NoPreview asks Slack not to show what the links in the text lead to.
+	NoPreview bool
 }
 
 // MessagesQuery pages conversations.history or conversations.replies.
@@ -81,6 +83,10 @@ func (c *Client) PostMessage(ctx context.Context, apiURL, token string, p Post) 
 	set(form, "text", p.Text)
 	set(form, "markdown_text", p.MarkdownText)
 	set(form, "blocks", p.Blocks)
+	if p.NoPreview {
+		form.Set("unfurl_links", "false")
+		form.Set("unfurl_media", "false")
+	}
 	var out struct {
 		result
 		Channel string `json:"channel"`

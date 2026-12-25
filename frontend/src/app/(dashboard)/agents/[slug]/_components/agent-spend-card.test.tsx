@@ -29,6 +29,13 @@ describe('AgentSpendCard', () => {
     expect(screen.getByRole('button', { name: 'Budget' })).toBeTruthy();
   });
 
+  it('says that the budget did not load, which is not the same as none', () => {
+    const { rerender } = renderWithProviders(<AgentSpendCard {...BASE} budget={null} />);
+    expect(screen.queryByText(/budget/i)).toBeNull();
+    rerender(<AgentSpendCard {...BASE} budget={undefined} />);
+    expect(screen.getByText("The agent's budget did not load.")).toBeTruthy();
+  });
+
   it('says so when the window has no spend', () => {
     renderWithProviders(<AgentSpendCard {...BASE} total={0} budget={null} />);
     expect(screen.getByText('No spend in this window yet.')).toBeTruthy();

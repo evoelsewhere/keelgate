@@ -23,7 +23,13 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { ACCOUNT_KIND, PageHeader, PROVIDER_LABEL, ProviderLogo } from '@keelgate/components';
+import {
+  ACCOUNT_KIND,
+  PageHeader,
+  PROVIDER_LABEL,
+  ProviderLogo,
+  TimeAgo,
+} from '@keelgate/components';
 import type { PageFact } from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { APP_ROUTES, CONNECTION_PARAM } from '@keelgate/lib/routing';
@@ -110,6 +116,25 @@ function originOf(integration: Integration): PageFact[] {
   ];
 }
 
+/** When the integration was last used to see whether it works. */
+function checkOf({ check, provider }: Integration): PageFact[] {
+  if (!check) return [];
+  const { answered, checked_at: at } = check;
+  const system = PROVIDER_LABEL[provider];
+  let value: PageFact['value'] = `No check got an answer from ${system} yet`;
+  if (at)
+    value = answered ? (
+      <>
+        Checked with {system} <TimeAgo at={at} />
+      </>
+    ) : (
+      <>
+        The last check got no answer. {system} last answered <TimeAgo at={at} />
+      </>
+    );
+  return [{ label: 'Check', icon: answered ? 'refresh-cw' : 'triangle-alert', value }];
+}
+
 /** What the integration feeds, each a link to it. */
 function factsOf(integration: Integration): PageFact[] {
   const { connection, mcp_server: server, trigger_source: source } = integration;
@@ -141,6 +166,7 @@ function factsOf(integration: Integration): PageFact[] {
       plural(integration.triggers, 'trigger'),
     ),
     factLink('Agents', 'bot', APP_ROUTES.agents.list, plural(integration.agents, 'agent')),
+    ...checkOf(integration),
     ...originOf(integration),
   ];
 }

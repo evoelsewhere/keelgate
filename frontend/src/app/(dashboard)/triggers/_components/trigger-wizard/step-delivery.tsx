@@ -19,6 +19,7 @@ export function StepDelivery({ state, patch, definition }: StepComponentProps) {
     timeoutSeconds: state.timeoutSeconds,
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
+    runAgainOnLoss: state.runAgainOnLoss,
     idleTimeoutSecs: state.idleTimeoutSecs,
     coalesce: coalesceDraftOf(state),
   };
@@ -26,6 +27,7 @@ export function StepDelivery({ state, patch, definition }: StepComponentProps) {
     <DeliverySection
       value={value}
       kind={definition.apiKind}
+      message={state.sendsMessage}
       coalesceKeyExample={definition.coalesceKeyExample?.(state.eventType)}
       onChange={({ coalesce, ...rest }) =>
         patch({

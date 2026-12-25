@@ -62,6 +62,8 @@ var (
 	// ErrRunLoop is returned when keelgate-agents refuses a start because agents
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
+	// ErrRerunRefused is returned when keelgate-agents does not run a lost run again. The error carries its own words for it.
+	ErrRerunRefused = errors.New("no second run")
 )
 
 // Client calls the keelgate-agents control-plane API.
@@ -258,6 +260,9 @@ type StartRunRequest struct {
 	// Sender is who caused the delivery that starts the run. keelgate-agents
 	// accepts it only from a trigger principal.
 	Sender *RunSender `json:"sender,omitempty"`
+	// RerunOf is the lost run of the same trigger, delivery and agent to run again. keelgate-agents then takes the message,
+	// event, sender and chain from that run.
+	RerunOf string `json:"rerun_of,omitempty"`
 }
 
 // RunSender is who caused a delivery: the account in the outside system, and
@@ -428,9 +433,10 @@ func (c *Client) StartRun(ctx context.Context, bearer string, req StartRunReques
 	case http.StatusNotFound:
 		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrAgentTypeNotFound)
 	case http.StatusConflict:
-		if conflict := readConflict(resp); conflict.Details.Reason == "run_loop" {
-			err := fmt.Errorf("%w: %s", ErrRunLoop, conflict.Message)
-			observability.RecordFailure(span, err, ErrRunLoop)
+		conflict := readConflict(resp)
+		if sentinel, ok := startConflicts[conflict.Details.Reason]; ok {
+			err := fmt.Errorf("%w: %s", sentinel, conflict.Message)
+			observability.RecordFailure(span, err, sentinel)
 			return StartRunResponse{}, err
 		}
 		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
@@ -682,6 +688,9 @@ type conflictBody struct {
 		Reason string `json:"reason"`
 	} `json:"details"`
 }
+
+// startConflicts are the refusals of a start that a 409 names by its reason.
+var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused}
 
 // readConflict reads a 409 and leaves its body to be read again.
 func readConflict(resp *http.Response) conflictBody {

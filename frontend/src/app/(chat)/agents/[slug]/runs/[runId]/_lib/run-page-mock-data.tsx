@@ -7,6 +7,7 @@ import type { Decorator } from '@storybook/react';
 import type {
   AgentType,
   QueuedRun,
+  RunPause,
   RunEventSummary,
   RunGrade,
   RunLinkChainResponse,
@@ -38,6 +39,10 @@ export interface MockRun {
   chain?: RunLinkChainResponse | { status: number };
   /** What the run waits for while it is queued. */
   wait?: QueuedRun;
+  /** The pause of new runs, for the line on top. */
+  pause?: RunPause;
+  /** A move to the front finds only runs that were passed often. */
+  stays?: boolean;
 }
 
 /** Wraps a payload in the stream's envelope, `seconds` after `start`. */
@@ -238,6 +243,23 @@ export const queuedRun = (over: Partial<QueuedRun> = {}): MockRun => ({
     ...over,
   },
 });
+
+/** Queued while new runs are paused, with the line that every page shows. */
+export const pausedRun = (): MockRun => {
+  const ends_at = new Date(Date.now() + 50 * 60_000).toISOString();
+  const reason = 'Deployment of version 1.4';
+  return {
+    ...queuedRun({
+      reason: 'paused',
+      pause_reason: reason,
+      pause_ends_at: ends_at,
+      place: 1,
+      needed_bytes: 0,
+      held_by: [],
+    }),
+    pause: { paused: true, reason, ends_at },
+  };
+};
 
 /** The agent asked a question and waits: `canSteer` false is a person who may only read. */
 export const waitingRun = (canSteer = true): MockRun => ({
@@ -564,6 +586,10 @@ const chainRun = (
   created_at: new Date(Date.parse(START) - minutesBefore * 60_000).toISOString(),
   summary: 'Upgrade constellation-template to Go 1.27',
   link_chain_id: 'chain-con-355',
+  usage: {
+    ...reviewerRun({}).usage!,
+    cost_usd: [0.04, 0.11, 6.83, 1.27, 0.94, 2.36, 0.58][i] ?? 0,
+  },
 });
 
 const FACTORY = [
@@ -582,11 +608,12 @@ const AFTER = [
 /**
  * The Code Reviewer on the pull request the Factory Builder opened for CON-355 in Plane. It
  * inherits the issue from the run that started the chain. `long` adds the runs after it, and
- * `failed` makes the chain's read fail.
+ * `failed` makes the chain's read fail. `othersHidden` leaves out runs the viewer may not read.
  */
 export function chainedRun(
   chain: 'short' | 'long' | { failed: number },
   run: MockRun = runningRun(),
+  othersHidden = false,
 ): MockRun {
   const data: RunWithAttribution = {
     ...run.body.data,
@@ -614,10 +641,16 @@ export function chainedRun(
     created_at: r.created_at,
   }));
   const runs = [...FACTORY, { ...data, handed_to }, ...after];
+  const total = {
+    cost_usd: runs.reduce((sum, r) => sum + (r.usage?.cost_usd ?? 0), 0),
+    runs: runs.length,
+    others_hidden: othersHidden,
+  };
   return {
     ...run,
     body: { ...run.body, data },
-    chain: typeof chain === 'object' ? { status: chain.failed } : { runs, linked_by: 'CON-355' },
+    chain:
+      typeof chain === 'object' ? { status: chain.failed } : { runs, linked_by: 'CON-355', total },
   };
 }
 
@@ -652,12 +685,18 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
   const byId = (path: string) => runs.find((r) => path.includes(r.body.data.id)) ?? runs[0];
   return [
     (Story) => (
-      <StaticPermissionsProvider scopes={['platform:budgets:write']}>
+      <StaticPermissionsProvider scopes={['platform:budgets:write', 'agents:runs:write']}>
         <Story />
       </StaticPermissionsProvider>
     ),
     mockApi({
-      'GET /api/agents/runs/queue': { data: runs.flatMap((r) => r.wait ?? []) },
+      'GET /api/run-pause': { data: runs.find((r) => r.pause)?.pause ?? { paused: false } },
+      'GET /api/agents/runs/queue': () => ({ data: runs.flatMap((r) => r.wait ?? []) }),
+      'POST /api/agents/runs/:id/front': ({ url }: MockRequest) => {
+        const run = byId(url.pathname);
+        if (run?.wait && !run.stays) run.wait = { ...run.wait, place: 1 };
+        return { run: run?.wait, moved: !run?.stays };
+      },
       'GET /api/agents/runs/:id': ({ url }: MockRequest) => byId(url.pathname)?.body,
       'GET /api/agents/runs/:id/usage': ({ url }: MockRequest) => byId(url.pathname)?.usage,
       'GET /api/agents/runs/:id/grades': ({ url }: MockRequest) => ({
