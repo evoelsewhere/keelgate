@@ -86,7 +86,7 @@ func newScopeRace(t *testing.T) *scopeRace {
 
 // remove prunes the scope, as a registration that no longer declares it does.
 func (r *scopeRace) remove() error {
-	_, err := r.svc.pruneOwnedScopes(context.Background(), r.owner, nil)
+	_, err := r.svc.pruneOwnedScopes(context.Background(), r.owner, nil, nil)
 	return err
 }
 
@@ -153,7 +153,7 @@ func TestPostgres_ScopeRemovedFirst_TheWriteIsRefused(t *testing.T) {
 			}
 			done := make(chan result, 1)
 			// The write starts while the removal is open: the references are gone, the removal is not committed.
-			_, err := r.vocab.DeleteOrphans(context.Background(), r.owner, nil, func(ctx context.Context, scope string) error {
+			_, err := r.vocab.DeleteOrphans(context.Background(), r.owner, nil, nil, func(ctx context.Context, scope string) error {
 				if err := r.grants.PurgeScopeFromAll(ctx, scope); err != nil {
 					return err
 				}

@@ -62,6 +62,10 @@ type install struct {
 	resources  []declarative.ConsoleResource
 	version    string
 	agentsAway bool
+
+	// conns and servers are the registries of the running gateways.
+	conns   *credentials.ConnectionRegistry
+	servers *toolgateway.Registry
 }
 
 type publishedScopes struct {
@@ -172,9 +176,10 @@ func (in *install) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // grants go: a scope of the service that a prune does not list is gone for good.
 func (in *install) register(w http.ResponseWriter, r *http.Request) {
 	var reg struct {
-		Service   string                         `json:"service"`
-		Scopes    []routescopes.ScopeDeclaration `json:"scopes"`
-		SkipPrune bool                           `json:"skip_prune"`
+		Service     string                         `json:"service"`
+		Scopes      []routescopes.ScopeDeclaration `json:"scopes"`
+		SkipPrune   bool                           `json:"skip_prune"`
+		PruneExcept []string                       `json:"prune_except"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -182,14 +187,15 @@ func (in *install) register(w http.ResponseWriter, r *http.Request) {
 	}
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	p := publishedScopes{prune: !reg.SkipPrune}
+	p := publishedScopes{prune: !reg.SkipPrune || len(reg.PruneExcept) > 0}
 	for _, s := range reg.Scopes {
 		p.scopes = append(p.scopes, s.Scope)
 	}
 	in.published[reg.Service] = p
 	owned := map[string]string{egressgw.ServiceName: "connection:", toolgateway.ServiceName: "mcp:"}[reg.Service]
 	maps.DeleteFunc(in.granted, func(scope string, _ bool) bool {
-		return p.prune && strings.HasPrefix(scope, owned) && !slices.Contains(p.scopes, scope)
+		kept := slices.ContainsFunc(reg.PruneExcept, func(prefix string) bool { return strings.HasPrefix(scope, prefix) })
+		return p.prune && strings.HasPrefix(scope, owned) && !slices.Contains(p.scopes, scope) && !kept
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -275,6 +281,7 @@ func (in *install) startGateways(t *testing.T) {
 	servers.OnReload(cycle)
 	cycle(ctx)
 	go servers.Watch(ctx)
+	in.conns, in.servers = conns, servers
 }
 
 var (

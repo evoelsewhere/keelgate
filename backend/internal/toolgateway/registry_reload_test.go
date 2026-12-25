@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -113,6 +114,25 @@ func TestRegistryReload_NoPruneWhileAWriterIsMissing(t *testing.T) {
 		if got := g.publish(t); got.prune != tc.prune {
 			t.Errorf("written by %s: prune = %v, want %v", tc.writers, got.prune, tc.prune)
 		}
+	}
+}
+
+// A server that cannot be served now is not listed and keeps its scopes, under
+// the name they have.
+func TestRegistryReload_ThePruneLeavesTheScopesOfARefusedServer(t *testing.T) {
+	g := newReachedGateway(t)
+	g.write(t, "[]")
+	g.writers(t, `["console","files"]`)
+	if err := os.WriteFile(declarative.RegistryRefusedFile(g.path), []byte(`{"files":["acme.tools"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.registry.reload(context.Background())
+	if _, found := g.registry.lookup("acme.tools", "acme"); found {
+		t.Error("the refused server can be reached")
+	}
+	scope := scopeString(toolScopePath("acme.tools", "echo"))
+	if got := g.publish(t); !got.prune || len(got.keep) != 1 || !strings.HasPrefix(scope, got.keep[0]) {
+		t.Errorf("published %+v, want a prune that keeps %s", got, scope)
 	}
 }
 

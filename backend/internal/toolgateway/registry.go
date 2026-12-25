@@ -44,6 +44,8 @@ type Registry struct {
 	loaded  bool
 	// complete is set while servers holds the entries of both writers of the file.
 	complete bool
+	// refused are the names of the servers that exist and cannot be served now.
+	refused  []string
 	onReload func(ctx context.Context)
 }
 
@@ -54,11 +56,11 @@ type Registry struct {
 // PlatformEndpoint.
 func LoadRegistry(ctx context.Context, path string, logger logging.Logger, platformEndpoints ...string) (*Registry, error) {
 	r := &Registry{path: path, logger: logger, platformEndpoints: platformEndpoints}
-	servers, found, complete, err := r.load(ctx)
+	servers, found, list, err := r.load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r.servers, r.loaded, r.complete = servers, found, complete
+	r.servers, r.loaded, r.complete, r.refused = servers, found, list.Complete, list.Refused
 	logger.Info(ctx, "MCP server registry loaded",
 		logging.Field{Key: "path", Value: path},
 		logging.Field{Key: "servers", Value: len(servers)},
@@ -97,11 +99,12 @@ func (r *Registry) ServersAndLoaded() ([]Server, bool) {
 
 // ServersAndComplete returns the servers and whether they are those of both the
 // files and the console, in one read. The prune-guard requires it: a server that
-// a complete list leaves out is gone.
-func (r *Registry) ServersAndComplete() ([]Server, bool) {
+// a complete list leaves out is gone, unless refused names it: that one cannot be
+// served now.
+func (r *Registry) ServersAndComplete() (servers []Server, refused []string, complete bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return slices.Clone(r.servers), r.complete
+	return slices.Clone(r.servers), r.refused, r.complete
 }
 
 // lookup returns the server with the given name that the tenant may reach: a
@@ -199,7 +202,7 @@ func (r *Registry) Watch(ctx context.Context) {
 // empty file never blanks the registry, and neither does a file that is gone
 // after a list was read: an empty set takes a written [].
 func (r *Registry) reload(ctx context.Context) {
-	servers, found, complete, err := r.load(ctx)
+	servers, found, list, err := r.load(ctx)
 	if err != nil {
 		r.logger.Error(ctx, "MCP server registry reload failed — keeping current servers",
 			logging.Field{Key: "error", Value: err.Error()})
@@ -213,7 +216,7 @@ func (r *Registry) reload(ctx context.Context) {
 			logging.Field{Key: "path", Value: r.path})
 		return
 	}
-	r.servers, r.complete = servers, complete
+	r.servers, r.complete, r.refused = servers, list.Complete, list.Refused
 	r.loaded = r.loaded || found
 	hook := r.onReload
 	r.mu.Unlock()
@@ -228,51 +231,52 @@ func (r *Registry) reload(ctx context.Context) {
 // load reads servers.json and marks the servers at a platform endpoint. The
 // match is on the whole endpoint string. A server made in the console never is
 // one: its address is typed, and would otherwise skip the address check.
-func (r *Registry) load(ctx context.Context) (servers []Server, found, complete bool, err error) {
-	servers, found, complete, err = loadServers(ctx, r.path, r.logger)
+func (r *Registry) load(ctx context.Context) (servers []Server, found bool, list declarative.RegistryList, err error) {
+	servers, found, list, err = loadServers(ctx, r.path, r.logger)
 	for i := range servers {
 		// A person typed the address of a standalone console server, so it is never one of keelgate's own.
 		typed := servers[i].Origin == declarative.OriginConsole && servers[i].IntegrationNamespace == ""
 		servers[i].PlatformEndpoint = !typed && slices.Contains(r.platformEndpoints, servers[i].Endpoint)
 	}
-	return servers, found, complete, err
+	return servers, found, list, err
 }
 
 // loadServers reads and parses servers.json. found reports whether the file was
 // found and read, distinct from "parsed to zero servers". An empty path or absent
 // file is not found, which is not an error. An empty file is an error: keelgate
-// apply writes [] for no servers. complete is that of declarative.ReadRegistryList.
-func loadServers(ctx context.Context, path string, logger logging.Logger) (servers []Server, found, complete bool, err error) {
+// apply writes [] for no servers. list is what servers was parsed from.
+func loadServers(ctx context.Context, path string, logger logging.Logger) (servers []Server, found bool, list declarative.RegistryList, err error) {
+	none := declarative.RegistryList{}
 	if path == "" {
 		logger.Warn(ctx, "MCP server registry path is empty — no servers will be introspected")
-		return nil, false, false, nil
+		return nil, false, none, nil
 	}
 
-	data, complete, err := declarative.ReadRegistryList(path)
+	list, err = declarative.ReadRegistryList(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			logger.Warn(ctx, "MCP server registry file does not exist — no servers until `keelgate apply` writes it",
 				logging.Field{Key: "path", Value: path})
-			return nil, false, false, nil
+			return nil, false, none, nil
 		}
-		return nil, false, false, err
+		return nil, false, none, err
 	}
 
-	trimmed := strings.TrimSpace(string(data))
+	trimmed := strings.TrimSpace(string(list.Data))
 	if trimmed == "" {
-		return nil, false, false, errEmptyRegistry
+		return nil, false, none, errEmptyRegistry
 	}
 
 	if err := json.Unmarshal([]byte(trimmed), &servers); err != nil {
-		return nil, false, false, err
+		return nil, false, none, err
 	}
-	return servers, true, complete, nil
+	return servers, true, list, nil
 }
 
 // isRelevantRegistryEvent reports whether an fsnotify event on the watched
-// directory is a change of the registry file or of the one that names its writers.
+// directory is a change of the registry file or of one of the files beside it.
 func isRelevantRegistryEvent(event fsnotify.Event, base string) bool {
-	if name := filepath.Base(event.Name); name != base && name != declarative.RegistryWritersFile(base) {
+	if !declarative.IsRegistryFile(filepath.Base(event.Name), base) {
 		return false
 	}
 	return event.Has(fsnotify.Write) ||
