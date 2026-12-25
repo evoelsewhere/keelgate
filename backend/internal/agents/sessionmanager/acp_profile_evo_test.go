@@ -132,7 +132,7 @@ func TestEvoProfile_Settings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := readFile(t, filepath.Join(evoDir(workDir), "settings.json")), `{"disableSkillShellExecution":true,"skills":`+string(skills)+`}`; got != want {
+	if got, want := readFile(t, filepath.Join(evoDir(workDir), "settings.json")), `{"skills":`+string(skills)+`}`; got != want {
 		t.Errorf("settings.json = %s\nwant %s", got, want)
 	}
 }

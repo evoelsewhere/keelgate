@@ -181,8 +181,6 @@ func (p *evoProfile) writeConfig(workDir string) error {
 	settings, err := json.Marshal(map[string]any{
 		// The run's bundle skills, read once when the session starts.
 		"skills": append([]string{filepath.Join(runfs.SkillsDir(workDir), skillsClaudeDir)}, p.cfg.plugins.skillPaths()...),
-		// A skill's text may name commands to run while it loads, which no tool call would show.
-		"disableSkillShellExecution": true,
 	})
 	if err != nil {
 		return fmt.Errorf("encode settings.json: %w", err)
