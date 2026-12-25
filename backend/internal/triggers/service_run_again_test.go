@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -29,9 +30,7 @@ func runFailedEvent(t *testing.T, run, trigger, delivery string, entity map[stri
 	t.Helper()
 	all := map[string]any{"id": run, "agent_id": "at-1", "agent": "code-reviewer", "state": "failed", "error": "subprocess_exit",
 		"trigger_id": trigger, "delivery_id": delivery, "cut_off": true}
-	for k, v := range entity {
-		all[k] = v
-	}
+	maps.Copy(all, entity)
 	return envelope(t, testTenant, string(events.RunFailed), 0, []string{trigger}, all)
 }
 
