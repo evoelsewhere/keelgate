@@ -418,7 +418,7 @@ func (g *loopGuard) observe(ev Event, limits Guardrails, product string) (loopVe
 	switch ev.Type {
 	case EventTypeToolUse:
 		var p ToolUsePayload
-		if json.Unmarshal(ev.Payload, &p) != nil {
+		if json.Unmarshal(ev.Payload, &p) != nil || isMCPQuestion(p.ID) {
 			return loopOK, loopFinding{}
 		}
 		return g.observeCall(p, limits, product)

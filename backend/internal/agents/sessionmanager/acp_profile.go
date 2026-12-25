@@ -25,9 +25,6 @@ type acpProfile interface {
 	// ClassifyError is how a finished turn ends: a run_error code, or none when
 	// the turn carries no error the profile recognizes.
 	ClassifyError(turn acpTurnEnd) acpTurnVerdict
-	// IsQuestion marks a permission request as a question for the human,
-	// answered through SendToolResult instead of auto-allowed.
-	IsQuestion(tool acp.ToolCallUpdate) bool
 	// AdapterSignal reads provider retries, background work and the end of the
 	// agent's own turn from an adapter message.
 	AdapterSignal(msg acpAdapterMessage) acpSignal

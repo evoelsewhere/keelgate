@@ -65,7 +65,6 @@ func TestMiddleware_SessionRoutesRejectUnauthenticated(t *testing.T) {
 	}{
 		{http.MethodPost, "/session"},
 		{http.MethodPost, "/session/run-1/messages"},
-		{http.MethodPost, "/session/run-1/tool-results"},
 		{http.MethodPost, "/session/run-1/interrupt"},
 		{http.MethodDelete, "/session/run-1"},
 		{http.MethodGet, "/health/bound"},
