@@ -11,6 +11,7 @@ import { Icon, Stack, Text, type IconName } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { EarlierRun } from '../_lib/to-run-view';
 import type { ChainRuns } from '../_hooks/use-chain-runs';
+import type { ChainTotal } from '../_lib/chain-runs';
 import { useRunsQuery } from '../_hooks/use-runs-query';
 import { commandParts, formatSpan, type Row, type RunView } from '../_lib/run-view';
 import { EDGE, NOWRAP } from '../_lib/run-styles';
@@ -34,9 +35,12 @@ export function SessionRow({
   failed,
   indent,
   icon,
+  cost,
 }: {
   label: string;
   meta: string;
+  /** What the run cost, under its time. */
+  cost?: string | null;
   href?: string;
   active?: boolean;
   running?: boolean;
@@ -70,9 +74,16 @@ export function SessionRow({
       >
         {label}
       </Text>
-      <Text size="caption" color="subtle" style={NOWRAP}>
-        {meta}
-      </Text>
+      <Stack gap="tight" align="end" shrink={false}>
+        <Text size="caption" color="subtle" style={NOWRAP}>
+          {meta}
+        </Text>
+        {cost && (
+          <Text size="caption" color="subtle" tabular style={NOWRAP}>
+            {cost}
+          </Text>
+        )}
+      </Stack>
     </Stack>
   );
   return href ? (
@@ -148,18 +159,26 @@ export function RunSessionRows({
   run,
   rows,
   running,
+  cost,
 }: {
   label: string;
   run: RunView;
   rows: Row[];
   running: boolean;
+  cost?: string | null;
 }) {
   const subagents = rows.flatMap((r) =>
     r.type === 'step' && r.step.kind === 'subagent' ? [r.step] : [],
   );
   return (
     <>
-      <SessionRow label={label} meta={formatSpan(run.durationMs)} active running={running} />
+      <SessionRow
+        label={label}
+        meta={formatSpan(run.durationMs)}
+        cost={cost}
+        active
+        running={running}
+      />
       {subagents.map((s) => (
         <SessionRow
           key={s.id}
@@ -170,6 +189,25 @@ export function RunSessionRows({
         />
       ))}
     </>
+  );
+}
+
+/** What the chain's runs cost together, under the last of them. */
+function Total({ total }: { total: ChainTotal }) {
+  return (
+    <Stack gap="none" style={{ margin: '4px 10px 0', paddingTop: 8, boxShadow: EDGE.top }}>
+      <Stack direction="horizontal" justify="between" align="center" gap="snug">
+        <Text size="supporting">{total.label}</Text>
+        <Text size="supporting" tabular style={NOWRAP}>
+          {total.cost}
+        </Text>
+      </Stack>
+      {total.note && (
+        <Text size="caption" color="subtle">
+          {total.note}
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -219,12 +257,14 @@ export function SessionsPane({
                 run={run}
                 rows={rows}
                 running={run.state === 'active'}
+                cost={c.cost}
               />
             ) : (
               <SessionRow
                 key={c.id}
                 label={c.label}
                 meta={c.meta}
+                cost={c.cost}
                 running={c.running}
                 failed={c.failed}
                 href={APP_ROUTES.agents.run(c.slug, c.id, runsQuery)}
@@ -239,6 +279,7 @@ export function SessionsPane({
             running={run.state === 'active'}
           />
         )}
+        {chain?.total && <Total total={chain.total} />}
         {chain?.error && (
           <Text size="caption" color="status-error" style={{ padding: '0 10px' }}>
             {chain.error}

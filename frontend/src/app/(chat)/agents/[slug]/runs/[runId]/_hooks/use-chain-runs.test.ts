@@ -23,14 +23,24 @@ describe('useChainRuns', () => {
     );
     const { result } = renderHook(() => useChainRuns('run-1', undefined));
     await new Promise((r) => setTimeout(r, 20));
-    expect(result.current).toEqual({ runs: [], handedTo: [], linkedBy: null, error: null });
+    expect(result.current).toEqual({
+      runs: [],
+      handedTo: [],
+      linkedBy: null,
+      total: null,
+      error: null,
+    });
     expect(reads).toBe(0);
   });
 
   it("returns the chain's runs in the API's order with its label", async () => {
     server.use(
       http.get('/api/agents/runs/run-1/chain', () =>
-        HttpResponse.json({ runs: RUNS, linked_by: 'CON-355' }),
+        HttpResponse.json({
+          runs: RUNS,
+          linked_by: 'CON-355',
+          total: { cost_usd: 0.9, runs: 2, others_hidden: false },
+        }),
       ),
     );
     const { result } = renderHook(() => useChainRuns('run-1', 'chain-1'));
@@ -40,6 +50,7 @@ describe('useChainRuns', () => {
       ['Reviewer', true],
     ]);
     expect(result.current.linkedBy).toBe('CON-355');
+    expect(result.current.total).toEqual({ label: 'Total, 2 runs', cost: '$0.90', note: null });
     expect(result.current.error).toBeNull();
   });
 

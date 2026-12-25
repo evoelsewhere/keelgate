@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -19,6 +20,8 @@ type fakeLinkChainReader struct {
 	read  bool
 	scope RunScope
 	err   error
+	// idsErr fails linkChainRunIDs alone.
+	idsErr error
 }
 
 func (f *fakeLinkChainReader) linkChainRuns(_ context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error) {
@@ -33,6 +36,22 @@ func (f *fakeLinkChainReader) linkChainRuns(_ context.Context, tenantID, chainID
 		}
 	}
 	return out, f.label, nil
+}
+
+func (f *fakeLinkChainReader) linkChainRunIDs(_ context.Context, tenantID, chainID string, scope RunScope) (ids []string, all int, err error) {
+	if f.idsErr != nil {
+		return nil, 0, f.idsErr
+	}
+	for _, r := range f.runs {
+		if r.TenantID != tenantID || r.LinkChainID != chainID {
+			continue
+		}
+		all++
+		if readsRun(tenantID, scope, &r) {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids, all, nil
 }
 
 func (f *fakeLinkChainReader) linkChainsRuns(_ context.Context, tenantID string, chainIDs []string, scope RunScope, since time.Time, limit int) ([]Run, error) {
@@ -207,5 +226,86 @@ func TestHandleLinkChain_ReadFails(t *testing.T) {
 	c.handleLinkChain(w, req)
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("status %d, want 500: %s", w.Code, w.Body.String())
+	}
+}
+
+// linkChainTotal is the total of run's link chain as the API writes it.
+func linkChainTotal(t *testing.T, svc *testServiceFacade, runID string) map[string]any {
+	t.Helper()
+	chain, err := svc.run.LinkChain(patCtx("t1"), runID)
+	if err != nil {
+		t.Fatalf("LinkChain: %v", err)
+	}
+	raw, err := json.Marshal(chain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Total map[string]any `json:"total"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Total
+}
+
+// The total holds the runs the caller may read and nothing of the others, and says that there are others.
+func TestLinkChain_TotalOfTheRunsTheCallerMayRead(t *testing.T) {
+	svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:helper:read"}})
+	seedAgentType(t, repo, AgentType{ID: "at-auto", TenantID: "t1", Slug: "helper"})
+	seedAgentType(t, repo, AgentType{ID: "at-other", TenantID: "t1", Slug: "other"})
+	reader := &fakeLinkChainReader{}
+	for i, r := range []Run{
+		{ID: "first", AgentTypeID: "at-auto", LinkChainID: "c1", State: RunStateCompleted},
+		{ID: "secret", AgentTypeID: "at-other", LinkChainID: "c1", State: RunStateCompleted},
+		{ID: "working", AgentTypeID: "at-auto", LinkChainID: "c1", State: RunStateActive},
+		{ID: "elsewhere", AgentTypeID: "at-auto", LinkChainID: "c2", State: RunStateCompleted},
+		{ID: "alone", AgentTypeID: "at-auto", State: RunStateCompleted},
+	} {
+		r.TenantID, r.CreatedBy, r.CreatedAt = "t1", "carol", time.Now().Add(time.Duration(i)*time.Second)
+		seedRun(t, repo, r)
+		reader.runs = append(reader.runs, r)
+	}
+	repo.usage = map[string]RunUsage{"first": {CostUSD: 1.5}, "secret": {CostUSD: 40}, "working": {CostUSD: 0.25}, "elsewhere": {CostUSD: 3}, "alone": {CostUSD: 2}}
+	svc.run.SetLinkChainReader(reader)
+
+	for run, want := range map[string]map[string]any{
+		"working":   {"cost_usd": 1.75, "runs": 2.0, "others_hidden": true},
+		"elsewhere": {"cost_usd": 3.0, "runs": 1.0, "others_hidden": false},
+		"alone":     {"cost_usd": 2.0, "runs": 1.0, "others_hidden": false},
+	} {
+		if got := linkChainTotal(t, svc, run); !maps.Equal(got, want) {
+			t.Errorf("total of the chain of %s = %v, want %v", run, got, want)
+		}
+	}
+}
+
+// The total covers the runs past the cap of the list.
+func TestLinkChain_TotalPastTheCap(t *testing.T) {
+	svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:read"}})
+	reader := &fakeLinkChainReader{}
+	repo.usage = map[string]RunUsage{}
+	for i := range maxLinkChainRuns + 20 {
+		r := Run{ID: fmt.Sprintf("run-%03d", i), TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1", State: RunStateCompleted, CreatedAt: time.Now().Add(time.Duration(i) * time.Second)}
+		seedRun(t, repo, r)
+		reader.runs = append(reader.runs, r)
+		repo.usage[r.ID] = RunUsage{CostUSD: 0.5}
+	}
+	svc.run.SetLinkChainReader(reader)
+	want := map[string]any{"cost_usd": 60.0, "runs": 120.0, "others_hidden": false}
+	if got := linkChainTotal(t, svc, "run-000"); !maps.Equal(got, want) {
+		t.Errorf("total = %v, want %v", got, want)
+	}
+}
+
+// A total that could not be read fails the read. It does not say "nothing is hidden".
+func TestLinkChain_TotalUnreadable(t *testing.T) {
+	svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:read"}})
+	run := Run{ID: "run-1", TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1", State: RunStateCompleted}
+	seedRun(t, repo, run)
+	broken := errors.New("connection lost")
+	svc.run.SetLinkChainReader(&fakeLinkChainReader{runs: []Run{run}, idsErr: broken})
+	if _, err := svc.run.LinkChain(patCtx("t1"), "run-1"); !errors.Is(err, broken) {
+		t.Errorf("LinkChain = %v, want %v", err, broken)
 	}
 }

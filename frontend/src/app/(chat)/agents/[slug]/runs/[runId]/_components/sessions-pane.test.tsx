@@ -77,6 +77,7 @@ describe('SessionsPane chain', () => {
     running: false,
     failed: false,
     current,
+    cost: '$0.42' as string | null,
   });
 
   beforeEach(() => {
@@ -97,7 +98,7 @@ describe('SessionsPane chain', () => {
           { id: 'run-a', label: 'Same run', meta: '1h', running: false, failed: false },
         ]}
         earlierError={null}
-        chain={{ runs, handedTo: [], linkedBy: 'CON-355', error: null }}
+        chain={{ runs, handedTo: [], linkedBy: 'CON-355', total: null, error: null }}
       />,
     );
     expect(screen.getByText('This chain')).toBeInTheDocument();
@@ -124,6 +125,7 @@ describe('SessionsPane chain', () => {
           runs: [],
           handedTo: [],
           linkedBy: null,
+          total: null,
           error: 'The chain’s runs could not be loaded.',
         }}
       />,
@@ -131,5 +133,37 @@ describe('SessionsPane chain', () => {
     expect(screen.getByText('This run')).toBeInTheDocument();
     expect(screen.getByText('Main session')).toBeInTheDocument();
     expect(screen.getByText('The chain’s runs could not be loaded.')).toBeInTheDocument();
+  });
+
+  it('shows what each run and the whole chain cost, and says when runs are hidden', () => {
+    const pane = (note: string | null) => (
+      <SessionsPane
+        run={run}
+        rows={[]}
+        earlier={[]}
+        earlierError={null}
+        chain={{
+          runs: [
+            chainRun('run-a', 'Classifier'),
+            { ...chainRun('run-1', 'Open run', true), cost: '$3.10' },
+            { ...chainRun('run-b', 'From an older server'), cost: null },
+          ],
+          handedTo: [],
+          linkedBy: 'CON-355',
+          total: { label: 'Total, 3 runs', cost: '$3.52', note },
+          error: null,
+        }}
+      />
+    );
+    const { rerender } = render(pane(null));
+    expect(screen.getByRole('link', { name: /Classifier.*\$0\.42$/ })).toBeInTheDocument();
+    expect(screen.getByText('$3.10')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /From an older server.*08:00$/ })).toBeInTheDocument();
+    expect(screen.getByText('Total, 3 runs')).toBeInTheDocument();
+    expect(screen.getByText('$3.52')).toBeInTheDocument();
+    expect(screen.queryByText(/hidden/)).toBeNull();
+
+    rerender(pane('Of the runs you may see. Others are hidden.'));
+    expect(screen.getByText('Of the runs you may see. Others are hidden.')).toBeInTheDocument();
   });
 });
