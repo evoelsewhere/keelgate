@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   CardContent,
+  EmptyState,
   Heading,
   Icon,
   Separator,
@@ -112,6 +113,22 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
       {created ? (
         <Wizard.Step fullPage>
           <SuccessPanel onClose={onClose} />
+        </Wizard.Step>
+      ) : builder.draftError !== null ? (
+        // The blank form would pass for the draft, and typing in it would start another one.
+        <Wizard.Step fullPage>
+          <Stack grow justify="center" role="alert">
+            <EmptyState
+              icon="triangle-alert"
+              title="This draft did not load"
+              description={builder.draftError}
+              action={
+                <Button variant="outline" onClick={builder.reloadDraft}>
+                  Try again
+                </Button>
+              }
+            />
+          </Stack>
         </Wizard.Step>
       ) : (
         <>
