@@ -207,6 +207,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
+	req.ModelFacts = s.factsOfModel(ctx, *at, run.ID)
 	req.Skills = skills.deliver
 	req.Plugins = skills.plugins
 	if !at.repositoryContentOn() {

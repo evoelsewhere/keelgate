@@ -109,14 +109,16 @@ type RunService struct {
 	queue      runQueue
 	placement  placementStore
 	// setups runs the setup scripts of environments. Nil runs none.
-	setups    *setups
-	metrics   *Metrics // run outcome and duration; nil = not recorded
-	budgets   runBudgetReader
-	names     personNames // reads a joined message sender's display name; nil = the agent reads the outside account
-	selfToken ServiceTokenSource
-	grades    gradeReader
-	chains    linkChainReader
-	skills    runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	setups  *setups
+	metrics *Metrics // run outcome and duration; nil = not recorded
+	budgets runBudgetReader
+	// modelFacts names what a run's model takes; see SetModelFactsReader.
+	modelFacts modelFactsReader
+	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
+	selfToken  ServiceTokenSource
+	grades     gradeReader
+	chains     linkChainReader
+	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused

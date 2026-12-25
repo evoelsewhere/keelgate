@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -284,6 +285,28 @@ func TestSystemOne_BadBaseURLIsNotUpstreamUnavailable(t *testing.T) {
 	_, err := c.SystemOne(context.Background(), "tok", routingRequest())
 	if !errors.Is(err, httpclient.ErrBuildRequest) || errors.Is(err, ErrUpstreamUnavailable) {
 		t.Errorf("err = %v, want ErrBuildRequest only", err)
+	}
+}
+
+// A field the gateway does not send is not known, which an older gateway does for the limits.
+func TestModelFacts(t *testing.T) {
+	srv, cap := newTestServer(t, http.StatusOK, `{"data":[{"id":"openai/gpt"},{"id":"anthropic/claude","context_window":1000000,"max_output_tokens":64000,`+
+		`"input_modalities":["text","image"],"dialects":["anthropic","openai"],"reasoning_efforts":["low","max"]}]}`)
+	c := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+	got, err := c.ModelFacts(context.Background(), "svc-tok", "anthropic/claude")
+	want := ModelFacts{ID: "anthropic/claude", ContextWindow: 1000000, MaxOutputTokens: 64000, InputModalities: []string{"text", "image"},
+		Dialects: []string{"anthropic", "openai"}, ReasoningEfforts: []string{"low", "max"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ModelFacts = %+v, %v; want %+v", got, err, want)
+	}
+	if cap.path != "/v1/models" || cap.query != "capability=chat" || cap.auth != "Bearer svc-tok" {
+		t.Errorf("request = %s?%s %q", cap.path, cap.query, cap.auth)
+	}
+	if got, err = c.ModelFacts(context.Background(), "svc-tok", "openai/gpt"); err != nil || !reflect.DeepEqual(got, ModelFacts{ID: "openai/gpt"}) {
+		t.Errorf("a model with no facts = %+v, %v", got, err)
+	}
+	if _, err = c.ModelFacts(context.Background(), "svc-tok", "acme/none"); !errors.Is(err, ErrModelNotFound) {
+		t.Errorf("an unlisted model: %v, want ErrModelNotFound", err)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
@@ -93,6 +94,11 @@ func NewService(
 // clients request models by virtual model ID (family/name).
 func (s *Service) ListModels(ctx context.Context) ([]VirtualModel, error) {
 	vms := s.router.VirtualModels()
+	// keelgate-agents reads what the catalog says of a run's model. It holds no
+	// grants, and the list names no tenant.
+	if mw.IsSystemCaller(ctx, agentsCaller) {
+		return vms, nil
+	}
 	return s.filterVirtualModelsByPolicy(ctx, vms)
 }
 

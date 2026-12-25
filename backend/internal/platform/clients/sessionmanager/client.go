@@ -179,8 +179,24 @@ type CreateSessionRequest struct {
 	Plugins []SessionPlugin `json:"plugins,omitempty"`
 	// RepositoryContent is false for a run that must not use what its
 	// repositories hold. Left out, it may.
-	RepositoryContent *bool        `json:"repository_content,omitempty"`
-	Record            *StartRecord `json:"record,omitempty"`
+	RepositoryContent *bool `json:"repository_content,omitempty"`
+	// ModelFacts are what the gateway's catalog says about Model, for a harness
+	// that needs to be told. Nil when they are not known.
+	ModelFacts *ModelFacts  `json:"model_facts,omitempty"`
+	Record     *StartRecord `json:"record,omitempty"`
+}
+
+// ModelFacts are what the gateway's catalog says about a model. A zero field is not known.
+type ModelFacts struct {
+	// ContextWindow and MaxOutputTokens are in tokens.
+	ContextWindow   int64 `json:"context_window,omitempty"`
+	MaxOutputTokens int64 `json:"max_output_tokens,omitempty"`
+	// InputModalities are what the model reads, such as text and image.
+	InputModalities []string `json:"input_modalities,omitempty"`
+	// Dialects are the gateway APIs that serve the model: openai, anthropic and responses.
+	Dialects []string `json:"dialects,omitempty"`
+	// ReasoningEfforts are the efforts the model takes, lowest first.
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
 }
 
 // SessionSkill is one skill a run starts with: its folder name, where it was
