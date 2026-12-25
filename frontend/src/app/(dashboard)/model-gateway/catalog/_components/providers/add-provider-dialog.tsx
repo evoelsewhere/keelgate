@@ -157,12 +157,13 @@ function ConnectionStep({
                 disabled={saving}
                 // The list, where the focus was, is gone.
                 autoFocus
+                aria-label="Change provider"
                 onClick={() => {
                   setListed(null);
                   setReturned(true);
                 }}
               >
-                Change provider
+                Change
               </Button>
             </Stack>
             <ConnectionForm key={listed.id} listed={listed} {...form} />
@@ -207,7 +208,8 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
   /** The models the endpoint itself marks, as the last test found them. */
   const [marked, setMarked] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
-  const [nameTaken, setNameTaken] = useState(false);
+  /** The name that a save found taken. */
+  const [taken, setTaken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const test = useConnectionTest();
 
@@ -215,7 +217,10 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
   // A model server of your own may take no key.
   const credentialIssues = own ? {} : credentialProblems(preset, credential);
   const problems = {
-    name: providerNameProblem(name),
+    name:
+      name === taken
+        ? `A provider named ${name} already exists. Choose another name.`
+        : providerNameProblem(name),
     address: listed ? addressProblem(address.trim()) : null,
     apis: own && apis.length === 0 ? 'Choose at least one API.' : null,
   };
@@ -227,7 +232,6 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
   function edited<T>(set: (value: T) => void) {
     return (value: T) => {
       set(value);
-      setNameTaken(false);
       setError(null);
       setMarked([]);
       test.reset();
@@ -271,11 +275,8 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
     });
     onSaving(false);
     if (!res.ok) {
-      const taken = res.code === 'resource_exists';
-      setNameTaken(taken);
-      setError(
-        taken ? `A provider named ${name} already exists. Choose another name.` : res.message,
-      );
+      if (res.code === 'resource_exists') setTaken(name);
+      else setError(res.message);
       return;
     }
     setCredential(EMPTY_CREDENTIAL);
@@ -354,8 +355,7 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
       <MoreSettings
         forceOpen={
           submitted &&
-          (!headersValid(headers) ||
-            (filledIn && (nameTaken || Boolean(problems.name || problems.address))))
+          (!headersValid(headers) || (filledIn && Boolean(problems.name || problems.address)))
         }
       >
         {filledIn && nameField}
