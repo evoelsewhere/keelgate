@@ -180,6 +180,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /api/v1/runs/{id}/messages", c.handleSendMessage)
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
 	mux.Handle("POST /api/v1/runs/{id}/front", c.handleMoveRunToFront)
+	mux.Handle("POST /api/v1/runs/{id}/run-again", c.handleRunAgain)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
 	mux.Handle("GET /api/v1/runs/{id}/link-chain", c.handleLinkChain)
