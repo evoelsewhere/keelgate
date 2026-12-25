@@ -1089,6 +1089,13 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 		token = cred.Token
 	} else {
 		tok, mintErr := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{Repositories: repos, Permissions: perms})
+		if errors.Is(mintErr, ghclient.ErrInstallationPermissions) {
+			// GitHub refuses the whole request when one repository is not in the
+			// installation. An empty list would ask for all of them.
+			if left := c.installed(ctx, repos); len(left) > 0 && len(left) < len(repos) {
+				tok, mintErr = c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{Repositories: left, Permissions: perms})
+			}
+		}
 		if mintErr != nil {
 			return "", fmt.Errorf("mint lookup token: %w", mintErr)
 		}
@@ -1096,6 +1103,22 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 		token = tok.Token
 	}
 	return token, nil
+}
+
+// installed returns the repositories in repos that the installation holds. A
+// grant keeps the name of one that was deleted, renamed or taken out of it.
+func (c *connector) installed(ctx context.Context, repos []string) []string {
+	if len(repos) == 0 {
+		return nil
+	}
+	held, err := c.ListQualifierValues(ctx)
+	if err != nil {
+		c.adapter.logger.Warn(ctx, "listing the installation's repositories for a lookup token failed",
+			logging.Field{Key: "connection", Value: c.conn.Name},
+			logging.Field{Key: "error", Value: err.Error()})
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(repos), func(repo string) bool { return !slices.Contains(held, normalizeName(repo)) })
 }
 
 // Mint returns a cached or freshly minted installation token, formatted as the
