@@ -76,6 +76,26 @@ func (c *Controller) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	platformapi.JSON(ctx, w, c.logger, http.StatusCreated, grantWriteResponse{Grant: g, Warnings: c.svc.LintScopes(ctx, req.Scopes)})
 }
 
+// handleCheckGrantScopes handles POST /policy/grants/check. It says which scopes
+// a grant would be refused for and writes nothing, so that a component can refuse
+// a request before it stores what the grant belongs to.
+func (c *Controller) handleCheckGrantScopes(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if _, ok := c.claimsFromContext(w, r); !ok {
+		return
+	}
+	var req checkGrantScopesRequest
+	if !platformapi.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	unknown, err := c.svc.UnknownScopes(ctx, req.Scopes)
+	if err != nil {
+		platformapi.ErrorResponse(ctx, w, c.logger, grantErrorResponse(err), err)
+		return
+	}
+	platformapi.JSON(ctx, w, c.logger, http.StatusOK, checkGrantScopesResponse{Unknown: unknown})
+}
+
 // checkGrantFields says which field a new grant lacks or has too long, nil for none.
 func checkGrantFields(req createGrantRequest) *platformapi.APIError {
 	if req.PrincipalType == "" || req.PrincipalID == "" || len(req.Scopes) == 0 {

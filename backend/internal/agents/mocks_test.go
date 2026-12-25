@@ -998,6 +998,9 @@ func (m *mockRepository) SetRunSummary(_ context.Context, runID, summary string)
 // ── mockRuntime ───────────────────────────────────────────────────────────────────
 
 type mockRuntime struct {
+	// unknownScopes are the scopes no service has registered, and unknownErr makes the question fail.
+	unknownScopes []string
+	unknownErr    error
 	// reserveErr makes ReserveSandbox fail. reserved holds the bytes kept per run.
 	reserveErr error
 	reserved   map[string]int64
@@ -1293,6 +1296,16 @@ func (m *mockRuntime) GetAgentBudget(_ context.Context, _ AgentType) (*AgentBudg
 
 func (m *mockRuntime) EnsureAgentGrant(_ context.Context, _ AgentType) error {
 	return m.ensureAgentGrantErr
+}
+
+func (m *mockRuntime) UnknownScopes(_ context.Context, at AgentType) ([]string, error) {
+	var unknown []string
+	for _, scope := range at.EffectiveGrantScopes() {
+		if slices.Contains(m.unknownScopes, scope) {
+			unknown = append(unknown, scope)
+		}
+	}
+	return unknown, m.unknownErr
 }
 
 // ── mockSMClient ──────────────────────────────────────────────────────────────

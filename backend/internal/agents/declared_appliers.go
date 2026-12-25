@@ -273,11 +273,11 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 	switch {
 	case errors.Is(err, ErrSlugTaken):
 		return nameConflictResult("agent", name), nil
-	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable), errors.Is(err, ErrScopeCeiling):
-		return invalidResult(err), nil
 	case errors.Is(err, policyclient.ErrScopeNotInVocabulary):
 		// Another resource may publish the scope later, so `keelgate apply` applies this one again.
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: err.Error()}, nil
+	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable), errors.Is(err, ErrScopeCeiling):
+		return invalidResult(err), nil
 	case err != nil:
 		return declarative.Result{}, fmt.Errorf("apply agent %q: %w", name, err)
 	}

@@ -161,6 +161,22 @@ func validateScopes(ctx context.Context, exists func(context.Context, string) (b
 	return nil
 }
 
+// UnknownScopes returns the scopes a grant would be refused for, in order.
+func (s *Service) UnknownScopes(ctx context.Context, scopes []string) ([]string, error) {
+	unknown := []string{}
+	for _, scope := range scopes {
+		err := validateScopes(ctx, s.vocabRepo.Exists, []string{scope}, true)
+		var vocab *ScopeVocabularyError
+		switch {
+		case errors.As(err, &vocab):
+			unknown = append(unknown, scope)
+		case err != nil:
+			return nil, err
+		}
+	}
+	return unknown, nil
+}
+
 // routeRegistrar writes a service's row in the route registration table.
 type routeRegistrar interface {
 	Upsert(ctx context.Context, reg *routes.Registration) (bool, error)

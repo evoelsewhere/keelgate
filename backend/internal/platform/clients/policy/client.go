@@ -47,6 +47,8 @@ func (e *ScopeNotInVocabularyError) Is(target error) bool { return target == Err
 // errGrantRejected is any other 400 the policy service answers a grant with.
 var errGrantRejected = errors.New("create grant rejected")
 
+var errScopeCheckFailed = errors.New("scope check failed")
+
 const (
 	tracerName    = "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	clientTimeout = 10 * time.Second
@@ -163,6 +165,39 @@ func (c *Client) CreateGrant(ctx context.Context, tenantID, principalType, princ
 		return "", fmt.Errorf("decode grant response: %w", err)
 	}
 	return g.ID, nil
+}
+
+// UnknownScopes returns those of scopes that a grant would be refused for,
+// because no service has registered them. It writes nothing.
+func (c *Client) UnknownScopes(ctx context.Context, scopes []string) ([]string, error) {
+	body, err := c.EncodeJSON(map[string][]string{"scopes": scopes})
+	if err != nil {
+		return nil, fmt.Errorf("encode scope check: %w", err)
+	}
+	tok, err := c.bearerToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get bearer token for scope check: %w", err)
+	}
+	header := http.Header{"Content-Type": {"application/json"}, "Authorization": {"Bearer " + tok}}
+	_, span, resp, err := c.Do(ctx, httpclient.Request{
+		Method: http.MethodPost, BaseURL: c.serviceURL, Path: "/api/v1/policy/grants/check", Header: header, Body: body,
+	})
+	defer span.End()
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, c.HandleErrorResponse(span, resp, errScopeCheckFailed)
+	}
+	var out struct {
+		Unknown []string `json:"unknown"`
+	}
+	if err := c.DecodeJSON(span, resp, &out); err != nil {
+		return nil, fmt.Errorf("decode scope check: %w", err)
+	}
+	return out.Unknown, nil
 }
 
 // CallerEffectiveScopes returns the effective scopes of the principal that
