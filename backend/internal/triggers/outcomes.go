@@ -14,6 +14,12 @@ type outcomeStore interface {
 	DeriveDeliveryStatus(ctx context.Context, deliveryID string) error
 }
 
+// txRunner joins several writes into one step.
+type txRunner interface {
+	InTransaction(ctx context.Context, fn func(ctx context.Context) error) error
+	InSavepoint(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
 // outcomeRecorder writes the per-trigger outcome rows that make up a delivery's
 // fan-out, and keeps the delivery's own status derived from them.
 //
@@ -130,6 +136,35 @@ func (o outcomeRecorder) record(ctx context.Context, dr *DeliveryRun) {
 	if o.insert(ctx, dr) {
 		o.derive(ctx, dr.DeliveryID)
 	}
+}
+
+// recordAll records outcomes in the transaction of ctx, each in a savepoint, so
+// that one row the database refuses does not cost the others theirs. It returns
+// those that landed, which the caller counts once the transaction is committed.
+func (o outcomeRecorder) recordAll(ctx context.Context, tx txRunner, runs []*DeliveryRun) []*DeliveryRun {
+	landed := make([]*DeliveryRun, 0, len(runs))
+	for _, dr := range runs {
+		if dr.ID == "" {
+			dr.ID = newID()
+		}
+		err := tx.InSavepoint(ctx, func(ctx context.Context) error {
+			if err := o.repo.InsertDeliveryRun(ctx, dr); err != nil {
+				return err
+			}
+			return o.repo.DeriveDeliveryStatus(ctx, dr.DeliveryID)
+		})
+		if err != nil {
+			o.logger.Error(ctx, "failed to record delivery run",
+				logging.Field{Key: "delivery_id", Value: dr.DeliveryID},
+				logging.Field{Key: "trigger_id", Value: dr.TriggerID},
+				logging.Field{Key: "status", Value: dr.Status},
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+			continue
+		}
+		landed = append(landed, dr)
+	}
+	return landed
 }
 
 // insert writes one per-trigger outcome, reporting whether it landed. The caller
