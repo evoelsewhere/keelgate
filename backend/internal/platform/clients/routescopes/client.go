@@ -99,6 +99,10 @@ type registrationRequest struct {
 	// keep-list is incomplete (cold/partial start), so a partial list cannot
 	// revoke live mcp scopes from grants/roles.
 	SkipPrune bool `json:"skip_prune,omitempty"`
+	// PruneExcept asks for the prune beside SkipPrune, except for the scopes that
+	// start with one of these. A policy service of an earlier version does not know
+	// it and sees SkipPrune, so it takes nothing away.
+	PruneExcept []string `json:"prune_except,omitempty"`
 }
 
 // TokenSource returns the bearer token the registration call carries.
@@ -149,9 +153,15 @@ func (c *Client) Register(ctx context.Context, service string, routes []RouteSco
 // orphan-prune. With prune=false the policy service upserts the declared scopes
 // but does NOT remove this service's other scopes — used by the tool-gateway's
 // prune-guard to publish newly-discovered tools while its keep-list is still
-// incomplete. prune=true is identical to Register.
-func (c *Client) RegisterWithPrune(ctx context.Context, service string, routes []RouteScope, scopes []ScopeDeclaration, prune bool) error {
-	return c.register(ctx, registrationRequest{Service: service, Routes: routes, Scopes: scopes, SkipPrune: !prune})
+// incomplete. prune=true is identical to Register, except that the scopes that
+// start with one of keep stay: those of something that exists and is not
+// declared now.
+func (c *Client) RegisterWithPrune(ctx context.Context, service string, routes []RouteScope, scopes []ScopeDeclaration, prune bool, keep ...string) error {
+	reg := registrationRequest{Service: service, Routes: routes, Scopes: scopes, SkipPrune: !prune}
+	if prune && len(keep) > 0 {
+		reg.SkipPrune, reg.PruneExcept = true, keep
+	}
+	return c.register(ctx, reg)
 }
 
 // register makes exactly one registration call. Failure is returned to the

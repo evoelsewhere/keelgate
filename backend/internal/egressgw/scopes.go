@@ -194,8 +194,8 @@ type connLister interface {
 // publishedConnections is the registry the publisher reads.
 type publishedConnections interface {
 	// ListAndComplete returns the connections of the tenant, "" for every tenant,
-	// and whether one that is not listed is gone.
-	ListAndComplete(tenantID string) ([]*credentials.Connection, bool)
+	// and whether one that is neither listed nor refused is gone.
+	ListAndComplete(tenantID string) (conns []*credentials.Connection, refused []string, complete bool)
 }
 
 // ScopePublisher publishes the connection:<name>:<action> vocabulary to the
@@ -207,7 +207,8 @@ type publishedConnections interface {
 //
 // The policy service upserts scopes, so republishing never disturbs an
 // unaffected entry. It also takes the scopes left out from every grant and
-// role, for good, so that is asked for only while the list is complete.
+// role, for good, so that is asked for only while the list is complete, and not
+// for the scopes of a refused connection.
 type ScopePublisher struct {
 	conns    publishedConnections
 	registry *AdapterRegistry
@@ -224,14 +225,19 @@ func NewScopePublisher(conns publishedConnections, registry *AdapterRegistry, cl
 // their connection:<name>:<action> scopes with the policy service. It makes one
 // attempt; routescopes.KeepRegistered owns the retry.
 func (p *ScopePublisher) Publish(ctx context.Context, tenantID string) error {
-	conns, prune := p.conns.ListAndComplete(tenantID)
-	if err := p.client.RegisterWithPrune(ctx, ServiceName, ReadRoutes(), AllScopes(conns, p.registry), prune); err != nil {
+	conns, refused, prune := p.conns.ListAndComplete(tenantID)
+	keep := make([]string, len(refused))
+	for i, name := range refused {
+		keep[i] = resourceType + ":" + name + ":"
+	}
+	if err := p.client.RegisterWithPrune(ctx, ServiceName, ReadRoutes(), AllScopes(conns, p.registry), prune, keep...); err != nil {
 		return fmt.Errorf("register scopes: %w", err)
 	}
 	p.logger.Info(ctx, "connection scope vocabulary registered with policy service",
 		logging.Field{Key: "service", Value: ServiceName},
 		logging.Field{Key: "tenant_id", Value: tenantID},
 		logging.Field{Key: "connections", Value: len(conns)},
+		logging.Field{Key: "refused", Value: len(refused)},
 		logging.Field{Key: "pruned", Value: prune})
 	return nil
 }

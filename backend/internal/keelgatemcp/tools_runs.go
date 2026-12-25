@@ -184,7 +184,9 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "runs.linked",
-		"List the runs linked to a run, oldest first: runs about the same pull request, issue or thread, and runs it caused.",
+		"List the runs linked to a run, oldest first: runs about the same pull request, issue or thread, and runs it caused. "+
+			"Each has its cost, and total has what all of them that the caller may read cost together. others_hidden says that "+
+			"there are runs the caller may not read, whose cost is not in it.",
 		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
 			if err := given("run_id", a.RunID); err != nil {
 				return nil, err
