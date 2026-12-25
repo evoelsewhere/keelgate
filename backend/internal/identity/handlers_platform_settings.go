@@ -38,16 +38,18 @@ type PlatformSettingsController struct {
 	*Controller
 	settings *PlatformSettings
 	pauses   *RunPauses
+	// lastBackupPath is where `migrate backup` notes the last backup of the install.
+	lastBackupPath string
 }
 
 // NewPlatformSettingsController returns the controller, with the middleware of c.
 func NewPlatformSettingsController(c *Controller, settings *PlatformSettings, pauses *RunPauses) *PlatformSettingsController {
-	return &PlatformSettingsController{Controller: c, settings: settings, pauses: pauses}
+	return &PlatformSettingsController{Controller: c, settings: settings, pauses: pauses, lastBackupPath: platformsettings.LastBackupPath}
 }
 
 // Boot registers the routes.
 //
-//	GET    /identity/platform-settings            Every setting (platform:settings:read).
+//	GET    /identity/platform-settings            Every setting, and the last backup (platform:settings:read).
 //	PUT    /identity/platform-settings/{key}      Save a value (platform:settings:write).
 //	DELETE /identity/platform-settings/{key}      Go back to the default (platform:settings:write).
 //	POST   /identity/platform-settings/theme-assets  Store a file for the theme (platform:settings:write).
@@ -78,6 +80,8 @@ func (c *PlatformSettingsController) Boot(mux *api.Mux) {
 // settingsResponse is the body of GET /identity/platform-settings.
 type settingsResponse struct {
 	Settings []SettingView `json:"settings"`
+	// LastBackup is null when no backup was made.
+	LastBackup *platformsettings.LastBackup `json:"last_backup"`
 }
 
 // putSettingRequest is the body of PUT /identity/platform-settings/{key}.
@@ -106,7 +110,11 @@ func (c *PlatformSettingsController) handleList(w http.ResponseWriter, r *http.R
 		c.settingError(w, r, err)
 		return
 	}
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, settingsResponse{Settings: settings})
+	backup, err := platformsettings.ReadLastBackup(c.lastBackupPath)
+	if err != nil {
+		c.logger.Warn(r.Context(), "cannot read when the last backup was made", logging.Field{Key: "error", Value: err.Error()})
+	}
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, settingsResponse{Settings: settings, LastBackup: backup})
 }
 
 func (c *PlatformSettingsController) handlePut(w http.ResponseWriter, r *http.Request) {

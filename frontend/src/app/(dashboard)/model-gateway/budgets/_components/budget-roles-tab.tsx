@@ -29,8 +29,8 @@ const budgetWords = (r: RoleEntry) =>
 
 interface BudgetRolesTabProps {
   roles: RoleEntry[];
-  /** The callers of the period, which say who a role's budget has reached. */
-  callers?: BudgetPrincipalRow[];
+  /** The callers of the period, which say who a role's budget has reached. Null when they did not load. */
+  callers?: BudgetPrincipalRow[] | null;
 }
 
 export function BudgetRolesTab({ roles, callers = [] }: BudgetRolesTabProps) {
@@ -42,8 +42,10 @@ export function BudgetRolesTab({ roles, callers = [] }: BudgetRolesTabProps) {
   const [editing, setEditing] = useState<RoleEntry | null>(null);
 
   const reached = (r: RoleEntry) =>
-    callers.filter((p) => p.categories.some((c) => c.source === 'role' && c.id === r.role)).length;
+    (callers ?? []).filter((p) => p.categories.some((c) => c.source === 'role' && c.id === r.role))
+      .length;
   const reachedWords = (r: RoleEntry) => {
+    if (callers === null) return 'Did not load';
     const n = reached(r);
     return n === 0 ? 'None seen' : `${n} ${n === 1 ? 'caller' : 'callers'}`;
   };

@@ -17,7 +17,8 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 
 	forward(srv, "platform.settings.list",
 		"List the settings of the whole install, such as the product name, the theme, the retention of events, the sizes of "+
-			"environments and the software turned off, each with its value, default and version.",
+			"environments and the software turned off, each with its value, default and version, and when the last backup of "+
+			"the install was made (null without one).",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
 			return jc.Get(ctx, caller(ctx), settings, "", nil)
 		})

@@ -932,7 +932,7 @@ export interface AgentInsightsResponse {
   models: { model_id: string; estimated_cost_usd: number }[];
   /** Spend per bucket, oldest first, each from `start` until just before `end`. The last holds today. */
   trend: { start: string; end: string; cost_usd: number }[];
-  /** Absent when the policy bundle could not be read. */
+  /** Empty when no agent has one; absent when the gateway could not read them. */
   budgets?: AgentBudgetStatus[];
   /** Absent when keelgate-agents could not count runs. */
   outcomes?: { completed: number; failed: number };

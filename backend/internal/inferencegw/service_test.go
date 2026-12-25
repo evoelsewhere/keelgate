@@ -50,6 +50,8 @@ type stubEvaluator struct {
 	// allBudgets and allRoleBudgets are returned by ListBudgets.
 	allBudgets     map[policy.BudgetKey]policy.PrincipalBudget
 	allRoleBudgets map[string]policy.RoleBudget
+	// listBudgetsErr and tenantBudgetErr, when non-nil, are returned by ListBudgets and GetTenantBudget.
+	listBudgetsErr, tenantBudgetErr error
 	// tenantBudget is returned by GetTenantBudget.
 	tenantBudget *policy.TenantBudget
 	// lastBudgetType captures the principal type passed to GetBudgetCategories.
@@ -114,7 +116,7 @@ func (s *stubEvaluator) CheckBudget(_ context.Context, _ string, req policy.Budg
 }
 
 func (s *stubEvaluator) GetTenantBudget(_ context.Context, _ string) (*policy.TenantBudget, error) {
-	return s.tenantBudget, nil
+	return s.tenantBudget, s.tenantBudgetErr
 }
 
 func (s *stubEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
@@ -133,7 +135,7 @@ func (s *stubEvaluator) GetRoleBudgets(_ context.Context, _ string, roleNames []
 }
 
 func (s *stubEvaluator) ListBudgets(_ context.Context, _ string) (map[policy.BudgetKey]policy.PrincipalBudget, map[string]policy.RoleBudget, error) {
-	return s.allBudgets, s.allRoleBudgets, nil
+	return s.allBudgets, s.allRoleBudgets, s.listBudgetsErr
 }
 
 func (s *stubEvaluator) Start(_ context.Context) {}
@@ -685,6 +687,36 @@ func TestListBudgetPrincipals_SpendJoinedByTypeAndID(t *testing.T) {
 		default:
 			t.Errorf("unexpected row type %q", r.PrincipalType)
 		}
+	}
+}
+
+// An admin must not read a budget that cannot be read as one that nobody set.
+func TestListBudgetPrincipals_SaysThatTheBudgetsAreNotKnown(t *testing.T) {
+	t.Parallel()
+	down := errors.New("down")
+	tests := []struct {
+		name  string
+		eval  *stubEvaluator
+		usage *mockInferenceUsageRepository
+	}{
+		{"the policy cannot be read", &stubEvaluator{listBudgetsErr: down}, &mockInferenceUsageRepository{}},
+		{"the tenant cap cannot be read", &stubEvaluator{tenantBudgetErr: down}, &mockInferenceUsageRepository{}},
+		{"the spend under the tenant cap cannot be read", &stubEvaluator{tenantBudget: &policy.TenantBudget{LimitUSD: 9, ResetCadence: "monthly"}}, &mockInferenceUsageRepository{tenantSpendErr: down}},
+		{"the holders of the roles cannot be read", &stubEvaluator{}, &mockInferenceUsageRepository{roleHoldersErr: down}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc := NewService(tt.eval, buildTestRouter(nil), NewNopPricingCache(), tt.usage, &mockSpendCounter{}, logging.NewLoggerWithOutput(io.Discard))
+			resp, err := svc.ListBudgetPrincipals(context.Background(), "tenant-1")
+			if !errors.Is(err, ErrBudgetUnknown) || !errors.Is(err, down) {
+				t.Errorf("err = %v with %+v, want ErrBudgetUnknown and its cause", err, resp)
+			}
+			// A call to a model still passes.
+			if err := svc.checkBudget(ctxWithClaims(t), principal{TenantID: "tenant-1", PrincipalID: "user-1", PrincipalType: "HUMAN"}); err != nil {
+				t.Errorf("a model call must pass while the budgets cannot be read: %v", err)
+			}
+		})
 	}
 }
 

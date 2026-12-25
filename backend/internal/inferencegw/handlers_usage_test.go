@@ -664,6 +664,20 @@ func TestHandleGetPersonalBudget_NotKnown(t *testing.T) {
 	}
 }
 
+func TestHandleListBudgetPrincipals_NotKnown(t *testing.T) {
+	t.Parallel()
+	c := newPersonalBudgetController(t, &stubEvaluator{listBudgetsErr: errTestInternal}, &mockSpendCounter{})
+
+	req := httptest.NewRequest(http.MethodGet, "/budgets/principals", nil)
+	req = req.WithContext(token.WithClaims(req.Context(), humanClaimsForHandler("t1", "u1")))
+	w := httptest.NewRecorder()
+	c.handleListBudgetPrincipals(w, req)
+
+	if body := w.Body.String(); w.Code != http.StatusServiceUnavailable || !strings.Contains(body, `"budget_unknown"`) || strings.Contains(body, errTestInternal.Error()) {
+		t.Errorf("status = %d, body = %s, want 503 with the code budget_unknown and no cause", w.Code, body)
+	}
+}
+
 func TestHandleGetPersonalBudget_MissingClaims(t *testing.T) {
 	t.Parallel()
 	c := newPersonalBudgetController(t, &stubEvaluator{}, &mockSpendCounter{})
