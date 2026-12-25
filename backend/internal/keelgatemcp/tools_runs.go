@@ -202,7 +202,8 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		"Read how runs used one bundle, or one skill by marketplace and path: which runs had it, and how often each called it.",
 		func(ctx context.Context, a skillUsageArgs) (json.RawMessage, error) {
 			q := newQuery().str("bundle", a.Bundle).str("marketplace", a.Marketplace).str("path", a.Path).
-				str("agent", a.Agent).str("calls", a.Calls).str("period", a.Period).num("page", a.Page)
+				str("agent", a.Agent).str("skill", a.Skill).str("in_bundle", a.InBundle).str("calls", a.Calls).str("q", a.Q).
+				str("period", a.Period).str("sort", a.Sort).str("dir", a.Dir).num("page", a.Page)
 			return jc.Get(ctx, caller(ctx), base, "/runs/skill-usage", q.values())
 		})
 }
@@ -229,9 +230,14 @@ type skillUsageArgs struct {
 	Bundle      string `json:"bundle,omitempty" jsonschema:"a bundle's slug; pass this or marketplace and path"`
 	Marketplace string `json:"marketplace,omitempty" jsonschema:"a skill's marketplace"`
 	Path        string `json:"path,omitempty" jsonschema:"a skill's path"`
-	Agent       string `json:"agent,omitempty" jsonschema:"only runs of this agent, by slug"`
+	Agent       string `json:"agent,omitempty" jsonschema:"only runs of this agent, by its id or a key from the answer's agents"`
+	Skill       string `json:"skill,omitempty" jsonschema:"with bundle, only runs that called this skill, by a key from the answer's skills"`
+	InBundle    string `json:"in_bundle,omitempty" jsonschema:"with a skill, only runs that had it from this bundle, by the bundle's slug"`
 	Calls       string `json:"calls,omitempty" jsonschema:"only runs that called it: none, one, multiple, repeated, used, unused or undelivered"`
 	Period      string `json:"period,omitempty" jsonschema:"24h, 7d, 30d (default) or 90d"`
+	Q           string `json:"q,omitempty" jsonschema:"only runs whose id contains this text, and for a skill also the agent's name or the run's title"`
+	Sort        string `json:"sort,omitempty" jsonschema:"order the runs by at (their time, default) or calls"`
+	Dir         string `json:"dir,omitempty" jsonschema:"asc or desc (default)"`
 	Page        int    `json:"page,omitempty" jsonschema:"the page of runs, from 0"`
 }
 
