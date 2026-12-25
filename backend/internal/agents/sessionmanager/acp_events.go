@@ -144,11 +144,8 @@ func (t *acpTranslator) adapterMessage(msg acpAdapterMessage, retry *APIRetryPay
 func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	parent := ""
-	switch {
-	case t.subagents[session]:
-		parent = session
-	case t.root != "" && session != t.root:
+	parent, known := t.parentSession(session)
+	if !known {
 		return false
 	}
 	switch {
@@ -204,6 +201,15 @@ func (t *acpTranslator) plan(entries []acp.PlanEntry) {
 	id := "plan-" + uuid.NewString()
 	t.recordToolUse(id, &acpToolCall{}, acpToolView{Name: t.planTool, Input: map[string]any{"todos": todos}})
 	t.emit(EventTypeToolResult, newToolResult(id, "", false, ""))
+}
+
+// parentSession is session when it is an announced child's, and empty for the
+// run's own. known is false for any other session.
+func (t *acpTranslator) parentSession(session string) (parent string, known bool) {
+	if t.subagents[session] {
+		return session, true
+	}
+	return "", t.root == "" || session == t.root
 }
 
 func (t *acpTranslator) setRoot(session string) {
@@ -286,18 +292,24 @@ func (t *acpTranslator) callKey(parent, id string, initial bool, claude map[stri
 	return key
 }
 
+// acpCallMeta is what Claude's adapter says of a call, and the call's parent.
+// Evo names the call of a subagent's agent on each of its updates.
+func acpCallMeta(u acp.ToolCallUpdate, parent string) (claude map[string]any, of string) {
+	meta := acpMeta(u)
+	claude, _ = meta["claudeCode"].(map[string]any)
+	if evo, _ := meta["evo"].(map[string]any); evo != nil && parent == "" {
+		parent, _ = evo["parentToolCallId"].(string)
+	}
+	return claude, parent
+}
+
 // toolCall follows a tool call through its updates. Name, title and rawInput
 // carry forward, since adapters stream the input over several updates after the
 // pending one, and tool_use waits for the first update past pending that has a
 // complete input (one the view does not mark streaming) or a running status.
 func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bool) {
 	id := string(u.ToolCallId)
-	meta := acpMeta(u)
-	claude, _ := meta["claudeCode"].(map[string]any)
-	if evo, _ := meta["evo"].(map[string]any); evo != nil && parent == "" {
-		// Evo names the call of a subagent's agent on each of its updates.
-		parent, _ = evo["parentToolCallId"].(string)
-	}
+	claude, parent := acpCallMeta(u, parent)
 	key := t.callKey(parent, id, initial, claude)
 	c, ok := t.tools[key]
 	if !ok {

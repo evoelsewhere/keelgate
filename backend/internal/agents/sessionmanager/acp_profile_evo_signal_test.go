@@ -131,6 +131,21 @@ func TestEvo_SubagentCalls(t *testing.T) {
 	}
 }
 
+// A failed call says what went wrong without Evo's own prefix. A result that starts like it stays as it is.
+func TestEvo_FailedCall(t *testing.T) {
+	const text = "tool error: started\n\n\nCommand aborted"
+	call := func(id, status string) map[string]any {
+		return map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "title": "x", "status": status, "rawInput": map[string]string{"command": "x"},
+			"content": []any{map[string]any{"type": "content", "content": map[string]string{"type": "text", "text": text}}},
+			"_meta":   map[string]any{"evo": map[string]any{"toolName": "bash"}}}
+	}
+	got := evoCalls(t, testEvoProfile(), call("c1", "failed"), call("c2", "completed"))
+	want := []string{`<> bash {"command":"x"}`, "<> = started\n\n\nCommand aborted", `<> bash {"command":"x"}`, "<> = " + text}
+	if !slices.Equal(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+}
+
 // Evo's to-do list is recorded as a finished call each time it changes. Codex's plans are left out as before.
 func TestEvo_Plan(t *testing.T) {
 	plan := func(status string) map[string]any {

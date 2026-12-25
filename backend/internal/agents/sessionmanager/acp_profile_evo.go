@@ -329,6 +329,9 @@ func (p *evoProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView 
 		c.name = meta.ToolName
 	}
 	view := acpDefaultToolView(c, u)
+	if status, _ := u.Status.Value(); status == acp.ToolCallStatusFailed {
+		view.Output = strings.TrimPrefix(view.Output, "tool error: ")
+	}
 	if meta.ExitCode != nil && *meta.ExitCode != 0 {
 		view.Output, view.IsError = evoFailedOutput(*meta.ExitCode, view.Output), true
 	}
@@ -339,9 +342,8 @@ func (p *evoProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView 
 }
 
 // evoFailedOutput is a failed command's output below its exit code, without the
-// words Evo puts around it: "tool error: <output>\n\nCommand exited with code <n>".
+// line Evo ends it with: "<output>\n\nCommand exited with code <n>".
 func evoFailedOutput(code int, output string) string {
-	output = strings.TrimPrefix(output, "tool error: ")
 	output = strings.TrimSuffix(strings.TrimRight(output, "\n"), fmt.Sprintf("Command exited with code %d", code))
 	return fmt.Sprintf("Exit code %d\n%s", code, strings.TrimRight(output, "\n"))
 }
