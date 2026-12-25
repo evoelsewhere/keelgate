@@ -620,6 +620,9 @@ export const ApiRoute = {
       `${API_BASE}/agents/runs/${runId}`,
     messages: (runId: string): `${typeof API_BASE}/agents/runs/${string}/messages` =>
       `${API_BASE}/agents/runs/${runId}/messages`,
+    /** POST: starts a new run of a failed run's agent with the same first message. */
+    runAgain: (runId: string): `${typeof API_BASE}/agents/runs/${string}/run-again` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/run-again`,
     events: (runId: string): `${typeof API_BASE}/agents/runs/${string}/events` =>
       `${API_BASE}/agents/runs/${runId}/events`,
     /** GET: the run's grade per Grader; none until the run has ended. */
@@ -981,6 +984,7 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['runs']['detail']>
   | ReturnType<(typeof ApiRoute)['runs']['terminate']>
   | ReturnType<(typeof ApiRoute)['runs']['messages']>
+  | ReturnType<(typeof ApiRoute)['runs']['runAgain']>
   | ReturnType<(typeof ApiRoute)['runs']['events']>
   | ReturnType<(typeof ApiRoute)['runs']['grades']>
   | string; // analyticsMe, analytics, analyticsPrincipals, analyticsPrincipalById include dynamic query strings

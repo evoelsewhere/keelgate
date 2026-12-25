@@ -37,6 +37,17 @@ function lookup(data: unknown, path: string): string | undefined {
   return cur === undefined || cur === null || typeof cur === 'object' ? undefined : String(cur);
 }
 
+/**
+ * A message with its event apart: a person's message holds one when it runs a trigger's failed run
+ * again. The placeholders are filled from the event.
+ */
+export function splitEventData(text: string): { text: string; data?: string } {
+  if (!DATA.test(text)) return { text };
+  const { lead, fields, tail, data } = parseTriggerMessage(text);
+  const lines = fields.map((f) => `${f.key}: ${f.value}`).join('\n');
+  return { text: [lead, lines, tail].filter(Boolean).join('\n\n'), data };
+}
+
 export function parseTriggerMessage(text: string): TriggerMessageParts {
   const match = DATA.exec(text);
   let data: unknown;

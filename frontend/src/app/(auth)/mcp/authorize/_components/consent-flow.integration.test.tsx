@@ -271,7 +271,7 @@ describe('ConsentFlow Cancel', () => {
   });
 
   it.each([
-    ['refuses', () => HttpResponse.json({ error: 'session_expired' }, { status: 401 })],
+    ['refuses', () => HttpResponse.json({ error: 'server_error' }, { status: 502 })],
     ['answers without an address', () => HttpResponse.json({})],
     ['cannot be reached', () => HttpResponse.error()],
   ])('says that the client was not told when the route %s', async (_, answer) => {
@@ -289,4 +289,60 @@ describe('ConsentFlow Cancel', () => {
     await cancel();
     expect(await screen.findByRole('heading', { name: 'Request cancelled' })).toBeTruthy();
   });
+});
+
+describe('ConsentFlow without a session', () => {
+  const REFUSED = 'http://127.0.0.1:9876/callback?error=access_denied&state=abc';
+  const answer = (body: object, status = 401) =>
+    server.use(http.post('*/api/mcp/authorize', () => HttpResponse.json(body, { status })));
+  const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+
+  beforeEach(() => {
+    vi.stubGlobal('location', { ...window.location, href: 'http://localhost:3000/mcp/authorize' });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('says that a client got its code only when the route gave one', async () => {
+    answer({ redirect: 'http://127.0.0.1:9876/callback?code=c&state=abc' }, 200);
+    renderServer();
+    await press('Allow access');
+    expect(await screen.findByRole('heading', { name: 'Claude Code is connected' })).toBeTruthy();
+  });
+
+  it('says that the session ended and how to go on, and tells the client', async () => {
+    answer({ error: 'session_expired', redirect: REFUSED });
+    renderServer();
+    await press('Allow access');
+    expect(await screen.findByRole('heading', { name: 'Your session ended' })).toBeTruthy();
+    expect(
+      screen.getByText(/^Claude Code got no access\. .*start again from Claude Code/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/is connected/)).toBeNull();
+    await press('Continue');
+    expect(window.location.href).toBe(REFUSED);
+  });
+
+  it('tells the client also when the person does nothing', async () => {
+    const timer = vi.spyOn(window, 'setTimeout');
+    answer({ error: 'session_expired', redirect: REFUSED });
+    renderServer();
+    await press('Allow access');
+    await screen.findByRole('heading', { name: 'Your session ended' });
+    const goOn = timer.mock.calls.find(([, ms]) => ms === 10_000)?.[0] as () => void;
+    timer.mockRestore();
+    goOn();
+    expect(window.location.href).toBe(REFUSED);
+  });
+
+  it.each(['Allow access', 'Cancel'])(
+    'leads back to the request through sign-in when the client cannot be told (%s)',
+    async (button) => {
+      answer({ error: 'session_expired' });
+      renderServer();
+      await press(button);
+      expect(await screen.findByRole('heading', { name: 'Your session ended' })).toBeTruthy();
+      await press('Sign in again');
+      expect(window.location.href).toBe(CONSENT_PATH);
+    },
+  );
 });

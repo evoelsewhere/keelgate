@@ -266,6 +266,28 @@ export const failedRun = (): MockRun => ({
   ],
 });
 
+/** The failed review, run again by a person: the event the trigger got is folded under the message. */
+export const rerunRun = (): MockRun => ({
+  ...runningRun(),
+  body: {
+    ...runningRun().body,
+    data: reviewerRun({
+      started_by: undefined,
+      created_by: 'usr_9d51a3',
+      created_by_name: 'Maya Chen',
+      rerun_of: 'a4c1d2e3-0000-4000-8000-000000000001',
+    }),
+  },
+  events: [
+    OPENING[0],
+    t(0, 'human_message', {
+      content: PROMPT,
+      sender: { type: 'HUMAN', id: 'usr_9d51a3', name: 'Maya Chen' },
+    }),
+    ...OPENING.slice(2),
+  ],
+});
+
 /** The comment that joined the run, from a person the GitHub Integration matched by email. */
 const JOIN_BY_PERSON: MockStreamEvent = t(110, 'trigger_message', {
   content: MENTION,
@@ -649,6 +671,8 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
       'GET /api/agents/types/:slug/runs': { data: earlier, next_cursor: null },
       'POST /api/agents/runs/:id/messages': {},
       'POST /api/agents/runs/:id/interrupt': {},
+      'POST /api/agents/runs/:id/run-again': () =>
+        Response.json({ message: 'the agent of this run no longer exists' }, { status: 409 }),
     }),
     mockEventSource((url) => byId(url)?.events ?? []),
   ];
