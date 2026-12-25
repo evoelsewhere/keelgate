@@ -102,11 +102,49 @@ export const OverviewPartialFigures: Story = overviewStory((slug, period) => ({
   failed: ['insights'],
 }));
 
-/** An agent nobody has given access to yet, with the way to add it. */
-export const OverviewNoAccess: Story = {
-  ...Overview,
-  args: { ...Overview.args, initialAgent: { ...rowFor(CODE_REVIEWER), grantScopes: [] } },
+const NO_ACCESS: AgentType = {
+  ...CODE_REVIEWER,
+  grant_scopes: [],
+  mcp_tools: [],
+  connectors: [],
+  connectivity: { mode: 'none' },
+  environments: [],
 };
+
+/** An agent nobody has given access to yet, with the way to add it. */
+export const OverviewNoAccess: Story = overviewStory(mockOverview, NO_ACCESS);
+
+/** GitHub rights on two repositories and nothing else but the model: the card says both. */
+export const OverviewRepositoryAccess: Story = overviewStory(mockOverview, {
+  ...NO_ACCESS,
+  grant_scopes: ['models:anthropic:claude-sonnet-4-6:invoke'],
+  connectors: [
+    {
+      connection: 'github-example-org',
+      actions: ['contents:read', 'issues:read', 'issues:write', 'pulls:read', 'ci:read'],
+      resources: ['example-org/platform', 'example-org/dashboard'],
+    },
+  ],
+});
+
+/** The Access card with `answer` in place of what the agent may reach. */
+const accessStory = (answer: MockRoutes[string]): Story => ({
+  ...Overview,
+  decorators: withRoutes(CODE_REVIEWER, mockOverview, runsFor(CODE_REVIEWER), graderFleet(), {
+    'GET /api/agents/types/:id/effective-access': answer,
+  }),
+});
+
+/** Connections and hosts are on their way: the card shows the rest and says so. */
+export const OverviewAccessLoading: Story = accessStory(() => new Promise(() => undefined));
+
+/** They could not be read: the card says so and offers to try again. */
+export const OverviewAccessFailed: Story = accessStory(
+  () =>
+    new Response(JSON.stringify({ message: 'The agent service did not answer.' }), {
+      status: 503,
+    }),
+);
 
 /** A person who may neither run nor change the agent. */
 export const OverviewReadOnly: Story = {
@@ -359,6 +397,19 @@ export const ConfigureNetwork: Story = {
 export const ConfigureGuardrails: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   play: configureSection('Guardrails'),
+};
+
+/** An amount that is not a number, after Save changes: the field and the footer say what it takes. */
+export const ConfigureGuardrailsInvalidBudget: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  play: async (ctx) => {
+    await configureSection('Guardrails')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    const amount = await within(dialog).findByLabelText('Agent budget in USD');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '1,000');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  },
 };
 
 export const ConfigureDangerZone: Story = {

@@ -99,17 +99,22 @@ const TRIGGERS: Trigger[] = [
 
 const DELIVERIES: TriggerDelivery[] = [];
 
-function effectiveAccess(agent: AgentType): EffectiveAccess {
+/** The agent's settings and its environments' together, as the service resolves them. */
+export function effectiveAccess(agent: AgentType): EffectiveAccess {
   const envs = ENVIRONMENTS.filter((e) =>
     (agent.environments ?? []).some((a) => a.environment_id === e.id),
   );
   const own = agent.connectivity.hosts ?? [];
   const envHosts = [...new Set(envs.flatMap((e) => e.egress_hosts))].sort();
-  const connectorEgress = (agent.connectors ?? []).map((c) => ({
-    connection: c.connection,
-    adapter: c.connection,
-    hosts: c.connection === 'github' ? ['api.github.com'] : ['slack.com'],
-  }));
+  const connectors = [...(agent.connectors ?? []), ...envs.flatMap((e) => e.connectors)];
+  const connectorEgress = connectors.map((c) => {
+    const github = c.connection.startsWith('github');
+    return {
+      connection: c.connection,
+      adapter: github ? 'github_app' : 'slack',
+      hosts: github ? ['api.github.com'] : ['slack.com'],
+    };
+  });
   return {
     open: agent.connectivity.mode === 'open',
     own_hosts: own,
@@ -123,7 +128,7 @@ function effectiveAccess(agent: AgentType): EffectiveAccess {
     })),
     environment_hosts: envHosts,
     connector_egress: connectorEgress,
-    connectors: agent.connectors ?? [],
+    connectors,
     hosts: [...new Set([...own, ...envHosts, ...connectorEgress.flatMap((c) => c.hosts)])].sort(),
   };
 }

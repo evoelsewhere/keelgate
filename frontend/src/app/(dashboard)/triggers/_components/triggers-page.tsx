@@ -21,7 +21,6 @@ import { DeleteTriggerDialog } from './delete-trigger-dialog';
 import { deleteUnusedSource } from '../_services/delete-unused-source';
 import type { TriggerNotice } from './use-trigger-actions';
 import { DeliveryDetailPanel, runHrefFor } from './delivery-detail-panel';
-import { RunTriggerModal } from './run-trigger-modal';
 import { TriggerWizard } from './trigger-wizard';
 import type { TriggerCreateResult, TriggerDraft } from './trigger-wizard';
 import { TriggerStatsStrip } from './trigger-stats-strip';
@@ -259,7 +258,7 @@ export function TriggersPage({
     forgetLinkKeys();
   }, []);
 
-  const [fireResult, setFireResult] = useState<TriggerNotice | null>(null);
+  const [notice, setNotice] = useState<TriggerNotice | null>(null);
 
   // Every mutation this page can perform, shared with the agent page's
   // Triggers tab so the two surfaces drive the same modal identically.
@@ -270,22 +269,18 @@ export function TriggersPage({
   }, [router, reloadFeed]);
   const {
     fireManualTrigger,
-    startManualRun,
     rotateSecret,
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
     redeliver,
-    firingId,
-    runFormTrigger,
-    setRunFormTrigger,
     deleteCandidate,
     setDeleteCandidate,
     deleting,
     deleteError,
     confirmDelete,
     closeDeleteDialog,
-  } = useTriggerActions({ refresh, notify: setFireResult });
+  } = useTriggerActions({ refresh, notify: setNotice });
 
   /**
    * Executes the wizard's draft: the source first when one was asked for, then
@@ -316,6 +311,12 @@ export function TriggersPage({
         : undefined,
     [canWrite, triggers, router],
   );
+
+  // What an earlier action said is not about the trigger opened now.
+  const openTrigger = (t: TriggerRow) => {
+    setNotice(null);
+    setModalTrigger(t);
+  };
 
   // Read the open trigger back out of the live list rather than trusting the
   // row captured when the modal opened: saving a setting inside the panel
@@ -361,7 +362,10 @@ export function TriggersPage({
       {linkedError !== null && (
         <Alert variant="error">The linked delivery could not be opened: {linkedError}</Alert>
       )}
-      {fireResult && <Alert variant={fireResult.ok ? 'info' : 'error'}>{fireResult.message}</Alert>}
+      {/* An open trigger's dialog covers the page and says it itself. */}
+      {notice && modalRow === null && (
+        <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>
+      )}
 
       {error !== null ? (
         // A failed load shows only itself: figures of zero or "no triggers" would not be true.
@@ -459,8 +463,8 @@ export function TriggersPage({
                 triggers={visibleTriggers}
                 sourceName={sourceName}
                 sourceCategory={sourceCategory}
-                onOpen={setModalTrigger}
-                onToggle={(t) => void toggleTrigger(t)}
+                onOpen={openTrigger}
+                onToggle={(t) => void toggleTrigger(t, !t.enabled)}
                 canRunAgent={canRunAgent}
                 emptyMessage="No triggers yet"
               />
@@ -547,7 +551,7 @@ export function TriggersPage({
             const owner = triggers.find((t) => t.id === triggerId);
             setDetailDelivery(null);
             forgetLink();
-            if (owner !== undefined) setModalTrigger(owner);
+            if (owner !== undefined) openTrigger(owner);
           }}
         />
       )}
@@ -562,10 +566,7 @@ export function TriggersPage({
           setModalTrigger(null);
           forgetLink();
         }}
-        onToggleEnabled={(t) => {
-          setModalTrigger(null);
-          void toggleTrigger(t);
-        }}
+        onToggleEnabled={toggleTrigger}
         onDelete={(t) => {
           setModalTrigger(null);
           setDeleteCandidate(t);
@@ -574,10 +575,8 @@ export function TriggersPage({
         onRedeliver={redeliver}
         onRotateSecret={rotateSecret}
         onSaveAttribution={saveAttribution}
-        onFire={startManualRun}
-        // Scoped to the trigger on screen: firing one trigger must not make
-        // another one's panel claim it is queueing.
-        firing={firingId === modalRow?.id}
+        onFire={fireManualTrigger}
+        notice={notice}
         agents={agents}
         window={range}
       />
@@ -594,14 +593,6 @@ export function TriggersPage({
           onCreate={createFromWizard}
           sourceRemoval={sourceRemoval}
           onClose={() => setWizardOpen(false)}
-        />
-      )}
-
-      {runFormTrigger !== null && (
-        <RunTriggerModal
-          trigger={runFormTrigger}
-          onClose={() => setRunFormTrigger(null)}
-          onFire={(variables) => fireManualTrigger(runFormTrigger, variables)}
         />
       )}
 

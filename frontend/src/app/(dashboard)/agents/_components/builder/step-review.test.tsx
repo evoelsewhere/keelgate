@@ -100,6 +100,14 @@ describe('StepReview', () => {
     Object.assign(builder.fields, { modelId: '', agentBudgetOn: false });
   });
 
+  it('states no cap for a budget it would refuse', () => {
+    Object.assign(builder.fields, { agentBudgetOn: true, agentBudgetUsd: '1,000' });
+    render(<StepReview />);
+    expect(screen.getByText('Not a valid amount')).toBeInTheDocument();
+    expect(screen.queryByText('$1,000 per month')).toBeNull();
+    Object.assign(builder.fields, { agentBudgetOn: false });
+  });
+
   it('lists the granted scopes', () => {
     builder.fields.mcpTools = ['mcp:github:issues.list:use', 'mcp:github:pulls.get:use'];
     render(<StepReview />);

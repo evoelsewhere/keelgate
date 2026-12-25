@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, waitFor, within } from 'storybook/test';
+import { fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import type { TriggerRoutingCandidate } from '@keelgate/shared/api';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
@@ -205,6 +205,85 @@ export const DeliveryDetailDispatched: Story = {
     const row = (await canvas.findAllByText('dispatched'))[0];
     if (row === undefined) throw new Error('no dispatched delivery row');
     await userEvent.click(row);
+  },
+};
+
+/** The page's frame, with `fire` answering Run now. What it queues shows as a delivery. */
+const fireFrame = (fire: (queue: () => void) => Response) => {
+  const rows = [...DELIVERIES];
+  const queue = () => {
+    rows.unshift({
+      ...FAILED_DELIVERY,
+      id: 'dlv_queued',
+      kind: 'manual',
+      eventType: '',
+      status: 'verified',
+      error: null,
+      triggerId: 'trg_0b73e9c6',
+      triggerName: 'rerun-flaky-tests',
+      receivedAt: new Date().toISOString(),
+      runs: [],
+    });
+  };
+  return [
+    dashboardPage({
+      ...catalogRoutes,
+      ...deliveryRoutes(rows),
+      'POST /api/triggers/:id/fire': () => fire(queue),
+    }),
+  ];
+};
+
+/** Opens a manual trigger, fills in its form and runs it. */
+const runNow: NonNullable<Story['play']> = async ({ canvasElement }) => {
+  await userEvent.click(await within(canvasElement).findByText('rerun-flaky-tests'));
+  const body = within(document.body);
+  await userEvent.click(await body.findByRole('button', { name: 'Run now' }));
+  // A change event: typed keys do not reach React's state on a field in a dialog.
+  fireEvent.change(await body.findByLabelText(/Test pattern/), { target: { value: 'TestLogin' } });
+  await userEvent.click(body.getByRole('button', { name: 'Run agent' }));
+};
+
+/** After Run now: the dialog says that the run is queued, and lists its delivery. */
+export const ManualRunQueued: Story = {
+  decorators: fireFrame((queue) => {
+    queue();
+    return new Response(JSON.stringify({ data: { delivery_id: 'dlv_queued' } }), { status: 202 });
+  }),
+  play: runNow,
+};
+
+/** A refused run: the form said why, and so does the dialog once the form is closed. */
+export const ManualRunRefused: Story = {
+  decorators: fireFrame(
+    () => new Response(JSON.stringify({ message: 'The queue is full.' }), { status: 429 }),
+  ),
+  play: async (context) => {
+    await runNow(context);
+    const body = within(document.body);
+    await body.findByText('The queue is full.');
+    await userEvent.click(body.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** Turned off with an edit not saved yet: the dialog stays, and so does the edit. */
+export const TurnedOffWhileEditing: Story = {
+  decorators: [
+    dashboardPage({ ...catalogRoutes, 'PATCH /api/triggers/:id': { data: TRIGGERS[0] } }),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // A phone's list shows ten triggers at a time, so the one to open is searched for.
+    await userEvent.click(await canvas.findByPlaceholderText(/^Search triggers/));
+    await userEvent.paste('review-opened-prs');
+    await userEvent.click(await canvas.findByText('review-opened-prs'));
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('tab', { name: 'Configuration' }));
+    // A change event: typed keys do not reach React's state on a field in a dialog.
+    fireEvent.change(await body.findByLabelText(/Trigger name/), {
+      target: { value: 'review-every-pr' },
+    });
+    await userEvent.click(body.getByRole('switch', { name: 'Disable review-opened-prs' }));
   },
 };
 

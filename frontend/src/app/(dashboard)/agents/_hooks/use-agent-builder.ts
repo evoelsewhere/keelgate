@@ -43,6 +43,12 @@ import {
   updateDraft,
 } from '../_services/agents-api';
 import {
+  agentBudgetErrors,
+  agentBudgetPayload,
+  agentBudgetValues,
+  type AgentBudgetValues,
+} from '../_lib/budgets';
+import {
   DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
   idleTimeoutError,
@@ -76,7 +82,7 @@ export const BUILDER_STEPS = [
   },
 ] as const;
 
-export interface BuilderFields extends LoopGuardrailValues {
+export interface BuilderFields extends LoopGuardrailValues, AgentBudgetValues {
   name: string;
   slug: string;
   slugEdited: boolean;
@@ -100,11 +106,6 @@ export interface BuilderFields extends LoopGuardrailValues {
   connectivityHosts: string;
   /** Attached environments. One is the default. Empty means the keelgate base image. */
   environments: AgentEnvironment[];
-  agentBudgetOn: boolean;
-  agentBudgetUsd: string;
-  agentBudgetCadence: 'weekly' | 'monthly';
-  runBudgetOn: boolean;
-  runBudgetUsd: string;
   capacityOn: boolean;
   capacity: string;
   idleTimeoutOn: boolean;
@@ -181,11 +182,7 @@ const EMPTY_FIELDS: BuilderFields = {
   connectivityMode: 'none',
   connectivityHosts: '',
   environments: [],
-  agentBudgetOn: false,
-  agentBudgetUsd: '500.00',
-  agentBudgetCadence: 'monthly',
-  runBudgetOn: false,
-  runBudgetUsd: '5.00',
+  ...agentBudgetValues(null),
   capacityOn: false,
   capacity: String(DEFAULT_MAX_CONCURRENT_RUNS),
   idleTimeoutOn: false,
@@ -194,7 +191,13 @@ const EMPTY_FIELDS: BuilderFields = {
 };
 
 /** The draft payload: a partial create request plus builder-only resume state. */
-type DraftPayload = Partial<CreateAgentTypeRequest> & { _builder?: { step?: number } };
+type DraftPayload = Partial<CreateAgentTypeRequest> & {
+  _builder?: {
+    step?: number;
+    /** As typed: an amount that is not a number yet has no place in `budget`. */
+    budgets?: AgentBudgetValues;
+  };
+};
 
 /**
  * The API's agent slug rule. The slug is part of names and addresses, so
@@ -218,14 +221,6 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     .split('\n')
     .map((h) => h.trim())
     .filter(Boolean);
-  const budget: CreateAgentTypeRequest['budget'] = {};
-  if (fields.agentBudgetOn && Number(fields.agentBudgetUsd) > 0) {
-    budget.limit_usd = Number(fields.agentBudgetUsd);
-    budget.reset_cadence = fields.agentBudgetCadence;
-  }
-  if (fields.runBudgetOn && Number(fields.runBudgetUsd) > 0) {
-    budget.per_run_limit_usd = Number(fields.runBudgetUsd);
-  }
   const payload: DraftPayload = {
     name: fields.name,
     slug: fields.slug,
@@ -244,9 +239,19 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     connectors: fields.connectors,
     connectivity: { mode: fields.connectivityMode, hosts },
     environments: fields.environments,
-    _builder: { step },
+    _builder: {
+      step,
+      budgets: {
+        agentBudgetOn: fields.agentBudgetOn,
+        agentBudgetUsd: fields.agentBudgetUsd,
+        agentBudgetCadence: fields.agentBudgetCadence,
+        runBudgetOn: fields.runBudgetOn,
+        runBudgetUsd: fields.runBudgetUsd,
+      },
+    },
   };
-  if (Object.keys(budget).length > 0) payload.budget = budget;
+  const budget = agentBudgetPayload(fields);
+  if (budget) payload.budget = budget;
   if (fields.capacityOn && Number(fields.capacity) > 0) {
     payload.max_concurrent_runs = Number(fields.capacity);
   }
@@ -278,13 +283,7 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     connectivityMode: payload.connectivity?.mode ?? 'none',
     connectivityHosts: (payload.connectivity?.hosts ?? []).join('\n'),
     environments: payload.environments ?? [],
-    agentBudgetOn: (payload.budget?.limit_usd ?? 0) > 0,
-    agentBudgetUsd: payload.budget?.limit_usd ? String(payload.budget.limit_usd) : '500.00',
-    agentBudgetCadence: payload.budget?.reset_cadence === 'weekly' ? 'weekly' : 'monthly',
-    runBudgetOn: (payload.budget?.per_run_limit_usd ?? 0) > 0,
-    runBudgetUsd: payload.budget?.per_run_limit_usd
-      ? String(payload.budget.per_run_limit_usd)
-      : '5.00',
+    ...(payload._builder?.budgets ?? agentBudgetValues(payload.budget)),
     capacityOn: (payload.max_concurrent_runs ?? 0) > 0,
     capacity: payload.max_concurrent_runs
       ? String(payload.max_concurrent_runs)
@@ -626,6 +625,9 @@ export function useAgentBuilder(params: {
     if (!SLUG_RE.test(fields.slug)) blockers.push('Identity needs a valid slug.');
     if (!fields.modelId) blockers.push('Behaviour needs a model.');
     if (!fields.systemPrompt.trim()) blockers.push('Behaviour needs system instructions.');
+    const budgets = agentBudgetErrors(fields);
+    if (budgets.agentBudget) blockers.push('Guardrails need a valid agent budget.');
+    if (budgets.runBudget) blockers.push('Guardrails need a valid run budget.');
     if (Object.keys(loopGuardrailErrors(fields)).length > 0)
       blockers.push('Guardrails need valid loop thresholds.');
     if (fields.idleTimeoutOn && idleTimeoutError(fields.idleTimeoutSecs))

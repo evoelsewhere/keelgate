@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { renderWithProviders } from '@keelgate/test-utils';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders, server } from '@keelgate/test-utils';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
 import { toAgentTypeRow } from '../../_types';
-import type { AgentTypeRow } from '../../_types';
 import { CODE_REVIEWER } from '../../_components/agents-mock-data';
 import { toAgentOverview } from '../../_lib/overview';
 import type { AgentOverview } from '../../_lib/overview';
@@ -20,13 +19,10 @@ vi.mock('next/navigation', async (orig) => ({
 const agent = toAgentTypeRow(CODE_REVIEWER);
 const full = () => toAgentOverview(mockOverview(agent.slug, '7d'));
 
-function renderTab(
-  overview: AgentOverview | undefined,
-  { row = agent, onAddAccess = vi.fn() }: { row?: AgentTypeRow; onAddAccess?: () => void } = {},
-) {
+function renderTab(overview: AgentOverview | undefined) {
   renderWithProviders(
     <AgentDetailProvider
-      initialAgent={row}
+      initialAgent={agent}
       initialRuns={[]}
       initialNextCursor={null}
       initialStateCounts={null}
@@ -39,7 +35,7 @@ function renderTab(
         period="7d"
         onPeriodChange={() => {}}
         onEditInstructions={() => {}}
-        onAddAccess={onAddAccess}
+        onAddAccess={() => {}}
         onViewAllRuns={() => {}}
         onStartRun={() => {}}
       />
@@ -53,6 +49,12 @@ const labels = () =>
 const figure = (label: string) =>
   within(strip()).getByText(label).closest('[data-slot="metric"]') as HTMLElement;
 
+// The Access card reads this; its own test covers what it shows.
+beforeEach(() => {
+  server.use(
+    http.get('/api/agents/types/:id/effective-access', () => HttpResponse.json({ data: null })),
+  );
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('AgentOverviewTab figures', () => {
@@ -81,29 +83,25 @@ describe('AgentOverviewTab figures', () => {
 });
 
 describe('AgentOverviewTab cards', () => {
-  it('lists what the agent may access, by what it opens', () => {
-    renderTab(full(), {
-      row: { ...agent, grantScopes: ['inference:invoke', 'mcp:github:pull_requests.get:use'] },
-    });
-    expect(screen.getByText('Models')).toBeInTheDocument();
-    expect(screen.getByText('MCP tools')).toBeInTheDocument();
-    expect(screen.getByTitle('mcp:github:pull_requests.get:use')).toHaveTextContent(
-      'mcp:github:pull_requests.get:use',
+  it('shows the rights the agent has through a connection', async () => {
+    server.use(
+      http.get('/api/agents/types/:id/effective-access', () =>
+        HttpResponse.json({
+          data: {
+            open: false,
+            own_hosts: [],
+            environments: [],
+            environment_hosts: [],
+            connector_egress: [],
+            connectors: [{ connection: 'github-acme', actions: ['issues:write'] }],
+            hosts: [],
+          },
+        }),
+      ),
     );
-    expect(screen.queryByText('Other')).toBeNull();
-  });
-
-  it('says when the agent has no access, and offers to add it to a person who may', async () => {
-    const onAddAccess = vi.fn();
-    renderTab(full(), { row: { ...agent, grantScopes: [], canEdit: true }, onAddAccess });
-    expect(screen.getByText('This agent has no access yet')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Add access' }));
-    expect(onAddAccess).toHaveBeenCalled();
-  });
-
-  it('offers no way to add access to a person who may not', () => {
-    renderTab(full(), { row: { ...agent, grantScopes: [], canEdit: false } });
-    expect(screen.queryByRole('button', { name: 'Add access' })).toBeNull();
+    renderTab(full());
+    expect(await screen.findByText('github-acme')).toBeInTheDocument();
+    expect(screen.getByTitle('issues:write')).toBeInTheDocument();
   });
 
   it('keeps the model and identity mode out of the About card', () => {
