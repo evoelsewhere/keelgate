@@ -13,6 +13,8 @@ vi.mock('@keelgate/server/session', () => ({
 }));
 
 import { isSessionValid } from '@keelgate/server/session';
+import { GET as connectors } from './agents/connectors/route';
+import { GET as mcpTools } from './agents/mcp-tools/route';
 import { POST as create } from './connections/route';
 import { DELETE as remove, PATCH as change } from './mcp-servers/[name]/route';
 import { POST as test } from './mcp-server-test/route';
@@ -83,5 +85,17 @@ describe('console item routes', () => {
   it('refuses without a session', async () => {
     vi.mocked(isSessionValid).mockReturnValue(false);
     expect((await create(request('POST', {}))).status).toBe(401);
+  });
+});
+
+describe('the catalogues of the agent form', () => {
+  it.each([
+    ['connections', connectors],
+    ['MCP servers', mcpTools],
+  ])('answers an outage of the %s as one, not as an empty list', async (_what, GET) => {
+    upstream(() => HttpResponse.json({ message: 'internal detail' }, { status: 503 }));
+    const res = await GET(request('GET'));
+    expect(res.status).toBe(502);
+    expect(JSON.stringify(await res.json())).not.toContain('internal detail');
   });
 });

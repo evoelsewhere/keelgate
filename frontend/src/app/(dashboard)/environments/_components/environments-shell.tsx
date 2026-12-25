@@ -13,7 +13,7 @@ import type { EnvironmentRow } from '../_types';
 
 interface EnvironmentsShellProps {
   initialRows: EnvironmentRow[];
-  connections: ConnectionCatalogEntry[];
+  connections: ConnectionCatalogEntry[] | null;
   images: SandboxImage[] | null;
   sizes: EnvironmentSizeReport | null;
   software: SoftwareCatalog | null;

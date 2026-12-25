@@ -95,7 +95,7 @@ export function BundleWizard({
   );
 
   // Closing throws away what differs from how the wizard opened.
-  const entered = JSON.stringify([name, description, skills, ownSlug]);
+  const entered = JSON.stringify([name, description, skills, plugins, ownSlug]);
   const [untouched] = useState(entered);
 
   const detailsHint = !name.trim()

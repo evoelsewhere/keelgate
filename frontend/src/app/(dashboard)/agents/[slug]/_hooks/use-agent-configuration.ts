@@ -181,7 +181,11 @@ export function useAgentConfiguration() {
   // ── Catalogues (same no-throw fetchers the builder uses) ────────────────────
   const [models, setModels] = useState<ModelObject[]>([]);
   const [modelsError, setModelsError] = useState<string | null>(null);
-  const [availableConnections, setAvailableConnections] = useState<ConnectionCatalogEntry[]>([]);
+  // Null until they load: an empty list says that the tenant has none.
+  const [availableConnections, setAvailableConnections] = useState<ConnectionCatalogEntry[] | null>(
+    null,
+  );
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [mcpCatalog, setMcpCatalog] = useState<McpCatalogTool[]>([]);
   const [mcpError, setMcpError] = useState<string | null>(null);
@@ -207,7 +211,10 @@ export function useAgentConfiguration() {
   );
   useEffect(() => {
     void reloadModels();
-    void fetchConnections().then(({ data }) => setAvailableConnections(data));
+    void fetchConnections().then(({ data, error }) => {
+      setAvailableConnections(error ? null : data);
+      setConnectionsError(error);
+    });
     void fetchMcpCatalogue().then(({ data, error }) => {
       setMcpServers(data.servers);
       setMcpCatalog(data.catalog);
@@ -525,6 +532,7 @@ export function useAgentConfiguration() {
     modelsError,
     reloadModels,
     availableConnections,
+    connectionsError,
     mcpServers,
     mcpCatalog,
     mcpError,

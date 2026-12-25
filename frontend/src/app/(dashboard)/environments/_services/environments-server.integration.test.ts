@@ -14,6 +14,7 @@ vi.mock('@keelgate/server/connections-client', () => ({
   listConnections: vi.fn().mockResolvedValue([]),
 }));
 
+import { listConnections } from '@keelgate/server/connections-client';
 import { fetchEnvironments } from './environments-server';
 
 const SIZES = {
@@ -44,5 +45,14 @@ describe('fetchEnvironments', () => {
     agents(() => HttpResponse.json({ message: 'forbidden' }, { status: 403 }));
     const result = await fetchEnvironments('token');
     expect(result).toMatchObject({ ok: true, sizes: null });
+  });
+});
+
+describe('fetchEnvironments connections', () => {
+  it('keeps connections that did not load apart from none', async () => {
+    agents(() => HttpResponse.json(SIZES));
+    expect(await fetchEnvironments('token')).toMatchObject({ ok: true, connections: [] });
+    vi.mocked(listConnections).mockRejectedValueOnce(new Error('down'));
+    expect(await fetchEnvironments('token')).toMatchObject({ ok: true, connections: null });
   });
 });

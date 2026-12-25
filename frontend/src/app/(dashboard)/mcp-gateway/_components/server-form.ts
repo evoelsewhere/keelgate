@@ -132,6 +132,9 @@ export function createBody(form: ServerForm): Record<string, unknown> {
   };
 }
 
+/** What the API gives a new server that names no interval, and what the form says an empty field means. */
+const DEFAULT_INTERVAL_SECONDS = 15 * 60;
+
 /** A PATCH. An empty credential value keeps the stored one of that header. */
 export function changeBody(form: ServerForm, version: number): Record<string, unknown> {
   return {
@@ -140,6 +143,8 @@ export function changeBody(form: ServerForm, version: number): Record<string, un
     endpoint: form.endpoint.trim(),
     auth_headers: authOf(form),
     headers: headersOf(form),
+    // A field left out of a PATCH keeps what is stored, so an emptied one is sent.
+    reintrospect_interval_seconds: DEFAULT_INTERVAL_SECONDS,
     ...interval(form),
   };
 }

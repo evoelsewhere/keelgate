@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 
@@ -18,6 +18,7 @@ let removed = false;
 let saving = false;
 let saveError: string | null = null;
 let saveErrorSection: string | null = null;
+let connectionsError: string | null = null;
 const handleSave = vi.fn(async () => true);
 const setRunModelChoice = vi.fn();
 const setBudget = vi.fn();
@@ -43,7 +44,8 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     mcpServers: [],
     mcpCatalog: [],
     mcpLoaded: false,
-    availableConnections: [],
+    availableConnections: connectionsError ? null : [],
+    connectionsError,
     connectors: [{ connection: 'jira', actions: ['read'] }],
     setDescription: vi.fn(),
     budgets: agentBudgetValues(null),
@@ -337,5 +339,21 @@ describe('AgentConfigureModal', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'tools' });
     for (const scope of storedMcpTools) expect(screen.getByText(scope)).toBeInTheDocument();
+  });
+});
+
+describe('connections that did not load', () => {
+  afterEach(() => {
+    connectionsError = null;
+  });
+
+  it('says so, and not that there are none', () => {
+    current = agent;
+    connectionsError = 'Connections are unavailable right now.';
+    renderModal({ initialSection: 'tools' });
+    expect(
+      screen.getByText('Connections failed to load: Connections are unavailable right now.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No connections are registered/)).toBeNull();
   });
 });

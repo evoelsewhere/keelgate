@@ -418,11 +418,18 @@ function ConfigureBody({
                     title="Connections"
                     desc="Credentialed connections the agent may call. Credentials are injected just-in-time. The agent never sees them."
                   />
-                  <ConnectionCards
-                    available={cfg.availableConnections}
-                    value={cfg.connectors}
-                    onChange={cfg.setConnectors}
-                  />
+                  {cfg.connectionsError && (
+                    <Alert variant="error">
+                      Connections failed to load: {cfg.connectionsError}
+                    </Alert>
+                  )}
+                  {cfg.availableConnections && (
+                    <ConnectionCards
+                      available={cfg.availableConnections}
+                      value={cfg.connectors}
+                      onChange={cfg.setConnectors}
+                    />
+                  )}
                 </Stack>
               </Stack>
             )}

@@ -26,13 +26,10 @@ describe('fetchConnections', () => {
     });
   });
 
-  it('shows an empty catalog when the gateway is unreachable', async () => {
+  it('reports an outage as one, not as a tenant with no connections', async () => {
     listConnectionItems.mockRejectedValue(new ApiError(502, 'UPSTREAM_ERROR', 'down'));
-    expect(await fetchConnections('token', 't-1')).toEqual({
-      ok: true,
-      rows: [],
-      usedByError: null,
-      apiAuthoring: false,
-    });
+    expect(await fetchConnections('token', 't-1')).toMatchObject({ ok: false });
+    listConnectionItems.mockRejectedValue(new TypeError('fetch failed'));
+    expect(await fetchConnections('token', 't-1')).toMatchObject({ ok: false });
   });
 });

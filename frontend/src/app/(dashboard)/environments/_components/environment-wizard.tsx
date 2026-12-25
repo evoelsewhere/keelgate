@@ -75,7 +75,8 @@ interface EnvironmentWizardProps {
   environment: EnvironmentRow | null;
   /** The tenant's environments, offered for copying. */
   environments: EnvironmentRow[];
-  connections: ConnectionCatalogEntry[];
+  /** The connection catalog, or null when it did not load. */
+  connections: ConnectionCatalogEntry[] | null;
   /** Registered sandbox images, or null when the list did not load. */
   images: SandboxImage[] | null;
   /** The sizes, presets and server figures, or null when they did not load. */
@@ -592,11 +593,17 @@ export function EnvironmentWizard({
             </Stack>
             <Stack gap="snug">
               <SectionLabel>Connections</SectionLabel>
-              <ConnectionCards
-                available={connections}
-                value={connectors}
-                onChange={setConnectors}
-              />
+              {connections ? (
+                <ConnectionCards
+                  available={connections}
+                  value={connectors}
+                  onChange={setConnectors}
+                />
+              ) : (
+                <Text size="caption" color="muted">
+                  Could not load the connections. What is already chosen is kept.
+                </Text>
+              )}
             </Stack>
           </SectionHeading>
         );
