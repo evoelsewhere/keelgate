@@ -139,8 +139,8 @@ agents:
     startingRunAllowance:
       claudeCode: 220Mi
       codex: 60Mi
-      # Not measured yet: set between Claude Code and Codex until a run on Linux gives a number.
-      evo: 200Mi
+      # Measured with two subagents at work: 38 MB for its processes.
+      evo: 60Mi
     startingRunWindowSecs: 30
     warmAfterSecs: 300
     coldAfterSecs: 1800
