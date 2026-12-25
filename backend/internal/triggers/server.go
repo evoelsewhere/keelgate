@@ -637,6 +637,7 @@ func (c *Controller) deliveryScope(ctx context.Context, triggerID, agentTypeID s
 // never touched. The body is optional, and names one trigger to replay it for.
 func (c *Controller) handleRedeliver(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	limitBody(w, r)
 	var req RedeliverRequest
 	if r.ContentLength != 0 && !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
