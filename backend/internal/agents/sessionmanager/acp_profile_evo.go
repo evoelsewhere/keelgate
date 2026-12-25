@@ -143,6 +143,9 @@ func (p *evoProfile) Prepare(workDir string) ([]string, error) {
 const evoContextWindow = 128_000
 
 // evoModels is models.json: the inference gateway as the only provider, with the run's model.
+// It gives no maxTokens, so Evo asks for none and the gateway's own limit of each
+// model holds. It names no picture input, which the session-manager does not know:
+// Evo then leaves a picture out, where a model without that input would refuse it.
 func evoModels(c EvoRunnerConfig) map[string]any {
 	model := map[string]any{"id": c.Model, "contextWindow": evoContextWindow}
 	if c.ReasoningEffort != "" {
