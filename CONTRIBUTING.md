@@ -47,6 +47,8 @@ The **Evidence** check reads the description of a pull request and fails until i
 - **How it was tested**: a code block with the command you ran after `$ `, and what it printed below it. For a fix, show the test failing before the change and passing after it. A change of documentation needs no output.
 - **Screens**, when the change touches what the console shows (`.tsx` or `.css` in `frontend/src`): a picture or a video for each size, uploaded to the pull request. Show the state that changed, not only the page it is on.
 
+- **Checklist**: every item of the template, ticked. Leave an item open when it does not apply, and write why after it: `n/a: no SQL here`. A change of documentation needs none.
+
 | Heading | Width |
 |---|---|
 | `### Mobile` | 375 pixels |
