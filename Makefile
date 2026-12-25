@@ -526,9 +526,12 @@ auth-refresh: ## Refresh the access token in /tmp/keelgate_credentials.json
 grafana: ## Print the local Grafana address (the development overlay runs it)
 	@echo "http://localhost:3000"
 
+# compose.yaml requires the keys that .env.example leaves empty. Each gets a stand-in here, which also
+# goes before the value of a real .env. A required key that .env.example does not name still fails.
 .PHONY: bundle
 bundle: ## Validate the shipped Compose bundle (deploy/compose/compose.yaml) without the development overlay
-	@docker compose --project-directory $(COMPOSE_DIR) --env-file $(COMPOSE_DIR)/.env.example -f $(COMPOSE_DIR)/compose.yaml config --quiet
+	@env $$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=$$/\1=stand-in/p' $(COMPOSE_DIR)/.env.example) \
+		docker compose --project-directory $(COMPOSE_DIR) --env-file $(COMPOSE_DIR)/.env.example -f $(COMPOSE_DIR)/compose.yaml config --quiet
 	@echo "$(COLOR_GREEN)✓ deploy/compose/compose.yaml is valid$(COLOR_RESET)"
 
 # ===========================================
