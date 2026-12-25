@@ -111,6 +111,13 @@ func TestTicketCursor(t *testing.T) {
 	if got, err := decodeTicketCursor(raw); err != nil || *got != want {
 		t.Errorf("cursor = %+v, %v, want %+v", got, err, want)
 	}
+	beyond := ticketPlace{Group: 1 << 40, ID: "t"}
+	if raw, err = beyond.encode(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := decodeTicketCursor(raw); !errors.Is(err, ErrInvalidRunCursor) {
+		t.Errorf("cursor of no group = %+v, %v, want it refused", got, err)
+	}
 	if got, err := decodeTicketCursor(""); err != nil || got != nil {
 		t.Errorf("empty cursor = %+v, %v", got, err)
 	}

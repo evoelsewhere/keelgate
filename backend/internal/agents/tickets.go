@@ -115,7 +115,7 @@ func decodeTicketCursor(raw string) (*ticketPlace, error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidRunCursor, err)
 	}
 	var p ticketPlace
-	if err := json.Unmarshal(b, &p); err != nil || p.ID == "" || strings.ContainsRune(p.ID, 0) {
+	if err := json.Unmarshal(b, &p); err != nil || p.ID == "" || strings.ContainsRune(p.ID, 0) || p.Group < 0 || p.Group > 2 {
 		return nil, ErrInvalidRunCursor
 	}
 	return &p, nil
