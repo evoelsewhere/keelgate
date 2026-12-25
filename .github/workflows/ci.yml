@@ -72,6 +72,7 @@ jobs:
               - 'factory/**'
               - 'tools/diagrams/**'
               - 'scripts/docs/**'
+              - '.github/scripts/check-evidence*'
               - 'backend/cmd/**'
               # docs-check fails on a make target the docs name and the Makefile dropped.
               - 'Makefile'
