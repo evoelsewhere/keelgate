@@ -265,6 +265,7 @@ type StartingRunAllowance struct {
 	ClaudeCode quantity.Bytes `yaml:"claudeCode"`
 	Codex      quantity.Bytes `yaml:"codex"`
 	OpenCode   quantity.Bytes `yaml:"openCode"`
+	Evo        quantity.Bytes `yaml:"evo"`
 }
 
 // errMaxReplicas means maxReplicas is below the floor of containers, so the scaler could never add one.
@@ -283,7 +284,7 @@ var errColdAfter = errors.New("agents.scheduling.coldAfterSecs must be at least 
 var errPoolSize = errors.New("agents.pool.size must be at least 0")
 
 // errStartingRunAllowance means a harness has no positive starting-run allowance.
-var errStartingRunAllowance = errors.New("agents.scheduling.startingRunAllowance: claudeCode, codex and openCode must each be a positive quantity")
+var errStartingRunAllowance = errors.New("agents.scheduling.startingRunAllowance: claudeCode, codex, openCode and evo must each be a positive quantity")
 
 // errHostMemoryBudget means a negative host memory budget.
 var errHostMemoryBudget = errors.New("agents.scheduling.hostMemoryBudget must be at least 0")
@@ -414,7 +415,7 @@ func validateScheduling(cfg *Config) error {
 		return errPoolSize
 	}
 	a := cfg.Agents.Scheduling.StartingRunAllowance
-	for _, q := range []quantity.Bytes{a.ClaudeCode, a.Codex, a.OpenCode} {
+	for _, q := range []quantity.Bytes{a.ClaudeCode, a.Codex, a.OpenCode, a.Evo} {
 		if q <= 0 {
 			return errStartingRunAllowance
 		}

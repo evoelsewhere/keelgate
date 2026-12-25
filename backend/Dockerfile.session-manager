@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 #
 # Session-manager image: the Go binaries and the native agent CLIs, with no Node.js.
-# Claude Code and OpenCode (native binaries from npm), Codex (musl static binary) and the
-# ACP adapters claude-agent-acp and codex-acp (compiled with Bun) are installed here so all
-# three frameworks can run in the same container; framework selection stays a runtime concern.
+# Claude Code and OpenCode (native binaries from npm), Codex (musl static binary), Evo
+# (compiled with Rust) and the ACP adapters claude-agent-acp and codex-acp (compiled with Bun) are
+# installed here so all four frameworks can run in the same container; framework selection stays a runtime concern.
 
 # ── Build stage ───────────────────────────────────────────────────────────────
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
@@ -86,6 +86,21 @@ RUN case "$TARGETARCH" in \
     bun build src/binary-entry.ts --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv \
       --target="$target" --compile-executable-path=/bun-target --outfile /claude-agent-acp
 
+# ── Evo stage ─────────────────────────────────────────────────────────────────
+# Evo speaks ACP itself. Its releases carry no musl binary, so it is compiled from its pinned
+# tag for the target's own platform. Validate `evo acp` on upgrade: the tool names and the
+# files in its config folder are read by acp_profile_evo.go.
+FROM rust:1.96.0-alpine3.24@sha256:f87aa870663e2b57ec8c69de82c7eedf7383bee987eef7612c0359635eaadb41 AS evo
+ARG EVO_VERSION=4.21.1
+ARG EVO_COMMIT=039917c03e05d1d2120a917077ba9b30060ce43a
+RUN apk add --no-cache build-base cmake perl clang-dev linux-headers git
+RUN git clone --depth 1 --branch "v${EVO_VERSION}" https://github.com/evoelsewhere/evo-harness.git /src && \
+    test "$(git -C /src rev-parse HEAD)" = "${EVO_COMMIT}"
+WORKDIR /src
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    RUSTUP_TOOLCHAIN=1.96.0 EVO_RELEASE_VERSION="${EVO_VERSION}" cargo build --release --locked -p evo-cli && \
+    install -m 0755 target/release/evo /evo
+
 # ── Agent CLI stage ───────────────────────────────────────────────────────────
 # The claude and opencode CLIs from the lockfile in cmd/session-manager/agent-clis, so every
 # build gets the same versions. npm installs each one's native binary for the target, and
@@ -140,15 +155,15 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 
 WORKDIR /app
 
-# bash, git: keelgate-session-runner does not let an agent execute either. Commands
-#       run in the sandbox.
+# git: keelgate-session-runner does not let an agent execute it. Commands run in the sandbox.
+#      There is no bash: /bin/bash is keelgate-shell, see below.
 # ripgrep: OpenCode's grep, glob and list tools; it downloads rg from GitHub when none is on PATH,
 #          and the session-manager container cannot reach GitHub.
 # libgcc, libstdc++: the Bun-compiled opencode, claude-agent-acp and codex-acp link them.
 # tini: PID 1. Harness children orphaned when a harness is killed reparent to PID 1; only an
 #       init reaps them, so without it they stay as zombies. It forwards signals to ./keelgate.
 # Toolchains (Go and the rest) live only in the sandbox image, where commands run.
-RUN apk add --no-cache ca-certificates bash git ripgrep libgcc libstdc++ tini
+RUN apk add --no-cache ca-certificates git ripgrep libgcc libstdc++ tini
 
 # How Claude Code's Bash tool is routed into the sandbox:
 #   - Claude Code IGNORES $SHELL; it resolves its shell from CLAUDE_CODE_SHELL.
@@ -169,7 +184,7 @@ COPY cmd/session-manager/agent-clis/claude-managed-settings.json /etc/claude-cod
 
 # keelgate-session-runner lets a run execute only its harness binary, keelgate-shell,
 # keelgate-runtime-mcp, their ELF interpreter, ripgrep for OpenCode, codex for codex-acp
-# and claude for claude-agent-acp.
+# and claude for claude-agent-acp. Evo starts itself again.
 COPY --from=agent-clis /out/claude /out/opencode /usr/local/bin/
 RUN claude --version && opencode --version
 
@@ -183,6 +198,9 @@ COPY --from=codex /out/models.json /etc/codex/models.json
 COPY cmd/session-manager/agent-clis/codex-requirements.toml /etc/codex/requirements.toml
 RUN codex --version
 
+COPY --from=evo /evo /usr/local/bin/evo
+RUN evo --version
+
 COPY --from=codex-acp /codex-acp /usr/local/bin/codex-acp
 COPY --from=claude-agent-acp /claude-agent-acp /usr/local/bin/claude-agent-acp
 
@@ -193,14 +211,15 @@ COPY --from=builder /configs/ ./
 COPY --from=builder /keelgate ./keelgate
 COPY --from=builder /keelgate-shell /usr/local/bin/keelgate-shell
 # Expose keelgate-shell under a "bash" basename so Claude Code's CLAUDE_CODE_SHELL accepts it
-# (it rejects non-shell basenames and falls back to /bin/bash). Dedicated dir, NOT on PATH,
-# so the real /bin/bash is unaffected for every other consumer in the image.
+# (it rejects non-shell basenames and falls back to /bin/bash). Dedicated dir, NOT on PATH.
 RUN mkdir -p /opt/keelgate/shell && ln -sf /usr/local/bin/keelgate-shell /opt/keelgate/shell/bash
+# Evo runs every command with /bin/bash and has no setting for another shell, so that path is
+# keelgate-shell too. ln has no -f: the build fails if a package brings a real bash back.
+RUN ln -s /usr/local/bin/keelgate-shell /bin/bash
 # Codex resolves its shell from the running user's passwd entry, not $SHELL, and
 # classifies it by basename. Pointing keelgate's login shell at the proxy is what
-# routes its tool commands into the sandbox. Codex reads passwd before PATH, so
-# /bin/bash is unaffected for everything else, and a model naming /bin/bash is
-# re-resolved back through here. The grep fails the build if the sed missed.
+# routes its tool commands into the sandbox. A model naming /bin/bash
+# is re-resolved back through here. The grep fails the build if the sed missed.
 RUN sed -i 's#^keelgate:\(.*\):/sbin/nologin$#keelgate:\1:/opt/keelgate/shell/bash#' /etc/passwd && \
     getent passwd keelgate | grep -q ':/opt/keelgate/shell/bash$'
 COPY --from=builder /keelgate-runtime-mcp /usr/local/bin/keelgate-runtime-mcp

@@ -49,17 +49,18 @@ const ACP_KIND: Record<ToolKind, AcpKind> = {
   other: 'other',
 };
 
-/** The text of each file an edit call changed, from Claude Code's and OpenCode's inputs. */
+/** The text of each file an edit call changed, from Claude Code's, OpenCode's and Evo's inputs. */
 function diffsOf(name: string, input: Record<string, unknown>): AcpToolCall['diffs'] {
-  const path = str(input.file_path) ?? str(input.filePath) ?? str(input.notebook_path);
+  const path =
+    str(input.file_path) ?? str(input.filePath) ?? str(input.notebook_path) ?? str(input.path);
   if (!path) return undefined;
   if (name === 'Write' || name === 'write')
     return [{ path, oldText: null, newText: String(input.content ?? '') }];
   if (Array.isArray(input.edits))
-    return input.edits.map((e: { old_string?: unknown; new_string?: unknown }) => ({
+    return input.edits.map((e: Record<string, unknown>) => ({
       path,
-      oldText: String(e.old_string ?? ''),
-      newText: String(e.new_string ?? ''),
+      oldText: String(e.old_string ?? e.oldText ?? ''),
+      newText: String(e.new_string ?? e.newText ?? ''),
     }));
   const oldText = input.old_string ?? input.oldString;
   const newText = input.new_string ?? input.newString;

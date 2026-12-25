@@ -12,6 +12,7 @@ const DIALECT: Record<string, ModelObject['dialects'][number]> = {
   'claude-code': 'anthropic',
   codex: 'responses',
   opencode: 'openai',
+  evo: 'openai',
 };
 
 function scopesFor(modelId: string | undefined): string[] | null {

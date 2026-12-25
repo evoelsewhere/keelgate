@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCommand, type SetupInput } from '.';
-import { setupPlan, openCodeConfig, codexConfig } from './plan';
+import { setupPlan, openCodeConfig, codexConfig, evoConfig } from './plan';
 import { shellQuote } from './posix';
 import { powershellQuote } from './windows';
 
@@ -13,7 +13,7 @@ const input: SetupInput = {
   productName: 'Acme Control',
 };
 
-const TOOLS = ['claude-code', 'codex', 'opencode'] as const;
+const TOOLS = ['claude-code', 'codex', 'opencode', 'evo'] as const;
 
 describe('the effort of the chosen model', () => {
   const efforts = ['low', 'medium', 'high', 'max'] as const;
@@ -48,6 +48,45 @@ describe('the effort of the chosen model', () => {
       },
     });
     expect(models({ efforts: [] })[input.model]).toEqual({});
+  });
+});
+
+describe('evoConfig', () => {
+  const provider = (over: Partial<SetupInput> = {}) =>
+    JSON.parse(evoConfig(setupPlan({ ...input, tool: 'evo', ...over })).lines.join('\n')).providers[
+      'acme-control'
+    ];
+
+  it('reads the key from the environment and ends the address in /v1', () => {
+    expect(provider()).toEqual({
+      name: 'Acme Control',
+      baseUrl: 'https://api.example.com/v1',
+      api: 'openai-completions',
+      apiKey: '$KEELGATE_EVO_KEY',
+      models: [{ id: input.model }],
+    });
+  });
+
+  it('offers exactly the levels the model takes', () => {
+    expect(provider({ efforts: ['low', 'max'] }).models[0]).toMatchObject({
+      reasoning: true,
+      thinkingLevelMap: {
+        minimal: null,
+        low: 'low',
+        medium: null,
+        high: null,
+        xhigh: null,
+        max: 'max',
+      },
+    });
+  });
+
+  it('says which model to start with', () => {
+    for (const system of ['posix', 'windows'] as const) {
+      expect(buildCommand({ ...input, tool: 'evo', system })).toContain(
+        'then start Evo: evo --model acme-control/anthropic/claude-sonnet-4-6',
+      );
+    }
   });
 });
 

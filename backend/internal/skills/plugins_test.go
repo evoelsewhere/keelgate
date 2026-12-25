@@ -34,32 +34,32 @@ func TestSupport(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		c skillsclient.Component
-		// want is the state in claude-code, codex and opencode.
-		want [3]string
+		// want is the state in claude-code, codex, opencode and evo.
+		want [4]string
 		note string
 	}{
-		"command": {skillsclient.Component{Kind: skillsclient.KindCommand}, [3]string{useYes, useYes, useYes}, ""},
+		"command": {skillsclient.Component{Kind: skillsclient.KindCommand}, [4]string{useYes, useYes, useYes, useYes}, ""},
 		"agent with tools": {
 			skillsclient.Component{Kind: skillsclient.KindAgent, Agent: &skillsclient.AgentPart{Tools: []string{"Read"}}},
-			[3]string{useYes, useYes, useYes}, "Tool limits do not apply in Codex.",
+			[4]string{useYes, useYes, useYes, useYes}, "Tool limits do not apply in Codex.",
 		},
-		"hook":             {hook(func(*skillsclient.HookPart) {}), [3]string{useAccept, useNo, useNo}, "Codex does not run hooks from plugins here."},
-		"http hook":        {hook(func(h *skillsclient.HookPart) { h.Type = "http" }), [3]string{useNo, useNo, useNo}, "This one calls a web address."},
-		"hook with if":     {hook(func(h *skillsclient.HookPart) { h.If = "Bash(rm *)" }), [3]string{useNo, useNo, useNo}, `"if"`},
-		"cursor hook":      {hook(func(h *skillsclient.HookPart) { h.Format = "cursor" }), [3]string{useNo, useNo, useNo}, "Cursor format"},
-		"unknown event":    {hook(func(h *skillsclient.HookPart) { h.Event = "Never" }), [3]string{useNo, useNo, useNo}, "Never"},
-		"local server":     {server(skillsclient.ServerPart{Transport: skillsclient.TransportStdio, Command: "x"}), [3]string{useAccept, useAccept, useAccept}, ""},
-		"remote server":    {server(skillsclient.ServerPart{Transport: skillsclient.TransportHTTP, URL: "https://a.example"}), [3]string{useGateway, useGateway, useGateway}, "tool gateway"},
-		"loopback server":  {server(skillsclient.ServerPart{Transport: skillsclient.TransportHTTP, URL: "http://127.0.0.1:3000/mcp"}), [3]string{useNo, useNo, useNo}, "local machine"},
-		"language server":  {skillsclient.Component{Kind: skillsclient.KindLSPServer}, [3]string{useNo, useNo, useNo}, "outside the sandbox"},
-		"workflow":         {skillsclient.Component{Kind: "workflow"}, [3]string{useNo, useNo, useNo}, "JavaScript"},
-		"a broken command": {skillsclient.Component{Kind: skillsclient.KindCommand, Problem: "no description"}, [3]string{useNo, useNo, useNo}, "no description"},
+		"hook":             {hook(func(*skillsclient.HookPart) {}), [4]string{useAccept, useNo, useNo, useNo}, "Codex does not run hooks from plugins here."},
+		"http hook":        {hook(func(h *skillsclient.HookPart) { h.Type = "http" }), [4]string{useNo, useNo, useNo, useNo}, "This one calls a web address."},
+		"hook with if":     {hook(func(h *skillsclient.HookPart) { h.If = "Bash(rm *)" }), [4]string{useNo, useNo, useNo, useNo}, `"if"`},
+		"cursor hook":      {hook(func(h *skillsclient.HookPart) { h.Format = "cursor" }), [4]string{useNo, useNo, useNo, useNo}, "Cursor format"},
+		"unknown event":    {hook(func(h *skillsclient.HookPart) { h.Event = "Never" }), [4]string{useNo, useNo, useNo, useNo}, "Never"},
+		"local server":     {server(skillsclient.ServerPart{Transport: skillsclient.TransportStdio, Command: "x"}), [4]string{useAccept, useAccept, useAccept, useAccept}, ""},
+		"remote server":    {server(skillsclient.ServerPart{Transport: skillsclient.TransportHTTP, URL: "https://a.example"}), [4]string{useGateway, useGateway, useGateway, useGateway}, "tool gateway"},
+		"loopback server":  {server(skillsclient.ServerPart{Transport: skillsclient.TransportHTTP, URL: "http://127.0.0.1:3000/mcp"}), [4]string{useNo, useNo, useNo, useNo}, "local machine"},
+		"language server":  {skillsclient.Component{Kind: skillsclient.KindLSPServer}, [4]string{useNo, useNo, useNo, useNo}, "outside the sandbox"},
+		"workflow":         {skillsclient.Component{Kind: "workflow"}, [4]string{useNo, useNo, useNo, useNo}, "JavaScript"},
+		"a broken command": {skillsclient.Component{Kind: skillsclient.KindCommand, Problem: "no description"}, [4]string{useNo, useNo, useNo, useNo}, "no description"},
 	} {
 		got := Support(tc.c)
-		if len(got) != 3 || got[0].Harness != harnesses.ClaudeCode || got[1].Harness != harnesses.Codex {
+		if len(got) != 4 || got[0].Harness != harnesses.ClaudeCode || got[1].Harness != harnesses.Codex {
 			t.Fatalf("%s: uses = %+v", name, got)
 		}
-		var states [3]string
+		var states [4]string
 		notes := ""
 		for i, u := range got {
 			states[i], notes = u.State, notes+u.Note+" "
@@ -75,7 +75,8 @@ func TestSupport(t *testing.T) {
 		t.Errorf("names = %+v", spaced)
 	}
 	named := pluginSupport("review", skillsclient.Component{Kind: skillsclient.KindCommand, Name: "pr"})
-	if named[0].Note != "Call it as /review:pr." || named[1].Note != "Call it as $review:pr." || named[2].Note != "Call it as /review/pr." {
+	if named[0].Note != "Call it as /review:pr." || named[1].Note != "Call it as $review:pr." || named[2].Note != "Call it as /review/pr." ||
+		named[3].Note != "Call it as /review:pr." {
 		t.Errorf("names = %+v", named)
 	}
 }
@@ -224,13 +225,13 @@ func TestPlugins_BundleServersAndToAccept(t *testing.T) {
 		t.Errorf("servers = %+v", got.Servers)
 	}
 	// A hook waits only where it runs, a local server in every harness.
-	toAccept := map[string]int{harnesses.ClaudeCode: 2, harnesses.Codex: 1, harnesses.OpenCode: 1}
+	toAccept := map[string]int{harnesses.ClaudeCode: 2, harnesses.Codex: 1, harnesses.OpenCode: 1, harnesses.Evo: 1}
 	if !maps.Equal(got.ToAccept, toAccept) {
 		t.Errorf("toAccept = %v", got.ToAccept)
 	}
 
 	acceptPrograms(t, f, "mcp_server:local")
-	toAccept = map[string]int{harnesses.ClaudeCode: 1, harnesses.Codex: 0, harnesses.OpenCode: 0}
+	toAccept = map[string]int{harnesses.ClaudeCode: 1, harnesses.Codex: 0, harnesses.OpenCode: 0, harnesses.Evo: 0}
 	if got := view(); !maps.Equal(got.ToAccept, toAccept) || got.Programs != (ProgramCounts{Total: 2, Accepted: 1}) {
 		t.Errorf("after accepting = %v %+v", got.ToAccept, got.Programs)
 	}

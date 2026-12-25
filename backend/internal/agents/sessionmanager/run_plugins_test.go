@@ -222,6 +222,24 @@ func TestWritePlugins_OpenCode(t *testing.T) {
 	}
 }
 
+func TestWritePlugins_Evo(t *testing.T) {
+	blobs := &fakeBlobs{}
+	plugin, sk := testPlugin(blobs)
+	loose := skill(blobs, "a", map[string]string{"SKILL.md": "---\nname: a\n---\nloose\n"})
+	workDir, plan := writeTestPlugins(t, "evo", []SessionPlugin{plugin}, []SessionSkill{loose, sk}, blobs)
+	config := filepath.Join(runfs.ConfigDir(workDir), "evo")
+	if got, want := tree(t, config), []string{"agents/tools-reviewer.md", "commands/tools/go.md"}; !slices.Equal(got, want) {
+		t.Errorf("config files = %v, want %v", got, want)
+	}
+	if got := readFile(t, filepath.Join(config, "agents/tools-reviewer.md")); !strings.Contains(got, `name: "tools-reviewer"`) || strings.Contains(got, "mode:") {
+		t.Errorf("agent = %s", got)
+	}
+	paths := plan.skillPaths()
+	if len(paths) != 1 || !strings.Contains(readFile(t, filepath.Join(paths[0], "SKILL.md")), `name: "tools-a"`) {
+		t.Errorf("skill paths = %v", paths)
+	}
+}
+
 // A repository's parts lie in the tools' own folders, run nothing and keep its name.
 func TestWritePlugins_Repository(t *testing.T) {
 	blobs := &fakeBlobs{}
@@ -353,6 +371,8 @@ func TestWritePlugins_TOMLAgent(t *testing.T) {
 					}
 				case harnesses.OpenCode:
 					file = filepath.Join(runfs.ConfigDir(workDir), openCodeDir, "agent", "api-rev.md")
+				case harnesses.Evo:
+					file = filepath.Join(runfs.ConfigDir(workDir), "evo", "agents", "api-rev.md")
 				}
 				if got := readFile(t, file); !strings.Contains(got, "TOMLBODY") {
 					t.Errorf("%s = %q", file, got)

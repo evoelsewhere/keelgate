@@ -126,7 +126,7 @@ describe.skipIf(!hasPowerShell)('the PowerShell command', { timeout: 120_000 }, 
 
   it('keeps hostile values as text', () => {
     const over = { key: HOSTILE, model: HOSTILE, productName: HOSTILE };
-    for (const tool of ['claude-code', 'codex', 'opencode'] as const) {
+    for (const tool of ['claude-code', 'codex', 'opencode', 'evo'] as const) {
       expect(run(command({ ...over, tool }))).toMatchObject({ status: 0 });
     }
     expect(fs.existsSync(at('pwned'))).toBe(false);
@@ -224,6 +224,27 @@ describe.skipIf(!hasPowerShell)('the PowerShell command', { timeout: 120_000 }, 
       expect(run(openCode()).output).toContain('Nothing was changed');
       expect(fs.existsSync(at('.config'))).toBe(false);
       expect(userEnv()).toEqual({ OPENCODE_CONFIG: 'C:\\else.json' });
+    });
+  });
+
+  describe('Evo', () => {
+    const evo = (over: Partial<SetupInput> = {}) => command({ tool: 'evo', ...over });
+    const config = () =>
+      JSON.parse(read('.evo/agent/models.json').replace(/^\/\/.*$/gm, '')).providers.acme;
+
+    it('writes its models file and the key, and replaces only its own the second time', () => {
+      expect(run(evo())).toMatchObject({ status: 0 });
+      expect(config().models).toEqual([{ id: 'anthropic/claude-sonnet-4-6' }]);
+      expect(userEnv()).toEqual({ KEELGATE_EVO_KEY: 'keelgate_made-up-key' });
+      expect(run(evo({ model: 'openai/gpt-5' })).status).toBe(0);
+      expect(config().models).toEqual([{ id: 'openai/gpt-5' }]);
+    });
+
+    it('changes nothing when the person has a models file', () => {
+      write('.evo/agent/models.json', '{ "providers": {} }\n');
+      expect(run(evo()).output).toContain('already has settings of yours');
+      expect(read('.evo/agent/models.json')).toBe('{ "providers": {} }\n');
+      expect(userEnv()).toEqual({});
     });
   });
 });

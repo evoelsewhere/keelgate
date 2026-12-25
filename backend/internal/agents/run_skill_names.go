@@ -18,7 +18,7 @@ type skillNames struct {
 	plugins map[string]string
 	// taken holds plugin and name, the plugin empty for a skill outside one.
 	taken map[[2]string]bool
-	// flat are the names of OpenCode, which has no namespaces.
+	// flat are the names of a harness without namespaces.
 	flat map[string]bool
 	// own is the plugin folder session-manager puts the skills of no plugin in,
 	// or "" when they stay alone.
@@ -97,7 +97,7 @@ func (n *skillNames) take(s sessionmanager.SessionSkill) string {
 	}
 	folder, name := sessionmanager.PluginFolder(plugin), sessionmanager.PluginFolder(s.Name)
 	load := sessionmanager.PluginPartName(n.harness, "skill", folder, name)
-	if n.harness == harnesses.OpenCode {
+	if harnesses.FlatSkills(n.harness) {
 		if n.plugins[plugin] == sessionmanager.OriginRepository || n.flat[name] {
 			load = folder + "-" + name
 		}

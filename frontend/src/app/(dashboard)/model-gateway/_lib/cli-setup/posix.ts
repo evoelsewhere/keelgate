@@ -9,8 +9,10 @@ import {
   KEY_VARIABLES,
   claudeVariables,
   codexConfig,
+  evoConfig,
   markers,
   openCodeConfig,
+  startLine,
   type Markers,
   type SetupPlan,
 } from './plan';
@@ -233,7 +235,29 @@ ${writeProfile(block, lines)}`,
   };
 }
 
-const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode };
+function evo(plan: SetupPlan) {
+  const { block: fileBlock, lines: config } = evoConfig(plan);
+  const block = markers(plan.slug, 'evo');
+  const keyLine = exportLine(KEY_VARIABLES.evo, plan.key);
+  return {
+    manual: [
+      'Merge this into ~/.evo/agent/models.json:',
+      ...config,
+      'In your shell profile:',
+      keyLine,
+    ],
+    body: `file="\${EVO_CODING_AGENT_DIR:-$HOME/.evo/agent}/models.json"
+${checkProfile(block)}
+sound "$file" ${pair(fileBlock)}
+if outside "$file" ${pair(fileBlock)} | grep -q '[^[:space:]]'; then refuse "$file already has settings of yours."; fi
+${printLines([fileBlock.begin, ...config, fileBlock.end])} > "$tmp/models.json"
+save "$tmp/models.json" "$file"
+printf 'Wrote %s\\n' "$file"
+${writeProfile(block, [keyLine])}`,
+  };
+}
+
+const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode, evo };
 
 const DELIMITER = 'CLI_SETUP';
 
@@ -252,7 +276,7 @@ manual() {
 ${HELPERS}
 ${PROFILE}
 ${body}
-printf '%s\\n' ${shellQuote(`Open a new terminal, then start ${plan.toolLabel}.`)}
+printf '%s\\n' ${shellQuote(startLine(plan))}
 } </dev/null
 ${DELIMITER}`;
 }

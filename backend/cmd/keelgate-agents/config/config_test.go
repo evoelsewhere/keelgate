@@ -85,7 +85,7 @@ func validConfig() *Config {
 	cfg.Agents.SessionManager.Memory, cfg.Agents.SessionManager.Reservation, cfg.Agents.SessionManager.WarmReservation = 1<<30, 1<<30, 128<<20
 	cfg.Agents.Scheduling.MinReplicas, cfg.Agents.Scheduling.MaxReplicas = 2, 10
 	cfg.Agents.Scheduling.ScalerConcurrency = 4
-	cfg.Agents.Scheduling.StartingRunAllowance = StartingRunAllowance{ClaudeCode: 220 << 20, Codex: 60 << 20, OpenCode: 440 << 20}
+	cfg.Agents.Scheduling.StartingRunAllowance = StartingRunAllowance{ClaudeCode: 220 << 20, Codex: 60 << 20, OpenCode: 440 << 20, Evo: 200 << 20}
 	return cfg
 }
 
@@ -144,6 +144,7 @@ func TestValidate_ColdAfter(t *testing.T) {
 func TestValidate_StartingRunAllowance(t *testing.T) {
 	for name, set := range map[string]func(*StartingRunAllowance){
 		"codex missing":       func(a *StartingRunAllowance) { a.Codex = 0 },
+		"evo missing":         func(a *StartingRunAllowance) { a.Evo = 0 },
 		"openCode zero":       func(a *StartingRunAllowance) { a.OpenCode = 0 },
 		"claudeCode negative": func(a *StartingRunAllowance) { a.ClaudeCode = -1 },
 	} {

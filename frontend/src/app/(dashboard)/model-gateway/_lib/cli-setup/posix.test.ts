@@ -143,7 +143,7 @@ describe.skipIf(!hasBash)('the shell command', { timeout: 120_000 }, () => {
 
   it('keeps hostile values as text', () => {
     const hostile = { ...input, key: HOSTILE, model: HOSTILE, productName: HOSTILE };
-    for (const tool of ['claude-code', 'codex', 'opencode'] as const) {
+    for (const tool of ['claude-code', 'codex', 'opencode', 'evo'] as const) {
       expect(run(buildCommand({ ...hostile, tool }))).toMatchObject({ status: 0 });
     }
     expect(fs.existsSync(at('pwned'))).toBe(false);
@@ -347,6 +347,37 @@ wire_api = "responses"
       expect(result.output).toContain('OPENCODE_CONFIG');
       expect(read('.bashrc')).toBe(profile);
       expect(fs.existsSync(at('.config'))).toBe(false);
+    });
+  });
+
+  describe('Evo', () => {
+    const evo = { ...input, tool: 'evo' as const };
+    const config = (name = '.evo/agent/models.json') =>
+      JSON.parse(read(name).replace(/^\/\/.*$/gm, ''));
+
+    it('writes its models file and the key, and replaces only its own the second time', () => {
+      expect(run(buildCommand(evo))).toMatchObject({ status: 0 });
+      expect(config().providers.acme.models).toEqual([{ id: 'anthropic/claude-sonnet-4-6' }]);
+      expect(read('.evo/agent/models.json')).not.toContain('keelgate_made-up-key');
+      expect(read('.bashrc')).toContain("export KEELGATE_EVO_KEY='keelgate_made-up-key'");
+      expect(run(buildCommand({ ...evo, model: 'openai/gpt-5' })).status).toBe(0);
+      expect(config().providers.acme.models).toEqual([{ id: 'openai/gpt-5' }]);
+    });
+
+    it('changes nothing when the person has a models file', () => {
+      write('.evo/agent/models.json', '{ "providers": {} }\n');
+      const result = run(buildCommand(evo));
+      expect(result.status).not.toBe(0);
+      expect(result.output).toContain('already has settings of yours');
+      expect(result.output).toContain('"apiKey": "$KEELGATE_EVO_KEY"');
+      expect(read('.evo/agent/models.json')).toBe('{ "providers": {} }\n');
+      expect(fs.existsSync(at('.bashrc'))).toBe(false);
+    });
+
+    it('follows EVO_CODING_AGENT_DIR', () => {
+      const env = { EVO_CODING_AGENT_DIR: `${home}/elsewhere` };
+      expect(run(buildCommand(evo), { env }).status).toBe(0);
+      expect(config('elsewhere/models.json').providers.acme).toBeDefined();
     });
   });
 });

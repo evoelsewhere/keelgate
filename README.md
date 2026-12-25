@@ -5,7 +5,7 @@
 
 **Let AI agents work on your real systems, without giving them your keys.**
 
-keelgate is an open source control plane for agents such as Claude Code, Codex and OpenCode. It starts them when there is work, runs each one in its own sandbox on a host you own, and decides what every request may do.
+keelgate is an open source control plane for agents such as Claude Code, Codex, OpenCode and Evo. It starts them when there is work, runs each one in its own sandbox on a host you own, and decides what every request may do.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">
@@ -76,7 +76,7 @@ The gateway answers three questions about every request:
 
 | | |
 |---|---|
-| **Agents** | Claude Code, Codex, OpenCode |
+| **Agents** | Claude Code, Codex, OpenCode, Evo |
 | **Work comes from** | GitHub, GitLab, Slack, Plane, Atlassian, Alertmanager, any webhook, a schedule, the API or a person |
 | **Models** | Anthropic, OpenAI, Amazon Bedrock, Google Vertex AI, Azure, and any OpenAI-compatible provider |
 | **Tools** | Any MCP server, with each tool allowed on its own |

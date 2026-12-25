@@ -11,6 +11,7 @@ const MARKS: Record<string, IconName> = {
   'claude-code': 'claude-code',
   codex: 'codex',
   opencode: 'opencode',
+  evo: 'evo',
   cursor: 'cursor',
   claude: 'claude',
   anthropic: 'anthropic',

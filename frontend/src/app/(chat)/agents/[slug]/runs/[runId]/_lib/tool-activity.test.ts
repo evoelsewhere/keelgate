@@ -102,6 +102,12 @@ describe('describeTool across runtimes', () => {
       'Count entries',
     ],
     ['runtime_provision_sandbox', {}, 'platform', 'provision sandbox', ''],
+    // Evo
+    ['read', { path: 'AGENTS.md' }, 'read', 'Read', 'AGENTS.md'],
+    ['write', { path: 'a.txt', content: 'x' }, 'write', 'Wrote', 'a.txt'],
+    ['edit', { path: 'a.go', edits: [{ oldText: 'a', newText: 'b' }] }, 'write', 'Edited', 'a.go'],
+    ['agent', { description: 'look', prompt: 'Run ls' }, 'agent', 'Subagent', 'look'],
+    ['skill', { name: 'review' }, 'other', 'Used skill', 'review'],
   ])('%s', (name, input, kind, label, target) => {
     expect(describeTool(name, input)).toMatchObject({ kind, label, target });
   });

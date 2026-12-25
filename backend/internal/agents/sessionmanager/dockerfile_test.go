@@ -61,3 +61,18 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 		}
 	}
 }
+
+// Evo runs commands with /bin/bash. That path must be keelgate-shell, which sends
+// them to the run's sandbox, and no package may bring a real bash.
+func TestSessionManagerImageRoutesBashToTheSandbox(t *testing.T) {
+	data, err := os.ReadFile("../../../Dockerfile.session-manager")
+	if err != nil {
+		t.Fatalf("read Dockerfile.session-manager: %v", err)
+	}
+	if !regexp.MustCompile(`(?m)^RUN ln -s /usr/local/bin/keelgate-shell /bin/bash\r?$`).Match(data) {
+		t.Error("Dockerfile.session-manager must link /bin/bash to keelgate-shell")
+	}
+	if regexp.MustCompile(`(?m)^RUN apk add [^\n]*tini[^\n]*\bbash\b|^RUN apk add [^\n]*\bbash\b[^\n]*tini`).Match(data) {
+		t.Error("the runtime stage must not install bash")
+	}
+}

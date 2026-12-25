@@ -19,6 +19,7 @@ const NAMES = [
   ['claude-code', 'Claude Code'],
   ['codex', 'Codex'],
   ['opencode', 'OpenCode'],
+  ['evo', 'Evo'],
   ['cursor', 'Cursor'],
   ['claude', 'Claude'],
   ['anthropic', 'Anthropic'],

@@ -140,6 +140,8 @@ agents:
       claudeCode: 220Mi
       codex: 60Mi
       openCode: 440Mi
+      # Not measured yet: set between Claude Code and Codex until a run on Linux gives a number.
+      evo: 200Mi
     startingRunWindowSecs: 30
     warmAfterSecs: 300
     coldAfterSecs: 1800

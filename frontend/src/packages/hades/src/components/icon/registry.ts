@@ -211,6 +211,27 @@ const OpenAIMark = mark('openai', [
 const OpenCodeMark = mark('opencode', [
   { d: 'M16 6H8v12h8V6zm4 16H4V2h16v20z', fillRule: 'evenodd', clipRule: 'evenodd' },
 ]);
+const evoStroke = { fill: 'none', strokeWidth: '8', strokeLinecap: 'round' };
+const EvoMark = mark('evo', [
+  {
+    d: 'M8 -17H-9A8 8 0 0 0 -17 -9V5',
+    ...evoStroke,
+    stroke: 'currentColor',
+    transform: 'translate(12 12) rotate(-30) scale(0.5)',
+  },
+  {
+    d: 'M8 -17H-9A8 8 0 0 0 -17 -9V5',
+    ...evoStroke,
+    stroke: 'currentColor',
+    transform: 'translate(12 12) rotate(150) scale(0.5)',
+  },
+  {
+    d: 'M-3 0H3',
+    ...evoStroke,
+    stroke: '#0072F5',
+    transform: 'translate(12 12) rotate(-30) scale(0.5)',
+  },
+]);
 const CursorMark = mark('cursor', [
   {
     d: 'M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z',
@@ -342,6 +363,7 @@ export type IconName =
   | 'claude'
   | 'anthropic'
   | 'codex'
+  | 'evo'
   | 'openai'
   | 'opencode'
   | 'cursor'
@@ -506,6 +528,7 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   'dollar-sign': DollarSign,
   edit: Pencil,
   ellipsis: Ellipsis,
+  evo: EvoMark,
   'external-link': ExternalLink,
   eye: Eye,
   'eye-off': EyeOff,

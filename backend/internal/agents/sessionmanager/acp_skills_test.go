@@ -27,7 +27,9 @@ func TestACPSkillLoads(t *testing.T) {
 	done := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"}`
 	success := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"exit_code":0}}`
 	failed := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed"}`
-	cx, op, cc := &codexProfile{}, &openCodeProfile{}, &claudeProfile{}
+	ev := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"skill","rawInput":{"name":"review"}}`
+	evOut := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","content":[{"type":"content","content":{"type":"text","text":"<skill name=\"review\" location=\"` + manifest + `\">\nbody"}}]}`
+	cx, op, cc, eo := &codexProfile{}, &openCodeProfile{}, &claudeProfile{}, &evoProfile{}
 	for _, tt := range []struct {
 		name    string
 		profile acpProfile
@@ -42,6 +44,10 @@ func TestACPSkillLoads(t *testing.T) {
 		{"opencode checkout", op, []string{oc, ocIn, strings.Replace(ocOut, dir, work+"/.agents/skills/review", 1)}, ""},
 		{"opencode different name", op, []string{oc, strings.Replace(ocIn, "review", "other", 1), ocOut}, ""},
 		{"opencode no metadata", op, []string{oc, ocIn, done}, ""},
+		{"evo", eo, []string{ev, evOut}, `{"name":"review","harness":"evo","kind":"native"}`},
+		{"evo checkout", eo, []string{ev, strings.Replace(evOut, dir, work+"/.agents/skills/review", 1)}, ""},
+		{"evo different name", eo, []string{strings.Replace(ev, "review", "other", 1), evOut}, ""},
+		{"evo command", eo, []string{strings.Replace(ev, `"rawInput"`, `"kind":"execute","rawInput"`, 1), evOut}, ""},
 		{"codex", cx, []string{read, success}, `{"name":"review","harness":"codex","kind":"manifest_read"}`},
 		{"codex real path", cx, []string{strings.Replace(read, ".agents", ".claude", 1), success}, `{"name":"review","harness":"codex","kind":"manifest_read"}`},
 		{"codex no status", cx, []string{read, done}, ""},

@@ -533,6 +533,19 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 			MCPServers:          req.MCPServers,
 			Brand:               c.cfg.Brand,
 		}}
+	case "evo":
+		inferenceURL = inferenceURLForRun(c.cfg.InferenceGatewayURL, req.RunID)
+		profile = &evoProfile{cfg: EvoRunnerConfig{
+			Model:               req.Model,
+			ReasoningEffort:     req.ReasoningEffort,
+			InferenceGatewayURL: c.cfg.InferenceGatewayURL,
+			RunID:               req.RunID,
+			SystemPrompt:        req.SystemPrompt,
+			ExtraEnv:            c.runEnv(req.RunID, runToken),
+			SessionManagerURL:   fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
+			ToolGatewayURL:      toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
+			MCPServers:          req.MCPServers,
+		}}
 	default:
 		return nil, "", "", false
 	}

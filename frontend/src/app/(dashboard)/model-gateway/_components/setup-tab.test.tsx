@@ -97,6 +97,7 @@ describe('SetupTab effort', () => {
     ['claude-code', /\/effort/],
     ['codex', /model_reasoning_effort/],
     ['opencode', /Ctrl\+T/],
+    ['evo', /--thinking/],
   ])('says how to change the effort in %s', (tool, words) => {
     renderWithProviders(
       <SetupTab initialTool={tool} scopes={SETUP_SCOPES} models={SETUP_MODELS} create={vi.fn()} />,

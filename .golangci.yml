@@ -451,7 +451,7 @@ linters:
           - gocritic
         text: "product name must come from internal/platform/brand"
 
-      # codexProvider and openCodeProvider are config-table keys, not prose; each rule matches the declaration line only.
+      # codexProvider, openCodeProvider and evoProvider are config-table keys, not prose; each rule matches the declaration line only.
       - path: "internal/agents/sessionmanager/acp_profile_codex.go"
         linters:
           - gocritic
@@ -462,6 +462,11 @@ linters:
           - gocritic
         text: "product name must come from internal/platform/brand"
         source: 'const openCodeProvider = "keelgate"'
+      - path: "internal/agents/sessionmanager/acp_profile_evo.go"
+        linters:
+          - gocritic
+        text: "product name must come from internal/platform/brand"
+        source: 'evoProvider = "keelgate"'
 
       # keelgate-session-runner is a thin exec() wrapper: its entire purpose is to
       # exec the binary supplied as argv[3] after applying Landlock restrictions.

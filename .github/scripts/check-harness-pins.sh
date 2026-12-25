@@ -28,8 +28,10 @@ newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail 
 claude_acp_pin=$(pin CLAUDE_AGENT_ACP_VERSION)
 codex_acp_pin=$(pin CODEX_ACP_VERSION)
 codex_pin=$(pin CODEX_VERSION)
+evo_pin=$(pin EVO_VERSION)
 claude_acp_tag=$(latest_tag agentclientprotocol/claude-agent-acp)
 codex_acp_tag=$(latest_tag agentclientprotocol/codex-acp)
+evo_tag=$(latest_tag evoelsewhere/evo-harness)
 codex_locked=$(gh api -H 'Accept: application/vnd.github.raw' \
   "repos/agentclientprotocol/codex-acp/contents/package-lock.json?ref=${codex_acp_tag}" |
   jq -er '.packages["node_modules/@openai/codex"].version')
@@ -48,6 +50,9 @@ if newer "$claude_acp_pin" "${claude_acp_tag#v}"; then
 fi
 if newer "$codex_acp_pin" "${codex_acp_tag#v}"; then
   rows+="| codex-acp | ${codex_acp_pin} | [${codex_acp_tag#v}](https://github.com/agentclientprotocol/codex-acp/releases) |"$'\n'
+fi
+if newer "$evo_pin" "${evo_tag#v}"; then
+  rows+="| Evo | ${evo_pin} | [${evo_tag#v}](https://github.com/evoelsewhere/evo-harness/releases) |"$'\n'
 fi
 if [ "$claude_code_pin" != "$claude_code_want" ]; then
   rows+="| Claude Code | ${claude_code_pin} | [${claude_code_want}](https://github.com/agentclientprotocol/claude-agent-acp/blob/v${claude_acp_pin}/package-lock.json) |"$'\n'

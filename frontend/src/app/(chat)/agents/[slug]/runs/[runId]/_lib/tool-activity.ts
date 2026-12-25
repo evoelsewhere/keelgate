@@ -59,6 +59,11 @@ function keyArgs(input: Record<string, unknown>): string {
     .join(' ');
 }
 
+/** The file a call names: Claude Code's file_path, OpenCode's filePath, Evo's path. */
+function filePath(input: Record<string, unknown>): string {
+  return str(input.file_path) || str(input.filePath) || str(input.path);
+}
+
 /** The paths a Codex fileChange touched. */
 function changedPaths(changes: unknown): string {
   if (!Array.isArray(changes)) return '';
@@ -77,7 +82,7 @@ function subagents(input: Record<string, unknown>): string {
 /**
  * Describes a call by its name and its own arguments, the shape every runtime
  * records. Claude Code, Codex (commandExecution, fileChange, spawnAgent, ...)
- * and OpenCode (bash, read, task, ...) name the same actions differently.
+ * OpenCode (bash, read, task, ...) and Evo (bash, read, agent, ...) name the same actions differently.
  */
 export function describeTool(name: string, input: Record<string, unknown>): ToolDescription {
   switch (name) {
@@ -93,10 +98,10 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
       };
     case 'Read':
     case 'read':
-      return { kind: 'read', label: 'Read', target: str(input.file_path) || str(input.filePath) };
+      return { kind: 'read', label: 'Read', target: filePath(input) };
     case 'Write':
     case 'write':
-      return { kind: 'write', label: 'Wrote', target: str(input.file_path) || str(input.filePath) };
+      return { kind: 'write', label: 'Wrote', target: filePath(input) };
     case 'Edit':
     case 'edit':
     case 'MultiEdit':
@@ -104,7 +109,7 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
       return {
         kind: 'write',
         label: 'Edited',
-        target: str(input.file_path) || str(input.filePath) || str(input.notebook_path),
+        target: filePath(input) || str(input.notebook_path),
       };
     case 'fileChange':
       return { kind: 'write', label: 'Changed files', target: changedPaths(input.changes) };
@@ -129,6 +134,7 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
     case 'Task':
     case 'task':
     case 'spawnAgent':
+    case 'agent':
       return {
         kind: 'agent',
         label: 'Subagent',
@@ -146,6 +152,7 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
     case 'todowrite':
       return { kind: 'other', label: 'Updated the plan', target: '' };
     case 'Skill':
+    case 'skill':
       return { kind: 'other', label: 'Used skill', target: str(input.skill) || str(input.name) };
     case 'ToolSearch':
       return { kind: 'other', label: 'Loaded tools', target: str(input.query) };

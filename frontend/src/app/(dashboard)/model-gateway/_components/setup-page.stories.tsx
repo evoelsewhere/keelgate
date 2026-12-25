@@ -29,6 +29,7 @@ export const Default: Story = {};
 export const CodexCli: Story = { args: { initialTool: 'codex' } };
 
 export const OpenCode: Story = { args: { initialTool: 'opencode' } };
+export const Evo: Story = { args: { initialTool: 'evo' } };
 
 /** VS Code has no command, so the page opens on the files to edit. */
 export const VsCode: Story = { args: { initialTool: 'vscode' } };

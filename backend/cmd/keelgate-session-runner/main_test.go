@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 )
 
 // A missing path is dropped rather than handed to Landlock, which would fail the run.
@@ -46,6 +48,21 @@ func TestCheckKernel(t *testing.T) {
 	} {
 		if err := checkKernel(tc.mode, tc.abi); (err != nil) != tc.wantErr {
 			t.Errorf("checkKernel(%q, %d) = %v, want error %v", tc.mode, tc.abi, err, tc.wantErr)
+		}
+	}
+}
+
+// Only Evo gets a file it may write in the run's read-only config dir.
+func TestWritableState(t *testing.T) {
+	want := []string{filepath.Join(runfs.ConfigDir("/workspaces/r1"), "evo", ".resource-lease")}
+	for _, name := range []string{"evo", "/usr/local/bin/evo"} {
+		if got := writableState(name, "/workspaces/r1"); !slices.Equal(got, want) {
+			t.Errorf("writableState(%q) = %v, want %v", name, got, want)
+		}
+	}
+	for _, name := range []string{"opencode", "codex-acp", "claude-agent-acp"} {
+		if got := writableState(name, "/workspaces/r1"); len(got) != 0 {
+			t.Errorf("writableState(%q) = %v, want none", name, got)
 		}
 	}
 }

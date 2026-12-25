@@ -16,6 +16,7 @@ export const HARNESSES: { id: HarnessId; name: string }[] = [
   { id: 'claude-code', name: 'Claude Code' },
   { id: 'codex', name: 'Codex' },
   { id: 'opencode', name: 'OpenCode' },
+  { id: 'evo', name: 'Evo' },
 ];
 
 const FORMATS: Record<string, string> = {
@@ -181,9 +182,23 @@ export function harnessNames(kind: 'skill' | 'command' | 'agent', title: string,
   // The folder of the plugin in a run, which session-manager makes the same way.
   const plugin = title.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'plugin';
   const names = {
-    skill: [`${plugin}:${name}`, `$${plugin}:${name}`, name],
-    command: [`/${plugin}:${name}`, `$${plugin}:${name}`, `/${plugin}/${name}`],
-    agent: [`${plugin}:${name}`, `${plugin}-${name}`, `${plugin}-${name}`],
+    skill: [`${plugin}:${name}`, `$${plugin}:${name}`, name, name],
+    command: [
+      `/${plugin}:${name}`,
+      `$${plugin}:${name}`,
+      `/${plugin}/${name}`,
+      `/${plugin}:${name}`,
+    ],
+    agent: [
+      `${plugin}:${name}`,
+      `${plugin}-${name}`,
+      `${plugin}-${name}`,
+      // Evo takes lowercase letters, digits and hyphens, at most 64.
+      `${plugin}-${name}`
+        .toLowerCase()
+        .replace(/[^a-z0-9]/gu, '-')
+        .slice(0, 64),
+    ],
   }[kind];
   return HARNESSES.map((harness, i) => ({ ...harness, value: names[i]! }));
 }

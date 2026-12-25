@@ -166,6 +166,41 @@ ${variants(['low', 'medium', 'high', 'xhigh', 'max'])}
   );
 }
 
+function EvoGuide({ baseUrl }: { baseUrl: string }) {
+  const { productName } = useBrand();
+  const providerKey = deriveSlug(productName) || FALLBACK_PROVIDER_KEY;
+  return (
+    <Snippet
+      about={<>Add {productName} as a provider, with the models you want to use.</>}
+      file="~/.evo/agent/models.json"
+      code={`{
+  "providers": {
+    "${providerKey}": {
+      "name": "${productName}",
+      "baseUrl": "${baseUrl}/v1",
+      "api": "openai-completions",
+      "apiKey": "$KEELGATE_API_KEY",
+      "models": [
+        {
+          "id": "anthropic/claude-sonnet-4-6",
+          "reasoning": true,
+          "thinkingLevelMap": { "max": "max" }
+        },
+        { "id": "anthropic/claude-haiku-4-5" }
+      ]
+    }
+  }
+}`}
+      note={
+        <>
+          <Code>$KEELGATE_API_KEY</Code> reads the key from your environment. Start Evo with{' '}
+          <Code>{`evo --model ${providerKey}/anthropic/claude-sonnet-4-6`}</Code>.
+        </>
+      }
+    />
+  );
+}
+
 function VSCodeGuide({ baseUrl }: { baseUrl: string }) {
   const { productName } = useBrand();
   return (
@@ -235,6 +270,7 @@ const TOOLS = [
   { value: 'claude-code', label: 'Claude Code', Guide: ClaudeCodeGuide },
   { value: 'codex', label: 'Codex CLI', Guide: CodexGuide },
   { value: 'opencode', label: 'OpenCode', Guide: OpenCodeGuide },
+  { value: 'evo', label: 'Evo', Guide: EvoGuide },
   { value: 'vscode', label: 'VS Code', Guide: VSCodeGuide },
 ];
 

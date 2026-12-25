@@ -228,6 +228,40 @@ func TestSharedTmpDenied(t *testing.T) {
 	}
 }
 
+// Evo writes its lease file in the read-only config dir, and nothing else there.
+// Another harness cannot write that file.
+func TestEvoWritesOnlyItsLease(t *testing.T) {
+	requireLandlock(t, 3)
+	bin := buildRunnerBinary(t)
+	workDir := filepath.Join(t.TempDir(), "run-1")
+	evoDir := filepath.Join(runfs.ConfigDir(workDir), runfs.EvoConfigDir)
+	for _, dir := range []string{workDir, evoDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease, models := filepath.Join(evoDir, runfs.EvoLeaseFile), filepath.Join(evoDir, "models.json")
+	for _, f := range []string{lease, models} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	harness := filepath.Join(t.TempDir(), "evo")
+	if err := os.Symlink(os.Args[0], harness); err != nil {
+		t.Fatal(err)
+	}
+	actions := []string{"write:" + lease, "write:" + models, "write:" + filepath.Join(evoDir, "new")}
+
+	cmd := probeCmd(bin, workDir, actions...)
+	cmd.Args[2] = harness
+	if got, want := runProbe(t, cmd), "write-ok\nwrite-denied\nwrite-denied"; got != want {
+		t.Errorf("evo: probe = %q, want %q", got, want)
+	}
+	if got, want := runProbe(t, probeCmd(bin, workDir, actions...)), "write-denied\nwrite-denied\nwrite-denied"; got != want {
+		t.Errorf("another harness: probe = %q, want %q", got, want)
+	}
+}
+
 // A run executes only the harness and the platform binaries beside the runner.
 // A system binary and copies in its workspace, TMPDIR or PATH are all refused.
 func TestExecAllowList(t *testing.T) {

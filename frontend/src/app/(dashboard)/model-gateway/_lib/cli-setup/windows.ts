@@ -9,8 +9,10 @@ import {
   KEY_VARIABLES,
   claudeVariables,
   codexConfig,
+  evoConfig,
   markers,
   openCodeConfig,
+  startLine,
   type Markers,
   type SetupPlan,
 } from './plan';
@@ -219,7 +221,30 @@ function openCode(plan: SetupPlan) {
   };
 }
 
-const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode };
+function evo(plan: SetupPlan) {
+  const { block, lines: config } = evoConfig(plan);
+  return {
+    manual: [
+      'Merge this into .evo\\agent\\models.json:',
+      ...config,
+      'This user environment variable:',
+      `${KEY_VARIABLES.evo}=${plan.key}`,
+    ],
+    body: `${FILE_HELPERS}
+  ${BLOCK_HELPERS}
+  $agentDir = $env:EVO_CODING_AGENT_DIR
+  if (-not $agentDir) { $agentDir = Join-Path $env:USERPROFILE '.evo\\agent' }
+  $path = Join-Path $agentDir 'models.json'
+  $file = Read-SetupFile $path
+  $split = Split-Block $file.Text ${powershellQuote(block.begin)} ${powershellQuote(block.end)}
+  if (-not $split.Sound) { Write-Refusal "the setup markers in $path are incomplete or repeated. Repair them first."; return }
+  if (($split.Before + $split.After).Trim()) { Write-Refusal "$path already has settings of yours."; return }
+  Write-SetupFile $path ((${blockText(block, config)} -join "\`n") + "\`n") $false
+  Set-Setting ${powershellQuote(KEY_VARIABLES.evo)} ${powershellQuote(plan.key)}`,
+  };
+}
+
+const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode, evo };
 
 export function powershellCommand(
   plan: SetupPlan,
@@ -233,6 +258,6 @@ export function powershellCommand(
   $manual = ${list(manual)}
   ${HELPERS}
   ${body}
-  Write-Host ${powershellQuote(`Open a new terminal, then start ${plan.toolLabel}.`)}
+  Write-Host ${powershellQuote(startLine(plan))}
 }`;
 }

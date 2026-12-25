@@ -1,7 +1,7 @@
 /**
  * The run page's view of one run. Tool calls take the shape ACP gives them (kind, title, content
  * and the harness's tool name), and `stepOf` turns any harness's call into one step type, so the
- * page renders Claude Code, Codex and OpenCode runs the same way. `toRunView` builds it.
+ * page renders Claude Code, Codex, OpenCode and Evo runs the same way. `toRunView` builds it.
  */
 import type { IconName } from '@keelgate/hades';
 import type {
@@ -51,7 +51,7 @@ export interface AcpToolCall {
   /** Text content, or the command output for an execute call. */
   output?: string;
   exitCode?: number;
-  /** ACP diff content: Claude Code and OpenCode send the text. */
+  /** ACP diff content: Claude Code, OpenCode and Evo send the text. */
   diffs?: { path: string; oldText: string | null; newText: string }[];
   /** Codex sends a file change's path and kind without its text. */
   changes?: { path: string; kind: 'add' | 'update' | 'delete' }[];

@@ -184,7 +184,7 @@ func (r *runPlugins) wrapLoose(workDir string) {
 }
 
 // planSkills takes the run's skills that are the plugin's and marks them as
-// placed. taken are the names OpenCode, which has no namespace, has given out.
+// placed. taken are the names a harness without namespaces has given out.
 func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []bool, taken map[string]bool) {
 	// A skill that moves takes no folder the author has.
 	folderNames := map[string]bool{}
@@ -205,7 +205,7 @@ func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []
 		placed[i] = true
 		name := smclient.PluginFolder(s.Name)
 		load := smclient.PluginPartName(harness, "skill", rp.folder, name)
-		if harness == harnesses.OpenCode {
+		if harnesses.FlatSkills(harness) {
 			// A taken name gets the plugin's in front.
 			if rp.Origin == smclient.OriginRepository || taken[name] {
 				name = unique(rp.folder+"-"+name, taken)
@@ -444,7 +444,7 @@ func (r *runPlugins) write(workDir string, store *skillStore) error {
 		return err
 	}
 	defer func() { _ = config.Close() }()
-	for _, stale := range []string{"plugins.json", codexAgentsDir, openCodeDir + "/agent", openCodeDir + "/command"} {
+	for _, stale := range []string{"plugins.json", codexAgentsDir, openCodeDir + "/agent", openCodeDir + "/command", runfs.EvoConfigDir + "/agents", runfs.EvoConfigDir + "/commands"} {
 		if err = config.RemoveAll(stale); err != nil {
 			return fmt.Errorf("clear %s: %w", stale, err)
 		}
@@ -569,7 +569,9 @@ func (r *runPlugins) writePlugin(skills, config *os.Root, rp *runPlugin, store *
 	case harnesses.Codex:
 		return r.writeCodexParts(w, config, rp, texts)
 	case harnesses.OpenCode:
-		return r.writeOpenCodeParts(config, rp, texts)
+		return r.writeMarkdownParts(config, rp, texts, filepath.Join(openCodeDir, "agent"), filepath.Join(openCodeDir, "command"))
+	case harnesses.Evo:
+		return r.writeMarkdownParts(config, rp, texts, filepath.Join(runfs.EvoConfigDir, "agents"), filepath.Join(runfs.EvoConfigDir, "commands"))
 	}
 	return nil
 }
@@ -830,10 +832,10 @@ func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlu
 	return nil
 }
 
-// writeOpenCodeParts writes agents and commands as files of OpenCode's config
-// folder. OpenCode 1.19.6 reads them as they stand: unlike in its config, it
+// writeMarkdownParts writes agents and commands as files of the config folder
+// of OpenCode or Evo, in agentDir and commandDir. OpenCode 1.19.6 reads them as they stand: unlike in its config, it
 // puts no variable or file in place of {env:} or {file:} there.
-func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts pluginTexts) error {
+func (r *runPlugins) writeMarkdownParts(config *os.Root, rp *runPlugin, texts pluginTexts, agentDir, commandDir string) error {
 	write := func(file, text string) error {
 		if err := config.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return fmt.Errorf("create folder for %s: %w", file, err)
@@ -845,15 +847,19 @@ func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts pl
 	}
 	for _, p := range rp.agents {
 		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
-		file := filepath.Join(openCodeDir, "agent", smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)+".md")
-		agent := withFrontmatter(map[string]any{"description": partDescription(p.component), "mode": "subagent"}, body)
-		if err := write(file, agent); err != nil {
+		name := smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)
+		// OpenCode names an agent by its file and needs the mode, Evo by the name field.
+		meta := map[string]any{"description": partDescription(p.component), "mode": "subagent"}
+		if r.harness == harnesses.Evo {
+			meta = map[string]any{"description": partDescription(p.component), "name": name}
+		}
+		if err := write(filepath.Join(agentDir, name+".md"), withFrontmatter(meta, body)); err != nil {
 			return err
 		}
 	}
 	for _, p := range rp.commands {
 		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
-		file := filepath.Join(openCodeDir, "command", rp.folder, p.name+".md")
+		file := filepath.Join(commandDir, rp.folder, p.name+".md")
 		if err := write(file, withFrontmatter(map[string]any{"description": partDescription(p.component)}, body)); err != nil {
 			return err
 		}
@@ -861,7 +867,7 @@ func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts pl
 	return nil
 }
 
-// skillPaths are the folders OpenCode reads the plugins' skills from.
+// skillPaths are the folders OpenCode and Evo read the plugins' skills from.
 func (r *runPlugins) skillPaths() []string {
 	var out []string
 	if r == nil {

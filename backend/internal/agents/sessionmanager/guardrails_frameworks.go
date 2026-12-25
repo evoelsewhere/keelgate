@@ -4,15 +4,15 @@ import (
 	"encoding/json"
 )
 
-// The loop guard compares tool calls from Claude Code, Codex and OpenCode. Each
+// The loop guard compares tool calls from Claude Code, Codex, OpenCode and Evo. Each
 // runner records a call as the tool's name and its own arguments; these tables
 // name each runtime's tools.
 
 // shellTools run a shell command: Claude Code's Bash, Codex's commandExecution,
-// OpenCode's bash.
+// OpenCode's and Evo's bash.
 var shellTools = map[string]bool{"Bash": true, "commandExecution": true, "bash": true}
 
-// waitTools re-arm a wait. Each call counts as one re-arm. Codex and OpenCode
+// waitTools re-arm a wait. Each call counts as one re-arm. Codex, OpenCode and Evo
 // have none of their own; their waits are shell sleeps.
 var waitTools = map[string]bool{"Monitor": true, "CronCreate": true, "ScheduleWakeup": true}
 
@@ -23,7 +23,7 @@ var observeTools = map[string]bool{
 	"Read": true, "Glob": true, "Grep": true, "BashOutput": true, "TaskOutput": true,
 	"TaskList": true, "TaskGet": true, "TaskStop": true, "CronList": true, "CronDelete": true,
 	"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true,
-	// OpenCode
+	// OpenCode, and Evo's read
 	"read": true, "glob": true, "grep": true, "list": true, "todowrite": true, "todoread": true,
 }
 

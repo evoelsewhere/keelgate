@@ -11,7 +11,7 @@ import (
 )
 
 func TestAgentFrameworkConstantsAreSupported(t *testing.T) {
-	for _, f := range []AgentFramework{AgentFrameworkClaudeCode, AgentFrameworkCodex, AgentFrameworkOpenCode} {
+	for _, f := range []AgentFramework{AgentFrameworkClaudeCode, AgentFrameworkCodex, AgentFrameworkOpenCode, AgentFrameworkEvo} {
 		if !harnesses.Valid(string(f)) {
 			t.Errorf("constant %q is not in the harness list", f)
 		}

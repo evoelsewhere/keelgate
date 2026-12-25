@@ -197,9 +197,9 @@ describe('plugin words', () => {
     const rows = Object.fromEntries(
       supportRows(CLAUDE_PLUGIN).map((r) => [r.key, r.cells.map((c) => c.word)]),
     );
-    expect(rows.hooks).toEqual(['After you accept it', 'No', 'No']);
-    expect(rows.remote).toEqual(Array(3).fill('Through the tool gateway'));
-    expect(rows.other).toEqual(Array(3).fill('No'));
+    expect(rows.hooks).toEqual(['After you accept it', 'No', 'No', 'No']);
+    expect(rows.remote).toEqual(Array(4).fill('Through the tool gateway'));
+    expect(rows.other).toEqual(Array(4).fill('No'));
   });
 
   it('keeps a connection while the server list cannot be read', () => {

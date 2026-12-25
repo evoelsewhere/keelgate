@@ -100,6 +100,12 @@ const EFFORT_HINTS: Record<CliTool, React.ReactNode> = {
       OpenCode.
     </>
   ),
+  evo: (
+    <>
+      To change how much the model thinks, start Evo with <Code>--thinking</Code> and a level, such
+      as <Code>high</Code>.
+    </>
+  ),
 };
 
 const SYSTEM_LABELS: Record<CliSystem, string> = { posix: 'macOS or Linux', windows: 'Windows' };

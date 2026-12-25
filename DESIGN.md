@@ -389,7 +389,7 @@ The light accent is `#0072F5` darkened to `#006CE8`, the nearest blue that clear
 
 ### Brand marks
 
-The one place other colours appear. Claude Code, Codex, OpenCode, Cursor, model providers and model vendors show their own mark beside their written name (`BrandMark`), in the brand's flat colour or, where it has none, in the text colour. A mark never replaces the name and is never decoration.
+The one place other colours appear. Claude Code, Codex, OpenCode, Evo, Cursor, model providers and model vendors show their own mark beside their written name (`BrandMark`), in the brand's flat colour or, where it has none, in the text colour. A mark never replaces the name and is never decoration.
 
 ## Page patterns
 

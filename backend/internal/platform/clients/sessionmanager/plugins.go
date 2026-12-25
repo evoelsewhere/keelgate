@@ -132,12 +132,26 @@ func hiddenPath(file string) bool {
 // skill by. Claude Code and Codex put the plugin's name in front themselves.
 func PluginPartName(harness, kind, plugin, name string) string {
 	switch {
+	case kind == skillsclient.KindAgent && harness == harnesses.Evo:
+		return evoAgentName(plugin + "-" + name)
 	case kind == skillsclient.KindAgent && harness != harnesses.ClaudeCode && harness != "":
 		return plugin + "-" + name
 	case harness == harnesses.OpenCode && kind == skillsclient.KindCommand:
 		return plugin + "/" + name
-	case harness == harnesses.OpenCode:
+	case harnesses.FlatSkills(harness) && kind != skillsclient.KindCommand:
 		return name
 	}
 	return plugin + ":" + name
+}
+
+// evoAgentName makes name one Evo takes for an agent: at most 64 lowercase
+// letters, digits and hyphens. It leaves out an agent with any other name.
+func evoAgentName(name string) string {
+	out := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, strings.ToLower(name))
+	return out[:min(len(out), 64)]
 }
