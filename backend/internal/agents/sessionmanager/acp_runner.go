@@ -199,6 +199,9 @@ func newACPRunner(cfg acpRunnerConfig) *acpRunner {
 	r.tr = newACPTranslator(r.emit, cfg.Profile.ClassifyError)
 	r.tr.view = cfg.Profile.ToolView
 	r.tr.notice = cfg.Profile.IsNotice
+	if p, ok := cfg.Profile.(planner); ok {
+		r.tr.planTool = p.PlanTool()
+	}
 	go r.out.run()
 	return r
 }

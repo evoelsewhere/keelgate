@@ -291,8 +291,11 @@ type CreateSessionRequest struct {
 	Plugins []SessionPlugin `json:"plugins"`
 	// RepositoryContent is false for a run that must not use what its
 	// repositories bring. Nil is true.
-	RepositoryContent *bool        `json:"repository_content,omitempty"`
-	Record            *StartRecord `json:"record,omitempty"`
+	RepositoryContent *bool `json:"repository_content,omitempty"`
+	// ModelFacts are what the gateway's catalog says about Model, for a harness
+	// that needs to be told. Nil when they are not known.
+	ModelFacts *ModelFacts  `json:"model_facts,omitempty"`
+	Record     *StartRecord `json:"record,omitempty"`
 }
 
 // The nil value is a run of a keelgate-agents that does not send it.
@@ -526,6 +529,7 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		profile = &evoProfile{cfg: EvoRunnerConfig{
 			ShellPath:            c.cfg.ShellPath,
 			Model:                req.Model,
+			Facts:                req.ModelFacts,
 			ReasoningEffort:      req.ReasoningEffort,
 			InferenceGatewayURL:  c.cfg.InferenceGatewayURL,
 			RunID:                req.RunID,

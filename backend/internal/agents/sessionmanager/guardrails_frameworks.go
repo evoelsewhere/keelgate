@@ -24,7 +24,7 @@ var observeTools = map[string]bool{
 	"TaskList": true, "TaskGet": true, "TaskStop": true, "CronList": true, "CronDelete": true,
 	"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true,
 	// Evo
-	"read": true,
+	"read": true, "update_todos": true,
 }
 
 // toolCall is one tool call as the loop guard sees it.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 
@@ -28,7 +29,7 @@ type EvoRunnerConfig struct {
 	// SystemPrompt is added to Evo's own through an instructions file.
 	SystemPrompt string
 
-	// RepositoryContentOff leaves out the pointer to the checkout's AGENTS.md.
+	// RepositoryContentOff keeps Evo from reading the instructions and skills a checkout brings.
 	RepositoryContentOff bool
 
 	// SessionManagerURL is where keelgate-runtime-mcp calls back to provision a
@@ -48,6 +49,9 @@ type EvoRunnerConfig struct {
 	// Model is the agent type's model, served by the inference gateway. It is
 	// the only model Evo is given.
 	Model string
+
+	// Facts are what the gateway's catalog says about Model, nil when it is not known.
+	Facts *ModelFacts
 
 	// ReasoningEffort is Evo's thinking level. Empty sends none.
 	ReasoningEffort string
@@ -85,10 +89,6 @@ const evoConfigDir = "evo"
 
 const evoInstructionsFile = "instructions.md"
 
-// evoAgentsFileNote stands in for Evo's own reading of the workspace's
-// AGENTS.md, which it skips in a folder that is not trusted.
-const evoAgentsFileNote = "If the root of the workspace has an AGENTS.md file, read it before you work there and follow it."
-
 func evoDir(workDir string) string { return filepath.Join(runfs.ConfigDir(workDir), evoConfigDir) }
 
 // Command is `evo-keelgate acp` with the run's model.
@@ -97,8 +97,8 @@ func (p *evoProfile) Command(workDir string) (string, []string) {
 		"acp", "--model", evoProvider + "/" + p.cfg.Model,
 		"--append-system-prompt", filepath.Join(evoDir(workDir), evoInstructionsFile),
 	}
-	if p.cfg.ReasoningEffort != "" {
-		args = append(args, "--thinking", p.cfg.ReasoningEffort)
+	if level := evoThinking(p.cfg); level != "" {
+		args = append(args, "--thinking", level)
 	}
 	return evoBinary, args
 }
@@ -136,34 +136,6 @@ func (p *evoProfile) Prepare(workDir string) ([]string, error) {
 	), nil
 }
 
-// evoContextWindow is the context size, in tokens, that Evo is told for every
-// model, since the gateway does not say what a model has. Without one Evo never
-// compacts, and a long run ends when the model refuses its input. A model with
-// more compacts earlier than it has to.
-const evoContextWindow = 128_000
-
-// evoModels is models.json: the inference gateway as the only provider, with the run's model.
-// It gives no maxTokens, so Evo asks for none and the gateway's own limit of each
-// model holds. It names no picture input, which the session-manager does not know:
-// Evo then leaves a picture out, where a model without that input would refuse it.
-func evoModels(c EvoRunnerConfig) map[string]any {
-	model := map[string]any{"id": c.Model, "contextWindow": evoContextWindow}
-	if c.ReasoningEffort != "" {
-		model["reasoning"] = true
-		// Evo lowers xhigh and max to high for a model that does not map them.
-		model["thinkingLevelMap"] = map[string]string{c.ReasoningEffort: c.ReasoningEffort}
-	}
-	return map[string]any{"providers": map[string]any{evoProvider: map[string]any{
-		"name":    c.Brand.ProductName(),
-		"baseUrl": fmt.Sprintf("%s/run/%s/v1", strings.TrimRight(c.InferenceGatewayURL, "/"), c.RunID),
-		// Chat completions serves every gateway model; /messages serves only Anthropic's.
-		"api": "openai-completions",
-		// Placeholder: the enforcement proxy replaces the Authorization header.
-		"apiKey": "keelgate-managed",
-		"models": []any{model},
-	}}}
-}
-
 // writeConfig writes the files of Evo's config folder.
 func (p *evoProfile) writeConfig(workDir string) error {
 	config, err := openConfigDir(workDir)
@@ -178,10 +150,7 @@ func (p *evoProfile) writeConfig(workDir string) error {
 	if err != nil {
 		return fmt.Errorf("encode models.json: %w", err)
 	}
-	settings, err := json.Marshal(map[string]any{
-		// The run's bundle skills, read once when the session starts.
-		"skills": append([]string{filepath.Join(runfs.SkillsDir(workDir), skillsClaudeDir)}, p.cfg.plugins.skillPaths()...),
-	})
+	settings, err := json.Marshal(p.settings(workDir))
 	if err != nil {
 		return fmt.Errorf("encode settings.json: %w", err)
 	}
@@ -195,20 +164,45 @@ func (p *evoProfile) writeConfig(workDir string) error {
 	return nil
 }
 
-// instructions are the agent's own, the pointer to the checkout's AGENTS.md and the plugins' rules, in that order.
+// settings is settings.json: the run's skills, whether Evo reads what a checkout
+// brings, and the relay of the plugins' accepted hooks.
+func (p *evoProfile) settings(workDir string) map[string]any {
+	out := map[string]any{
+		// The run's bundle skills, read once when the session starts.
+		"skills": append([]string{filepath.Join(runfs.SkillsDir(workDir), skillsClaudeDir)}, p.cfg.plugins.skillPaths()...),
+	}
+	if p.cfg.RepositoryContentOff {
+		out["repositoryContent"] = false
+	}
+	if p.cfg.plugins.hasHooks() {
+		out["hooks"] = evoHooks()
+	}
+	return out
+}
+
+// evoHookRelay runs a run's accepted plugin hooks in its sandbox. It is what
+// claude-managed-settings.json declares for Claude Code.
+const evoHookRelay = "/usr/local/bin/keelgate-shell"
+
+// evoHookTimeoutSecs is above the bound the relay has on itself.
+const evoHookTimeoutSecs = 1260
+
+// evoHooks declares the relay for each event. The relay reads which hooks the
+// run has, and which of them a person accepted, from the run's config folder.
+func evoHooks() map[string]any {
+	relay := []any{map[string]any{"hooks": []any{map[string]any{
+		"type": "command", "command": evoHookRelay, "args": []string{"plugin-hook"}, "timeout": evoHookTimeoutSecs,
+	}}}}
+	out := make(map[string]any, len(harnesses.ClaudeHookEvents))
+	for _, event := range harnesses.ClaudeHookEvents {
+		out[event] = relay
+	}
+	return out
+}
+
+// instructions are the agent's own, then the plugins' rules.
 func (p *evoProfile) instructions() string {
-	parts := []string{p.cfg.SystemPrompt}
-	if !p.cfg.RepositoryContentOff {
-		parts = append(parts, evoAgentsFileNote)
-	}
-	parts = append(parts, p.cfg.plugins.instructions())
-	var out []string
-	for _, s := range parts {
-		if s != "" {
-			out = append(out, s)
-		}
-	}
-	return strings.Join(out, "\n\n")
+	return p.cfg.plugins.appendInstructions(p.cfg.SystemPrompt)
 }
 
 // ClientCapabilities is empty: Evo runs its subagents inside a tool call.
@@ -219,14 +213,25 @@ func (p *evoProfile) ClientCapabilities() map[string]any { return nil }
 func (p *evoProfile) SessionParams(workDir string) acpSessionParams {
 	servers := append([]acp.McpServer{acpRuntimeServer(p.cfg.SessionManagerURL, p.cfg.RunID)}, acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers)...)
 	servers = append(servers, acpPluginServers(p.cfg.plugins.serverNames(), p.cfg.SessionManagerURL, p.cfg.RunID, workDir)...)
-	return acpSessionParams{CWD: workDir, MCPServers: servers}
+	return acpSessionParams{
+		CWD: workDir, MCPServers: servers,
+		// With very many tools Evo offers a search in their place. The one that
+		// provisions the sandbox must not need a search.
+		Meta: map[string]any{"evo": map[string]any{"directMcpServers": []string{reservedServerName}}},
+	}
 }
 
 // ClassifyError reads the budget denial from Evo's internal error, which keeps
-// the gateway's text.
+// the gateway's text, and says in words why a model's answer ended early.
 func (p *evoProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
-	if e := turn.RPCErr; e != nil && e.Code == acpInternalErrorCode && isBudgetExceededMessage(e.Message) {
+	switch e := turn.RPCErr; {
+	case e != nil && e.Code == acpInternalErrorCode && isBudgetExceededMessage(e.Message):
 		return acpTurnVerdict{Code: events.RunErrorBudgetExhausted}
+	case e != nil:
+	case turn.StopReason == acp.StopReasonMaxTokens:
+		return acpTurnVerdict{Code: events.RunErrorAgentError, Message: "The model's answer was cut off at its output limit."}
+	case turn.StopReason == acp.StopReasonRefusal:
+		return acpTurnVerdict{Code: events.RunErrorAgentError, Message: "The model refused to answer."}
 	}
 	return acpTurnVerdict{}
 }
@@ -234,8 +239,67 @@ func (p *evoProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 // IsNotice is false: Evo sends no notices as reply text.
 func (p *evoProfile) IsNotice(string) bool { return false }
 
-// AdapterSignal reads nothing: Evo sends no retry or background-work signals.
-func (p *evoProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
+// PlanTool is Evo's tool for its to-do list, which reaches the client as a plan
+// and not as a call.
+func (p *evoProfile) PlanTool() string { return "update_todos" }
+
+// evoSessionInfo is the _meta.evo of a session_info_update. One update carries
+// one of its fields.
+type evoSessionInfo struct {
+	Retry *struct {
+		Attempt    int    `json:"attempt"`
+		MaxRetries int    `json:"maxRetries"`
+		DelayMs    int    `json:"delayMs"`
+		HTTPStatus *int   `json:"httpStatus"`
+		Error      string `json:"error"`
+	} `json:"retry"`
+	Work *struct {
+		InFlight int   `json:"inFlight"`
+		IdleMs   int64 `json:"idleMs"`
+		Tasks    []struct {
+			ID   string `json:"id"`
+			Type string `json:"type"`
+		} `json:"tasks"`
+	} `json:"work"`
+}
+
+// evoWorkIdle is how long Evo's subagents may do nothing before they no longer
+// count as work. The run is then silent, and ends at its silence timeout like
+// that of any harness, so a subagent whose provider hangs does not hold it for good.
+const evoWorkIdle = time.Minute
+
+// AdapterSignal reads provider retries and the subagents at work.
+func (p *evoProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
+	var n struct {
+		Update struct {
+			Meta struct {
+				Evo evoSessionInfo `json:"evo"`
+			} `json:"_meta"`
+		} `json:"update"`
+	}
+	if msg.Method != acp.ClientMethodSessionUpdate {
+		return acpSignal{}
+	}
+	if err := json.Unmarshal(msg.Params, &n); err != nil {
+		return acpSignal{Malformed: err.Error()}
+	}
+	info := n.Update.Meta.Evo
+	switch {
+	case info.Retry != nil:
+		r := info.Retry
+		return acpSignal{Retry: &APIRetryPayload{Attempt: r.Attempt, MaxRetries: r.MaxRetries, RetryDelayMs: r.DelayMs, ErrorStatus: r.HTTPStatus, Error: r.Error}}
+	case info.Work != nil:
+		working, tasks := info.Work.InFlight, make([]string, 0, len(info.Work.Tasks))
+		for _, t := range info.Work.Tasks {
+			tasks = append(tasks, t.ID+":"+t.Type)
+		}
+		if time.Duration(info.Work.IdleMs)*time.Millisecond >= evoWorkIdle {
+			working = 0
+		}
+		return acpSignal{InFlightWork: &working, WorkGoesOn: working > 0, Tasks: strings.Join(tasks, ",")}
+	}
+	return acpSignal{}
+}
 
 // evoToolMeta is what Evo says of a tool call in _meta.evo.
 type evoToolMeta struct {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -247,6 +248,28 @@ func TestWritePlugins_EvoKeepsWhatEvoReads(t *testing.T) {
 	}
 	if got, want := readFile(t, filepath.Join(config, "agents/ops-rev.md")), "description: \""+strings.Repeat("é", 512)+"\"\n"; !strings.Contains(got, want) {
 		t.Errorf("agent's description is not cut to 1024 bytes:\n%s", got)
+	}
+}
+
+// An agent that its author keeps from changing anything changes nothing in Evo either.
+func TestEvoToolLimits(t *testing.T) {
+	for _, tc := range []struct{ allowed, denied, want string }{
+		{"", "", "null"},
+		{"Read", "", `{"tools":["read"]}`},
+		{"Read, Grep, Glob", "", `{"access":"read-only","tools":["read","bash"]}`},
+		{"Read, Bash(git log:*)", "", `{"access":"read-only","tools":["read","bash"]}`},
+		{"Read, Bash", "", `{"tools":["read","bash"]}`},
+		{"Read, Edit, Grep", "", `{"tools":["read","edit","bash"]}`},
+		{"Read, mcp__github__get_issue", "", `{"tools":["read","mcp__github__get_issue"]}`},
+		{"", "Write, Edit, MultiEdit, NotebookEdit, Bash", `{"access":"read-only","tools":["agent","bash","read","message_agent","skill","update_todos"]}`},
+		{"", "Write", `{"tools":["agent","bash","edit","read","message_agent","skill","update_todos"]}`},
+		{"Read, Frobnicate", "Read", `{"tools":[]}`},
+	} {
+		list := func(s string) []string { return frontmatterList("k: "+strconv.Quote(s), "k") }
+		got, err := json.Marshal(evoToolLimits(list(tc.allowed), list(tc.denied)))
+		if err != nil || string(got) != tc.want {
+			t.Errorf("tools %q, denied %q = %s, %v; want %s", tc.allowed, tc.denied, got, err, tc.want)
+		}
 	}
 }
 

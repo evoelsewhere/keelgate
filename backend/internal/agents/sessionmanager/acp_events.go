@@ -81,6 +81,8 @@ type acpTranslator struct {
 	lastChunk string // the turn's latest reply chunk
 	view      func(*acpToolCall, acp.ToolCallUpdate) acpToolView
 	notice    func(chunk string) bool // a chunk to leave out of the reply
+	planTool  string                  // records a plan as a call of this tool; empty drops it
+	lastPlan  string                  // the plan recorded last
 	now       func() time.Time
 }
 
@@ -162,6 +164,8 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			t.thinking.WriteString(c.Text)
 			t.emit(EventTypeThinkingDelta, ThinkingDeltaPayload{Delta: c.Text})
 		}
+	case u.Plan != nil && parent == "":
+		t.plan(u.Plan.Entries)
 	case u.ToolCall != nil:
 		c := u.ToolCall
 		status := c.Status
@@ -181,6 +185,25 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 		}, parent, false)
 	}
 	return true
+}
+
+// plan records the harness's to-do list as a finished call, when it changed.
+func (t *acpTranslator) plan(entries []acp.PlanEntry) {
+	if t.planTool == "" {
+		return
+	}
+	todos := make([]map[string]string, 0, len(entries))
+	for _, e := range entries {
+		todos = append(todos, map[string]string{"content": e.Content, "status": string(e.Status)})
+	}
+	data, err := json.Marshal(todos)
+	if err != nil || string(data) == t.lastPlan {
+		return
+	}
+	t.lastPlan = string(data)
+	id := "plan-" + uuid.NewString()
+	t.recordToolUse(id, &acpToolCall{}, acpToolView{Name: t.planTool, Input: map[string]any{"todos": todos}})
+	t.emit(EventTypeToolResult, newToolResult(id, "", false, ""))
 }
 
 func (t *acpTranslator) setRoot(session string) {
@@ -269,7 +292,12 @@ func (t *acpTranslator) callKey(parent, id string, initial bool, claude map[stri
 // complete input (one the view does not mark streaming) or a running status.
 func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bool) {
 	id := string(u.ToolCallId)
-	claude, _ := acpMeta(u)["claudeCode"].(map[string]any)
+	meta := acpMeta(u)
+	claude, _ := meta["claudeCode"].(map[string]any)
+	if evo, _ := meta["evo"].(map[string]any); evo != nil && parent == "" {
+		// Evo names the call of a subagent's agent on each of its updates.
+		parent, _ = evo["parentToolCallId"].(string)
+	}
 	key := t.callKey(parent, id, initial, claude)
 	c, ok := t.tools[key]
 	if !ok {
@@ -371,8 +399,12 @@ func hasACPInput(v any) bool {
 func acpToolOutput(content []acp.ToolCallContent, raw any) string {
 	var parts []string
 	for _, c := range content {
-		if c.Content != nil && c.Content.Content.Text != nil {
+		switch {
+		case c.Content == nil:
+		case c.Content.Content.Text != nil:
 			parts = append(parts, c.Content.Content.Text.Text)
+		case c.Content.Content.Image != nil:
+			parts = append(parts, "[image]")
 		}
 	}
 	if len(parts) > 0 {

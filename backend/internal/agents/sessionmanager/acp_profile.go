@@ -61,6 +61,12 @@ func acpPluginServers(names []string, sessionManagerURL, runID, workDir string) 
 	return servers
 }
 
+// planner is a profile whose harness sends its to-do list as an ACP plan.
+type planner interface {
+	// PlanTool is the tool the list is recorded as a call of.
+	PlanTool() string
+}
+
 // sideReader is a profile that learns of skill reads apart from the protocol.
 type sideReader interface {
 	// threadOpened is called once the session is open, resumed or new.

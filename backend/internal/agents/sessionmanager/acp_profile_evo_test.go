@@ -11,7 +11,6 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 )
 
 func testEvoProfile() *evoProfile {
@@ -52,6 +51,9 @@ func TestEvoProfile_Launch(t *testing.T) {
 	var req acp.NewSessionRequest
 	if err := json.Unmarshal(a.waitMethod("session/new").Params, &req); err != nil {
 		t.Fatal(err)
+	}
+	if meta := string(req.Meta["evo"]); meta != `{"directMcpServers":["runtime"]}` {
+		t.Errorf("session/new _meta.evo = %s, want the runtime server's tools offered directly", meta)
 	}
 	if len(req.McpServers) != 2 || req.Cwd != workDir || req.McpServers[0].Stdio == nil || req.McpServers[0].Stdio.Name != "runtime" ||
 		req.McpServers[1].Http == nil || req.McpServers[1].Http.Url != "http://tool-gateway.test/run/run-1/v1/mcp/github" {
@@ -106,23 +108,6 @@ func TestEvoProfile_PrepareEnv(t *testing.T) {
 	}
 }
 
-// Evo knows one provider, the gateway, with the run's model and a placeholder key.
-func TestEvoProfile_Models(t *testing.T) {
-	for effort, reasoning := range map[string]string{"": "", "max": `,"reasoning":true,"thinkingLevelMap":{"max":"max"}`} {
-		p := testEvoProfile()
-		p.cfg.ReasoningEffort, p.cfg.Brand = effort, brand.MustNew("Example")
-		workDir := t.TempDir()
-		if _, err := p.Prepare(workDir); err != nil {
-			t.Fatalf("Prepare: %v", err)
-		}
-		want := `{"providers":{"keelgate":{"api":"openai-completions","apiKey":"keelgate-managed",` +
-			`"baseUrl":"http://inference-gateway.test/run/run-1/v1","models":[{"contextWindow":128000,"id":"anthropic/claude-sonnet-5"` + reasoning + `}],"name":"Example"}}}`
-		if got := readFile(t, filepath.Join(evoDir(workDir), "models.json")); got != want {
-			t.Errorf("effort %q: models.json = %s\nwant %s", effort, got, want)
-		}
-	}
-}
-
 func TestEvoProfile_Settings(t *testing.T) {
 	workDir := t.TempDir()
 	if _, err := testEvoProfile().Prepare(workDir); err != nil {
@@ -137,27 +122,14 @@ func TestEvoProfile_Settings(t *testing.T) {
 	}
 }
 
-// The agent's own prompt comes first. A run without repository content is not pointed at the checkout's AGENTS.md.
+// Evo itself reads what a checkout says, so the instructions are the agent's own.
 func TestEvoProfile_Instructions(t *testing.T) {
-	for _, tc := range []struct {
-		prompt string
-		off    bool
-		want   string
-	}{
-		{"Be brief.", false, "Be brief.\n\n" + evoAgentsFileNote},
-		{"", false, evoAgentsFileNote},
-		{"Be brief.", true, "Be brief."},
-		{"", true, ""},
-	} {
-		p := testEvoProfile()
-		p.cfg.SystemPrompt, p.cfg.RepositoryContentOff = tc.prompt, tc.off
-		workDir := t.TempDir()
-		if _, err := p.Prepare(workDir); err != nil {
-			t.Fatalf("Prepare: %v", err)
-		}
-		if got := readFile(t, filepath.Join(evoDir(workDir), "instructions.md")); got != tc.want {
-			t.Errorf("prompt %q, off %v: instructions = %q, want %q", tc.prompt, tc.off, got, tc.want)
-		}
+	workDir := t.TempDir()
+	if _, err := testEvoProfile().Prepare(workDir); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if got := readFile(t, filepath.Join(evoDir(workDir), "instructions.md")); got != "Be brief." {
+		t.Errorf("instructions = %q", got)
 	}
 }
 
@@ -237,6 +209,8 @@ func TestEvoProfile_ClassifyError(t *testing.T) {
 		{acpTurnEnd{RPCErr: &acp.RequestError{Code: -32603, Message: "http error 500: upstream"}}, ""},
 		{acpTurnEnd{RPCErr: &acp.RequestError{Code: -32000, Message: "budget exceeded"}}, ""},
 		{acpTurnEnd{StopReason: acp.StopReasonEndTurn}, ""},
+		{acpTurnEnd{StopReason: acp.StopReasonMaxTokens}, "agent_error"},
+		{acpTurnEnd{StopReason: acp.StopReasonRefusal}, "agent_error"},
 	} {
 		if got := p.ClassifyError(tc.turn).Code; got != tc.want {
 			t.Errorf("ClassifyError(%+v) = %q, want %q", tc.turn.RPCErr, got, tc.want)

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -291,7 +292,7 @@ func (rp *runPlugin) planProgram(harness string, c skillsclient.Component, serve
 	switch {
 	case rp.Origin == smclient.OriginRepository:
 	case c.Kind == skillsclient.KindHook:
-		if harness == harnesses.ClaudeCode && usableHook(c.Hook) {
+		if harnesses.RunsHooks(harness) && usableHook(c.Hook) {
 			rp.hooks = append(rp.hooks, c)
 		}
 	case c.Server != nil && c.Server.Transport == skillsclient.TransportStdio && c.Server.Command != "":
@@ -334,7 +335,7 @@ var (
 
 // programs is plugins.json: what the platform's binaries run in the sandbox.
 func (r *runPlugins) programs() pluginfile.File {
-	var out pluginfile.File
+	out := pluginfile.File{Harness: r.harness}
 	for _, rp := range r.plugins {
 		for _, c := range rp.hooks {
 			h := c.Hook
@@ -362,6 +363,11 @@ func (r *runPlugins) programs() pluginfile.File {
 		}
 	}
 	return out
+}
+
+// hasHooks reports whether a delivered plugin has a hook that a person accepted.
+func (r *runPlugins) hasHooks() bool {
+	return r != nil && slices.ContainsFunc(r.plugins, func(rp *runPlugin) bool { return len(rp.hooks) > 0 })
 }
 
 // serverNames are the local MCP servers the harness declares.
@@ -832,6 +838,59 @@ func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlu
 // maxEvoDescription is the longest description, in bytes, of an agent Evo takes.
 const maxEvoDescription = 1024
 
+// evoTools are Evo's tools by the names Claude Code has for what they do. Evo
+// searches with commands, and has no notebooks.
+var evoTools = map[string]string{
+	"Read": "read", "LS": "bash", "Glob": "bash", "Grep": "bash", "Bash": "bash", "BashOutput": "bash", "KillShell": "bash", "KillBash": "bash",
+	"Edit": "edit", "MultiEdit": "edit", "Write": "write", "Skill": "skill", "Agent": "agent", "Task": "agent", "SendMessage": "message_agent",
+	"TodoRead": "update_todos", "TodoWrite": "update_todos",
+}
+
+// evoChangingTools are the tools of Claude Code that let an agent change something.
+var evoChangingTools = []string{"Bash", "Edit", "MultiEdit", "Write", "NotebookEdit"}
+
+// evoToolLimits are the tool limits of a plugin's agent in the form of Evo's
+// agent files: the tools it has, and whether it only reads. An agent with a
+// search tool and none that changes something gets commands that only read, since
+// Evo searches with commands. So does one whose commands are limited to a pattern,
+// such as Bash(git log:*), which Evo does not have. Such an agent also has no
+// MCP tools, since Evo cannot tell whether one changes something.
+func evoToolLimits(allowed, denied []string) map[string]any {
+	allowed, denied = knownTools(allowed), knownTools(denied)
+	if len(allowed) == 0 && len(denied) == 0 {
+		return nil
+	}
+	has := func(name string) bool {
+		return (len(allowed) == 0 || slices.Contains(allowed, name)) && !slices.Contains(denied, name)
+	}
+	// Never nil: Evo takes no list for no limit.
+	tools := []string{}
+	add := func(tool string) {
+		if tool != "" && !slices.Contains(tools, tool) {
+			tools = append(tools, tool)
+		}
+	}
+	names := allowed
+	if len(allowed) == 0 {
+		names = slices.Sorted(maps.Keys(evoTools))
+	}
+	for _, name := range names {
+		plain, _, limited := strings.Cut(name, "(")
+		switch {
+		case !limited && !has(name):
+		case strings.HasPrefix(plain, "mcp__"):
+			add(plain)
+		case !slices.Contains(denied, plain):
+			add(evoTools[plain])
+		}
+	}
+	out := map[string]any{"tools": tools}
+	if slices.Contains(tools, "bash") && !slices.ContainsFunc(evoChangingTools, has) {
+		out["access"] = "read-only"
+	}
+	return out
+}
+
 // writeEvoParts writes agents and commands as files of Evo's config folder. Evo
 // names an agent by its name field, and a command by its path.
 func (r *runPlugins) writeEvoParts(config *os.Root, rp *runPlugin, texts pluginTexts) error {
@@ -845,9 +904,10 @@ func (r *runPlugins) writeEvoParts(config *os.Root, rp *runPlugin, texts pluginT
 		return nil
 	}
 	for _, p := range rp.agents {
-		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
+		front, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
 		name := smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)
 		meta := map[string]any{"description": bounded(partDescription(p.component), maxEvoDescription), "name": name}
+		maps.Copy(meta, evoToolLimits(frontmatterList(front, "tools"), frontmatterList(front, "disallowedTools")))
 		if err := write(filepath.Join(evoConfigDir, "agents", name+".md"), meta, body); err != nil {
 			return err
 		}
