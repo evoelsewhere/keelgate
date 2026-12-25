@@ -39,6 +39,8 @@ export interface TriggerDeliveries {
   error: string | null;
   loadOlder: () => void;
   retry: () => void;
+  /** Reads the newest page again and keeps the rows on screen until it lands. */
+  reload: () => Promise<void>;
 }
 
 interface State {
@@ -146,6 +148,35 @@ export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDelive
     setAttempt((n) => n + 1);
   }, [key]);
 
+  // A caller awaits its own request first, and the filter can change meanwhile, so `reload` reads
+  // the query of the moment it runs.
+  const latest = useRef({ key, fetchPage });
+  useEffect(() => {
+    latest.current = { key, fetchPage };
+  }, [key, fetchPage]);
+  const reload = useCallback(async () => {
+    const { key, fetchPage } = latest.current;
+    if (key === '') return;
+    const mine = ++epoch.current;
+    busy.current = false;
+    const { deliveries, nextCursor, error } = await fetchPage();
+    if (epoch.current !== mine) return;
+    setState((prev) => {
+      const before = prev.key === key ? prev : { key, ...EMPTY };
+      const settled = { ...before, loading: false, loadingMore: false, error };
+      if (error !== null) return settled;
+      const rows = deliveries.map(toDeliveryRow);
+      // Older pages stay loaded: they go on from the last row the new first page ends with.
+      const last = before.rows.findIndex((row) => row.id === rows.at(-1)?.id);
+      const older = nextCursor !== null && last >= 0 ? before.rows.slice(last + 1) : [];
+      return {
+        ...settled,
+        rows: [...rows, ...older],
+        cursor: older.length > 0 ? before.cursor : nextCursor,
+      };
+    });
+  }, []);
+
   return {
     deliveries: current.rows,
     loading: current.loading,
@@ -154,5 +185,6 @@ export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDelive
     error: current.error,
     loadOlder,
     retry,
+    reload,
   };
 }

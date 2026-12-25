@@ -34,30 +34,26 @@ export interface TriggerNotice {
 export interface TriggerActionsOptions {
   /** Reloads the lists after a successful mutation. */
   refresh: () => void;
-  /** Receives page-level notices: failures, and the queued-fire confirmation. */
-  notify: (notice: TriggerNotice) => void;
+  /** Receives failures and the queued-fire confirmation; null when an action starts over. */
+  notify: (notice: TriggerNotice | null) => void;
 }
 
 /**
  * Everything a trigger surface can do to a trigger, wired to the shared API
- * client. State that belongs to a single control flow (which trigger is
- * firing, which run form is open, the delete confirmation) lives here too, so
- * a caller mounts the details modal and the other modals without re-deriving any of it.
+ * client. The delete confirmation's state lives here too, so a caller mounts
+ * the details modal and the dialog without re-deriving any of it.
  */
 export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
-  const [firingId, setFiringId] = useState<string | null>(null);
-  /** Manual trigger whose input form is open. */
-  const [runFormTrigger, setRunFormTrigger] = useState<TriggerRow | null>(null);
   /** Trigger awaiting delete confirmation. */
   const [deleteCandidate, setDeleteCandidate] = useState<TriggerRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  /** Queues a run of a manual trigger, resolving with the error or null. */
   const fireManualTrigger = useCallback(
     async (row: TriggerRow, variables?: Record<string, string>): Promise<string | null> => {
-      setFiringId(row.id);
+      notify(null);
       const result = await fireTrigger(row.id, variables);
-      setFiringId(null);
       if (result.error !== null) {
         notify({ ok: false, message: `${row.name}: ${result.error}` });
         return result.error;
@@ -71,22 +67,6 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
       return null;
     },
     [refresh, notify],
-  );
-
-  /**
-   * Running a manual trigger goes through its declared form when it has one;
-   * a trigger with no inputs fires directly. The same declaration validates
-   * the API call, so the form cannot drift from what /fire accepts.
-   */
-  const startManualRun = useCallback(
-    (row: TriggerRow) => {
-      if ((row.manualInputs ?? []).length > 0) {
-        setRunFormTrigger(row);
-        return;
-      }
-      void fireManualTrigger(row);
-    },
-    [fireManualTrigger],
   );
 
   /**
@@ -209,15 +189,11 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
 
   return {
     fireManualTrigger,
-    startManualRun,
     rotateSecret,
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
     redeliver,
-    firingId,
-    runFormTrigger,
-    setRunFormTrigger,
     deleteCandidate,
     setDeleteCandidate,
     deleting,

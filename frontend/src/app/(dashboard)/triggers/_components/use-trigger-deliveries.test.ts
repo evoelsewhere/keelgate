@@ -103,6 +103,52 @@ describe('useTriggerDeliveries', () => {
     now.mockRestore();
   });
 
+  it('reloads the newest page in place and keeps the older pages it still joins', async () => {
+    api.listDeliveryPage
+      .mockResolvedValueOnce(page(['d3', 'd2'], 'c1'))
+      .mockResolvedValueOnce(page(['d1'], 'c2'));
+    const { result } = renderHook(() => useTriggerDeliveries({ triggerId: 'trg-1' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.loadOlder());
+    await waitFor(() => expect(result.current.deliveries).toHaveLength(3));
+
+    api.listDeliveryPage.mockResolvedValueOnce(page(['d4', 'd3'], 'c1b'));
+    let reloaded!: Promise<void>;
+    act(() => {
+      reloaded = result.current.reload();
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.deliveries.map((d) => d.id)).toEqual(['d3', 'd2', 'd1']);
+    await act(() => reloaded);
+    expect(result.current.deliveries.map((d) => d.id)).toEqual(['d4', 'd3', 'd2', 'd1']);
+
+    api.listDeliveryPage.mockResolvedValueOnce(page([], null));
+    act(() => result.current.loadOlder());
+    expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: 'c2' }),
+    );
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+
+    api.listDeliveryPage.mockResolvedValueOnce(page([], null, 'boom'));
+    await act(() => result.current.reload());
+    expect(result.current.deliveries).toHaveLength(4);
+    expect(result.current.error).toBe('boom');
+  });
+
+  it('reloads the query of the moment, for a caller that held on to an older reload', async () => {
+    api.listDeliveryPage.mockResolvedValue(page(['d1'], null));
+    const { result, rerender } = renderHook((q: DeliveryQuery) => useTriggerDeliveries(q), {
+      initialProps: { triggerId: 'trg-1' } as DeliveryQuery,
+    });
+    const { reload } = result.current;
+    rerender({ triggerId: 'trg-1', status: 'failed' });
+    await act(() => reload());
+    expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'failed' }),
+    );
+    expect(result.current.loading).toBe(false);
+  });
+
   it('fetches nothing with no query', () => {
     renderHook(() => useTriggerDeliveries(null));
     expect(api.listDeliveryPage).not.toHaveBeenCalled();
