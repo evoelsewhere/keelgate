@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,25 @@ func TestSchedule_CommandGoesWithTheStart(t *testing.T) {
 	call, _ := deps.agents.lastCall()
 	if call.check == nil || *call.check != (agentsclient.RunCheck{Command: "find-tickets", TimeoutSeconds: 90}) {
 		t.Errorf("check = %+v, want the command and its limit", call.check)
+	}
+}
+
+// At the ticket limit a schedule with a command starts nothing, and that is no failure of its command.
+func TestSchedule_CommandAtTheTicketLimit(t *testing.T) {
+	svc, deps := newTestService(t)
+	tr, _, _ := checkedTrigger(t, svc, deps)
+	deps.agents.status = http.StatusConflict
+	deps.agents.runErrBody = `{"message":"the runs of this ticket have reached its limit of $20.00","details":{"reason":"ticket_limit"}}`
+	id := "d-limit"
+	if err := deps.repo.EnqueuePending(context.Background(), &PendingDelivery{ID: "p-limit", TenantID: testTenant, TriggerID: tr.ID, DeliveryID: id}); err != nil {
+		t.Fatal(err)
+	}
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
+	if got := deps.repo.outcomeStatuses(id); !slices.Equal(got, []string{RunStatusOverLimit}) {
+		t.Errorf("outcomes = %v, want over_limit alone", got)
+	}
+	if n := deps.repo.triggers[tr.ID].ConsecutiveFailures; n != 0 || len(deps.repo.pendingFor(tr.ID)) != 0 {
+		t.Errorf("%d failures in a row, %d fires wait; want none", n, len(deps.repo.pendingFor(tr.ID)))
 	}
 }
 

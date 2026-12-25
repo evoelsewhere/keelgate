@@ -192,6 +192,31 @@ func TestPostgres_DispatchFailureEvent(t *testing.T) {
 	})
 }
 
+// The table takes every outcome the code knows. Two migrations that each add one and list the others can lose one.
+func TestPostgres_TakesEveryOutcomeStatus(t *testing.T) {
+	r, tenant := testRepo(t)
+	s := seedSource(t, r, tenant)
+	tr := seedPendingTrigger(t, r, tenant, s.ID, "outcomes", 4)
+	d := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, Kind: KindWebhook, Status: StatusVerified, ProviderDeliveryID: uuid.NewString()}
+	if _, err := r.InsertDelivery(context.Background(), d); err != nil {
+		t.Fatalf("InsertDelivery: %v", err)
+	}
+	statuses := map[string]bool{}
+	for status := range metricOutcomeOf {
+		statuses[status] = true
+	}
+	for status := range TerminalRunStatuses {
+		statuses[status] = true
+	}
+	for status := range statuses {
+		if err := r.InsertDeliveryRun(context.Background(), &DeliveryRun{
+			ID: uuid.NewString(), TenantID: tenant, DeliveryID: d.ID, TriggerID: tr.ID, TriggerName: tr.Name, Status: status,
+		}); err != nil {
+			t.Errorf("status %s: %v", status, err)
+		}
+	}
+}
+
 // A delivery that the ticket limit held back is skipped, not failed, and its event says so.
 func TestPostgres_DeliveryOverTheTicketLimit(t *testing.T) {
 	r, tenant := testRepo(t)

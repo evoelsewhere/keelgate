@@ -72,6 +72,20 @@ describe('a delivery the ticket limit held back', () => {
     }
   });
 
+  it('says that a lost run was not started again', () => {
+    const lost = {
+      ...held,
+      status: 'dispatched',
+      runs: [{ ...held.runs[0]!, runId: 'r', status: 'dispatched', error: null }, held.runs[0]!],
+    };
+    expect(deliveryOutcome(lost, 't1')).toMatchObject({
+      runId: 'r',
+      error: null,
+      note: 'The lost run was not started again: the runs of this ticket have reached its limit of $20.00',
+      redeliverable: false,
+    });
+  });
+
   it('offers no replay for a trigger that started its run', () => {
     const both = {
       ...held,
