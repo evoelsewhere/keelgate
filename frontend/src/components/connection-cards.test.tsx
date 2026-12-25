@@ -42,6 +42,44 @@ describe('ConnectionCards opened card', () => {
   });
 });
 
+describe('ConnectionCards with a connection that is gone', () => {
+  const kept: Connector = { connection: 'github', actions: ['issues:read'] };
+  const jira: Connector = { connection: 'jira', actions: ['read'] };
+  const linear: Connector = { connection: 'linear', actions: ['issue:read', 'issue:write'] };
+
+  it('names it, and removes it alone', () => {
+    const onChange = vi.fn();
+    render(<ConnectionCards available={AVAILABLE} value={[kept, jira]} onChange={onChange} />);
+    expect(screen.getByText('1 granted connection no longer exists.')).toBeInTheDocument();
+    expect(screen.getByText('jira')).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove it' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([kept]);
+  });
+
+  it('counts several, and removes them together', () => {
+    const onChange = vi.fn();
+    render(
+      <ConnectionCards available={AVAILABLE} value={[jira, kept, linear]} onChange={onChange} />,
+    );
+    expect(screen.getByText('2 granted connections no longer exist.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove them' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([kept]);
+  });
+
+  it('says so in a tenant with no connection left', () => {
+    render(<ConnectionCards available={[]} value={[jira]} onChange={vi.fn()} />);
+    expect(screen.getByText('1 granted connection no longer exists.')).toBeInTheDocument();
+    expect(screen.getByText(/No connections are registered/)).toBeInTheDocument();
+  });
+
+  it('says nothing while every granted connection exists', () => {
+    render(<ConnectionCards available={AVAILABLE} value={[kept]} onChange={vi.fn()} />);
+    expect(screen.queryByText(/no longer exist/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+  });
+});
+
 describe('ConnectionCards with an Integration connection', () => {
   const MIXED: ConnectionCatalogEntry[] = [
     { name: 'billing-api', adapter: 'apikey', actions: ['read'], baseline: [] },

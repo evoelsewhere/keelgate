@@ -82,6 +82,8 @@ func (r *scriptRunner) Send(_ context.Context, text string) error {
 	r.sent = append(r.sent, text)
 	return nil
 }
+func (r *scriptRunner) Prompt(ctx context.Context, text string) error { return r.Send(ctx, text) }
+func (r *scriptRunner) Pause(Event, string) (bool, error)             { return false, r.Interrupt() }
 func (r *scriptRunner) Interrupt() error {
 	if !r.survives {
 		r.stop()

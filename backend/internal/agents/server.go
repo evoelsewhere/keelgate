@@ -466,6 +466,11 @@ func (c *Controller) handleDeleteAgentType(w http.ResponseWriter, r *http.Reques
 		if declarative.WriteRefusal(ctx, w, c.logger, err) {
 			return
 		}
+		if errors.Is(err, errDeletionRuns) {
+			apiErr := api.ConflictError(api.ErrCodeConflict, "the agent is being deleted", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found or not in active state", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)

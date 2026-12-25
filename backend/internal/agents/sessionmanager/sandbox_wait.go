@@ -192,7 +192,7 @@ func (reg *Registry) provisionEnded(ctx context.Context, s *session, err error) 
 		if err != nil {
 			prompt = sandboxPendingPrompt
 		}
-		sendErr := s.runner.Send(ctx, prompt)
+		sendErr := s.runner.Prompt(ctx, prompt)
 		if sendErr == nil {
 			return
 		}

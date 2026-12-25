@@ -490,6 +490,10 @@ export function EnvironmentWizard({
   // What the draft can reach, with the hosts its connections open once the preview answers.
   const reachable = access && !accessError ? access.hosts : egressHosts;
   const anyHost = opensAnyHost(egressHosts);
+  // One that is gone opens nothing. Without the list, which those are is not known.
+  const usable = connections
+    ? connectors.filter((c) => connections.some((conn) => conn.name === c.connection))
+    : connectors;
 
   const body = (() => {
     switch (step) {
@@ -586,7 +590,7 @@ export function EnvironmentWizard({
               <Alert variant="warning">{ANY_HOST_WARNING}</Alert>
             ) : (
               <Text size="supporting" role="status">
-                {reachSentence(egressHosts.length, connectors.length)}
+                {reachSentence(egressHosts.length, usable.length)}
               </Text>
             )}
             <Stack gap="snug">
