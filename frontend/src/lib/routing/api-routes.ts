@@ -618,6 +618,9 @@ export const ApiRoute = {
       `${API_BASE}/agents/runs/${runId}`,
     terminate: (runId: string): `${typeof API_BASE}/agents/runs/${string}` =>
       `${API_BASE}/agents/runs/${runId}`,
+    /** POST: moves a queued run to the front of the organization's queue. */
+    front: (runId: string): `${typeof API_BASE}/agents/runs/${string}/front` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/front`,
     messages: (runId: string): `${typeof API_BASE}/agents/runs/${string}/messages` =>
       `${API_BASE}/agents/runs/${runId}/messages`,
     events: (runId: string): `${typeof API_BASE}/agents/runs/${string}/events` =>

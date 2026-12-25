@@ -2,10 +2,14 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 )
 
 // The line of queued runs against real SQL; gated on KEELGATE_TEST_DB_URL (see testRunRepo).
@@ -197,5 +201,135 @@ func TestPostgres_RunLine(t *testing.T) {
 	}
 	if l, err = r.RunLine(ctx, tenant); err != nil || l.othersWaitFrom.Equal(past) {
 		t.Errorf("a failed run still waits: %v, %v", l.othersWaitFrom, err)
+	}
+}
+
+// lineIDs is the tenant's line.
+func lineIDs(t *testing.T, r *PostgresRepository, tenant string) []string {
+	t.Helper()
+	l, err := r.RunLine(context.Background(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(l.runs))
+	for i, run := range l.runs {
+		ids[i] = run.ID
+	}
+	return ids
+}
+
+// A moved run is the first of its tenant to be claimed and to take memory. A run of another tenant keeps as many runs before
+// it as it had.
+func TestPostgres_MoveRunToFront(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	other := tenant + "-other"
+	mine, theirs := seedRunAgentType(t, r, tenant, IdentityModeAutonomous), seedRunAgentType(t, r, other, IdentityModeAutonomous)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	past := now.Add(-2000 * time.Hour)
+	add := func(tenant, agent string, minute int) string {
+		at := past.Add(time.Duration(minute) * time.Minute)
+		id := queueRun(t, r, tenant, agent, at, &at)
+		waitForMemory(t, r, id, 6, now)
+		return id
+	}
+	a, b, between, urgent := add(tenant, mine.ID, 1), add(tenant, mine.ID, 2), add(other, theirs.ID, 3), add(tenant, mine.ID, 4)
+	aheadOfThem := func() int {
+		t.Helper()
+		ahead, err := r.RunsAhead(ctx, between)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(slices.DeleteFunc(ahead, func(x runAhead) bool { return x.TenantID != tenant }))
+	}
+	if n := aheadOfThem(); n != 2 {
+		t.Fatalf("%d runs ahead of the other tenant's, want 2", n)
+	}
+
+	if moved, err := r.MoveRunToFront(ctx, tenant, urgent); err != nil || !moved {
+		t.Fatalf("moved = %v, %v", moved, err)
+	}
+	if got, want := lineIDs(t, r, tenant), []string{urgent, a, b}; !slices.Equal(got, want) {
+		t.Fatalf("line = %v, want %v", got, want)
+	}
+	if n := aheadOfThem(); n != 2 {
+		t.Errorf("%d runs ahead of the other tenant's after the move, want 2 as before", n)
+	}
+	setMaxRuns(t, r, mine.ID, 1)
+	if got := runIDs(claimOwn(t, r, tenant, now)); !slices.Equal(got, []string{urgent}) {
+		t.Errorf("claimed %v, want the moved run %s", got, urgent)
+	}
+	if moved, err := r.MoveRunToFront(ctx, tenant, urgent); err != nil || moved {
+		t.Errorf("a second press moved = %v, %v, want nothing to do", moved, err)
+	}
+	if _, err := r.MoveRunToFront(ctx, tenant, between); !errors.Is(err, ErrRunNotQueued) {
+		t.Errorf("a run of another tenant: %v, want ErrRunNotQueued", err)
+	}
+	if err := r.SetRunState(ctx, b, RunStatePending, RunStateFailed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.MoveRunToFront(ctx, tenant, b); !errors.Is(err, ErrRunNotQueued) {
+		t.Errorf("a failed run: %v, want ErrRunNotQueued", err)
+	}
+	var moves []string
+	for _, e := range recorded(t, r, tenant) {
+		if e.Type == events.RunMoved {
+			moves = append(moves, e.Run)
+		}
+	}
+	if !slices.Equal(moves, []string{urgent}) {
+		t.Errorf("move events = %v, want one for %s", moves, urgent)
+	}
+}
+
+// Moves at once each count, lose no run and pass nobody too often, while the scheduler claims and releases.
+func TestPostgres_MovesAtOnce(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-3000 * time.Hour)
+	var ids []string
+	for i := range 12 {
+		due := past.Add(time.Duration(i) * time.Minute)
+		ids = append(ids, queueRun(t, r, tenant, at.ID, due, &due))
+	}
+	var wg sync.WaitGroup
+	for _, id := range ids[10:] {
+		wg.Go(func() {
+			if moved, err := r.MoveRunToFront(ctx, tenant, id); err != nil || !moved {
+				t.Errorf("move %s: %v, %v", id, moved, err)
+			}
+		})
+	}
+	wg.Wait()
+	got := lineIDs(t, r, tenant)
+	if !slices.Equal(got[2:], ids[:10]) || !slices.Contains(got[:2], ids[10]) || !slices.Contains(got[:2], ids[11]) {
+		t.Fatalf("line = %v, want the two moved runs first and the others as they were", got)
+	}
+	for _, id := range ids {
+		wg.Go(func() {
+			if _, err := r.MoveRunToFront(ctx, tenant, id); err != nil {
+				t.Errorf("move %s: %v", id, err)
+			}
+		})
+		wg.Go(func() {
+			now := time.Now()
+			for _, run := range claimOwn(t, r, tenant, now) {
+				if err := r.ReleaseRunClaim(ctx, run.ID, now, past, nil); err != nil {
+					t.Errorf("release %s: %v", run.ID, err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	got = lineIDs(t, r, tenant)
+	slices.Sort(got)
+	slices.Sort(ids)
+	if !slices.Equal(got, ids) {
+		t.Errorf("line = %v, want every run once", got)
+	}
+	var most int
+	if err := r.pool.QueryRow(ctx, `SELECT MAX(times_passed) FROM runs WHERE tenant_id=$1`, tenant).Scan(&most); err != nil || most > maxTimesPassed {
+		t.Errorf("a run was passed %d times (%v), want at most %d", most, err, maxTimesPassed)
 	}
 }

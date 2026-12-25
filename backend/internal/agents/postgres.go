@@ -875,7 +875,7 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		WITH due AS MATERIALIZED (
 		    SELECT q.id FROM runs q
 		    JOIN   agent_types qa ON qa.id = q.agent_type_id
-		    JOIN   (SELECT d.id, row_number() OVER (PARTITION BY d.agent_type_id ORDER BY d.created_at, d.id) AS place
+		    JOIN   (SELECT d.id, row_number() OVER (PARTITION BY d.agent_type_id ORDER BY `+lineAtSQL("d")+`, d.id) AS place
 		            FROM   runs d
 		            WHERE  d.state = 'pending' AND d.claimed_at IS NULL AND d.not_before <= $2 AND d.deleted_at IS NULL) l ON l.id = q.id
 		    WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL

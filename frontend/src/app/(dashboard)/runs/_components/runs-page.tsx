@@ -183,7 +183,7 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
     () => [...inProgress, ...feed.runs].filter((r) => r.state === 'pending').map((r) => r.id),
     [inProgress, feed.runs],
   );
-  const queue = useRunQueue([...new Set(queued)]);
+  const { queue } = useRunQueue([...new Set(queued)]);
   const { open, rows } = useMemo(() => {
     const byId = indexAgentTypes(agentTypes);
     const known = [...feed.runs, ...inProgress];

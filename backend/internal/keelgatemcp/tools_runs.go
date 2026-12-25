@@ -190,6 +190,17 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/runs/queue", newQuery().str("run_id", a.RunID).values())
 		})
 
+	forward(srv, "runs.move_to_front",
+		"Move a queued run to the front of the tenant's queue. Only a person may, with the agents:runs:write scope. The run "+
+			"changes places with the tenant's own runs and passes none that three moved runs have passed already. Returns "+
+			"what it waits for now and whether it moved.",
+		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
+			if err := given("run_id", a.RunID); err != nil {
+				return nil, err
+			}
+			return jc.Post(ctx, caller(ctx), base, "/runs/{runID}/front", nil, a.RunID)
+		})
+
 	forward(srv, "runs.stats",
 		"Count the runs of every agent the caller may read, or of one agent with agent_slug: how many, how they ended and "+
 			"how long they took, over a period.",

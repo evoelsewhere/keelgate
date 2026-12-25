@@ -117,7 +117,7 @@ func TestReserveSandboxLeavesTheLastPlaceToTheRunAhead(t *testing.T) {
 func queued(id, agent string, created time.Time, wait *RunWait) lineRun {
 	since := created.Add(time.Second)
 	return lineRun{Run: Run{ID: id, TenantID: "t1", AgentTypeID: agent, AgentSlug: agent, AgentName: "Agent " + agent, State: RunStatePending,
-		CreatedAt: created, UpdatedAt: created}, Wait: wait, WaitingSince: &since, NotBefore: created.Add(time.Minute), MaxRuns: 5}
+		CreatedAt: created, UpdatedAt: created}, Wait: wait, WaitingSince: &since, LineAt: created, NotBefore: created.Add(time.Minute), MaxRuns: 5}
 }
 
 func TestLine_SaysWhatEachRunWaitsFor(t *testing.T) {

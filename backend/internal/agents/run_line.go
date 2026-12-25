@@ -11,7 +11,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// The line of queued runs: what each one waits for, and which come first. A run stands in line from its creation.
+// The line of queued runs: what each one waits for, and which come first. A run stands in line from its creation, or from
+// the time a move gave it.
 
 // WaitReason is what a queued run waits for.
 type WaitReason string
@@ -141,6 +142,8 @@ type QueuedRun struct {
 // lineRun is a queued run of a tenant as stored.
 type lineRun struct {
 	Run
+	// LineAt is since when the run stands in line.
+	LineAt       time.Time
 	NotBefore    time.Time
 	Wait         *RunWait
 	WaitingSince *time.Time
@@ -200,7 +203,7 @@ func (l line) seenBy(tenant string, scope RunScope, now time.Time) []QueuedRun {
 		switch reason {
 		case WaitMemory:
 			q.NeededBytes, q.FreeBytes, q.HeldBy, q.HeldByOthers = r.Wait.Needed, r.Wait.Free, held, heldByOthers
-			q.Place, q.OthersAhead = waiting[reason], !l.othersWaitFrom.IsZero() && l.othersWaitFrom.Before(r.CreatedAt)
+			q.Place, q.OthersAhead = waiting[reason], !l.othersWaitFrom.IsZero() && l.othersWaitFrom.Before(r.LineAt)
 		case WaitAgentLimit:
 			q.Running, q.Limit, q.Place = r.AtWork, r.MaxRuns, ofAgent[r.AgentTypeID]
 		case WaitRetry:

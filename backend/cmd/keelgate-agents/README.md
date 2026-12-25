@@ -137,9 +137,14 @@ An attempt that gives a run back to the queue stores what it found in `runs.wait
 agent, the places and what holds memory are counted when the queue is read. `held_by_others` and `others_ahead` stand for
 work the caller may not see. They never carry a name or a number.
 
-A run stands in line from its creation. `place` counts the tenant's runs that wait for the same. A run leaves memory for
+A run stands in line from its creation (`created_at`), or from `line_at` once a move changed its place. `place` counts the tenant's runs that wait for the same. A run leaves memory for
 those ahead of it that need no more than it does, so runs of one size start in line. One that needs less may start before a
 larger one for 5 minutes. An agent's free places go to its first runs in line.
+
+`POST /api/v1/runs/{id}/front` moves a queued run to the front of the tenant's line. It needs `agents:runs:write`, the scope
+that stops every run of the tenant, and only a person may do it. The tenant's runs exchange their places and take no new
+ones, so a run of another tenant keeps as many runs before it as it had. A run that three moved runs have passed
+(`times_passed`) is not passed again: the next one goes behind it. Each move is recorded as `agents.run.moved`.
 
 ## The instance registry
 
