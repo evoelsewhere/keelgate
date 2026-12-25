@@ -2,8 +2,11 @@ package inferencegw
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"testing"
@@ -38,15 +41,18 @@ func testPricingRepo(t *testing.T) (*PostgresPricingCatalogRepository, ProviderN
 	return NewPostgresPricingCatalogRepository(pool), provider
 }
 
+// setTo is a change that sets a price of v.
+func setTo(v float64) PriceChange { return PriceChange{Set: true, Value: &v} }
+
 func TestPostgres_SetOverrideCreatesAndUpdatesRow(t *testing.T) {
 	repo, provider := testPricingRepo(t)
 	ctx := context.Background()
 	in, out, newOut := 3.0, 15.0, 12.5
 
-	if err := repo.SetOverride(ctx, provider, "vendor/model", &in, &out, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, provider, "vendor/model", PricingOverrideChange{Input: setTo(in), Output: setTo(out)}); err != nil {
 		t.Fatalf("set override with no synced row: %v", err)
 	}
-	if err := repo.SetOverride(ctx, provider, "vendor/model", nil, &newOut, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, provider, "vendor/model", PricingOverrideChange{Output: setTo(newOut)}); err != nil {
 		t.Fatalf("update override: %v", err)
 	}
 
@@ -85,16 +91,16 @@ func TestPostgres_SetOverrideRegionalRowNeedsInputAndOutput(t *testing.T) {
 	})
 	in, out := 9.0, 45.0
 
-	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", &in, nil, nil, nil); !errors.Is(err, ErrIncompleteOverride) {
+	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in)}); !errors.Is(err, ErrIncompleteOverride) {
 		t.Fatalf("input-only override of a new regional row: err = %v, want ErrIncompleteOverride", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", &in, &out, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in), Output: setTo(out)}); err != nil {
 		t.Fatalf("input and output on a new regional row: %v", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", nil, &in, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", PricingOverrideChange{Output: setTo(in)}); err != nil {
 		t.Errorf("partial override of an existing regional row: %v", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "anthropic.claude-haiku-4-5", &in, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in)}); err != nil {
 		t.Errorf("partial override of a base row: %v", err)
 	}
 
@@ -107,10 +113,10 @@ func TestPostgres_SetOverrideRegionalRowNeedsInputAndOutput(t *testing.T) {
 	if err := repo.ClearOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5"); !errors.Is(err, ErrModelPricingNotFound) {
 		t.Errorf("second clear of a deleted override-only row: err = %v, want ErrModelPricingNotFound", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", &in, nil, nil, nil); !errors.Is(err, ErrIncompleteOverride) {
+	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in)}); !errors.Is(err, ErrIncompleteOverride) {
 		t.Errorf("input-only override after the row was deleted: err = %v, want ErrIncompleteOverride", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", &in, &out, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "us.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in), Output: setTo(out)}); err != nil {
 		t.Errorf("input and output after the row was deleted: %v", err)
 	}
 
@@ -118,7 +124,7 @@ func TestPostgres_SetOverrideRegionalRowNeedsInputAndOutput(t *testing.T) {
 	if err := repo.UpsertSynced(ctx, []ModelPriceEntry{{Provider: bedrock, ModelID: "ap.anthropic.claude-haiku-4-5", InputCostPer1M: 1.1, OutputCostPer1M: 5.5}}); err != nil {
 		t.Fatalf("upsert synced: %v", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "ap.anthropic.claude-haiku-4-5", &in, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "ap.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in)}); err != nil {
 		t.Fatalf("partial override of a synced regional row: %v", err)
 	}
 	if err := repo.ClearOverride(ctx, bedrock, "ap.anthropic.claude-haiku-4-5"); err != nil {
@@ -140,14 +146,79 @@ func TestPostgres_SetOverrideRegionalRowNeedsInputAndOutput(t *testing.T) {
 
 	// An explicit 0 is a price: a row overridden to free is complete.
 	zero := 0.0
-	if err := repo.SetOverride(ctx, bedrock, "eu.anthropic.claude-haiku-4-5", &zero, &zero, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "eu.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(zero), Output: setTo(zero)}); err != nil {
 		t.Fatalf("free override on a new regional row: %v", err)
 	}
-	if err := repo.SetOverride(ctx, bedrock, "eu.anthropic.claude-haiku-4-5", &in, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, bedrock, "eu.anthropic.claude-haiku-4-5", PricingOverrideChange{Input: setTo(in)}); err != nil {
 		t.Errorf("partial update of a row overridden to free: %v", err)
 	}
-	if err := repo.SetOverride(ctx, compatible, "vendor/model", &in, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, compatible, "vendor/model", PricingOverrideChange{Input: setTo(in)}); err != nil {
 		t.Errorf("partial override of a non-Bedrock row: %v", err)
+	}
+}
+
+// Null clears one price, and a price left out of the request stays. With the
+// last price the row is as ClearOverride leaves it.
+func TestPostgres_SetOverrideNullClearsOnePrice(t *testing.T) {
+	repo, compatible := testPricingRepo(t)
+	ctx := context.Background()
+	c := &CatalogController{pricingCatalog: repo, logger: logging.NewLoggerWithOutput(io.Discard)}
+	id := "anthropic.test-" + uuid.NewString()[:8]
+	t.Cleanup(func() {
+		_, _ = repo.pool.Exec(ctx, `DELETE FROM model_pricing WHERE model_id LIKE '%' || $1`, id)
+	})
+	synced := func(modelID string, in, out float64) {
+		t.Helper()
+		if err := repo.UpsertSynced(ctx, []ModelPriceEntry{{Provider: ProviderBedrock, ModelID: modelID, InputCostPer1M: in, OutputCostPer1M: out}}); err != nil {
+			t.Fatalf("upsert synced: %v", err)
+		}
+	}
+	synced(id, 3, 15)
+	synced("eu."+id, 3, 15)
+
+	const free = `{"input_cost_per_1m":0,"output_cost_per_1m":0}`
+	for _, tc := range []struct {
+		name     string
+		provider ProviderName
+		modelID  string
+		puts     []string
+		code     int
+		want     string // the row, or empty for none
+	}{
+		{"one of two", ProviderBedrock, id, []string{`{"input_cost_per_1m":9,"output_cost_per_1m":45}`, `{"input_cost_per_1m":null}`}, 204, "input 3 output 45 own true"},
+		{"one, setting the other", ProviderBedrock, id, []string{`{"input_cost_per_1m":null,"output_cost_per_1m":50,"cache_read_cost_per_1m":1}`}, 204, "input 3 output 50 own true"},
+		{"the last one of a synced model", ProviderBedrock, id, []string{`{"output_cost_per_1m":null,"cache_read_cost_per_1m":null}`}, 204, "input 3 output 15 own false"},
+		{"one of a synced regional profile", ProviderBedrock, "eu." + id, []string{`{"input_cost_per_1m":9}`, `{"input_cost_per_1m":null}`}, 204, "input 3 output 15 own false"},
+		{"one that a regional profile needs", ProviderBedrock, "us." + id, []string{free, `{"input_cost_per_1m":null}`}, 400, "input 0 output 0 own true"},
+		{"both of a regional profile", ProviderBedrock, "us." + id, []string{`{"input_cost_per_1m":null,"output_cost_per_1m":null}`}, 204, ""},
+		{"the last one of a model with own prices only", compatible, "vendor/model", []string{`{"input_cost_per_1m":1}`, `{"input_cost_per_1m":null}`}, 204, ""},
+		{"one of a model without a row", compatible, "vendor/model", []string{`{"input_cost_per_1m":null}`}, 204, ""},
+	} {
+		named := string(tc.provider)
+		if tc.provider == ProviderBedrock {
+			named = "bedrock:test" // a resource of the type, whose rows the resources share
+		}
+		var code int
+		for _, body := range tc.puts {
+			w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, named, tc.modelID, json.RawMessage(body))
+			code = w.Code
+		}
+		if code != tc.code {
+			t.Errorf("%s: status %d, want %d", tc.name, code, tc.code)
+		}
+		entries, err := repo.LoadAll(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, e := range entries {
+			if e.Provider == tc.provider && e.ModelID == tc.modelID {
+				got = fmt.Sprintf("input %g output %g own %t", e.EffectiveInput(), e.EffectiveOutput(), e.HasOverride())
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: row = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -158,7 +229,7 @@ func TestPostgres_LoadAllReturnsRowsInPrimaryKeyOrder(t *testing.T) {
 	ctx := context.Background()
 	price := 1.0
 	for _, id := range []string{"vendor/c", "vendor/a", "vendor/b"} {
-		if err := repo.SetOverride(ctx, provider, id, &price, nil, nil, nil); err != nil {
+		if err := repo.SetOverride(ctx, provider, id, PricingOverrideChange{Input: setTo(price)}); err != nil {
 			t.Fatalf("set override %s: %v", id, err)
 		}
 	}
@@ -189,7 +260,7 @@ func TestPostgres_DiscoveredPricesKeepOverrides(t *testing.T) {
 	}
 
 	discover(3, 15)
-	if err := repo.SetOverride(ctx, provider, "vendor/model", &override, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, provider, "vendor/model", PricingOverrideChange{Input: setTo(override)}); err != nil {
 		t.Fatal(err)
 	}
 	discover(4, 16)
@@ -217,7 +288,7 @@ func TestPostgres_ReplaceSyncedDropsUnlistedPrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	override := 5.0
-	if err := repo.SetOverride(ctx, provider, "overridden", &override, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, provider, "overridden", PricingOverrideChange{Input: setTo(override)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -261,7 +332,7 @@ func TestPostgres_ReplaceSyncedWithNoEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	override := 5.0
-	if err := repo.SetOverride(ctx, provider, "overridden", &override, nil, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, provider, "overridden", PricingOverrideChange{Input: setTo(override)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,7 +381,7 @@ func TestPostgres_PricingReasoningEfforts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.SetOverride(ctx, provider, "overridden", &in, &in, nil, nil); err != nil {
+	if err := repo.SetOverride(ctx, provider, "overridden", PricingOverrideChange{Input: setTo(in), Output: setTo(in)}); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := repo.LoadAll(ctx)

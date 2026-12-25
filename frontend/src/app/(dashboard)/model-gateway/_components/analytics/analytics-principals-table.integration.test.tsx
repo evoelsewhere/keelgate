@@ -275,3 +275,20 @@ describe('AnalyticsPrincipalsTable — columns', () => {
     expect(screen.queryByRole('columnheader', { name: /Input|Output|Cache/ })).toBeNull();
   });
 });
+
+describe('AnalyticsPrincipalsTable: a person without a request in the period', () => {
+  it.each([
+    ['the table', true],
+    ['a card', false],
+  ])('is said to have none on %s', async (_, wide) => {
+    stubViewport(wide);
+    vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as unknown as ReturnType<
+      typeof useRouter
+    >);
+    // The route adds them with an empty time.
+    mockPrincipalsList([principalRow({ display_name: 'Quiet', last_active_at: '' })]);
+    renderTable();
+    expect(await screen.findByText('Not in this period')).toBeInTheDocument();
+    expect(screen.queryByText('Invalid Date')).not.toBeInTheDocument();
+  });
+});

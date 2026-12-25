@@ -26,13 +26,15 @@ func newStubRunner(closeErr error) *stubRunner {
 	}
 }
 
-func (r *stubRunner) Start(_ context.Context, _ string) error { return nil }
-func (r *stubRunner) Send(_ context.Context, _ string) error  { return nil }
-func (r *stubRunner) Events() <-chan Event                    { return r.events }
-func (r *stubRunner) Interrupt() error                        { return nil }
-func (r *stubRunner) SessionID() string                       { return "" }
-func (r *stubRunner) RecordText() <-chan struct{}             { return nil }
-func (r *stubRunner) NewResumeRunner() Runner                 { return nil }
+func (r *stubRunner) Start(_ context.Context, _ string) error  { return nil }
+func (r *stubRunner) Send(_ context.Context, _ string) error   { return nil }
+func (r *stubRunner) Events() <-chan Event                     { return r.events }
+func (r *stubRunner) Prompt(_ context.Context, _ string) error { return nil }
+func (r *stubRunner) Pause(Event, string) (bool, error)        { return false, nil }
+func (r *stubRunner) Interrupt() error                         { return nil }
+func (r *stubRunner) SessionID() string                        { return "" }
+func (r *stubRunner) RecordText() <-chan struct{}              { return nil }
+func (r *stubRunner) NewResumeRunner() Runner                  { return nil }
 func (r *stubRunner) Close() error {
 	select {
 	case <-r.closed:

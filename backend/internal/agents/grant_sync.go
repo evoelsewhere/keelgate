@@ -16,11 +16,12 @@ const grantSyncInterval = time.Minute
 type grantSyncLister interface {
 	activeAgentTypeLister
 	ListProvisioningAgentTypes(ctx context.Context) ([]AgentType, error)
+	ListDeletingAgentTypes(ctx context.Context) ([]AgentType, error)
 }
 
 // StartGrantSync brings the grants to the agents' configuration each minute, until ctx ends. It corrects what no
 // edit does: a grant write that failed, a connection registered later, a policy service that lost a grant. It also
-// finishes the creations a restart interrupted.
+// finishes the creations and deletions a restart interrupted.
 func (s *AgentTypeService) StartGrantSync(ctx context.Context, lister grantSyncLister) {
 	ticker := time.NewTicker(grantSyncInterval)
 	defer ticker.Stop()
@@ -65,6 +66,8 @@ func (s *AgentTypeService) syncGrants(ctx context.Context, lister grantSyncListe
 			)
 		}
 	}
+
+	s.finishDeletions(ctx, lister)
 }
 
 // syncGrant brings the agent's grant to its saved configuration. It writes nothing when nothing differs.

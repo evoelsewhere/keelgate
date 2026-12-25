@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
@@ -33,7 +34,7 @@ import (
 //	POST   /provider-models/refresh     trigger a live provider model discovery sweep
 //	PUT    /provider-models/{provider}/{modelId}  enable or disable a provider model
 //	GET    /pricing                     list all model_pricing rows with synced/override/effective columns
-//	PUT    /pricing/{provider}/{modelId}/override  set one or more pricing override columns
+//	PUT    /pricing/{provider}/{modelId}/override  set or clear (null) one or more pricing override columns
 //	DELETE /pricing/{provider}/{modelId}/override  clear all pricing overrides (revert to synced)
 type CatalogController struct {
 	revoked        mw.RevocationChecker
@@ -845,16 +846,10 @@ func (c *CatalogController) handleListPricing(w http.ResponseWriter, r *http.Req
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"data": items})
 }
 
-type setPricingOverrideRequest struct {
-	InputCostPer1M      *float64 `json:"input_cost_per_1m"`
-	OutputCostPer1M     *float64 `json:"output_cost_per_1m"`
-	CacheReadCostPer1M  *float64 `json:"cache_read_cost_per_1m"`
-	CacheWriteCostPer1M *float64 `json:"cache_write_cost_per_1m"`
-}
-
-// handleSetPricingOverride sets one or more pricing override columns for a
-// (provider, modelId) pair. At least one field must be non-null. A regional
-// inference profile with no price of its own must set both input and output.
+// handleSetPricingOverride changes one or more pricing override columns for a
+// (provider, modelId) pair: a number sets a price, null clears it, and a field
+// left out keeps it. At least one field must be given. A regional inference
+// profile with no synced price must keep both input and output, or neither.
 func (c *CatalogController) handleSetPricingOverride(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	provider := ProviderName(r.PathValue("provider"))
@@ -866,24 +861,25 @@ func (c *CatalogController) handleSetPricingOverride(w http.ResponseWriter, r *h
 	}
 	provider = normalisePricingProvider(provider)
 
-	var req setPricingOverrideRequest
+	var req PricingOverrideChange
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
 
-	if req.InputCostPer1M == nil && req.OutputCostPer1M == nil && req.CacheReadCostPer1M == nil && req.CacheWriteCostPer1M == nil {
+	prices := []PriceChange{req.Input, req.Output, req.CacheRead, req.CacheWrite}
+	if !slices.ContainsFunc(prices, func(p PriceChange) bool { return p.Set }) {
 		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request", "at least one override field must be provided", nil), nil)
 		return
 	}
 
-	for _, v := range []*float64{req.InputCostPer1M, req.OutputCostPer1M, req.CacheReadCostPer1M, req.CacheWriteCostPer1M} {
-		if v != nil && *v < 0 {
+	for _, p := range prices {
+		if p.Value != nil && *p.Value < 0 {
 			api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request", "override prices must be non-negative", nil), nil)
 			return
 		}
 	}
 
-	if err := c.pricingCatalog.SetOverride(ctx, provider, modelID, req.InputCostPer1M, req.OutputCostPer1M, req.CacheReadCostPer1M, req.CacheWriteCostPer1M); err != nil {
+	if err := c.pricingCatalog.SetOverride(ctx, provider, modelID, req); err != nil {
 		if errors.Is(err, ErrIncompleteOverride) {
 			api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("incomplete_override", "a regional inference profile with no price of its own needs both input_cost_per_1m and output_cost_per_1m", nil), nil)
 			return

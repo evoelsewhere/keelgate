@@ -1,6 +1,6 @@
 /**
  * @tier 3 — my-usage-scoped. The budget limits that apply to the person: first what is blocked,
- * then one row per limit with what is spent of it.
+ * then one row per limit with what is spent of it. The dashboard shows the nearest limit with it.
  */
 import { Card, CardContent, CardHeader, CardTitle, Progress, Stack, Text } from '@keelgate/hades';
 import { fmtUsd } from '@keelgate/utils';
@@ -39,6 +39,24 @@ function limitsOf(budget: BudgetStatus): BudgetCeilingStatus[] {
   ];
 }
 
+/**
+ * The limit that is reached, or else the one closest to it, and how many apply. Null when none is
+ * described: none applies, or the gateway names no amount.
+ */
+export function nearestLimit(
+  budget: BudgetStatus,
+): { limit: BudgetCeilingStatus; count: number } | null {
+  if (!budget.has_limit) return null;
+  const limits = limitsOf(budget).filter((l) => l.limit_usd > 0 || l.reached);
+  const used = (l: BudgetCeilingStatus) => (l.reached ? Infinity : l.spend_usd / l.limit_usd);
+  const [first, ...rest] = limits;
+  if (first === undefined) return null;
+  return {
+    limit: rest.reduce((near, l) => (used(l) > used(near) ? l : near), first),
+    count: limits.length,
+  };
+}
+
 /** The gateway sends no reset time, so the notice names the window that has to end. */
 function blockedText(limit: BudgetCeilingStatus): string {
   const until =
@@ -67,7 +85,7 @@ export function BlockedNotice({ budget }: { budget: BudgetStatus }) {
   );
 }
 
-function LimitRow({ limit }: { limit: BudgetCeilingStatus }) {
+export function LimitRow({ limit }: { limit: BudgetCeilingStatus }) {
   const name = limitName(limit);
   const near = limit.limit_usd > 0 && limit.spend_usd / limit.limit_usd >= NEAR_LIMIT;
   return (

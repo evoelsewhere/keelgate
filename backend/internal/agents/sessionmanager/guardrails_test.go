@@ -345,6 +345,10 @@ func (r *guardRunner) Send(_ context.Context, text string) error {
 	return nil
 }
 
+func (r *guardRunner) Prompt(ctx context.Context, text string) error { return r.Send(ctx, text) }
+
+func (r *guardRunner) Pause(Event, string) (bool, error) { return false, r.Interrupt() }
+
 func (r *guardRunner) Interrupt() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -490,6 +494,8 @@ type sendRecorder struct {
 	*stubRunner
 	sent []string
 }
+
+func (r *sendRecorder) Prompt(ctx context.Context, text string) error { return r.Send(ctx, text) }
 
 func (r *sendRecorder) Send(_ context.Context, text string) error {
 	r.sent = append(r.sent, text)

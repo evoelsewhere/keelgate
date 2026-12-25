@@ -346,6 +346,32 @@ export const ConfigureToolsGone: Story = {
   play: configureSection('Tools & access'),
 };
 
+const WITH_GONE_CONNECTION: AgentType = {
+  ...CODE_REVIEWER,
+  connectors: [...(CODE_REVIEWER.connectors ?? []), { connection: 'jira', actions: ['read'] }],
+};
+
+/** A granted connection was deleted since: named above the cards, with a way to remove it. */
+export const ConfigureConnectionGone: Story = {
+  decorators: withRoutes(WITH_GONE_CONNECTION),
+  args: { initialAgent: rowFor(WITH_GONE_CONNECTION) },
+  play: async (ctx) => {
+    await configureSection('Tools & access')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    (await within(dialog).findByText(/no longer exists/)).scrollIntoView({ block: 'center' });
+  },
+};
+
+/** The same after "Remove it": an unsaved change, with nothing stored yet. */
+export const ConfigureConnectionGoneRemoved: Story = {
+  ...ConfigureConnectionGone,
+  play: async (ctx) => {
+    await ConfigureConnectionGone.play?.(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove it' }));
+  },
+};
+
 /** A tool's scope as the platform writes it, with its group as a part of its own. */
 const scoped = (server: string, name: string, description: string) => ({
   tenant_id: 'example',
