@@ -1,9 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RunView } from '../_lib/run-view';
 import { EndLine } from './run-end-line';
 
 vi.mock('../_lib/run-layout', () => ({ useRunLayout: () => 'desktop' }));
+
+const push = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
 const view = (over: Partial<RunView> = {}): RunView =>
   ({
@@ -16,7 +19,7 @@ const view = (over: Partial<RunView> = {}): RunView =>
   }) as RunView;
 
 const draw = (run: RunView, canRun = true) =>
-  render(<EndLine run={run} canRaiseBudget canRun={canRun} />);
+  render(<EndLine run={run} canRaiseBudget canRun={canRun} canRunAgain={canRun} />);
 
 describe('EndLine', () => {
   it('says how the run ended and leaves time and spend to the header', () => {
@@ -54,5 +57,53 @@ describe('EndLine', () => {
     draw(view(), false);
 
     expect(screen.queryByRole('link', { name: 'New run' })).toBeNull();
+  });
+});
+
+describe('EndLine of a failed run', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    push.mockReset();
+  });
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+
+  it('runs it again once, however often it is pressed, and opens the new run', async () => {
+    const fetch = vi.fn(async () => Response.json({ data: { id: 'run-2' } }, { status: 201 }));
+    vi.stubGlobal('fetch', fetch);
+    draw(view({ state: 'failed' }));
+
+    press();
+    const busy = screen.getByRole('button', { name: 'Starting' });
+    expect(busy).toBeDisabled();
+    fireEvent.click(busy);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/agents/code-reviewer/runs/run-2'));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith('/api/agents/runs/run-1/run-again', { method: 'POST' });
+  });
+
+  it('says why it was refused and can be pressed again', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({ message: 'mention run "other": not found' }, { status: 400 }),
+      ),
+    );
+    draw(view({ state: 'failed' }));
+
+    press();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mention run "other": not found');
+    expect(screen.getByRole('button', { name: 'Run again' })).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('is offered for a failed run only, and to whoever may start it', () => {
+    const { unmount } = draw(view({ state: 'terminated' }));
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull();
+    unmount();
+
+    draw(view({ state: 'failed' }), false);
+    expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull();
   });
 });

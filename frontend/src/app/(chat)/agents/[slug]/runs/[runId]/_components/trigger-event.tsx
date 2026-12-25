@@ -162,8 +162,8 @@ function Unfurl({ u }: { u: NonNullable<TriggerEvent['unfurl']> }) {
   );
 }
 
-/** The rendered prompt the agent received, for whoever needs it. */
-function Prompt({ e }: { e: TriggerEvent }) {
+/** Text the agent received, folded away for whoever needs it. */
+export function FoldedText({ label, text }: { label: string; text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -171,7 +171,7 @@ function Prompt({ e }: { e: TriggerEvent }) {
         <Button size="sm" variant="ghost" style={{ paddingInline: 6, marginLeft: -6, height: 22 }}>
           <Icon name={open ? 'chevron-down' : 'chevron-right'} size="2xs" label="" />
           <Text as="span" size="caption" color="subtle">
-            Prompt from {e.trigger}
+            {label}
           </Text>
         </Button>
       </CollapsibleTrigger>
@@ -183,7 +183,7 @@ function Prompt({ e }: { e: TriggerEvent }) {
           preserveWhitespace
           style={{ paddingTop: 4, display: 'block' }}
         >
-          {e.prompt}
+          {text}
         </Text>
       </CollapsibleContent>
     </Collapsible>
@@ -198,7 +198,7 @@ export function TriggerEventView({ e }: { e: TriggerEvent }) {
       <Stack gap="snug">
         {e.quote && <Quote text={e.quote} />}
         {e.unfurl && <Unfurl u={e.unfurl} />}
-        <Prompt e={e} />
+        <FoldedText label={`Prompt from ${e.trigger}`} text={e.prompt} />
       </Stack>
     </Stack>
   );

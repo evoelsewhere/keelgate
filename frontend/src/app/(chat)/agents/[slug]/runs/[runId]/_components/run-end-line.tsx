@@ -2,7 +2,7 @@
 
 /**
  * @tier 3 — run-page-scoped. The line an ended run closes with in place of the composer: how it
- * ended, a new run with the same agent, and for a spent budget whose it was, when it resets and a
+ * ended, the failed run once more, a new run with the same agent, and for a spent budget whose it was, when it resets and a
  * way to raise it.
  */
 
@@ -12,18 +12,23 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useRunLayout } from '../_lib/run-layout';
 import type { RunView } from '../_lib/run-view';
 import { EDGE } from '../_lib/run-styles';
+import { RunAgainButton, useRunAgain } from './run-again';
 import { stateLabel } from './run-header';
 
 export function EndLine({
   run,
   canRaiseBudget,
   canRun,
+  canRunAgain,
 }: {
   run: RunView;
   canRaiseBudget: boolean;
   /** Offers a new run with the same agent. */
   canRun: boolean;
+  /** Offers to run a failed run again. A delegated run is its starter's alone. */
+  canRunAgain: boolean;
 }) {
+  const { runAgain, starting, error } = useRunAgain(run.agent.slug, run.id);
   const newRun = canRun && (
     <Button size="sm" variant="outline" asChild>
       <Link href={APP_ROUTES.chatWith(run.agent.slug)}>
@@ -88,7 +93,15 @@ export function EndLine({
         {status.label}
       </Text>
       <Stack grow />
+      {canRunAgain && run.state === 'failed' && (
+        <RunAgainButton starting={starting} onClick={() => void runAgain()} />
+      )}
       {newRun}
+      {error && (
+        <Text size="supporting" color="status-error" role="alert" style={{ flexBasis: '100%' }}>
+          {error}
+        </Text>
+      )}
     </Stack>
   );
 }

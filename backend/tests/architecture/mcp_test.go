@@ -527,6 +527,7 @@ var toolsWithoutBody = []string{
 	"models.providers.refresh",
 	"models.providers.test", // the body is a key to try, which a tool does not take
 	"runs.interrupt",
+	"runs.run_again",
 }
 
 // A tool that writes and is not in writeTools could hide a new field of its API.

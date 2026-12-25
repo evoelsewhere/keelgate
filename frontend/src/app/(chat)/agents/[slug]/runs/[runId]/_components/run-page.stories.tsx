@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
 import {
   BUDGETS,
   budgetRun,
@@ -7,6 +8,7 @@ import {
   eventStartedRun,
   failedRun,
   joinedByPersonRun,
+  rerunRun,
   runStory,
   runningRun,
   setupRun,
@@ -78,6 +80,19 @@ export const WaitingWithoutPermission: Story = {
 
 /** Stopped by an error: the end line says so and offers a new run. */
 export const Failed: Story = { args: args(failedRun()), decorators: runStory([failedRun()]) };
+
+/** The failed run's new run, started by a person: a line above the thread names the first. */
+export const RunAgain: Story = { args: args(rerunRun()), decorators: runStory([rerunRun()]) };
+
+/** Running it again was refused: the end line says why. */
+export const RunAgainRefused: Story = {
+  args: args(failedRun()),
+  decorators: runStory([failedRun()]),
+  play: async ({ canvasElement }) => {
+    const button = await within(canvasElement).findByRole('button', { name: 'Run again' });
+    await userEvent.click(button);
+  },
+};
 
 /** Before the run is read: its shape, and no text that looks like data. */
 export const Loading: Story = { args: args(runningRun()), decorators: unreadRunStory('never') };
