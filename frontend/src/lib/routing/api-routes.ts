@@ -618,6 +618,9 @@ export const ApiRoute = {
       `${API_BASE}/agents/runs/${runId}`,
     terminate: (runId: string): `${typeof API_BASE}/agents/runs/${string}` =>
       `${API_BASE}/agents/runs/${runId}`,
+    /** POST: moves a queued run to the front of the organization's queue. */
+    front: (runId: string): `${typeof API_BASE}/agents/runs/${string}/front` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/front`,
     messages: (runId: string): `${typeof API_BASE}/agents/runs/${string}/messages` =>
       `${API_BASE}/agents/runs/${runId}/messages`,
     /** POST: starts a new run of a failed run's agent with the same first message. */
@@ -822,6 +825,13 @@ export const ApiRoute = {
       `${API_BASE}/${kind}/${encodeURIComponent(name)}`,
     /** POST tests an MCP server. */
     testMcpServer: (): `${typeof API_BASE}/mcp-server-test` => `${API_BASE}/mcp-server-test`,
+  },
+
+  /** The pause of new runs: PUT turns it on and DELETE ends it. */
+  runPause: {
+    /** `atWork` asks for the runs at work too, for who may read the platform settings. */
+    status: (atWork = false): `${typeof API_BASE}/run-pause${string}` =>
+      `${API_BASE}/run-pause${atWork ? '?at_work=1' : ''}`,
   },
 
   platformSettings: {

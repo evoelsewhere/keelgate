@@ -344,6 +344,12 @@ type IntegrationLinkPayload struct {
 	Reason              string `json:"reason,omitempty" doc:"Why the link was removed." enum:"link_removal"`
 }
 
+// RunPausePayload is a pause of new runs.
+type RunPausePayload struct {
+	Reason string    `json:"reason" doc:"Why new runs are paused."`
+	EndsAt time.Time `json:"ends_at" doc:"When the pause ends by itself, or when it was ended."`
+}
+
 // PlatformSettingPayload is a change of one setting of the install. Before and After hold the field of the setting
 // that changed, the default included, and neither holds the theme itself.
 type PlatformSettingPayload struct {

@@ -8,6 +8,7 @@ import type { PlatformSettingsView } from '../_types';
 import {
   CHANGED_SETTINGS,
   DEFAULT_SETTINGS,
+  NO_PAUSE,
   PALE_THEME,
   THEME_DOCUMENT,
   fromFile,
@@ -31,6 +32,7 @@ let writes: { method: string; key: string; body: unknown }[];
 function serve(data: PlatformSettingsView = view(CHANGED_SETTINGS)) {
   server.use(
     http.get('/api/platform-settings', () => HttpResponse.json({ data })),
+    http.get('/api/run-pause', () => HttpResponse.json({ data: NO_PAUSE })),
     http.get('/api/environment-sizes', () => HttpResponse.json({ data: MOCK_SIZE_REPORT })),
     http.get('/api/environment-software', () => HttpResponse.json({ data: MOCK_SOFTWARE })),
     http.put('/api/platform-settings/:key', async ({ request, params }) => {
@@ -133,6 +135,35 @@ describe('platform settings page', () => {
     show();
     expect(await screen.findByText(/spec.managesPlatform: true/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  describe('the last backup', () => {
+    const HOUR = 60 * 60 * 1000;
+    const ago = (ms: number) => ({ at: new Date(Date.now() - ms).toISOString() });
+
+    it.each([
+      ['fresh', ago(6 * HOUR), /^Last backup: 6h ago/, false],
+      ['just within 2 days', ago(47 * HOUR), /^Last backup: 1d ago/, false],
+      ['old', ago(3 * 24 * HOUR), /^The last backup is more than 2 days old: 3d ago/, true],
+      ['unreadable', { at: null }, /^It cannot be read when the last backup was made/, true],
+    ])('%s', async (_name, last_backup, words, warns) => {
+      serve(view(CHANGED_SETTINGS, { last_backup }));
+      show();
+      await card('Product name');
+      const alert = screen.queryByRole('alert');
+      if (warns) expect(alert).toHaveTextContent(words);
+      else {
+        expect(alert).not.toBeInTheDocument();
+        expect(screen.getByText(words)).toBeInTheDocument();
+      }
+    });
+
+    it('says nothing where no backup was made', async () => {
+      serve();
+      show();
+      await card('Product name');
+      expect(screen.queryByText(/backup/i)).not.toBeInTheDocument();
+    });
   });
 
   it('keeps what the server refused on screen with the current value', async () => {

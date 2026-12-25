@@ -81,6 +81,11 @@ type mockRepository struct {
 	waits []*RunWait
 	ahead []runAhead
 	line  line
+	// pauseEnd is when the last pause of new runs ended.
+	pauseEnd time.Time
+	// movedRuns holds the runs moved to the front, and moveErr fails a move.
+	movedRuns []string
+	moveErr   error
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
@@ -595,8 +600,17 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
+// PauseEnd returns the end the test set.
+func (m *mockRepository) PauseEnd(context.Context) (time.Time, error) { return m.pauseEnd, nil }
+
 // RunsAhead returns the runs the test put before every run.
 func (m *mockRepository) RunsAhead(context.Context, string) ([]runAhead, error) { return m.ahead, nil }
+
+// MoveRunToFront records the run and returns what the test set.
+func (m *mockRepository) MoveRunToFront(_ context.Context, _, runID string) (bool, error) {
+	m.movedRuns = append(m.movedRuns, runID)
+	return m.moveErr == nil, m.moveErr
+}
 
 // RunLine returns the line the test set.
 func (m *mockRepository) RunLine(context.Context, string) (line, error) { return m.line, nil }

@@ -115,6 +115,13 @@ export function mockInsightsResponse(
   };
 }
 
+/** The figures as they arrive when the gateway could not read the budgets. */
+export function withoutBudgets(figures: AgentInsightsResponse): AgentInsightsResponse {
+  const rest = { ...figures };
+  delete rest.budgets;
+  return rest;
+}
+
 /** A budget on two in three of the generated agents, each some way above its spend. */
 export const SCALE_BUDGETS: AgentBudgetStatus[] = SCALE_AGENT_ROWS.flatMap((a, i) => {
   if (i % 3 === 0) return [];

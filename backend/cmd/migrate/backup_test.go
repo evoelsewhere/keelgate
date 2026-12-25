@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/backup"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 )
 
 const backupPassphrase = "correct horse battery staple"
@@ -113,6 +114,8 @@ func TestBackupAndRestoreElsewhere(t *testing.T) {
 	source := newInstall(t)
 	source.put(t, 0, "connections/acme/github.yaml", "github")
 	source.put(t, 1, "acme.ca.key", "key of the CA")
+	// The backup before this one.
+	source.put(t, 0, platformsettings.LastBackupName, `{"at":"2020-01-01T00:00:00Z"}`)
 	file := backupPassphrase + "\n" + source.create(t, allVersions(t))
 
 	target := newInstall(t)
@@ -139,6 +142,15 @@ func TestBackupAndRestoreElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := target.run("", "swap"); err != nil {
+		t.Fatal(err)
+	}
+	// The note names the restored backup, and everything else is as it was.
+	note := filepath.Join(target.roots[0].Dir, platformsettings.LastBackupName)
+	last, err := platformsettings.ReadLastBackup(note)
+	if err != nil || last == nil || time.Since(*last.At) > time.Hour {
+		t.Errorf("last backup after the restore = %+v, %v", last, err)
+	}
+	if err := errors.Join(os.Remove(note), os.Remove(filepath.Join(source.roots[0].Dir, platformsettings.LastBackupName))); err != nil {
 		t.Fatal(err)
 	}
 	want, _, _ := source.run("", "fingerprint")

@@ -4,6 +4,10 @@ import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { WIDGETS } from '../_lib/widgets';
+import {
+  mockInsightsResponse,
+  withoutBudgets,
+} from '../../agents/_components/agents-insights-mock-data';
 import { dashboardRoutes, failingDashboardRoutes } from './dashboard-mock-data';
 import { DashboardPage } from './dashboard-page';
 
@@ -112,6 +116,23 @@ export const LimitsNotLoaded: Story = {
       withWidgets([
         { id: 'my-usage', size: 'half' },
         { id: 'spend', size: 'half' },
+      ]),
+    ),
+  ],
+};
+
+/** The gateway cannot read the budgets of the agents: the two widgets that need them say so. */
+export const AgentBudgetsNotLoaded: Story = {
+  decorators: [
+    dashboardPage(
+      {
+        ...dashboardRoutes(),
+        'GET /api/agents/insights': withoutBudgets(mockInsightsResponse('30d')),
+      },
+      undefined,
+      withWidgets([
+        { id: 'budgets', size: 'half' },
+        { id: 'attention', size: 'half' },
       ]),
     ),
   ],

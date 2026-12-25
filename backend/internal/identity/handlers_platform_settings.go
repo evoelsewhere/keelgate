@@ -37,19 +37,26 @@ const maxSettingBodyBytes = 6*platformsettings.MaxThemeBytes + 1024
 type PlatformSettingsController struct {
 	*Controller
 	settings *PlatformSettings
+	pauses   *RunPauses
+	// lastBackupPath is where `migrate backup` notes the last backup of the install.
+	lastBackupPath string
 }
 
 // NewPlatformSettingsController returns the controller, with the middleware of c.
-func NewPlatformSettingsController(c *Controller, settings *PlatformSettings) *PlatformSettingsController {
-	return &PlatformSettingsController{Controller: c, settings: settings}
+func NewPlatformSettingsController(c *Controller, settings *PlatformSettings, pauses *RunPauses) *PlatformSettingsController {
+	return &PlatformSettingsController{Controller: c, settings: settings, pauses: pauses, lastBackupPath: platformsettings.LastBackupPath}
 }
 
 // Boot registers the routes.
 //
-//	GET    /identity/platform-settings            Every setting (platform:settings:read).
+//	GET    /identity/platform-settings            Every setting, and the last backup (platform:settings:read).
 //	PUT    /identity/platform-settings/{key}      Save a value (platform:settings:write).
 //	DELETE /identity/platform-settings/{key}      Go back to the default (platform:settings:write).
 //	POST   /identity/platform-settings/theme-assets  Store a file for the theme (platform:settings:write).
+//	GET    /identity/platform-settings/run-pause  The pause of new runs and the runs at work (platform:settings:read).
+//	PUT    /identity/platform-settings/run-pause  Pause new runs (platform:settings:write).
+//	DELETE /identity/platform-settings/run-pause  End the pause (platform:settings:write).
+//	GET    /identity/run-pause                    The pause of new runs, for everybody who is signed in.
 //	GET    /identity/appearance                   Product name and theme, for the sign-in page (no sign-in).
 //	GET    /identity/theme-assets/{name}          A stored file of the theme, for the sign-in page (no sign-in).
 //	GET    /identity/internal/platform-settings   The saved values (config-sync only).
@@ -61,6 +68,10 @@ func (c *PlatformSettingsController) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("PUT /platform-settings/{key}", directory, c.handlePut)
 	mux.HandleWithMiddleware("DELETE /platform-settings/{key}", directory, c.handleReset)
 	mux.HandleWithMiddleware("POST /platform-settings/theme-assets", directory, c.handleUploadThemeAsset)
+	mux.HandleWithMiddleware("GET /platform-settings/run-pause", directory, c.handleRunPauseOverview)
+	mux.HandleWithMiddleware("PUT /platform-settings/run-pause", directory, c.handlePauseRuns)
+	mux.HandleWithMiddleware("DELETE /platform-settings/run-pause", directory, c.handleEndRunPause)
+	mux.HandleWithMiddleware("GET /run-pause", directory, c.handleRunPause)
 	// The ingress refuses the /api/v1/identity/internal/ prefix.
 	config := mw.MiddlewareChain(c.svc.AuthMiddleware(c.logger), mw.RequireSystemCaller(c.logger, declarative.ConfigComponent))
 	mux.HandleWithMiddleware("GET /internal/platform-settings", config, c.handleSaved)
@@ -69,6 +80,8 @@ func (c *PlatformSettingsController) Boot(mux *api.Mux) {
 // settingsResponse is the body of GET /identity/platform-settings.
 type settingsResponse struct {
 	Settings []SettingView `json:"settings"`
+	// LastBackup is null when no backup was made.
+	LastBackup *platformsettings.LastBackup `json:"last_backup"`
 }
 
 // putSettingRequest is the body of PUT /identity/platform-settings/{key}.
@@ -97,7 +110,11 @@ func (c *PlatformSettingsController) handleList(w http.ResponseWriter, r *http.R
 		c.settingError(w, r, err)
 		return
 	}
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, settingsResponse{Settings: settings})
+	backup, err := platformsettings.ReadLastBackup(c.lastBackupPath)
+	if err != nil {
+		c.logger.Warn(r.Context(), "cannot read when the last backup was made", logging.Field{Key: "error", Value: err.Error()})
+	}
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, settingsResponse{Settings: settings, LastBackup: backup})
 }
 
 func (c *PlatformSettingsController) handlePut(w http.ResponseWriter, r *http.Request) {

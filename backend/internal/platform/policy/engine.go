@@ -710,15 +710,21 @@ func (e *engine) CheckBudget(ctx context.Context, tenantID string, req BudgetChe
 }
 
 // GetTenantBudget returns the tenant rollup cap from the compiled bundle, or
-// nil when none is configured. Implements Evaluator. Fails open on any error.
+// nil when none is configured. Implements Evaluator.
 func (e *engine) GetTenantBudget(ctx context.Context, tenantID string) (*TenantBudget, error) {
 	tb, err := e.bundleForTenant(ctx, tenantID)
-	if err != nil || tb == nil {
-		return nil, nil
+	if err != nil {
+		return nil, fmt.Errorf("get tenant budget: %w", err)
+	}
+	if tb == nil {
+		return nil, nil // no grants, so no cap
 	}
 
 	rs, err := tb.tenantBudgetQuery.Eval(ctx)
-	if err != nil || len(rs) == 0 || len(rs[0].Bindings) == 0 {
+	if err != nil {
+		return nil, fmt.Errorf("get tenant budget: %w", err)
+	}
+	if len(rs) == 0 || len(rs[0].Bindings) == 0 {
 		return nil, nil
 	}
 	m, ok := rs[0].Bindings["x"].(map[string]any)
@@ -836,18 +842,28 @@ func (e *engine) GetRoleBudgets(ctx context.Context, tenantID string, roleNames 
 }
 
 // ListBudgets returns every budget assignment in the tenant's compiled bundle.
-// Implements Evaluator. Fails open: returns empty maps when the bundle is
-// unavailable or evaluation fails.
+// Implements Evaluator. A tenant without a bundle has none.
 func (e *engine) ListBudgets(ctx context.Context, tenantID string) (map[BudgetKey]PrincipalBudget, map[string]RoleBudget, error) {
 	principals := make(map[BudgetKey]PrincipalBudget)
 	roleBudgets := make(map[string]RoleBudget)
 
 	tb, err := e.bundleForTenant(ctx, tenantID)
-	if err != nil || tb == nil {
+	if err != nil {
+		return nil, nil, fmt.Errorf("list budgets: %w", err)
+	}
+	if tb == nil {
 		return principals, roleBudgets, nil
 	}
+	allPrincipals, err := evalToMap(ctx, tb.allBudgetsQuery)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list budgets: %w", err)
+	}
+	allRoles, err := evalToMap(ctx, tb.roleBudgetsQuery)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list role budgets: %w", err)
+	}
 
-	for pid, raw := range evalToMap(ctx, tb.allBudgetsQuery) {
+	for pid, raw := range allPrincipals {
 		entry, ok := raw.(map[string]any)
 		if !ok {
 			continue
@@ -859,7 +875,7 @@ func (e *engine) ListBudgets(ctx context.Context, tenantID string) (map[BudgetKe
 		principals[key] = parsePrincipalBudget(entry)
 	}
 
-	for role, raw := range evalToMap(ctx, tb.roleBudgetsQuery) {
+	for role, raw := range allRoles {
 		m, ok := raw.(map[string]any)
 		if !ok {
 			continue
@@ -877,14 +893,17 @@ func (e *engine) ListBudgets(ctx context.Context, tenantID string) (map[BudgetKe
 }
 
 // evalToMap evaluates a prepared query whose single binding "x" is an object,
-// returning nil (fail open) on any evaluation error or shape mismatch.
-func evalToMap(ctx context.Context, q rego.PreparedEvalQuery) map[string]any {
+// returning nil when the bundle holds no such object.
+func evalToMap(ctx context.Context, q rego.PreparedEvalQuery) (map[string]any, error) {
 	rs, err := q.Eval(ctx)
-	if err != nil || len(rs) == 0 || len(rs[0].Bindings) == 0 {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if len(rs) == 0 || len(rs[0].Bindings) == 0 {
+		return nil, nil
 	}
 	m, _ := rs[0].Bindings["x"].(map[string]any)
-	return m
+	return m, nil
 }
 
 // parsePrincipalBudget converts one data.budgets entry into a PrincipalBudget.

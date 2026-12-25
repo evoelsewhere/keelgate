@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,10 +18,12 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/backup"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 )
 
 const backupUsage = `usage: migrate backup <command>
-The first line of the standard input is the passphrase, except for fingerprint and swap. The backup file follows it.
+The first line of the standard input is the passphrase, except for fingerprint, swap and record. The backup file follows it.
   fingerprint            print a hash of the registry and the tenant CAs
   create <fingerprint> <migrations>
                          write a backup. The input goes on with a line of base64 (a tar with tls.pem and tls.pem.key,
@@ -30,7 +33,8 @@ The first line of the standard input is the passphrase, except for fingerprint a
                          read the whole file and say whether it can be restored here
   cat <name>             print one file of the backup, or the parts of a folder joined
   stage                  write the registry and the tenant CAs beside the ones in use
-  swap                   put the staged files in their place`
+  swap                   put the staged files in their place
+  record <time>          note for the settings of the console that a backup was made, as 20261225T030000Z`
 
 // dumpDone follows a dump that pg_dump finished. Without it the dump was cut off.
 const dumpDone = "keelgate-dump-complete"
@@ -99,24 +103,30 @@ func (t *backupTool) run(args []string) error {
 		return errBackupUsage
 	}
 	command, args := args[0], args[1:]
-	switch {
-	case command == "fingerprint" && len(args) == 0:
-		return t.fingerprint()
-	case command == "create" && len(args) == 2:
-		return t.create(args[0], args[1])
-	case command == "verify" && len(args) == 0:
-		_, err := t.read(nil)
-		return err
-	case command == "check":
+	if command == "check" {
 		return t.check(args)
-	case command == "cat" && len(args) == 1:
-		return t.cat(args[0])
-	case command == "stage" && len(args) == 0:
-		return t.stage()
-	case command == "swap" && len(args) == 0:
-		return backup.Swap(t.roots)
 	}
-	return errBackupUsage
+	c, ok := map[string]struct {
+		args int
+		run  func() error
+	}{
+		"fingerprint": {0, t.fingerprint},
+		"create":      {2, func() error { return t.create(args[0], args[1]) }},
+		"verify":      {0, t.verify},
+		"cat":         {1, func() error { return t.cat(args[0]) }},
+		"stage":       {0, t.stage},
+		"swap":        {0, func() error { return backup.Swap(t.roots) }},
+		"record":      {1, func() error { return t.record(args[0]) }},
+	}[command]
+	if !ok || len(args) != c.args {
+		return errBackupUsage
+	}
+	return c.run()
+}
+
+func (t *backupTool) verify() error {
+	_, err := t.read(nil)
+	return err
 }
 
 // line reads one line of the input.
@@ -373,8 +383,9 @@ func (t *backupTool) inUse() (string, error) {
 		return "", err
 	}
 	for _, f := range files {
-		// render-config and config-sync write these two on the first start.
-		if f.Name == "registry/platform.json" || f.Name == "registry/tenants.yaml" && bytes.Contains(f.Data, []byte("tenants: []")) {
+		// render-config and config-sync write the first two on the first start, and a backup the third.
+		if f.Name == "registry/platform.json" || f.Name == "registry/tenants.yaml" && bytes.Contains(f.Data, []byte("tenants: []")) ||
+			f.Name == "registry/"+platformsettings.LastBackupName {
 			continue
 		}
 		return f.Name, nil
@@ -425,8 +436,34 @@ func (t *backupTool) stage() error {
 	if err != nil {
 		return err
 	}
-	_, err = t.read(func(_ backup.Manifest, name string, mode fs.FileMode, data io.Reader) error {
+	const note = "registry/" + platformsettings.LastBackupName
+	m, err := t.read(func(_ backup.Manifest, name string, mode fs.FileMode, data io.Reader) error {
+		if name == note {
+			return nil
+		}
 		return stage.Add(name, mode, data)
 	})
+	if err != nil {
+		return err
+	}
+	// The file notes the backup before it. The last backup of what is restored is this file.
+	last, err := json.Marshal(platformsettings.LastBackup{At: &m.CreatedAt})
+	if err != nil {
+		return err
+	}
+	return stage.Add(note, 0o644, bytes.NewReader(last))
+}
+
+// record notes a backup that is whole, where identity reads it.
+func (t *backupTool) record(at string) error {
+	made, err := time.Parse("20060102T150405Z", at)
+	if err != nil {
+		return errBackupUsage
+	}
+	last, err := json.Marshal(platformsettings.LastBackup{At: &made})
+	if err != nil {
+		return err
+	}
+	_, err = declarative.WriteFileAtomic(filepath.Join(t.roots[0].Dir, platformsettings.LastBackupName), last, 0o644)
 	return err
 }

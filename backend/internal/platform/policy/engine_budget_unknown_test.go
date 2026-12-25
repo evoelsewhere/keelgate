@@ -19,9 +19,11 @@ func TestCheckBudget_TellsNoBundleFromAnUnreadableOne(t *testing.T) {
 		status  int
 		body    []byte
 		wantErr bool
+		// listErr is what the two lists for admins want: a bundle without budgets has none.
+		listErr bool
 	}{
 		{name: "the tenant has no bundle", status: http.StatusNotFound},
-		{name: "the policy service fails", status: http.StatusInternalServerError, wantErr: true},
+		{name: "the policy service fails", status: http.StatusInternalServerError, wantErr: true, listErr: true},
 		{name: "the bundle has no budget policy", status: http.StatusOK, body: testBundle(t, 1), wantErr: true},
 	}
 	for _, tt := range tests {
@@ -39,6 +41,12 @@ func TestCheckBudget_TellsNoBundleFromAnUnreadableOne(t *testing.T) {
 			}
 			if !got.Allow || got.HasLimit {
 				t.Errorf("result = %+v, want a call allowed and no limit named", got)
+			}
+			if principals, roles, err := e.ListBudgets(context.Background(), "tenant-1"); (err != nil) != tt.listErr || len(principals)+len(roles) != 0 {
+				t.Errorf("ListBudgets = %v, %v, %v, want none and an error: %v", principals, roles, err, tt.listErr)
+			}
+			if tenantCap, err := e.GetTenantBudget(context.Background(), "tenant-1"); (err != nil) != tt.listErr || tenantCap != nil {
+				t.Errorf("GetTenantBudget = %v, %v, want none and an error: %v", tenantCap, err, tt.listErr)
 			}
 		})
 	}

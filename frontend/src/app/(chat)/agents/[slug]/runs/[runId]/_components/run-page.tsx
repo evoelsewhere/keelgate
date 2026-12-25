@@ -32,6 +32,7 @@ import { ConnectionBanner } from './connection-banner';
 import { RunRail } from './run-rail';
 import { RunLoadFailure, RunLoading } from './run-load-state';
 import { RunHeader } from './run-header';
+import { MoveToFront } from './move-to-front';
 import { RunThread } from './run-thread';
 import { Composer } from './run-composer';
 import { RerunOf } from './run-again';
@@ -49,7 +50,7 @@ export interface RunPageEnter {
 
 /** The run page, fed by the run context. `height` is the page's; a framed preview passes its device's. */
 export function RunPage({
-  height = '100dvh',
+  height = 'var(--page-height, 100dvh)',
   pane,
   enter,
 }: {
@@ -69,7 +70,8 @@ export function RunPage({
   const rows = useMemo(() => rowsOf(base.entries), [base.entries]);
   const earlier = useMemo(() => earlierRunsOf(ctx.earlierRuns), [ctx.earlierRuns]);
   const chain = useChainRuns(base.id, ctx.run?.link_chain_id, Boolean(ctx.run?.started_by));
-  const queue = useRunQueue(base.state === 'pending' ? [base.id] : []);
+  const { queue, reload } = useRunQueue(base.state === 'pending' ? [base.id] : []);
+  const wait = queue.get(base.id);
   const handedTo = chain.handedTo.at(-1)?.label;
   const run = useMemo(
     () => ({ ...base, durationMs: elapsedMs(base, now), ...(handedTo && { handedTo }) }),
@@ -148,7 +150,8 @@ export function RunPage({
                 <Stack style={{ boxShadow: EDGE.bottom }}>
                   <RunHeader
                     run={run}
-                    wait={queue.get(run.id)}
+                    wait={wait}
+                    waitAction={wait && <MoveToFront wait={wait} onMoved={reload} />}
                     folded={layout === 'phone' && folded}
                     onSessions={sessionsPane ? undefined : () => setSheet('sessions')}
                     onDetails={railPane ? undefined : () => setSheet('details')}
