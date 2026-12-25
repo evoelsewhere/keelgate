@@ -59,6 +59,13 @@ describe('RunPauseLine', () => {
     expect(line()).toHaveTextContent('Deployment of version 1.4. 2 runs are still at work.');
   });
 
+  it('leaves the reason as it was written, and ends it with one period', async () => {
+    answer({ reason: 'Moving v1..v2.', runs_at_work: 1 });
+    show(['platform:settings:read']);
+    await settle();
+    expect(line()).toHaveTextContent(/: Moving v1\.\.v2\. 1 run is still at work\.$/);
+  });
+
   it('goes at the end of the pause, also when the server is away', async () => {
     answer();
     show();

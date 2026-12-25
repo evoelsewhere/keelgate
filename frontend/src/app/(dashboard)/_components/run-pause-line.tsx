@@ -70,7 +70,11 @@ function useRunPause(): RunPause | null {
 export function RunPauseLine() {
   const pause = useRunPause();
   if (!pause?.ends_at) return null;
-  const count = pause.runs_at_work === undefined ? '' : ` ${atWorkWords(pause.runs_at_work)}`;
+  const why = pause.reason ?? '';
+  const words =
+    pause.runs_at_work === undefined
+      ? why
+      : `${why.replace(/\.$/, '')}. ${atWorkWords(pause.runs_at_work)}`;
   return (
     <Stack
       direction="horizontal"
@@ -89,8 +93,7 @@ export function RunPauseLine() {
       <StatusDot status="degraded" size="sm" />
       <Stack minWidth="none" style={{ overflowWrap: 'anywhere' }}>
         <Text size="supporting">
-          {`New runs are paused until ${pauseEnd(pause.ends_at)}: ${pause.reason ?? ''}`}
-          {count && `.${count}`.replace('..', '.')}
+          {`New runs are paused until ${pauseEnd(pause.ends_at)}: ${words}`}
         </Text>
       </Stack>
     </Stack>
