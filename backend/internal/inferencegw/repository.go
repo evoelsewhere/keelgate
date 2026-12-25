@@ -1,6 +1,7 @@
 package inferencegw
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,8 +50,13 @@ type InferenceUsageRepository interface {
 
 	// GetSpendSince returns the principal's total estimated_cost_usd from the
 	// given instant onward. Used for canonical counter rehydration; pass the
-	// window's period start. Returns 0.0 with no error for empty periods.
+	// window's period start. Returns 0.0 with no error for empty periods. An
+	// agent's spend starts at the creation of the present agent with its slug.
 	GetSpendSince(ctx context.Context, tenantID, principalID string, since time.Time) (float64, error)
+
+	// GetAgentCreatedAt returns when the present agent with this slug was
+	// created, and the zero time when there is none.
+	GetAgentCreatedAt(ctx context.Context, tenantID, slug string) (time.Time, error)
 
 	// GetTenantSpendSince returns the tenant's total spend (all principals)
 	// from the given instant onward. Rehydrates the tenant cap counter.
@@ -215,7 +221,7 @@ func (r *PostgresInferenceUsageRepository) Get(ctx context.Context, tenantID, id
 		       effective_input_cost_per_1m, effective_output_cost_per_1m,
 		       effective_cache_read_cost_per_1m, effective_cache_write_cost_per_1m,
 		       status, retry_count, error_code, failure_details, latency_ms, created_at,
-		       delegator_id, delegator_principal_type
+		       delegator_id, delegator_principal_type, COALESCE(agent_slug, '')
 		FROM inference_usage
 		WHERE id = $1 AND tenant_id = $2`
 
@@ -265,7 +271,7 @@ func (r *PostgresInferenceUsageRepository) List(ctx context.Context, filter Infe
 		       effective_input_cost_per_1m, effective_output_cost_per_1m,
 		       effective_cache_read_cost_per_1m, effective_cache_write_cost_per_1m,
 		       status, retry_count, error_code, failure_details, latency_ms, created_at,
-		       delegator_id, delegator_principal_type
+		       delegator_id, delegator_principal_type, COALESCE(agent_slug, '')
 		FROM inference_usage
 		%s
 		ORDER BY created_at DESC, id DESC
@@ -338,28 +344,27 @@ func (r *PostgresInferenceUsageRepository) GetAnalytics(ctx context.Context, fil
 	if days <= 0 {
 		days = 30
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -days)
-
-	truncUnit := granularityToTrunc(filter.Granularity)
+	loc := cmp.Or(filter.Location, time.UTC)
+	span := newAnalyticsSpan(time.Now().In(loc), days, filter.Granularity)
 
 	scope := "personal"
 	if filter.PrincipalID == nil {
 		scope = "tenant"
 	}
 
-	buckets, err := r.getAnalyticsBuckets(ctx, filter, cutoff, truncUnit)
+	buckets, err := r.getAnalyticsBuckets(ctx, filter, span)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics buckets: %w", err)
 	}
-	kpis, err := r.getAnalyticsKPIs(ctx, filter, cutoff)
+	kpis, err := r.getAnalyticsKPIs(ctx, filter, span.from)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics kpis: %w", err)
 	}
-	costByModel, err := r.getAnalyticsCostByModel(ctx, filter, cutoff)
+	costByModel, err := r.getAnalyticsCostByModel(ctx, filter, span.from)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics cost_by_model: %w", err)
 	}
-	tokensByModel, err := r.getAnalyticsTokensByModel(ctx, filter, cutoff, truncUnit)
+	tokensByModel, err := r.getAnalyticsTokensByModel(ctx, filter, span)
 	if err != nil {
 		return AnalyticsResponse{}, fmt.Errorf("analytics tokens_by_model: %w", err)
 	}
@@ -368,6 +373,7 @@ func (r *PostgresInferenceUsageRepository) GetAnalytics(ctx context.Context, fil
 		Scope:         scope,
 		PeriodDays:    days,
 		Granularity:   filter.Granularity,
+		TimeZone:      loc.String(),
 		KPIs:          kpis,
 		Buckets:       buckets,
 		CostByModel:   costByModel,
@@ -383,13 +389,13 @@ func (r *PostgresInferenceUsageRepository) GetAnalytics(ctx context.Context, fil
 // before any optional filter.
 func principalPredicate(filter AnalyticsFilter) string {
 	if filter.IncludeDelegated {
-		return " AND (principal_id = $3 OR delegator_id = $3)"
+		return " AND ((principal_id = $3 AND NOT " + formerAgentRow + ") OR delegator_id = $3)"
 	}
-	return " AND principal_id = $3"
+	return " AND principal_id = $3 AND NOT " + formerAgentRow
 }
 
-func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Context, filter AnalyticsFilter, cutoff time.Time, truncUnit string) ([]AnalyticsBucket, error) {
-	args := []any{filter.TenantID, cutoff}
+func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Context, filter AnalyticsFilter, span analyticsSpan) ([]AnalyticsBucket, error) {
+	args := []any{filter.TenantID, span.from}
 	n := 3
 
 	extraWhere := ""
@@ -408,11 +414,11 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		args = append(args, *filter.VirtualModelID)
 		n++
 	}
-	_ = n
+	args = append(args, span.starts)
 
 	q := fmt.Sprintf(`
 		SELECT
-		    TO_CHAR(date_trunc('%s', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+		    width_bucket(created_at, $%d::timestamptz[]) AS bucket,
 		    COUNT(*)                                                                AS requests,
 		    COUNT(*) FILTER (WHERE status = 'success')                             AS successful_requests,
 		    COUNT(*) FILTER (WHERE status != 'success')                            AS failed_requests,
@@ -424,11 +430,11 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		    COALESCE(percentile_cont(0.50) WITHIN GROUP (ORDER BY latency_ms), 0)  AS p50_latency_ms,
 		    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms), 0)  AS p95_latency_ms,
 		    COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY latency_ms), 0)  AS p99_latency_ms
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY 1
-		ORDER BY 1 ASC`, truncUnit, extraWhere)
+		ORDER BY 1 ASC`, n, extraWhere)
 
 	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -439,8 +445,9 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 	var buckets []AnalyticsBucket
 	for rows.Next() {
 		var b AnalyticsBucket
+		var bucket int
 		if err := rows.Scan(
-			&b.Date,
+			&bucket,
 			&b.Requests, &b.SuccessfulRequests, &b.FailedRequests,
 			&b.PromptTokens, &b.CompletionTokens, &b.CacheReadTokens, &b.CacheCreationTokens,
 			&b.EstimatedCostUSD,
@@ -448,6 +455,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		); err != nil {
 			return nil, fmt.Errorf("analytics buckets scan: %w", err)
 		}
+		b.Date = span.date(bucket)
 		buckets = append(buckets, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -500,7 +508,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsKPIs(ctx context.Context,
 		         THEN SUM(cache_read_input_tokens)::float / SUM(prompt_tokens + cache_read_input_tokens + cache_creation_input_tokens)
 		         ELSE 0 END                                                         AS cache_hit_rate,
 		    COALESCE(SUM(estimated_cost_usd) FILTER (WHERE delegator_id IS NOT NULL), 0) AS delegated_cost_usd
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s`, extraWhere)
 
@@ -543,7 +551,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsCostByModel(ctx context.C
 	q := fmt.Sprintf(`
 		SELECT COALESCE(virtual_model_id, model_id) AS model_id,
 		       COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY COALESCE(virtual_model_id, model_id)
@@ -572,8 +580,8 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsCostByModel(ctx context.C
 	return result, nil
 }
 
-func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context.Context, filter AnalyticsFilter, cutoff time.Time, truncUnit string) ([]AnalyticsModelTokenBucket, error) {
-	args := []any{filter.TenantID, cutoff}
+func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context.Context, filter AnalyticsFilter, span analyticsSpan) ([]AnalyticsModelTokenBucket, error) {
+	args := []any{filter.TenantID, span.from}
 	n := 3
 
 	extraWhere := ""
@@ -592,18 +600,18 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context
 		args = append(args, *filter.VirtualModelID)
 		n++
 	}
-	_ = n
+	args = append(args, span.starts)
 
 	q := fmt.Sprintf(`
 		SELECT
-		    TO_CHAR(date_trunc('%s', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+		    width_bucket(created_at, $%d::timestamptz[]) AS bucket,
 		    COALESCE(virtual_model_id, model_id)                                   AS model_id,
 		    COALESCE(SUM(total_tokens), 0)                                         AS total_tokens
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY 1, 2
-		ORDER BY 1 ASC, 3 DESC`, truncUnit, extraWhere)
+		ORDER BY 1 ASC, 3 DESC`, n, extraWhere)
 
 	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -614,9 +622,11 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context
 	var result []AnalyticsModelTokenBucket
 	for rows.Next() {
 		var b AnalyticsModelTokenBucket
-		if err := rows.Scan(&b.Date, &b.ModelID, &b.TotalTokens); err != nil {
+		var bucket int
+		if err := rows.Scan(&bucket, &b.ModelID, &b.TotalTokens); err != nil {
 			return nil, fmt.Errorf("analytics tokens_by_model scan: %w", err)
 		}
+		b.Date = span.date(bucket)
 		result = append(result, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -658,7 +668,7 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 	if days <= 0 {
 		days = 30
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -days)
+	cutoff := usagewindow.Day(time.Now().In(cmp.Or(filter.Location, time.UTC)), 1-days)
 
 	limit := filter.Limit
 	if limit <= 0 {
@@ -681,8 +691,8 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 
 	const countQ = `
 		SELECT COUNT(DISTINCT principal_id)
-		FROM inference_usage
-		WHERE tenant_id = $1 AND created_at >= $2`
+		FROM inference_usage u
+		WHERE tenant_id = $1 AND created_at >= $2 AND NOT ` + formerAgentRow
 
 	var total int64
 	if err := r.pool.QueryRow(ctx, countQ, filter.TenantID, cutoff).Scan(&total); err != nil {
@@ -708,12 +718,13 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 		         ELSE 0 END                                                         AS error_rate,
 		    COALESCE(AVG(latency_ms), 0)                                           AS avg_latency_ms,
 		    MAX(created_at)                                                         AS last_active_at
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2
+		  AND NOT %s
 		GROUP BY principal_id
 		ORDER BY %s %s, principal_id ASC
-		LIMIT $3 OFFSET $4`, sortCol, sortDir)
+		LIMIT $3 OFFSET $4`, formerAgentRow, sortCol, sortDir)
 
 	rows, err := r.pool.Query(ctx, dataQ, filter.TenantID, cutoff, limit, offset)
 	if err != nil {
@@ -755,14 +766,14 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 // given instant onward. Rows a delegated agent run attributed to the principal
 // as DELEGATOR count too: a person's window spend is their own usage plus
 // their delegated runs, so the delegator ceilings enforce from
-// the same records that report them. Agent principals are unaffected —
-// delegator_id never carries an agent.
+// the same records that report them. An agent's own rows count from the creation
+// of the present agent; a person's delegated rows count whatever became of the agent.
 func (r *PostgresInferenceUsageRepository) GetSpendSince(ctx context.Context, tenantID, principalID string, since time.Time) (float64, error) {
 	const q = `
 		SELECT COALESCE(SUM(estimated_cost_usd), 0)
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
-		  AND (principal_id = $2 OR delegator_id = $2)
+		  AND ((principal_id = $2 AND NOT ` + formerAgentRow + `) OR delegator_id = $2)
 		  AND created_at >= $3`
 
 	var total float64
@@ -928,9 +939,10 @@ func (r *PostgresInferenceUsageRepository) GetSpendByPrincipalSince(ctx context.
 			SELECT principal_id AS pid,
 			       CASE WHEN principal_type = 'PAT' THEN 'HUMAN' ELSE principal_type END AS ptype,
 			       estimated_cost_usd AS cost
-			FROM inference_usage
+			FROM inference_usage u
 			WHERE tenant_id = $1
 			  AND created_at >= $2
+			  AND NOT ` + formerAgentRow + `
 			UNION ALL
 			SELECT delegator_id AS pid,
 			       COALESCE(delegator_principal_type, 'HUMAN') AS ptype,
@@ -1032,9 +1044,10 @@ func (r *PostgresInferenceUsageRepository) GetMonthlySpendByPrincipal(ctx contex
 			       CASE WHEN principal_type = 'PAT' THEN 'HUMAN' ELSE principal_type END AS ptype,
 			       estimated_cost_usd,
 			       created_at
-			FROM inference_usage
+			FROM inference_usage u
 			WHERE tenant_id = $1
 			  AND date_trunc('month', created_at) = date_trunc('month', $2::timestamptz)
+			  AND NOT ` + formerAgentRow + `
 			UNION ALL
 			SELECT delegator_id AS pid,
 			       COALESCE(delegator_principal_type, 'HUMAN') AS ptype,
@@ -1065,17 +1078,40 @@ func (r *PostgresInferenceUsageRepository) GetMonthlySpendByPrincipal(ctx contex
 	return out, rows.Err()
 }
 
-// granularityToTrunc maps the analytics granularity parameter to the
-// PostgreSQL date_trunc unit string. Defaults to 'day' for unrecognized values.
-func granularityToTrunc(g string) string {
-	switch g {
+// analyticsSpan is the time an analytics read covers, cut into days, weeks or
+// months. The cuts are made here and not by Postgres, so that one time zone
+// database decides them.
+type analyticsSpan struct {
+	from   time.Time   // where the first day starts
+	starts []time.Time // where each bucket starts; the first may start before from
+}
+
+// newAnalyticsSpan covers the last days calendar days of now's location, today
+// included, in weeks from Monday or in months where the granularity says so.
+func newAnalyticsSpan(now time.Time, days int, granularity string) analyticsSpan {
+	span := analyticsSpan{from: usagewindow.Day(now, 1-days)}
+	y, m, d := span.from.Date()
+	stepMonths, stepDays := 0, 1
+	switch granularity {
 	case "weekly":
-		return "week"
+		d -= (int(span.from.Weekday()) + 6) % 7
+		stepDays = 7
 	case "monthly":
-		return "month"
-	default:
-		return "day"
+		d, stepMonths, stepDays = 1, 1, 0
 	}
+	for {
+		start := usagewindow.DayStart(y, m, d, now.Location())
+		if start.After(now) {
+			return span
+		}
+		span.starts = append(span.starts, start)
+		m, d = m+time.Month(stepMonths), d+stepDays
+	}
+}
+
+// date names a bucket of width_bucket, which counts from 1, by its first day.
+func (s analyticsSpan) date(bucket int) string {
+	return s.starts[bucket-1].Format(time.DateOnly)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -1104,7 +1140,7 @@ func scanUsageRecord(row scannable) (InferenceUsageRecord, error) {
 		&rec.EffectiveInputCostPer1M, &rec.EffectiveOutputCostPer1M,
 		&rec.EffectiveCacheReadCostPer1M, &rec.EffectiveCacheWriteCostPer1M,
 		&status, &rec.RetryCount, &rec.ErrorCode, &failureDetailsRaw, &rec.LatencyMS, &rec.CreatedAt,
-		&rec.DelegatorID, &rec.DelegatorPrincipalType,
+		&rec.DelegatorID, &rec.DelegatorPrincipalType, &rec.AgentSlug,
 	)
 	if err != nil {
 		return InferenceUsageRecord{}, err
@@ -1158,20 +1194,22 @@ func buildFilter(f InferenceUsageFilter) (string, []any) {
 	if f.PrincipalID != nil {
 		add(principalIDClause(f.IncludeDelegated), *f.PrincipalID)
 	}
-	if f.TokenID != nil {
-		add("token_id = $%d", *f.TokenID)
-	}
-	if f.PrincipalType != nil {
-		add("principal_type = $%d", *f.PrincipalType)
+	for _, eq := range []struct {
+		column string
+		value  *string
+	}{
+		{"token_id", f.TokenID},
+		{"agent_slug", f.AgentSlug},
+		{"principal_type", f.PrincipalType},
+		{"model_id", f.ModelID},
+		{"model_family", f.ModelFamily},
+	} {
+		if eq.value != nil {
+			add(eq.column+" = $%d", *eq.value)
+		}
 	}
 	if f.Provider != nil {
 		add("provider = $%d", string(*f.Provider))
-	}
-	if f.ModelID != nil {
-		add("model_id = $%d", *f.ModelID)
-	}
-	if f.ModelFamily != nil {
-		add("model_family = $%d", *f.ModelFamily)
 	}
 	if f.APIDialect != nil {
 		add("api_dialect = $%d", string(*f.APIDialect))

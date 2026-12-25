@@ -330,6 +330,36 @@ func TestHandleListUsage_ValidCursor_PassedToRepo(t *testing.T) {
 
 // ── GET /usage — invalid enum parameters ─────────────────────────────────────
 
+func TestHandleListUsage_ScopeAndAgent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		query string
+		code  int
+		body  string
+	}{
+		{"", http.StatusOK, `"scope":"personal"`},
+		{"?scope=tenant&agent_slug=coder", http.StatusOK, `"scope":"tenant"`},
+		{"?scope=everyone", http.StatusBadRequest, "scope"},
+		{"?agent_slug=a%2Fb", http.StatusBadRequest, "agent_slug"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockUsageRepo()
+			c := &Controller{svc: newInsights(repo, fakeBundle{granted: []string{"platform:analytics:read"}}), logger: logging.NewLoggerWithOutput(io.Discard)}
+			req := httptest.NewRequest(http.MethodGet, "/v1/usage"+tc.query, nil)
+			req = req.WithContext(ctxFromClaims(makeClaims("t1", "u1", token.PrincipalTypeHuman, "")))
+			w := httptest.NewRecorder()
+			c.handleListUsage(w, req)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+				t.Errorf("got %d %s, want %d with %s", w.Code, w.Body, tc.code, tc.body)
+			}
+			if f := repo.LastFilter(); tc.query == "?scope=tenant&agent_slug=coder" && (f.AgentSlug == nil || *f.AgentSlug != "coder") {
+				t.Errorf("agent filter = %v, want coder", f.AgentSlug)
+			}
+		})
+	}
+}
+
 func TestHandleListUsage_InvalidProvider_Returns400(t *testing.T) {
 	t.Parallel()
 	repo := newMockUsageRepo()

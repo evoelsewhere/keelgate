@@ -234,14 +234,17 @@ export const ApiRoute = {
    * `/api/usage`
    *
    * GET — proxies to the Go inference gateway `GET /v1/usage` and returns
-   *       inference usage records for the authenticated user. Accepts an
-   *       optional `key` query param to filter by a specific API key (PAT UUID)
-   *       and an optional `cursor` for cursor-based pagination.
+   *       inference usage records: the tenant's for a caller who may read its
+   *       analytics, the caller's own otherwise. `scope` in the answer says which.
+   *       Accepts an optional `key` query param to filter by a specific API key
+   *       (PAT UUID), an optional `agent` (slug) and an optional `cursor` for
+   *       cursor-based pagination.
    */
   usage: {
-    GET: (params?: { key?: string; cursor?: string }): string => {
+    GET: (params?: { key?: string; agent?: string; cursor?: string }): string => {
       const qs = new URLSearchParams();
       if (params?.key) qs.set('key', params.key);
+      if (params?.agent) qs.set('agent', params.agent);
       if (params?.cursor) qs.set('cursor', params.cursor);
       const q = qs.toString();
       return q ? `${API_BASE}/usage?${q}` : `${API_BASE}/usage`;

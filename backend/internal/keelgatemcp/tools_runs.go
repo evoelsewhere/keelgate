@@ -185,7 +185,7 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		"Count the runs of every agent the caller may read, or of one agent with agent_slug: how many, how they ended and "+
 			"how long they took, over a period.",
 		func(ctx context.Context, a agentPeriodArgs) (json.RawMessage, error) {
-			q := newQuery().str("period", a.Period).values()
+			q := newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values()
 			if a.AgentSlug != "" {
 				return jc.Get(ctx, caller(ctx), base, "/run-stats/{slug}", q, a.AgentSlug)
 			}
@@ -195,7 +195,7 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 	forward(srv, "runs.outcomes",
 		"Count how the tenant's runs ended over a period.",
 		func(ctx context.Context, a periodArgs) (json.RawMessage, error) {
-			return jc.Get(ctx, caller(ctx), base, "/run-outcomes", newQuery().str("period", a.Period).values())
+			return jc.Get(ctx, caller(ctx), base, "/run-outcomes", newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values())
 		})
 
 	forward(srv, "runs.skill_usage",
@@ -221,7 +221,8 @@ type runIDArgs struct {
 }
 
 type periodArgs struct {
-	Period string `json:"period,omitempty" jsonschema:"24h, 7d, 30d or 90d"`
+	Period   string `json:"period,omitempty" jsonschema:"24h, 7d, 30d or 90d"`
+	TimeZone string `json:"time_zone,omitempty" jsonschema:"IANA time zone whose calendar days count, such as Europe/Paris (default UTC)"`
 }
 
 type skillUsageArgs struct {

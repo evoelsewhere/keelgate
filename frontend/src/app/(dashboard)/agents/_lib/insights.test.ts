@@ -36,6 +36,7 @@ describe('toPeriodData', () => {
   it('keys usage by agent and reads the model split and the trend', () => {
     const response: AgentInsightsResponse = {
       period: '30d',
+      time_zone: 'UTC',
       usage: [
         {
           agent_slug: 'coder',
@@ -50,18 +51,34 @@ describe('toPeriodData', () => {
       total_cost_usd: 1.5,
       previous_total_usd: 1,
       models: [{ model_id: 'm1', estimated_cost_usd: 1.5 }],
-      trend: [{ start: '2026-09-04T09:30:00Z', cost_usd: 1.5 }],
+      trend: [{ start: '2026-09-04T00:00:00Z', end: '2026-09-07T00:00:00Z', cost_usd: 1.5 }],
     };
     const data = toPeriodData('30d', response);
     expect(data.usage['coder']?.estimated_cost_usd).toBe(1.5);
     expect(data.models).toEqual([{ name: 'm1', cost: 1.5 }]);
-    expect(data.trend).toEqual({ labels: ['Sep 4'], values: [1.5] });
+    expect(data.trend).toEqual({ labels: ['Sep 4–6'], values: [1.5] });
     expect(data.previousTotal).toBe(1);
   });
 });
 
 describe('trendLabel', () => {
-  it('labels the longer windows by date', () => {
-    expect(trendLabel('90d', '2026-07-05T23:59:00Z')).toBe('Jul 5');
+  const zone = 'Asia/Ho_Chi_Minh';
+
+  it('names a day of the last 7 after itself where the reader is', () => {
+    // Thursday, December 24 from its midnight at UTC+7 until 19:43.
+    const today = { start: '2026-12-23T17:00:00Z', end: '2026-12-24T12:43:00Z' };
+    expect(trendLabel('7d', today, zone)).toBe('Thu');
+  });
+
+  it('names the first and last day of a longer bucket, today included', () => {
+    const last = { start: '2026-12-21T17:00:00Z', end: '2026-12-24T12:43:00Z' };
+    expect(trendLabel('30d', last, zone)).toBe('Dec 22–24');
+    const overMonths = { start: '2026-11-28T17:00:00Z', end: '2026-12-04T17:00:00Z' };
+    expect(trendLabel('90d', overMonths, zone)).toBe('Nov 29–Dec 4');
+  });
+
+  it('reads the clock of the last 24 hours in the same zone', () => {
+    const bucket = { start: '2026-12-24T02:00:00Z', end: '2026-12-24T05:00:00Z' };
+    expect(trendLabel('24h', bucket, zone)).toBe('09:00');
   });
 });

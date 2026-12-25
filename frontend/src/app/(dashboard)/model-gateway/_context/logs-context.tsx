@@ -8,8 +8,8 @@
 
 import { createContext, useContext } from 'react';
 import { useLogs } from '../_hooks/use-logs';
-import type { LogsStateShape } from '../_hooks/use-logs';
-import type { InferenceUsageRecord } from '../_types';
+import type { LogsFilter, LogsStateShape } from '../_hooks/use-logs';
+import type { InferenceUsageRecord, UsageScope } from '../_types';
 import type { PAT } from '@keelgate/shared/api';
 
 // ── Context ───────────────────────────────────────────────────────────────────
@@ -24,6 +24,9 @@ interface LogsProviderProps {
   initialNextCursor: string | null;
   initialPats: PAT[];
   initialError: string | null;
+  initialScope?: UsageScope;
+  /** The filter the initial records were read with. */
+  initialFilter?: LogsFilter;
   children: React.ReactNode;
 }
 
@@ -33,6 +36,8 @@ export function LogsProvider({
   initialNextCursor,
   initialPats,
   initialError,
+  initialScope,
+  initialFilter,
   children,
 }: LogsProviderProps) {
   const state = useLogs(
@@ -41,6 +46,8 @@ export function LogsProvider({
     initialNextCursor,
     initialPats,
     initialError,
+    initialScope,
+    initialFilter,
   );
   return <LogsContext.Provider value={state}>{children}</LogsContext.Provider>;
 }

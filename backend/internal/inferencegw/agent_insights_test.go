@@ -92,8 +92,11 @@ func TestInsights_FoldsUsageAndBuckets(t *testing.T) {
 	if len(out.Models) != 2 || out.Models[0].ModelID != "m1" || out.Models[0].EstimatedCostUSD != 1.5 || out.Models[1].ModelID != "m2" {
 		t.Errorf("models = %+v, want m1 then m2 and no free model", out.Models)
 	}
-	if len(out.Trend) != 7 || out.Trend[6].CostUSD != 5 || !out.Trend[0].Start.Equal(testEnd.Add(-7*24*time.Hour)) {
+	if len(out.Trend) != 7 || out.Trend[6].CostUSD != 5 || !out.Trend[0].Start.Equal(time.Date(2026, 9, 27, 0, 0, 0, 0, time.UTC)) || !out.Trend[6].End.Equal(testEnd) {
 		t.Errorf("trend = %+v", out.Trend)
+	}
+	if out.TimeZone != "UTC" {
+		t.Errorf("time zone = %q, want UTC", out.TimeZone)
 	}
 	if repo.agentTenant != "t1" {
 		t.Errorf("the rollup ran for tenant %q, want t1", repo.agentTenant)
@@ -177,6 +180,8 @@ func TestAgentInsightsHandlers(t *testing.T) {
 		want    int
 	}{
 		{"a token with no tenant", c.handleAgentInsights, "/usage/agent-insights", "", "", http.StatusUnauthorized},
+		{"an unknown time zone", c.handleAgentInsights, "/usage/agent-insights?time_zone=Mars/Olympus", "t1", "", http.StatusBadRequest},
+		{"a time zone", c.handleAgentInsights, "/usage/agent-type/token-probe?time_zone=Asia/Ho_Chi_Minh", "t1", "token-probe", http.StatusOK},
 		{"a bad period", c.handleAgentInsights, "/usage/agent-insights?period=1y", "t1", "", http.StatusBadRequest},
 		{"a readable slug", c.handleAgentInsights, "/usage/agent-type/x", "t1", "token-probe", http.StatusOK},
 		{"an unreadable slug", c.handleAgentInsights, "/usage/agent-type/x", "t1", "coder", http.StatusForbidden},

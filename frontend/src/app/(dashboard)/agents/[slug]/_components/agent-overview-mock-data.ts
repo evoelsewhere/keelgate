@@ -5,7 +5,7 @@ import type {
   AgentRunStats,
   AgentTypeUsage,
 } from '@keelgate/shared/api';
-import { SHAPES } from '../../_components/agents-insights-mock-data';
+import { SHAPES, trendSpans } from '../../_components/agents-insights-mock-data';
 import { DAY, USAGE, ahead } from '../../_components/agents-mock-data';
 import type { Period } from '../../_lib/spend';
 
@@ -105,7 +105,8 @@ export function mockOverview(
   period: Period,
   { outlierMs, noBudget }: OverviewOptions = {},
 ): AgentOverviewResponse {
-  const { factor, bucketHours, buckets } = SHAPES[period];
+  const { factor } = SHAPES[period];
+  const spans = trendSpans(period);
   const base = USAGE.find((u) => u.agent_slug === slug);
   const profile = PROFILES[slug];
   const scale = (n: number) => (n <= 1 ? n : Math.round(n * factor));
@@ -121,9 +122,8 @@ export function mockOverview(
   const total = usage.estimated_cost_usd;
   // A gentle wave per agent, normalized so the buckets add up to the window's spend.
   const phase = slug.length % 5;
-  const wave = Array.from({ length: buckets }, (_, i) => 1 + 0.45 * Math.sin(i * 0.9 + phase));
+  const wave = spans.map((_, i) => 1 + 0.45 * Math.sin(i * 0.9 + phase));
   const waveSum = wave.reduce((n, w) => n + w, 0);
-  const start = Date.now() - buckets * bucketHours * 3_600_000;
   const runs = profile?.runs ?? { completed: 0, failed: 0, triggered: 0 };
   const completed = scale(runs.completed);
   const failed = scale(runs.failed);
@@ -133,6 +133,7 @@ export function mockOverview(
 
   const insights: AgentInsightsResponse = {
     period,
+    time_zone: 'UTC',
     usage: base ? [usage] : [],
     total_cost_usd: total,
     previous_total_usd: total * (profile?.previous ?? 0),
@@ -141,7 +142,7 @@ export function mockOverview(
       estimated_cost_usd: share * total,
     })),
     trend: wave.map((w, i) => ({
-      start: new Date(start + i * bucketHours * 3_600_000).toISOString(),
+      ...spans[i]!,
       cost_usd: (w / waveSum) * total,
     })),
     ...(slug === BUDGET.agent_slug && !noBudget ? { budgets: [BUDGET] } : {}),

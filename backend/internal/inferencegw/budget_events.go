@@ -89,6 +89,10 @@ func (s *Service) publishBudget(ctx context.Context, typ events.Type, tenantID s
 	start := periodStart(c.Window, now)
 	// A person's principal id is the same in every tenant they belong to.
 	key := fmt.Sprintf("%s/%s/%s/%s/%s", tenantID, c.Scope, c.ID, c.Window, start.Format(time.DateOnly))
+	// An agent created in this period may have the id of one that recorded this already.
+	if at := s.agentCreatedAt(ctx, tenantID, c.ID); at.After(start) {
+		key += fmt.Sprintf("/@%d", at.UnixMicro())
+	}
 	if level > 0 {
 		key += fmt.Sprintf("/%d", level)
 	}

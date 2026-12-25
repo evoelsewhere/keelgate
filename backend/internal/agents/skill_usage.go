@@ -162,13 +162,15 @@ func parseSkillUsage(v url.Values, now time.Time) (SkillUsageQuery, error) {
 		period = usagewindow.Period30d
 	}
 	// The Skills chart has one point per UTC hour or day, including the
-	// current partial bucket. Only the period length comes from usagewindow.
+	// current partial bucket. Only the start comes from usagewindow.
 	q.Bucket = 24 * time.Hour
+	q.End = now.UTC()
+	at := q.End
 	if period == usagewindow.Period24h {
 		q.Bucket = time.Hour
+		at = at.Truncate(time.Hour).Add(time.Hour)
 	}
-	q.End = now.UTC()
-	q.Start = usagewindow.For(period, q.End.Truncate(q.Bucket).Add(q.Bucket)).Start
+	q.Start = usagewindow.For(period, at).Start
 	return q, nil
 }
 

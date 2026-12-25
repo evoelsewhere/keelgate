@@ -62,9 +62,9 @@ export interface BudgetRow {
 
 /** Everything the page reports for one window. */
 export interface PeriodData {
-  /** Usage per agent slug. It includes agents that have since been deleted. */
+  /** Usage per agent slug. A deleted agent is in it until another one takes its slug. */
   usage: Record<string, AgentTypeUsage>;
-  /** Total spend of the window, which is the sum of `usage` and so includes deleted agents. */
+  /** Total spend of the window. It includes every deleted agent, so `usage` can add up to less. */
   total: number;
   /** Runs that finished in the window. Absent when the run counts are not available. */
   outcomes?: { completed: number; failed: number };

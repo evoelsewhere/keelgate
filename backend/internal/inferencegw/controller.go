@@ -95,7 +95,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /usage/run/{runID}      Per-run spend + token total (run chat usage meter)
 //	GET    /usage/agent-type/{slug}  One agent's insights, the agent-insights shape for one slug (?period=24h|7d|30d|90d, default 7d)
 //	GET    /usage/agent-insights  Agent usage, model split, trend, previous total and budgets (?period=24h|7d|30d|90d)
-//	GET    /usage                 Inference usage log (authenticated principal, paginated)
+//	GET    /usage                 Inference usage log (the caller's own, or ?scope=tenant with platform:analytics:read; paginated)
 //	GET    /analytics/me          Personal aggregated analytics (any authenticated caller)
 //	GET    /analytics             Tenant-wide aggregated analytics (requires platform:analytics:read)
 //	GET    /analytics/principals  Per-principal usage summary (requires platform:analytics:read)
@@ -103,6 +103,9 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /analytics/started-by  Usage of trigger-started runs per person whose event started them (requires platform:analytics:read)
 //	GET    /budgets/principals    Per-principal budget status (requires platform:budgets:read)
 //	GET    /budgets/runs/{runID}  The ceiling that stopped a run (keelgate-agents only)
+//
+// The agent usage and analytics reads take ?time_zone=, the IANA zone whose
+// calendar days they count (default UTC; 400 for an unknown one).
 func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /chat/completions", c.handleChatCompletions)
 	mux.Handle("POST /messages", c.handleMessages)

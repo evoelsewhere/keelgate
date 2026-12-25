@@ -3,15 +3,17 @@
  * open.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders } from '@keelgate/test-utils';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders, server } from '@keelgate/test-utils';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { LogsProvider } from '../_context/logs-context';
 import { LogsTab } from './logs-tab';
-import { FAILED_LOG_RECORD, KEY_IDS, LOG_RECORDS, PATS } from './gateway-mock-data';
+import { FAILED_LOG_RECORD, KEY_IDS, LOG_AGENTS, LOG_RECORDS, PATS } from './gateway-mock-data';
 import { stubViewport } from './set-viewport';
+import type { UsageScope } from '../_types';
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
@@ -21,6 +23,7 @@ interface Over {
   error?: string | null;
   records?: typeof LOG_RECORDS;
   selectedKeyId?: string;
+  scope?: UsageScope;
   columns?: Record<string, boolean>;
 }
 
@@ -41,8 +44,9 @@ function renderTab(over: Over = {}) {
         initialNextCursor={null}
         initialPats={PATS}
         initialError={over.error ?? null}
+        initialScope={over.scope ?? 'personal'}
       >
-        <LogsTab selectedKeyId={over.selectedKeyId} />
+        <LogsTab selectedKeyId={over.selectedKeyId} agents={LOG_AGENTS} />
       </LogsProvider>
     </PreferencesProvider>,
   );
@@ -107,6 +111,53 @@ describe('the log table', () => {
   it('has Refresh as an icon with a name', () => {
     renderTab();
     expect(screen.getByRole('button', { name: 'Refresh' })).toHaveTextContent('');
+  });
+});
+
+describe('whose requests they are', () => {
+  beforeEach(() => stubViewport(true));
+
+  it('says that they are the person’s own, without an agent column or filter', () => {
+    renderTab();
+    expect(screen.getByText(/^Your own requests through the gateway/)).toBeInTheDocument();
+    expect(headers()).not.toContain('Agent');
+    expect(screen.queryByRole('combobox', { name: 'Filter logs by agent' })).toBeNull();
+  });
+
+  it('names the agent of each request of the tenant and asks the gateway for one agent’s', async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    server.use(
+      http.get('/api/usage', ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json({
+          records: LOG_RECORDS.filter((r) => r.agent_slug === 'coder'),
+          hasNextPage: false,
+          nextCursor: null,
+          scope: 'tenant',
+          pats: PATS,
+        });
+      }),
+    );
+    renderTab({ scope: 'tenant' });
+    expect(screen.getByText(/^Every request of the tenant/)).toBeInTheDocument();
+    expect(headers()).toContain('Agent');
+    expect(screen.getAllByRole('cell', { name: 'Code Reviewer' }).length).toBeGreaterThan(0);
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter logs by agent' }),
+      'Coder',
+    );
+    const coder = LOG_RECORDS.filter((r) => r.agent_slug === 'coder').length;
+    await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(coder + 1));
+    expect(asked).toEqual(['?agent=coder']);
+  });
+
+  it('dates a request that is not from today', () => {
+    const at = new Date(Date.now() - 48 * 3_600_000);
+    renderTab({ records: [{ ...LOG_RECORDS[0]!, created_at: at.toISOString() }] });
+    const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(within(screen.getAllByRole('row')[1]!).getByText(new RegExp(`^${day}`))).toBeVisible();
   });
 });
 

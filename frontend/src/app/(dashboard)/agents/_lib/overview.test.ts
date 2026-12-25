@@ -30,6 +30,7 @@ const RESPONSE: AgentOverviewResponse = {
   runStats: RUN_STATS,
   insights: {
     period: '7d',
+    time_zone: 'UTC',
     usage: [
       {
         agent_slug: 'coder',
@@ -44,7 +45,7 @@ const RESPONSE: AgentOverviewResponse = {
     total_cost_usd: 6,
     previous_total_usd: 4,
     models: [{ model_id: 'claude-sonnet-4-5', estimated_cost_usd: 6 }],
-    trend: [{ start: '2026-10-01T00:00:00Z', cost_usd: 6 }],
+    trend: [{ start: '2026-10-01T00:00:00Z', end: '2026-10-02T00:00:00Z', cost_usd: 6 }],
     budgets: [
       {
         agent_slug: 'coder',

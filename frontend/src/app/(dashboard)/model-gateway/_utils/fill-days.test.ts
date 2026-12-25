@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fillDays, utcDay } from './fill-days';
+import { fillDays } from './fill-days';
 import type { AnalyticsBucket } from '../_types';
 
 /** A day with 10 requests; the gateway sends none for a day without. */
@@ -74,11 +74,5 @@ describe('fillDays', () => {
   it('keeps a bucket the server dated outside the span, as when the clocks differ', () => {
     const filled = fillDays([bucket('2026-12-24')], '2026-12-22', '2026-12-23');
     expect(dates(filled)).toEqual(['2026-12-22', '2026-12-23', '2026-12-24']);
-  });
-});
-
-describe('utcDay', () => {
-  it('names the UTC day of an instant', () => {
-    expect(utcDay(Date.parse('2026-12-23T23:59:00Z'))).toBe('2026-12-23');
   });
 });

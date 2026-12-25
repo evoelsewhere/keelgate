@@ -22,6 +22,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
@@ -806,6 +807,7 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	scopes := SpendScopes{
 		TenantID:         p.TenantID,
 		PrincipalID:      p.PrincipalID,
+		AgentCreatedAt:   s.agentCreatedAt(ctx, p.TenantID, p.PrincipalID),
 		PrincipalWindows: windows,
 		PoolWindows:      pools,
 	}
@@ -825,6 +827,25 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	scopes.RunID = runCounterID(ctx, perRunLimit, delegatorPerRunLimit)
 
 	return scopes, append(grantCats, roleCats...), roles
+}
+
+// agentCreatedAt is when the present agent of an agent principal was created, and
+// zero for any other principal. It is not cached: a stale answer would hold a new
+// agent to the spend of the one before it. On a failed lookup it is zero too, and
+// the counter without a creation time is filled from the usage log, which knows it.
+func (s *Service) agentCreatedAt(ctx context.Context, tenantID, principalID string) time.Time {
+	_, slug, ok := token.ParseAgentPrincipalID(principalID)
+	if !ok || s.usage == nil {
+		return time.Time{}
+	}
+	at, err := s.usage.GetAgentCreatedAt(ctx, tenantID, slug)
+	if err != nil {
+		s.logger.Warn(ctx, "budget.agent_lookup_failed",
+			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "principal_id", Value: principalID},
+		)
+	}
+	return at
 }
 
 // verifiedDelegator is the delegator of the verified delegation the request
@@ -1144,6 +1165,11 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 				Reached:      capSpend >= tb.LimitUSD,
 			}
 		}
+	}
+
+	resp.TenantSpendUSD, err = s.usage.GetTenantSpendSince(ctx, tenantID, periodStart(cadenceMonthly, now))
+	if err != nil {
+		return resp, fmt.Errorf("list budget principals: %w", err)
 	}
 
 	// Per-principal period spend — the DB is authoritative.
@@ -2683,31 +2709,58 @@ func (s *Service) AnthropicMessagesStream(
 
 // ─── ListUsage ───────────────────────────────────────────────────────────────
 
-// ListUsage returns a page of inference usage records for the authenticated
-// principal. TenantID and PrincipalID are always sourced from the verified JWT
-// claims — callers cannot supply their own values. TokenID, when provided,
-// must already belong to the authenticated principal; the compound
-// (tenant_id, principal_id, token_id) predicate prevents cross-user reads
-// without any additional pre-validation.
-func (s *Service) ListUsage(ctx context.Context, filter InferenceUsageFilter) ([]InferenceUsageRecord, bool, error) {
+// ListUsage returns a page of inference usage records: the caller's own, or the
+// whole tenant's when they ask for it and may read the tenant's analytics. A
+// caller who may not gets their own, and the page says which it holds. TenantID
+// and PrincipalID are always sourced from the verified JWT claims, so TokenID
+// and AgentSlug only narrow what the caller may read.
+func (s *Service) ListUsage(ctx context.Context, filter InferenceUsageFilter) (UsagePage, error) {
 	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
+		return UsagePage{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
 
-	// Always enforce tenant and principal scoping from verified claims.
+	page := UsagePage{Scope: UsageScopePersonal}
+	if filter.Scope != nil && *filter.Scope == UsageScopeTenant {
+		allowed, checkErr := s.mayReadTenantUsage(ctx)
+		if checkErr != nil {
+			return UsagePage{}, checkErr
+		}
+		if allowed {
+			page.Scope = UsageScopeTenant
+		}
+	}
+
 	filter.TenantID = p.TenantID
-	filter.PrincipalID = &p.PrincipalID
-	// The personal view includes rows a delegated agent run attributed to the
-	// caller as delegator; each such row stays distinguishable (delegator_id
-	// set, principal_id = the agent). Delegated-agent-identity ADR, Decision 5.
-	filter.IncludeDelegated = true
-
-	records, hasNextPage, err := s.usage.List(ctx, filter)
-	if err != nil {
-		return nil, false, fmt.Errorf("list usage: %w", err)
+	if page.Scope == UsageScopeTenant {
+		filter.PrincipalID, filter.IncludeDelegated = nil, false
+	} else {
+		filter.PrincipalID = &p.PrincipalID
+		// The personal view includes rows a delegated agent run attributed to the
+		// caller as delegator; each such row stays distinguishable (delegator_id
+		// set, principal_id = the agent). Delegated-agent-identity ADR, Decision 5.
+		filter.IncludeDelegated = true
 	}
-	return records, hasNextPage, nil
+
+	page.Records, page.HasNextPage, err = s.usage.List(ctx, filter)
+	if err != nil {
+		return UsagePage{}, fmt.Errorf("list usage: %w", err)
+	}
+	return page, nil
+}
+
+// mayReadTenantUsage reports whether the caller holds platform:analytics:read,
+// the scope of the tenant-wide analytics routes.
+func (s *Service) mayReadTenantUsage(ctx context.Context) (bool, error) {
+	claims, _ := token.ClaimsFromContext(ctx)
+	r, err := s.policy.Check(ctx, policy.CheckInput{
+		Claims: claims, Delegation: policy.DelegationFromContext(ctx),
+		ResourceType: "platform", PathSegments: []string{"analytics"}, Action: "read",
+	})
+	if err != nil {
+		return false, fmt.Errorf("authz check tenant usage: %w", err)
+	}
+	return r.Allow, nil
 }
 
 // UsageStats returns per-PAT aggregates (request count, last used) for the
@@ -2782,14 +2835,14 @@ func (s *Service) AnalyticsPrincipals(ctx context.Context, filter AnalyticsPrinc
 }
 
 // AnalyticsStartedBy returns the usage of trigger-started runs per person whose
-// event started them, over the last days. The tenant comes from the verified
+// event started them, over the last days in loc, today included. The tenant comes from the verified
 // token. Requires the platform:analytics:read scope, enforced at the route.
-func (s *Service) AnalyticsStartedBy(ctx context.Context, days int) (AnalyticsStartedByResponse, error) {
+func (s *Service) AnalyticsStartedBy(ctx context.Context, days int, loc *time.Location) (AnalyticsStartedByResponse, error) {
 	p, err := principalFromClaims(ctx)
 	if err != nil {
 		return AnalyticsStartedByResponse{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
-	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, time.Now().UTC().AddDate(0, 0, -days))
+	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, usagewindow.Day(time.Now().In(loc), 1-days))
 	if err != nil {
 		return AnalyticsStartedByResponse{}, fmt.Errorf("analytics started-by: %w", err)
 	}

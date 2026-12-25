@@ -1,7 +1,9 @@
 // RSC — fetches initial tenant-wide analytics data and model list server-side.
 // Requires platform:analytics:read scope; the policy enforces this at the API layer.
 
+import { cookies } from 'next/headers';
 import { getSession, isSessionValid } from '@keelgate/server/session';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchAnalyticsFromGateway } from '../_services/analytics-server';
 import { fetchModelsFromGateway } from '../_services/models-server';
 import { isAnalyticsTab } from '../_types';
@@ -20,6 +22,7 @@ export default async function AnalyticsPage({
   const initialTab = isAnalyticsTab(tab) ? tab : 'overview';
 
   const session = await getSession();
+  const timeZone = timeZoneOf(await cookies());
 
   if (!isSessionValid(session)) {
     return (
@@ -42,12 +45,15 @@ export default async function AnalyticsPage({
     fetchAnalyticsFromGateway(session.accessToken, {
       days,
       granularity: 'daily',
+      timeZone,
     }),
     modelsPromise,
   ]);
 
   return (
+    // The figures are held from the first render, so another time zone starts the page anew.
     <AnalyticsShell
+      key={timeZone}
       initialData={analyticsResult.ok ? analyticsResult.data : null}
       initialError={analyticsResult.ok ? null : analyticsResult.message}
       models={modelsResult.ok ? modelsResult.models : []}

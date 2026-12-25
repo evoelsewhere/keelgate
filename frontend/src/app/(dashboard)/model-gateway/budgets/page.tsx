@@ -50,6 +50,7 @@ export default async function BudgetsPage() {
   const principals: BudgetPrincipalsView | null = principalsResult.ok
     ? {
         period: principalsResult.data.period,
+        tenant_spend_usd: principalsResult.data.tenant_spend_usd,
         tenant_cap: principalsResult.data.tenant_cap,
         data: principalsResult.data.data.map((row) => ({
           ...row,

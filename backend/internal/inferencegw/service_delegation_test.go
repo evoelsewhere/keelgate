@@ -196,7 +196,7 @@ func TestListUsage_IncludesDelegatedRows(t *testing.T) {
 	svc := newTestUsageService(t, repo)
 
 	ctx := ctxFromClaims(makeClaims("tenant-1", "user-1", token.PrincipalTypeHuman, ""))
-	if _, _, err := svc.ListUsage(ctx, InferenceUsageFilter{}); err != nil {
+	if _, err := svc.ListUsage(ctx, InferenceUsageFilter{}); err != nil {
 		t.Fatalf("ListUsage: %v", err)
 	}
 	if !repo.lastFilter.IncludeDelegated {

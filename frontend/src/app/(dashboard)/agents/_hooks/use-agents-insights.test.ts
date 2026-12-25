@@ -20,11 +20,12 @@ const budgetWindow = (limit_usd: number, spend_usd: number) => ({
 function insights(period: AgentInsightsPeriod, cost: number): AgentInsightsResponse {
   return {
     period,
+    time_zone: 'UTC',
     usage: [],
     total_cost_usd: cost,
     previous_total_usd: 0,
     models: [],
-    trend: [{ start: '2026-09-27T00:00:00Z', cost_usd: cost }],
+    trend: [{ start: '2026-09-27T00:00:00Z', end: '2026-09-28T00:00:00Z', cost_usd: cost }],
     budgets: [
       { agent_slug: 'coder', windows: [budgetWindow(10, 2)] },
       { agent_slug: 'notes', windows: [budgetWindow(10, 9)] },

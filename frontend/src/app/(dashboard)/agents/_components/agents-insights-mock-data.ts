@@ -56,13 +56,29 @@ export const BUDGETS: AgentBudgetStatus[] = [
   { agent_slug: 'incident-scribe', windows: [budgetWindow('monthly', 40, 0)] },
 ];
 
+/** Where each chart bucket starts and ends: whole UTC days with today last, or the last 24 hours. */
+export function trendSpans(period: Period): { start: string; end: string }[] {
+  const { bucketHours, buckets } = SHAPES[period];
+  const width = bucketHours * 3_600_000;
+  const now = Date.now();
+  const last = period === '24h' ? now - width : now - (now % DAY_MS) + DAY_MS - width;
+  return Array.from({ length: buckets }, (_, i) => {
+    const start = last - (buckets - 1 - i) * width;
+    return {
+      start: new Date(start).toISOString(),
+      end: new Date(Math.min(start + width, now)).toISOString(),
+    };
+  });
+}
+
 export function mockInsightsResponse(
   period: Period,
   usage: AgentTypeUsage[] = USAGE,
   runs: RunRow[] = RUN_ROWS,
   budgets: AgentBudgetStatus[] = BUDGETS,
 ): AgentInsightsResponse {
-  const { factor, bucketHours, buckets } = SHAPES[period];
+  const { factor } = SHAPES[period];
+  const spans = trendSpans(period);
   const scaled = [...usage, RETIRED_USAGE].map((u) => ({
     ...u,
     prompt_tokens: Math.round(u.prompt_tokens * factor),
@@ -74,12 +90,12 @@ export function mockInsightsResponse(
   }));
   const total = scaled.reduce((n, u) => n + u.estimated_cost_usd, 0);
   // A gentle wave, normalised so the points add up to the window's spend.
-  const wave = Array.from({ length: buckets }, (_, i) => 1 + 0.4 * Math.sin(i * 0.9));
+  const wave = spans.map((_, i) => 1 + 0.4 * Math.sin(i * 0.9));
   const waveSum = wave.reduce((n, w) => n + w, 0);
-  const start = Date.now() - buckets * bucketHours * 3_600_000;
   const done = (state: string) => runs.filter((r) => r.state === state).length;
   return {
     period,
+    time_zone: 'UTC',
     usage: scaled,
     total_cost_usd: total,
     previous_total_usd: total / 1.18,
@@ -88,7 +104,7 @@ export function mockInsightsResponse(
       estimated_cost_usd: share * total,
     })),
     trend: wave.map((w, i) => ({
-      start: new Date(start + i * bucketHours * 3_600_000).toISOString(),
+      ...spans[i]!,
       cost_usd: (w / waveSum) * total,
     })),
     budgets,

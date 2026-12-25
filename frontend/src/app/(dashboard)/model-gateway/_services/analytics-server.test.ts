@@ -23,6 +23,7 @@ function analyticsPayload(overrides: Record<string, unknown> = {}) {
     scope: 'personal',
     period_days: 30,
     granularity: 'daily',
+    time_zone: 'UTC',
     kpis: {
       total_requests: 0,
       total_tokens: 0,

@@ -1,6 +1,7 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { DEFAULT_PERIOD, isPeriod } from '../../../../../(dashboard)/agents/_lib/spend';
 import { loadAgentOverview } from '../../../../../(dashboard)/agents/[slug]/_services/agent-overview-server';
 
@@ -26,6 +27,8 @@ export const GET = withAuth(
         { status: 400 },
       );
     }
-    return NextResponse.json(await loadAgentOverview(session.accessToken, slug, period));
+    return NextResponse.json(
+      await loadAgentOverview(session.accessToken, slug, period, timeZoneOf(req.cookies)),
+    );
   },
 );

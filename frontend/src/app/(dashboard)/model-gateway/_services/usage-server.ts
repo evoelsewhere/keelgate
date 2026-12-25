@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { config } from '@keelgate/server/config';
-import type { InferenceUsageRecord, ListUsageResponse } from '../_types';
+import type { InferenceUsageRecord, ListUsageResponse, UsageScope } from '../_types';
 
 // ── Usage stats ───────────────────────────────────────────────────────────────
 
@@ -48,6 +48,12 @@ export async function fetchUsageStats(accessToken: string): Promise<UsageStatsRe
 // ── ListUsageParams ───────────────────────────────────────────────────────────
 
 export interface ListUsageParams {
+  /**
+   * `tenant` asks for every request of the tenant. The gateway gives it to a caller who may read the
+   * tenant's analytics and their own requests to anyone else; the result says which.
+   */
+  scope?: UsageScope;
+  agentSlug?: string;
   tokenId?: string;
   provider?: string;
   apiDialect?: string;
@@ -67,6 +73,7 @@ export type ListUsageResult =
       hasNextPage: boolean;
       nextCursor: string | null;
       limit: number;
+      scope: UsageScope;
     }
   | { ok: false; status: number; message: string };
 
@@ -74,7 +81,8 @@ export type ListUsageResult =
 //
 // Server-only utility. Calls GET /v1/usage on the inference gateway with the
 // authenticated user's access token. TenantID and PrincipalID are always
-// enforced server-side from the JWT — they cannot be overridden here.
+// enforced server-side from the JWT, and the gateway decides whether the caller
+// gets the tenant's requests or their own.
 //
 // Never call this from client-side code.
 
@@ -83,6 +91,8 @@ export async function fetchUsageFromGateway(
   params: ListUsageParams = {},
 ): Promise<ListUsageResult> {
   const qs = new URLSearchParams();
+  if (params.scope) qs.set('scope', params.scope);
+  if (params.agentSlug) qs.set('agent_slug', params.agentSlug);
   if (params.tokenId) qs.set('token_id', params.tokenId);
   if (params.provider) qs.set('provider', params.provider);
   if (params.apiDialect) qs.set('api_dialect', params.apiDialect);
@@ -131,5 +141,6 @@ export async function fetchUsageFromGateway(
     hasNextPage: body.has_next_page,
     nextCursor: body.next_cursor,
     limit: body.limit,
+    scope: body.scope,
   };
 }

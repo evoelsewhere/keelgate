@@ -10,8 +10,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 )
 
-// handleAgentInsights handles GET /v1/usage/agent-insights?period=24h|7d|30d|90d and
-// GET /v1/usage/agent-type/{slug}?period=, which narrows the same rollups to one agent.
+// handleAgentInsights handles GET /v1/usage/agent-insights?period=24h|7d|30d|90d&time_zone= and
+// GET /v1/usage/agent-type/{slug}?period=&time_zone=, which narrows the same rollups to one agent.
 func (c *Controller) handleAgentInsights(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, err := principalFromClaims(ctx)
@@ -20,6 +20,11 @@ func (c *Controller) handleAgentInsights(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	period, err := usagewindow.Parse(r.URL.Query().Get("period"))
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError(api.ErrCodeInvalidField, err.Error(), nil), err)
+		return
+	}
+	loc, err := usagewindow.ParseZone(r.URL.Query().Get("time_zone"))
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError(api.ErrCodeInvalidField, err.Error(), nil), err)
 		return
@@ -40,7 +45,7 @@ func (c *Controller) handleAgentInsights(w http.ResponseWriter, r *http.Request)
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to authorize agent usage", nil), err)
 		return
 	}
-	out, err := c.svc.Insights(ctx, p.TenantID, period, agents, time.Now().UTC())
+	out, err := c.svc.Insights(ctx, p.TenantID, period, agents, time.Now().In(loc))
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to get agent insights", nil), err)
 		return

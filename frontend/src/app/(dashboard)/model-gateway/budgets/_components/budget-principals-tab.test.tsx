@@ -103,6 +103,12 @@ describe('Budgets on a wide screen', () => {
     expect(within(rows()[0]!).getByText('No limit')).toBeInTheDocument();
   });
 
+  it('shows what the tenant spent, not the sum of rows that share a delegated request', () => {
+    page({ principals: { ...BUDGET_PRINCIPALS, tenant_spend_usd: 42.5 } });
+    const figures = screen.getByRole('group', { name: 'Budget figures' });
+    expect(within(figures).getByText('$42.50')).toBeInTheDocument();
+  });
+
   it('says where a limit comes from by name, not by id', () => {
     page();
     expect(screen.getAllByText(/^(Grant to|Role: )/).length).toBeGreaterThan(0);

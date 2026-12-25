@@ -21,12 +21,13 @@ export interface AgentsResult {
 export async function fetchAgentsFromBFF(
   accessToken: string,
   tenantId: string,
+  timeZone?: string,
 ): Promise<AgentsResult> {
   const [types, stats] = await Promise.allSettled([
     agentsClient(accessToken).get<{ agent_types: AgentType[] }>(
       `/api/v1/agent-types?tenant_id=${encodeURIComponent(tenantId)}`,
     ),
-    fetchTenantRunStats(accessToken, DEFAULT_PERIOD),
+    fetchTenantRunStats(accessToken, DEFAULT_PERIOD, timeZone),
   ]);
 
   const agentTypes =

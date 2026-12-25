@@ -84,3 +84,34 @@ func TestHandleAnalyticsPrincipalByID_InvalidDays(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusBadRequest, w.Body)
 	}
 }
+
+// Every analytics read takes the reader's time zone, refuses one it does not
+// know and counts UTC days without one.
+func TestAnalyticsHandlers_TimeZone(t *testing.T) {
+	t.Parallel()
+	usage := newMockUsageRepo()
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	c := &Controller{svc: &Service{usage: usage, logger: logger}, logger: logger}
+	for name, handler := range map[string]http.HandlerFunc{
+		"me": c.handleAnalyticsMe, "tenant": c.handleAnalytics, "one principal": c.handleAnalyticsPrincipalByID,
+		"principals": c.handleAnalyticsPrincipals, "started by": c.handleAnalyticsStartedBy,
+	} {
+		for query, want := range map[string]int{
+			"": http.StatusOK, "?time_zone=Asia/Ho_Chi_Minh": http.StatusOK, "?time_zone=Mars/Olympus": http.StatusBadRequest,
+		} {
+			req := httptest.NewRequest(http.MethodGet, "/analytics"+query, nil)
+			req.SetPathValue("id", "someone")
+			w := httptest.NewRecorder()
+			handler(w, req.WithContext(token.WithClaims(req.Context(), humanClaimsForHandler("t1", "admin-1"))))
+			if w.Code != want {
+				t.Errorf("%s%s = %d, want %d", name, query, w.Code, want)
+			}
+		}
+	}
+	for query, want := range map[string]string{"": "UTC", "?time_zone=Asia/Ho_Chi_Minh": "Asia/Ho_Chi_Minh"} {
+		q := httptest.NewRequest(http.MethodGet, "/analytics"+query, nil).URL.Query()
+		if f, _, err := parseAnalyticsFilter(q); err != nil || f.Location.String() != want {
+			t.Errorf("zone of %q = %v, %v; want %s", query, f.Location, err, want)
+		}
+	}
+}

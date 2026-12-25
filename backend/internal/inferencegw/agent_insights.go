@@ -18,9 +18,10 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 )
 
-// TrendPoint is the spend in one chart bucket, identified by where it starts.
+// TrendPoint is the spend in one chart bucket, [Start, End).
 type TrendPoint struct {
 	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
 	CostUSD float64   `json:"cost_usd"`
 }
 
@@ -43,7 +44,9 @@ type AgentBudgetRow struct {
 // AgentInsights is what the Agents pages report for one window: every agent, or
 // the one agent a slug names.
 type AgentInsights struct {
-	Period           string                 `json:"period"`
+	Period string `json:"period"`
+	// TimeZone is the IANA zone whose calendar days the window and its trend hold.
+	TimeZone         string                 `json:"time_zone"`
 	Usage            []AgentTypeUsage       `json:"usage"`
 	TotalCostUSD     float64                `json:"total_cost_usd"`
 	PreviousTotalUSD float64                `json:"previous_total_usd"`
@@ -56,6 +59,9 @@ type AgentInsights struct {
 type AgentModelUsage struct {
 	AgentTypeUsage
 	ModelID string
+	// Former is true for the usage of a deleted agent whose slug the present
+	// agent took over: the tenant's spend, but not the present agent's.
+	Former bool
 }
 
 // AgentBudgetSpend is an agent's spend since the start of the current week and month.
@@ -125,7 +131,7 @@ func (s *Service) ReadableAgents(ctx context.Context, slug string) (AgentFilter,
 }
 
 // Insights returns the window's usage, models, trend, previous total and budgets
-// for the agents f selects.
+// for the agents f selects. The window's days are those of now's location.
 func (s *Service) Insights(ctx context.Context, tenantID string, period usagewindow.Period, f AgentFilter, now time.Time) (AgentInsights, error) {
 	w := usagewindow.For(period, now)
 
@@ -153,27 +159,34 @@ func (s *Service) Insights(ctx context.Context, tenantID string, period usagewin
 	usage, models := foldUsage(rows)
 	out := AgentInsights{
 		Period:           string(period),
+		TimeZone:         now.Location().String(),
 		Usage:            usage,
 		Models:           models,
 		PreviousTotalUSD: previous,
 		Trend:            make([]TrendPoint, len(buckets)),
 		Budgets:          budgets,
 	}
-	for _, u := range usage {
-		out.TotalCostUSD += u.EstimatedCostUSD
+	// From the rows, not the usage: the spend of former agents is in the total.
+	for _, r := range rows {
+		out.TotalCostUSD += r.EstimatedCostUSD
 	}
 	for i, cost := range buckets {
-		out.Trend[i] = TrendPoint{Start: w.Start.Add(time.Duration(i) * w.Bucket), CostUSD: cost}
+		out.Trend[i] = TrendPoint{Start: w.Buckets[i].UTC(), End: w.BucketEnd(i).UTC(), CostUSD: cost}
 	}
 	return out, nil
 }
 
 // foldUsage sums the per agent and model rows into usage per agent and spend per
-// model, largest first. A model with no spend is left out.
+// model, largest first. A model with no spend is left out. Former agents count
+// for the models only.
 func foldUsage(rows []AgentModelUsage) ([]AgentTypeUsage, []AnalyticsCostByModel) {
 	usage := []AgentTypeUsage{}
 	byModel := map[string]float64{}
 	for _, r := range rows {
+		byModel[r.ModelID] += r.EstimatedCostUSD
+		if r.Former {
+			continue
+		}
 		if n := len(usage); n > 0 && usage[n-1].AgentSlug == r.AgentSlug {
 			u := &usage[n-1]
 			u.PromptTokens += r.PromptTokens
@@ -185,7 +198,6 @@ func foldUsage(rows []AgentModelUsage) ([]AgentTypeUsage, []AnalyticsCostByModel
 		} else {
 			usage = append(usage, r.AgentTypeUsage)
 		}
-		byModel[r.ModelID] += r.EstimatedCostUSD
 	}
 	models := []AnalyticsCostByModel{}
 	for id, cost := range byModel {

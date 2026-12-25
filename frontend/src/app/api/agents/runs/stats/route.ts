@@ -1,6 +1,7 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
+import { timeZoneOf } from '@keelgate/lib/time-zone';
 import { fetchTenantRunStats } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import { DEFAULT_PERIOD, isPeriod } from '../../../../(dashboard)/agents/_lib/spend';
@@ -20,7 +21,8 @@ export const GET = withAuth(async (req: NextRequest, session) => {
   }
   try {
     return NextResponse.json({
-      data: (await fetchTenantRunStats(session.accessToken, period)) ?? null,
+      data:
+        (await fetchTenantRunStats(session.accessToken, period, timeZoneOf(req.cookies))) ?? null,
     });
   } catch (err) {
     if (err instanceof ApiError) {

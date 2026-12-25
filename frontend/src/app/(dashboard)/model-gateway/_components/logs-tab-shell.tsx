@@ -11,7 +11,8 @@
 
 import { LogsProvider } from '../_context/logs-context';
 import { LogsTab } from './logs-tab';
-import type { InferenceUsageRecord } from '../_types';
+import type { NamedAgent } from './logs-tab';
+import type { InferenceUsageRecord, UsageScope } from '../_types';
 import type { PAT } from '@keelgate/shared/api';
 
 interface LogsTabShellProps {
@@ -20,7 +21,11 @@ interface LogsTabShellProps {
   initialNextCursor: string | null;
   initialPats: PAT[];
   initialError: string | null;
+  /** Whose requests the gateway gave. */
+  initialScope?: UsageScope;
   selectedKeyId?: string;
+  selectedAgent?: string;
+  agents?: NamedAgent[];
 }
 
 export function LogsTabShell({
@@ -29,7 +34,10 @@ export function LogsTabShell({
   initialNextCursor,
   initialPats,
   initialError,
+  initialScope,
   selectedKeyId,
+  selectedAgent,
+  agents,
 }: LogsTabShellProps) {
   return (
     <LogsProvider
@@ -38,8 +46,10 @@ export function LogsTabShell({
       initialNextCursor={initialNextCursor}
       initialPats={initialPats}
       initialError={initialError}
+      initialScope={initialScope}
+      initialFilter={{ key: selectedKeyId, agent: selectedAgent }}
     >
-      <LogsTab selectedKeyId={selectedKeyId} />
+      <LogsTab selectedKeyId={selectedKeyId} selectedAgent={selectedAgent} agents={agents} />
     </LogsProvider>
   );
 }

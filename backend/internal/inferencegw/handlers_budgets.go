@@ -16,7 +16,7 @@ import (
 
 // handleListBudgetPrincipals handles GET /v1/budgets/principals.
 //
-// Returns per-principal budget status for the tenant — budget categories,
+// Returns the tenant's spend this month and per-principal budget status — budget categories,
 // effective limit, current period spend, and utilization — joined from the
 // compiled policy bundle, the Redis attribution counters, and the usage log.
 // Requires the platform:budgets:read scope, enforced by the route registration

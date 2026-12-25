@@ -17,6 +17,7 @@ function analyticsResponse(overrides: Partial<AnalyticsResponse> = {}): Analytic
     scope: 'tenant',
     period_days: 30,
     granularity: 'daily',
+    time_zone: 'UTC',
     kpis: {
       total_requests: 0,
       total_tokens: 0,

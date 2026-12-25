@@ -690,6 +690,27 @@ func TestListBudgetPrincipals_SpendJoinedByTypeAndID(t *testing.T) {
 	}
 }
 
+// A delegated request is in the agent's row and in the person's, so only the
+// tenant total says what was spent.
+func TestListBudgetPrincipals_TenantSpendCountsARequestOnce(t *testing.T) {
+	t.Parallel()
+	usage := &mockInferenceUsageRepository{
+		tenantSpend: 5,
+		periodSpends: []PrincipalPeriodSpend{
+			{PrincipalID: "agent:t/coder", PrincipalType: "AGENT", SpendUSD: 5},
+			{PrincipalID: "alice", PrincipalType: "HUMAN", SpendUSD: 5},
+		},
+	}
+	svc := NewService(&stubEvaluator{}, buildTestRouter(nil), NewNopPricingCache(), usage, &mockSpendCounter{}, logging.NewLoggerWithOutput(io.Discard))
+	resp, err := svc.ListBudgetPrincipals(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.TenantSpendUSD != 5 || len(resp.Data) != 2 {
+		t.Errorf("tenant spend %v over %d rows, want 5 and both rows", resp.TenantSpendUSD, len(resp.Data))
+	}
+}
+
 func TestCheckBudget_ScopesDerivedFromConfiguration(t *testing.T) {
 	t.Parallel()
 	// Grant budgets (weekly + monthly + per-run), a pooled role, a per-member

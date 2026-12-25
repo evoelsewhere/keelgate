@@ -68,7 +68,12 @@ export interface InferenceUsageRecord {
   failure_details: FailureDetails | null;
   latency_ms: number;
   created_at: string; // RFC3339
+  /** The agent that made the request. Absent when no agent did. */
+  agent_slug?: string;
 }
+
+/** Whose requests a list holds: the caller's own, or every one of the tenant. The gateway decides. */
+export type UsageScope = 'personal' | 'tenant';
 
 // Mirrors ListUsageResponse in backend/internal/inferencegw/handlers_usage.go.
 export interface ListUsageResponse {
@@ -76,6 +81,7 @@ export interface ListUsageResponse {
   has_next_page: boolean;
   next_cursor: string | null;
   limit: number;
+  scope: UsageScope;
 }
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
@@ -125,9 +131,11 @@ export interface AnalyticsModelTokenBucket {
 }
 
 export interface AnalyticsResponse {
-  scope: 'personal' | 'tenant';
+  scope: UsageScope;
   period_days: number;
   granularity: 'daily' | 'weekly' | 'monthly';
+  /** The time zone whose days, weeks or months the buckets are. */
+  time_zone: string;
   kpis: AnalyticsKPIs;
   buckets: AnalyticsBucket[];
   cost_by_model: AnalyticsCostByModel[];
@@ -256,6 +264,8 @@ export interface TenantCapStatus {
 
 export interface BudgetPrincipalsResponse {
   period: string;
+  /** The tenant's spend in the period, each request counted once. The rows add up to more. */
+  tenant_spend_usd: number;
   tenant_cap?: TenantCapStatus;
   data: BudgetPrincipalStatus[];
 }
@@ -272,6 +282,8 @@ export interface BudgetPrincipalRow extends BudgetPrincipalStatus, PrincipalIden
 /** Budgets listing payload with identity-enriched rows. */
 export interface BudgetPrincipalsView {
   period: string;
+  /** The tenant's spend in the period, each request counted once. The rows add up to more. */
+  tenant_spend_usd: number;
   tenant_cap?: TenantCapStatus;
   data: BudgetPrincipalRow[];
 }

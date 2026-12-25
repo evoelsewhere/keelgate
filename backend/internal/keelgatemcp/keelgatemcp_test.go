@@ -1170,6 +1170,9 @@ func TestIntegrationAndPersonTools(t *testing.T) {
 		{"integrations.get", map[string]any{"name": "github-example-org"}, "/api/v1/integrations/github-example-org", ""},
 		{"analytics.started_by", map[string]any{"days": 7}, "/v1/analytics/started-by", "days=7"},
 		{"analytics.started_by", map[string]any{}, "/v1/analytics/started-by", ""},
+		{"analytics.overview", map[string]any{"time_zone": "Asia/Tokyo"}, "/v1/analytics", "time_zone=Asia%2FTokyo"},
+		{"runs.outcomes", map[string]any{"time_zone": "Asia/Tokyo"}, "/api/v1/run-outcomes", "time_zone=Asia%2FTokyo"},
+		{"analytics.requests", map[string]any{"scope": "tenant", "agent_slug": "coder"}, "/v1/usage", "agent_slug=coder&scope=tenant"},
 	} {
 		gotPath, gotQuery = "", nil
 		call("tools/call", map[string]any{"name": tc.tool, "arguments": tc.args})

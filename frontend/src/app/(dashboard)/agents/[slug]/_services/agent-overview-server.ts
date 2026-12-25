@@ -3,7 +3,7 @@ import 'server-only';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import type { AgentOverviewResponse, AgentRunStats } from '@keelgate/shared/api';
-import { fetchGatewayInsights } from '../../_services/agents-insights-server';
+import { fetchGatewayInsights, windowQuery } from '../../_services/agents-insights-server';
 import type { Period } from '../../_lib/spend';
 
 type RunStatsResult = { stats: AgentRunStats } | { refused: true } | { failed: true };
@@ -12,10 +12,11 @@ async function fetchRunStats(
   accessToken: string,
   slug: string,
   period: Period,
+  timeZone: string | undefined,
 ): Promise<RunStatsResult> {
   try {
     const stats = await agentsClient(accessToken).get<AgentRunStats>(
-      `/api/v1/run-stats/${encodeURIComponent(slug)}?period=${period}`,
+      `/api/v1/run-stats/${encodeURIComponent(slug)}?${windowQuery(period, timeZone)}`,
     );
     return stats ? { stats } : { failed: true };
   } catch (err) {
@@ -36,10 +37,11 @@ export async function loadAgentOverview(
   accessToken: string,
   slug: string,
   period: Period,
+  timeZone: string | undefined,
 ): Promise<AgentOverviewResponse> {
   const [insights, runStats] = await Promise.all([
-    fetchGatewayInsights(accessToken, period, slug),
-    fetchRunStats(accessToken, slug, period),
+    fetchGatewayInsights(accessToken, period, timeZone, slug),
+    fetchRunStats(accessToken, slug, period, timeZone),
   ]);
   const failed: NonNullable<AgentOverviewResponse['failed']> = [];
   if (!insights.ok && insights.status !== 403) failed.push('insights');
