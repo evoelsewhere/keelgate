@@ -61,7 +61,7 @@ func TestPublisherRenewDuringDiscovery(t *testing.T) {
 		defer cancel()
 		logger := testLogger()
 		server := Server{Name: "server"}
-		reg := &Registry{loaded: true, servers: []Server{server}}
+		reg := &Registry{complete: true, servers: []Server{server}}
 		i := NewIntrospector(NewUpstreamCredentials("", nil), "test", logger)
 		client := &recordingRegistrar{t: t, calls: make(chan scopeRegistration, 2)}
 		p := NewPublisher(reg, i, client, logger)

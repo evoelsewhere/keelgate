@@ -193,9 +193,9 @@ type connLister interface {
 
 // publishedConnections is the registry the publisher reads.
 type publishedConnections interface {
-	connLister
-	// Loaded reports whether the list of connections was read at least once.
-	Loaded() bool
+	// ListAndComplete returns the connections of the tenant, "" for every tenant,
+	// and whether one that is not listed is gone.
+	ListAndComplete(tenantID string) ([]*credentials.Connection, bool)
 }
 
 // ScopePublisher publishes the connection:<name>:<action> vocabulary to the
@@ -207,7 +207,7 @@ type publishedConnections interface {
 //
 // The policy service upserts scopes, so republishing never disturbs an
 // unaffected entry. It also takes the scopes left out from every grant and
-// role, for good, so that is asked for only once the list was read.
+// role, for good, so that is asked for only while the list is complete.
 type ScopePublisher struct {
 	conns    publishedConnections
 	registry *AdapterRegistry
@@ -224,12 +224,7 @@ func NewScopePublisher(conns publishedConnections, registry *AdapterRegistry, cl
 // their connection:<name>:<action> scopes with the policy service. It makes one
 // attempt; routescopes.KeepRegistered owns the retry.
 func (p *ScopePublisher) Publish(ctx context.Context, tenantID string) error {
-	// Read before the list: a list that is read in between only adds scopes.
-	prune := p.conns.Loaded()
-	conns, err := p.conns.ListByTenant(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("list connections: %w", err)
-	}
+	conns, prune := p.conns.ListAndComplete(tenantID)
 	if err := p.client.RegisterWithPrune(ctx, ServiceName, ReadRoutes(), AllScopes(conns, p.registry), prune); err != nil {
 		return fmt.Errorf("register scopes: %w", err)
 	}

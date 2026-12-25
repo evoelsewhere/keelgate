@@ -42,6 +42,8 @@ type foreignEntry struct {
 
 // snapshot is what the shared files held when the run took the lock.
 type snapshot struct {
+	// present marks the files that were there.
+	present map[string]bool
 	foreign map[string][]foreignEntry
 	// own marks the files that hold an entry of this run's origin.
 	own map[string]bool
@@ -52,7 +54,7 @@ type snapshot struct {
 // readSnapshot reads the shared files. A file that is there and cannot be read
 // or parsed is an error: writing over it would drop the other writer's entries.
 func readSnapshot(dir, origin string) (*snapshot, error) {
-	s := &snapshot{foreign: map[string][]foreignEntry{}, own: map[string]bool{}, ownTenants: map[string]bool{}}
+	s := &snapshot{present: map[string]bool{}, foreign: map[string][]foreignEntry{}, own: map[string]bool{}, ownTenants: map[string]bool{}}
 	if dir == "" {
 		return s, nil
 	}
@@ -61,6 +63,7 @@ func readSnapshot(dir, origin string) (*snapshot, error) {
 		if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
 			continue
 		}
+		s.present[rel] = true
 		var raws []json.RawMessage
 		if err == nil {
 			err = json.Unmarshal(data, &raws)
@@ -171,6 +174,45 @@ func writeEntries[T any](rn *run, rel string, own []T, key func(T) (tenantID, na
 		}
 		return json.Marshal(content)
 	}, 0o644)
+}
+
+// writeList is writeEntries for a list whose reader takes away what it leaves
+// out: it also names this run as a writer of the list, for
+// declarative.ReadRegistryList.
+func writeList[T any](rn *run, rel string, own []T, key func(T) (tenantID, name string), indent bool) error {
+	if !rn.files.present[rel] {
+		if rn.console() && len(own) == 0 {
+			return nil
+		}
+		// A lost list takes the other writer's entries with it, so the names start
+		// again, and before the list: one without names passes for an earlier version's.
+		if err := rn.writeWriters(rel, []string{rn.writer()}); err != nil {
+			return err
+		}
+		return writeEntries(rn, rel, own, key, indent)
+	}
+	if err := writeEntries(rn, rel, own, key, indent); err != nil {
+		return err
+	}
+	// Without a tenant config-sync leaves out every item, so its entries are still to come.
+	if rn.console() && len(rn.set.Tenants()) == 0 {
+		return nil
+	}
+	writers, found := declarative.RegistryWriters(filepath.Join(rn.r.opts.OutDir, rel))
+	if !found && rn.console() {
+		// The list is from an earlier version. `keelgate apply` wrote it: config-sync
+		// has no item to write before apply has declared a tenant.
+		writers = []string{declarative.OriginFiles}
+	}
+	return rn.writeWriters(rel, append(writers, rn.writer()))
+}
+
+// writer is the name of this run among the writers of a list.
+func (rn *run) writer() string { return cmp.Or(rn.r.opts.Origin, declarative.OriginFiles) }
+
+func (rn *run) writeWriters(rel string, writers []string) error {
+	slices.Sort(writers)
+	return rn.write(declarative.RegistryWritersFile(rel), func() ([]byte, error) { return json.Marshal(slices.Compact(writers)) }, 0o644)
 }
 
 // ownsSecret reports whether a file of a secrets directory is this run's: the
