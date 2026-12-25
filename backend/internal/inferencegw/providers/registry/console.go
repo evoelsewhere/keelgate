@@ -122,23 +122,7 @@ func (c *Console) newSpec(req inferencegw.ProviderCreate, credential string) (ip
 		return none, invalid("decision_models cannot be set for this preset")
 	}
 	if isCloud(req.Preset) {
-		if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 {
-			return none, invalid("base_url, apis and headers cannot be set for this preset")
-		}
-		if !blocks.has(req.Preset) {
-			return none, invalid("the " + req.Preset + " block is required")
-		}
-		spec := ip.Spec{Type: ip.Type(req.Preset), DisplayName: strings.TrimSpace(req.DisplayName), Models: req.Models}
-		if err := setBlock(&spec, req.Preset, blocks, keyProject(credential)); err != nil {
-			return none, err
-		}
-		if err := checkCloudSpec(req.Preset, spec); err != nil {
-			return none, err
-		}
-		if key, _ := parseAWSSecret(credential); req.Preset == inferencegw.PresetBedrock && key.APIKey != "" && spec.Bedrock.AssumeRoleARN != "" {
-			return none, invalid(roleNeedsAccessKey)
-		}
-		return spec, validate(req.Name, spec)
+		return newCloudSpec(req, blocks, credential)
 	}
 	baseURL, apis, err := c.endpoint(req.Preset, req.BaseURL, req.APIs)
 	if err != nil {
@@ -151,6 +135,28 @@ func (c *Console) newSpec(req inferencegw.ProviderCreate, credential string) (ip
 	spec.Compatible.DecisionModels = cleanIDs(req.DecisionModels)
 	if spec.Compatible.Headers, err = headerSpec(req.Headers); err != nil {
 		return none, err
+	}
+	return spec, validate(req.Name, spec)
+}
+
+// newCloudSpec is newSpec for a cloud preset.
+func newCloudSpec(req inferencegw.ProviderCreate, blocks presetBlocks, credential string) (ip.Spec, error) {
+	var none ip.Spec
+	if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 {
+		return none, invalid("base_url, apis and headers cannot be set for this preset")
+	}
+	if !blocks.has(req.Preset) {
+		return none, invalid("the " + req.Preset + " block is required")
+	}
+	spec := ip.Spec{Type: ip.Type(req.Preset), DisplayName: strings.TrimSpace(req.DisplayName), Models: req.Models}
+	if err := setBlock(&spec, req.Preset, blocks, keyProject(credential)); err != nil {
+		return none, err
+	}
+	if err := checkCloudSpec(req.Preset, spec); err != nil {
+		return none, err
+	}
+	if key, _ := parseAWSSecret(credential); req.Preset == inferencegw.PresetBedrock && key.APIKey != "" && spec.Bedrock.AssumeRoleARN != "" {
+		return none, invalid(roleNeedsAccessKey)
 	}
 	return spec, validate(req.Name, spec)
 }

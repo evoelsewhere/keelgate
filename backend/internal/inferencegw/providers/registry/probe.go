@@ -263,6 +263,28 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 	client, done := c.probeClient(key)
 	defer done()
 
+	header, query, anthropicList := listRequest(apis, key)
+	// After the defaults: an extra header replaces one, as in the connector.
+	addHeaders(header, extra)
+
+	count := 0
+	for range maxProbePages {
+		page, result := listPage(ctx, client, baseURL, header, query)
+		if result.Result != inferencegw.TestOK {
+			return result
+		}
+		count += len(page.Data) + len(page.Models)
+		if !anthropicList || !page.HasMore || page.LastID == "" {
+			break
+		}
+		query.Set("after_id", page.LastID)
+	}
+	return inferencegw.ProbeResult{Result: inferencegw.TestOK, ModelCount: &count}
+}
+
+// listRequest is what the model list of an endpoint is asked with. It reports
+// whether the list has the pages of Anthropic's.
+func listRequest(apis []ip.API, key string) (http.Header, url.Values, bool) {
 	// The endpoint is read the way its connector lists it: with the Anthropic
 	// headers only when it serves messages and no OpenAI API.
 	anthropicList := slices.Contains(apis, ip.APIMessages) && !slices.ContainsFunc(apis, func(a ip.API) bool {
@@ -286,22 +308,7 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 	case key != "":
 		header.Set("Authorization", "Bearer "+key)
 	}
-	// After the defaults: an extra header replaces one, as in the connector.
-	addHeaders(header, extra)
-
-	count := 0
-	for range maxProbePages {
-		page, result := listPage(ctx, client, baseURL, header, query)
-		if result.Result != inferencegw.TestOK {
-			return result
-		}
-		count += len(page.Data) + len(page.Models)
-		if !anthropicList || !page.HasMore || page.LastID == "" {
-			break
-		}
-		query.Set("after_id", page.LastID)
-	}
-	return inferencegw.ProbeResult{Result: inferencegw.TestOK, ModelCount: &count}
+	return header, query, anthropicList
 }
 
 // probePage is one page of a model list, of either shape seen in the wild.

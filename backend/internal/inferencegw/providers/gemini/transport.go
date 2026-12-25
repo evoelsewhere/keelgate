@@ -79,7 +79,7 @@ func (t transport) chat(req *http.Request, base string) (*http.Response, error) 
 		return nil, err
 	}
 	var in chatRequest
-	if err := json.Unmarshal(raw, &in); err != nil {
+	if err = json.Unmarshal(raw, &in); err != nil {
 		return nil, fmt.Errorf("gemini: read the request: %w", err)
 	}
 	id := strings.TrimPrefix(in.Model, "models/")
@@ -110,7 +110,7 @@ func (t transport) chat(req *http.Request, base string) (*http.Response, error) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var whole generateResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&whole); err != nil {
+	if err = json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&whole); err != nil {
 		return nil, fmt.Errorf("gemini: read the answer: %w", err)
 	}
 	text, err := json.Marshal(newAnswer(in.Model).whole(&whole))

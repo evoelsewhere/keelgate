@@ -138,10 +138,8 @@ type Connector struct {
 	modelRegistry        atomic.Pointer[map[string]backendID]
 }
 
-// New constructs a Bedrock Connector from a validated Config.
-func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logger) (*Connector, error) {
-	ctx := context.Background()
-
+// awsConfig is the AWS configuration of cfg, before a role is assumed.
+func awsConfig(ctx context.Context, cfg *Config) (aws.Config, error) {
 	var awsCfg aws.Config
 	var err error
 
@@ -149,7 +147,7 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	switch {
 	case isolated && cfg.APIKey != "":
 		if cfg.AssumeRoleARN != "" {
-			return nil, ErrKeysRequired
+			return awsCfg, ErrKeysRequired
 		}
 		client := httpclient.NewStreamingHTTPClient(cfg.Transport)
 		client.CheckRedirect = cfg.CheckRedirect
@@ -160,7 +158,7 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 		}
 	case isolated:
 		if cfg.AccessKeyID == "" || cfg.SecretAccessKey == "" {
-			return nil, ErrKeysRequired
+			return awsCfg, ErrKeysRequired
 		}
 		// Built by hand: LoadDefaultConfig would read profiles, endpoints and
 		// tokens of the server.
@@ -185,7 +183,19 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 		)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("bedrock: load AWS config: %w", err)
+		return awsCfg, fmt.Errorf("bedrock: load AWS config: %w", err)
+	}
+	return awsCfg, nil
+}
+
+// New constructs a Bedrock Connector from a validated Config.
+func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logger) (*Connector, error) {
+	ctx := context.Background()
+
+	isolated := cfg.Transport != nil
+	awsCfg, err := awsConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
 	}
 	if cfg.AssumeRoleARN != "" {
 		awsCfg.Credentials = assumeRoleCredentials(awsCfg, cfg.AssumeRoleARN, cfg.ExternalID, cfg.RoleSessionName)

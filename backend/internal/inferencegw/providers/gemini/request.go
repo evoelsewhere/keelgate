@@ -319,30 +319,9 @@ func cleanSchema(schema, root map[string]any, depth int) map[string]any {
 	for key, value := range schema {
 		switch key {
 		case "properties":
-			fields := map[string]any{}
-			in, _ := value.(map[string]any)
-			for name, field := range in {
-				fields[name] = map[string]any{}
-				if f, ok := field.(map[string]any); ok {
-					if clean := cleanSchema(f, root, depth+1); clean != nil {
-						fields[name] = clean
-					}
-				}
-			}
-			out[key] = fields
+			out[key] = cleanFields(value, root, depth)
 		case "type":
-			types, ok := value.([]any)
-			if !ok {
-				out[key] = value
-				continue
-			}
-			for _, t := range types {
-				if t == "null" {
-					out["nullable"] = true
-				} else if out[key] == nil {
-					out[key] = t
-				}
-			}
+			setType(out, value)
 		case "const":
 			if text, ok := value.(string); ok {
 				out["enum"], out["type"] = []any{text}, "string"
@@ -356,6 +335,37 @@ func cleanSchema(schema, root map[string]any, depth int) map[string]any {
 		}
 	}
 	return out
+}
+
+func cleanFields(value any, root map[string]any, depth int) map[string]any {
+	out := map[string]any{}
+	in, _ := value.(map[string]any)
+	for name, field := range in {
+		out[name] = map[string]any{}
+		if f, ok := field.(map[string]any); ok {
+			if clean := cleanSchema(f, root, depth+1); clean != nil {
+				out[name] = clean
+			}
+		}
+	}
+	return out
+}
+
+// setType sets the type of a schema. Of a list it takes the first, and null
+// makes it nullable.
+func setType(out map[string]any, value any) {
+	types, ok := value.([]any)
+	if !ok {
+		out["type"] = value
+		return
+	}
+	for _, t := range types {
+		if t == "null" {
+			out["nullable"] = true
+		} else if out["type"] == nil {
+			out["type"] = t
+		}
+	}
 }
 
 func cleanValue(value any, root map[string]any, depth int) any {

@@ -143,17 +143,7 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 		c.decide = ownClient(c.maxDecisionTimeout)
 	}
 
-	openaiOpts := []openaiopt.RequestOption{
-		openaiopt.WithBaseURL(cfg.BaseURL),
-		openaiopt.WithAPIKey(cfg.APIKey),
-		openaiopt.WithHTTPClient(sdkClient()),
-	}
-	for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
-		openaiOpts = append(openaiOpts, openaiopt.WithHeader(k, cfg.Headers[k]))
-	}
-	if cfg.APIKey == "" {
-		openaiOpts = append(openaiOpts, openaiopt.WithHeaderDel("Authorization"))
-	}
+	openaiOpts := openaiOptions(&cfg, sdkClient())
 	oc := convert.OpenAIClient(cfg.HideErrorBodies, openaiOpts...)
 	c.openai = &oc
 
@@ -183,6 +173,21 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 		c.anthropic = &ac
 	}
 	return c, nil
+}
+
+func openaiOptions(cfg *Config, client *http.Client) []openaiopt.RequestOption {
+	out := []openaiopt.RequestOption{
+		openaiopt.WithBaseURL(cfg.BaseURL),
+		openaiopt.WithAPIKey(cfg.APIKey),
+		openaiopt.WithHTTPClient(client),
+	}
+	for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
+		out = append(out, openaiopt.WithHeader(k, cfg.Headers[k]))
+	}
+	if cfg.APIKey == "" {
+		out = append(out, openaiopt.WithHeaderDel("Authorization"))
+	}
+	return out
 }
 
 // Name returns the provider name.
