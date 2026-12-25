@@ -66,6 +66,17 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 			return jsonResult(jc.Post(ctx, caller(ctx), base, "", startRunBody{AgentTypeID: id, InitialMessage: a.InitialMessage, ModelID: a.ModelID, ReasoningEffort: a.ReasoningEffort}))
 		})
 
+	addTool(srv, "runs.run_again",
+		"Run a failed run again: start a new run of the same agent with the same first message. The new run belongs to the caller, "+
+			"not to the trigger or person that started the first. Only a person may ask for it, so an agent's own call is refused. "+
+			"While an earlier call's run is still open, that run is returned.",
+		func(ctx context.Context, a runIDArgs) (*sdk.CallToolResult, error) {
+			if a.RunID == "" {
+				return toolError(errors.New("run_id is required")), nil
+			}
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "/{runID}/run-again", nil, a.RunID))
+		})
+
 	addTool(srv, "runs.send_message",
 		"Send a message to an active run (continue the conversation).",
 		func(ctx context.Context, a sendMessageArgs) (*sdk.CallToolResult, error) {

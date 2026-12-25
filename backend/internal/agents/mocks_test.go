@@ -336,12 +336,52 @@ func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID
 	return nil, ErrNotFound
 }
 
+func (m *mockRepository) OpenRerun(_ context.Context, tenantID, runID string) (*Run, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.openRerunLocked(tenantID, runID); r != nil {
+		cp := *r
+		return &cp, nil
+	}
+	return nil, ErrNotFound
+}
+
+func (m *mockRepository) openRerunLocked(tenantID, runID string) *Run {
+	for _, r := range m.runs {
+		if runID != "" && r.TenantID == tenantID && r.RerunOf == runID && !r.State.Terminal() {
+			return r
+		}
+	}
+	return nil
+}
+
+func (m *mockRepository) FirstMessage(_ context.Context, runID string) (firstMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.runs[runID]
+	if !ok {
+		return firstMessage{}, ErrNotFound
+	}
+	first := firstMessage{Content: r.InitialMessage, Tagged: r.InitialTagged != ""}
+	if evs := m.events[runID]; len(evs) > 0 {
+		var p humanMessagePayload
+		if err := json.Unmarshal(evs[0].Payload, &p); err != nil {
+			return firstMessage{}, err
+		}
+		first.Mentions = p.Mentions
+	}
+	return first, nil
+}
+
 func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error) {
 	if m.createRunErr != nil {
 		return false, nil, m.createRunErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.openRerunLocked(r.TenantID, r.RerunOf) != nil {
+		return false, nil, nil
+	}
 	if r.StartedBy != nil && r.StartedBy.TriggerID != "" && r.StartedBy.DeliveryID != "" {
 		for _, e := range m.runs {
 			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID && e.AgentTypeID == r.AgentTypeID {

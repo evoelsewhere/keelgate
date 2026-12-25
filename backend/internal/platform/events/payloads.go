@@ -86,6 +86,7 @@ type RunPayload struct {
 	CreatedBy        string            `json:"created_by" doc:"The principal that created the run."`
 	TriggerID        string            `json:"trigger_id,omitempty" doc:"The trigger that started the run."`
 	DeliveryID       string            `json:"delivery_id,omitempty" doc:"The delivery that started the run."`
+	RerunOf          string            `json:"rerun_of,omitempty" doc:"The failed run this run runs again."`
 	EnvironmentID    string            `json:"environment_id,omitempty" doc:"The environment the run's sandbox uses."`
 	StartedAt        *time.Time        `json:"started_at,omitempty" doc:"When the run started."`
 	CompletedAt      *time.Time        `json:"completed_at,omitempty" doc:"When the run ended."`

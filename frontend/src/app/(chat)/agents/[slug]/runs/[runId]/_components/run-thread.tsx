@@ -11,11 +11,12 @@ import { useRunLayout } from '../_lib/run-layout';
 import { useLiveTurns } from '../_context/run-context';
 import { isSameRow, rowsOf, type Entry, type Row } from '../_lib/run-view';
 import { entriesOf } from '../_lib/to-run-view';
+import { splitEventData } from '../_lib/trigger-message';
 import { CallBlock, QuietLine } from './call-block';
 import { MessageText } from './message-text';
 import { StreamingMarkdown } from './streaming-markdown';
 import { ThinkingRow } from './thinking-row';
-import { SystemMark, TriggerEventView, triggerEventOf } from './trigger-event';
+import { FoldedText, SystemMark, TriggerEventView, triggerEventOf } from './trigger-event';
 
 /** An agent that messaged the run: its avatar when its principal id names it, else a plain bot. */
 function AgentMark({ id }: { id: string | undefined }) {
@@ -29,6 +30,7 @@ function AgentMark({ id }: { id: string | undefined }) {
  */
 function MessageBlock({ entry }: { entry: Extract<Entry, { type: 'message' }> }) {
   const { author } = entry;
+  const { text, data } = useMemo(() => splitEventData(entry.text), [entry.text]);
   return (
     <Stack
       gap="snug"
@@ -54,8 +56,9 @@ function MessageBlock({ entry }: { entry: Extract<Entry, { type: 'message' }> })
         </Text>
       </Stack>
       <Text size="body" preserveWhitespace style={{ lineHeight: 1.6 }}>
-        <MessageText text={entry.text} mentions={entry.mentions} />
+        <MessageText text={text} mentions={entry.mentions} />
       </Text>
+      {data && <FoldedText label="Event data" text={data} />}
       {entry.error && (
         <Text size="caption" color="status-error" role="alert">
           {entry.error}
