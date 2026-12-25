@@ -10,7 +10,7 @@ export default async function EnvironmentsPage() {
   const result = isSessionValid(session) ? await fetchEnvironments(session.accessToken) : null;
 
   const initialRows = result?.ok ? result.rows : [];
-  const connections = result?.ok ? result.connections : [];
+  const connections = result?.ok ? result.connections : null;
   const images = result?.ok ? result.images : null;
   const sizes = result?.ok ? result.sizes : null;
   const software = result?.ok ? result.software : null;

@@ -20,7 +20,8 @@ export type EnvironmentsResult =
   | {
       ok: true;
       rows: EnvironmentRow[];
-      connections: ConnectionCatalogEntry[];
+      /** The connection catalog, or null when it did not load. */
+      connections: ConnectionCatalogEntry[] | null;
       /** Registered sandbox images, or null when the list did not load. */
       images: SandboxImage[] | null;
       /** The sizes, presets and server figures, or null when they did not load. */
@@ -36,7 +37,7 @@ export async function fetchEnvironments(accessToken: string): Promise<Environmen
   try {
     const [environments, connections, images, sizes, software] = await Promise.all([
       listEnvironments(accessToken),
-      loadCatalog(accessToken),
+      listConnections(accessToken).catch(() => null),
       listSandboxImages(accessToken).catch(() => null),
       getEnvironmentSizes(accessToken).catch(() => null),
       getEnvironmentSoftware(accessToken).catch(() => null),
@@ -51,16 +52,5 @@ export async function fetchEnvironments(accessToken: string): Promise<Environmen
     };
   } catch {
     return { ok: false, message: 'Failed to load environments' };
-  }
-}
-
-// The gateway owning connections may be unreachable in a partial deployment; the
-// picker route already treats that as "no connections", so we mirror it here and
-// degrade to an empty catalog instead of failing the page.
-async function loadCatalog(accessToken: string): Promise<ConnectionCatalogEntry[]> {
-  try {
-    return await listConnections(accessToken);
-  } catch {
-    return [];
   }
 }

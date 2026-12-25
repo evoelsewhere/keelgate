@@ -28,19 +28,16 @@ export type ConnectionsResult =
  *   - the keelgate-agents agent-type list (via `agentsClient`, the same client
  *     the /agents page uses) to derive `usedBy`.
  *
- * Degradation: the connection catalog degrades to an empty list when the
- * gateway is unreachable (mirroring the picker route, which tolerates the same
- * gateway being down). The agent-type list is best-effort — if it fails, rows
- * are still returned with empty `usedBy` rather than failing the whole page.
- * A refused catalog read surfaces `ok: false` with a no-access sentence, as does
- * an unexpected (non-ApiError) failure.
+ * A catalog that cannot be read is `ok: false` with the reason: an empty list
+ * would say that the tenant has no connections. The agent-type list is
+ * best-effort: if it fails, rows are still returned with empty `usedBy`.
  */
 export async function fetchConnections(
   accessToken: string,
   tenantId: string,
 ): Promise<ConnectionsResult> {
   try {
-    const catalog = await loadCatalog(accessToken);
+    const catalog = await listConnectionItems(accessToken);
     const agentTypes = await loadAgentTypes(accessToken, tenantId);
     return {
       ok: true,
@@ -53,18 +50,6 @@ export async function fetchConnections(
       return { ok: false, message: loadErrorMessage(err.status, 'connections') };
     }
     return { ok: false, message: 'Failed to load connections' };
-  }
-}
-
-// An unreachable service is an empty list, as the agent editor's picker treats
-// it. A refusal is not an outage: it propagates so the page says the caller has
-// no access.
-async function loadCatalog(accessToken: string) {
-  try {
-    return await listConnectionItems(accessToken);
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) throw err;
-    return { items: [], apiAuthoring: false };
   }
 }
 

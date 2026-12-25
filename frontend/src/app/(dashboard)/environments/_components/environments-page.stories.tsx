@@ -336,6 +336,12 @@ export const EditWizardAccess: Story = {
   },
 };
 
+/** The access step when the connections did not load: what is chosen stays, and nothing says there are none. */
+export const EditWizardAccessWithoutConnections: Story = {
+  ...EditWizardAccess,
+  args: { connections: null },
+};
+
 /** Update on an outdated environment opens its software. */
 export const EditWizardOutdated: Story = {
   play: async ({ canvasElement }) => {

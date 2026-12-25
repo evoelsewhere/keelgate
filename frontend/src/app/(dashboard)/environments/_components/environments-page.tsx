@@ -50,7 +50,8 @@ import type { PresetName } from './environment-size';
 
 interface EnvironmentsPageProps {
   rows: EnvironmentRow[];
-  connections: ConnectionCatalogEntry[];
+  /** Null when the catalog did not load. */
+  connections: ConnectionCatalogEntry[] | null;
   /** Registered sandbox images, or null when the list did not load. */
   images: SandboxImage[] | null;
   /** The sizes, presets and server figures, or null when they did not load. */
