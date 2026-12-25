@@ -206,6 +206,7 @@ describe('adding a cloud provider by its API key', () => {
     const user = userEvent.setup();
     const routes = saveRoutes(VERTEX);
     await choose(user, 'Google Vertex AI');
+    expect(screen.getByText(/reaches the Gemini models only, not Claude/)).toBeInTheDocument();
     await user.type(field('API key'), SECRET);
     const sent = await testAndSave(user, routes);
     expect(sent.created).toEqual({

@@ -43,6 +43,15 @@ export async function loadListedProviders(): Promise<ListedProvider[]> {
   return [...(file.providers as ListedProvider[]), OWN_ENDPOINT];
 }
 
+/** What an API key of a provider does not reach, by the documentation of its vendor. */
+const KEY_LIMITS: Record<string, string> = {
+  vertexai:
+    'An API key reaches the Gemini models only, not Claude or other partners. Google lists no models for it: after saving, enter the model ids by hand.',
+  foundry: 'Claude Mythos models take no API key.',
+};
+
+export const keyLimits = ({ id }: ListedProvider): string | undefined => KEY_LIMITS[id];
+
 /** The host of a listed address, which tells apart the providers with much the same name. */
 export function listedHost({ address, form, kind }: ListedProvider): string {
   if (form === 'bedrock') return 'The AWS region you choose';

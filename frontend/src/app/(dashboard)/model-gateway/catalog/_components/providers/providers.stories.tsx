@@ -243,6 +243,12 @@ export const EvoBedrock: Story = {
   play: (context) => choose(context, /^Amazon Bedrock/),
 };
 
+/** The form says what an API key does not reach. */
+export const EvoVertexAI: Story = {
+  decorators: page(),
+  play: (context) => choose(context, /^Google Vertex AI/),
+};
+
 export const EvoFoundryWithProblems: Story = {
   decorators: page(),
   play: async (context) => {

@@ -48,7 +48,7 @@ func TestModelFactsAreFoundByAddressAndByCloud(t *testing.T) {
 	}
 }
 
-func TestVirtualModelLimitsHoldOnEveryRoute(t *testing.T) {
+func TestVirtualModelHasTheSmallestKnownLimits(t *testing.T) {
 	models := map[pmKey]*ProviderModel{
 		{"a", "big"}:   {ContextWindow: 1000, MaxOutputTokens: 100},
 		{"b", "small"}: {ContextWindow: 500, MaxOutputTokens: 200},
@@ -70,9 +70,9 @@ func TestVirtualModelLimitsHoldOnEveryRoute(t *testing.T) {
 	}{
 		"one route":                       {vm("a/big"), ModelLimits{1000, 100}},
 		"the smaller of two":              {vm("a/big", "b/small"), ModelLimits{500, 100}},
-		"not known for one route":         {vm("a/big", "c/blank"), ModelLimits{}},
+		"not known for one route":         {vm("a/big", "c/blank"), ModelLimits{1000, 100}},
 		"a route that takes no calls":     {vm("a/big", "b/off", "gone/x"), ModelLimits{1000, 100}},
-		"set by an admin":                 {vm("a/big", "c/set"), ModelLimits{700, 0}},
+		"set by an admin":                 {vm("a/big", "c/set"), ModelLimits{700, 100}},
 		"no route":                        {vm(), ModelLimits{}},
 		"no route and an unknown catalog": {vm("gone/x"), ModelLimits{}},
 	} {

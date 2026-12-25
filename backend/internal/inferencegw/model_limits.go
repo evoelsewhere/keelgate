@@ -146,22 +146,23 @@ func (s *virtualCatalogSnapshot) limitsOf(provider ProviderName, modelID string,
 	return set.or(known)
 }
 
-// vmLimits are the limits that hold on every route a call to vm can take. One
-// that is not known for a route is not known for vm.
+// vmLimits are the smallest known limits of the routes a call to vm can take.
 func vmLimits(vm VirtualModel, snap *virtualCatalogSnapshot, models map[pmKey]*ProviderModel, connectors map[ProviderName]ProviderConnector) ModelLimits {
 	var out ModelLimits
-	first := true
 	for _, r := range vm.Routes {
 		if _, ok := connectors[r.Provider]; !ok || !r.Enabled || snap.isRouteDisabled(r.Provider, r.ModelID) {
 			continue
 		}
 		limits := snap.limitsOf(r.Provider, r.ModelID, models[pmKey{r.Provider, r.ModelID}])
-		if first {
-			out, first = limits, false
-			continue
-		}
-		out.ContextWindow = min(out.ContextWindow, limits.ContextWindow)
-		out.MaxOutputTokens = min(out.MaxOutputTokens, limits.MaxOutputTokens)
+		out.ContextWindow = smallestKnown(out.ContextWindow, limits.ContextWindow)
+		out.MaxOutputTokens = smallestKnown(out.MaxOutputTokens, limits.MaxOutputTokens)
 	}
 	return out
+}
+
+func smallestKnown(a, b int64) int64 {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+	return min(a, b)
 }

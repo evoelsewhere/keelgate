@@ -31,6 +31,7 @@ import {
 } from '../../_utils/providers';
 import {
   foundryOrigin,
+  keyLimits,
   listedHost,
   OWN_ENDPOINT,
   type ListedProvider,
@@ -442,6 +443,11 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
           problems={submitted ? credentialIssues : {}}
           keyOptional={own}
         />
+        {listed && keyLimits(listed) && (
+          <Text size="caption" color="muted">
+            {keyLimits(listed)}
+          </Text>
+        )}
         {listed && <KeyLink provider={listed} />}
       </Stack>
 
