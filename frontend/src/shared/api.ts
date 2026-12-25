@@ -1664,12 +1664,14 @@ export interface Trigger {
   coalesce?: TriggerCoalesce;
   /**
    * What this trigger starts: "agent" for one agent, "routed" for a choice
-   * among `routing.candidates` per delivery. A routed trigger has an empty
+   * among `routing.candidates` per delivery, "message" for a message and no run. A routed trigger has an empty
    * `agent_type_id` and `agent_slug`.
    */
   target_kind?: TriggerTargetKind;
   /** Webhook and event triggers only, set when `target_kind` is "routed". */
   routing?: TriggerRouting;
+  /** Set when `target_kind` is "message": where it sends. */
+  message?: TriggerMessage;
   /** Event triggers only: skip events about runs this trigger started or messaged. */
   ignore_own_runs?: boolean;
   enabled: boolean;
@@ -1748,8 +1750,28 @@ export interface TenantTriggerStats {
   dispatch_p95_ms: number | null;
 }
 
-/** What a trigger starts. Mirrors Go: triggers.TargetKindAgent, TargetKindRouted. */
-export type TriggerTargetKind = 'agent' | 'routed';
+/** What a trigger starts. Mirrors Go: triggers.TargetKindAgent, TargetKindRouted, TargetKindMessage. */
+export type TriggerTargetKind = 'agent' | 'routed' | 'message';
+
+/** Where a message trigger sends. Mirrors Go: triggers.MessageTarget. */
+export interface TriggerMessage {
+  channel: 'slack' | 'webhook';
+  /** Slack only: the integration's name and the channel's id. */
+  integration?: string;
+  slack_channel?: string;
+  /** Web address only: its host. The address itself is never read back. */
+  url_host?: string;
+  /** Only in the answer to the request that set the address. */
+  signing_key?: string;
+}
+
+/** Sets where a message goes. `url` is write-only. Mirrors Go: triggers.MessageRequest. */
+export interface TriggerMessageRequest {
+  channel: 'slack' | 'webhook';
+  integration?: string;
+  slack_channel?: string;
+  url?: string;
+}
 
 /** How a routed trigger's model is asked. Mirrors Go: triggers.RouterDecision, RouterChat. */
 export type TriggerRouterKind = 'decision' | 'chat';
@@ -1865,6 +1887,8 @@ export interface TriggerCreateRequest {
   /** Defaults to "agent". "routed" needs `routing`. */
   target_kind?: TriggerTargetKind;
   routing?: TriggerRouting;
+  /** With `target_kind` "message", on webhook and event triggers. An empty `prompt_template` is then the default text. */
+  message?: TriggerMessageRequest;
   /**
    * Ignored by the backend, which resolves the canonical slug from
    * `agent_type_id` server-side. Optional and retained only for backward
@@ -1924,6 +1948,8 @@ export interface TriggerUpdateRequest {
   agent_type_id?: string;
   /** Routed triggers only. Replaces the stored routing object. */
   routing?: TriggerRouting;
+  /** Message triggers only. Replaces where it sends. */
+  message?: TriggerMessageRequest;
   /** Event triggers only. */
   ignore_own_runs?: boolean;
   /**
@@ -2058,7 +2084,8 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused | cancelled. `cancelled` means the trigger was deleted while
+   * dropped | paused | cancelled | sent | repeated. `sent` is a message that went out and `repeated` one left out,
+   * since the same was said within the hour. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
    * `unrouted` started nothing under a routed trigger's no-run fallback, or
    * because the message asks for no work.

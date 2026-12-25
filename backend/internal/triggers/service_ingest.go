@@ -624,6 +624,7 @@ func runStatusForDispatchError(err error) string {
 // visible as a failed delivery without moving the trigger toward disabled.
 func countsTowardAutoPause(err error) bool {
 	return errors.Is(err, agentsclient.ErrForbidden) ||
+		errors.Is(err, ErrMessageRefused) ||
 		errors.Is(err, agentsclient.ErrAgentTypeNotFound)
 }
 

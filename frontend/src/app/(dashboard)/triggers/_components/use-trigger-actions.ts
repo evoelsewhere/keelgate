@@ -23,6 +23,7 @@ import {
 import { deleteUnusedSource } from '../_services/delete-unused-source';
 import { toTriggerUpdateRequest } from '../_types';
 import type { DeliveryRow, SourceRow, TriggerRow } from '../_types';
+import type { TriggerMessageRequest } from '@keelgate/shared/api';
 import type { GenericAttribution } from '../_lib/generic-source';
 import type { TriggerEditPatch } from './trigger-detail-modal';
 
@@ -138,6 +139,20 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
     [refresh],
   );
 
+  /** Replaces where a message goes. A new web address answers with its signing key, told once. */
+  const saveMessage = useCallback(
+    async (
+      row: TriggerRow,
+      message: TriggerMessageRequest,
+    ): Promise<{ error: string | null; signingKey?: string }> => {
+      const result = await updateTrigger(row.id, toTriggerUpdateRequest({ message }));
+      if (result.error) return { error: result.error };
+      refresh();
+      return { error: null, signingKey: result.trigger?.message?.signing_key };
+    },
+    [refresh],
+  );
+
   /**
    * Replays a delivery, for one trigger alone when the button stood on its outcome.
    *
@@ -197,6 +212,7 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
+    saveMessage,
     redeliver,
     deleteCandidate,
     setDeleteCandidate,

@@ -211,7 +211,7 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	if missing != "" {
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: missing}, nil
 	}
-	if refused := importCeiling(item.Import, req, slugs); refused != "" {
+	if refused := s.importCeiling(item, req, slugs); refused != "" {
 		return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: refused}, nil
 	}
 	taken, conflict, err := s.takeName(ctx, item, req.Name)
@@ -332,7 +332,8 @@ func (s *TriggerService) importSource(ctx context.Context, item *declarative.Ite
 
 // importCeiling says which scopes a trigger would use that the person who approved the import did not hold. An item of
 // `keelgate apply` has no terms and no ceiling.
-func importCeiling(terms *declarative.ImportTerms, req CreateTriggerRequest, slugs map[string]string) string {
+func (s *TriggerService) importCeiling(item declarative.Item, req CreateTriggerRequest, slugs map[string]string) string {
+	terms := item.Import
 	if terms == nil {
 		return ""
 	}
@@ -342,6 +343,13 @@ func importCeiling(terms *declarative.ImportTerms, req CreateTriggerRequest, slu
 	}
 	if req.Kind == KindEvent {
 		wanted = append(wanted, eventsReadScopes...)
+	}
+	if m := req.Message; m != nil {
+		entry, ok := slackIntegration(s.messages.integrations, item.TenantID, m.Integration)
+		if !ok {
+			entry = registeredIntegration{Name: m.Integration}
+		}
+		wanted = append(wanted, postScope(entry))
 	}
 	if req.Routing != nil {
 		wanted = append(wanted, routedCallerScopes(req.Routing)...)
@@ -375,25 +383,23 @@ func (s *TriggerService) updateDeclared(ctx context.Context, stored, t *Trigger,
 	if t.Kind != KindWebhook {
 		principal = stored.PrincipalID
 	}
-	keep := stored.SourceID == t.SourceID
-	if keep {
-		var err error
-		if keep, err = s.grantHolds(ctx, stored.GrantID, scopes); err != nil {
-			return nil, err
-		}
+	keep, err := s.keepsGrant(ctx, stored, t, scopes)
+	if err != nil {
+		return nil, err
 	}
 	if keep && sameDeclared(stored, t) {
 		return stored, nil
 	}
 	var oldGrant *string
 	if !keep {
-		grantID, err := s.policy.CreateGrant(ctx, t.TenantID, string(token.PrincipalTypeService), principal, scopes, nil, false)
+		var grantID string
+		grantID, err = s.policy.CreateGrant(ctx, t.TenantID, string(token.PrincipalTypeService), principal, scopes, nil, false)
 		if err != nil {
 			return nil, grantCreateError(err, t.Routing, t.AgentSlug)
 		}
 		oldGrant, t.GrantID = stored.GrantID, &grantID
 	}
-	if err := s.repo.UpdateDeclaredTrigger(ctx, t); err != nil {
+	if err = s.repo.UpdateDeclaredTrigger(ctx, t); err != nil {
 		if !keep {
 			s.rollbackGrants(ctx, t.ID, []string{*t.GrantID})
 		}
@@ -408,6 +414,17 @@ func (s *TriggerService) updateDeclared(ctx context.Context, stored, t *Trigger,
 		_, _ = s.admission.Drain(ctx, *stored, "the trigger was disabled while this fire was waiting")
 	}
 	return s.readBackTrigger(ctx, t), nil
+}
+
+// keepsGrant reports whether the stored grant still serves the declared trigger. One that sends a message has none.
+func (s *TriggerService) keepsGrant(ctx context.Context, stored, t *Trigger, scopes []string) (bool, error) {
+	if t.TargetKind == TargetKindMessage {
+		return true, nil
+	}
+	if stored.SourceID != t.SourceID {
+		return false, nil
+	}
+	return s.grantHolds(ctx, stored.GrantID, scopes)
 }
 
 // sameDeclared reports whether the stored row already holds every field the
@@ -486,6 +503,9 @@ func resolveRefs(req CreateTriggerRequest, refs map[string]string) (CreateTrigge
 		}
 		req.SourceID = src
 	}
+	if req.TargetKind == TargetKindMessage {
+		return req, slugs, ""
+	}
 	if req.Routing == nil {
 		v, ok := id(req.AgentTypeID)
 		if !ok {
@@ -562,6 +582,10 @@ func triggerRequest(name string, spec v1alpha1.TriggerSpec) CreateTriggerRequest
 				Required: in.Required, Default: in.Default, Choices: in.Choices,
 			})
 		}
+	}
+	if m := spec.Message; m != nil {
+		req.TargetKind = TargetKindMessage
+		req.Message = &MessageRequest{Channel: MessageSlack, Integration: m.Slack.Integration, SlackChannel: m.Slack.Channel}
 	}
 	if rt := spec.Routing; rt != nil {
 		req.TargetKind = TargetKindRouted

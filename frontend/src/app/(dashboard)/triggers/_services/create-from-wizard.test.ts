@@ -370,3 +370,21 @@ describe('routed drafts', () => {
     });
   });
 });
+
+describe('message drafts', () => {
+  it('sends where the message goes and hands back the signing key', async () => {
+    mockCreateTrigger.mockResolvedValue({
+      trigger: { id: 't1', message: { channel: 'webhook', url_host: 'h', signing_key: 'k1' } },
+      error: null,
+    } as never);
+    const message = { channel: 'webhook' as const, url: 'https://hooks.example.com/x' };
+    const result = await createFromWizardDraft(
+      draft({ targetKind: 'message', agentTypeId: '', message, promptTemplate: '' }),
+      OPTIONS,
+    );
+    const sent = mockCreateTrigger.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({ target_kind: 'message', message, prompt_template: '' });
+    expect(sent).not.toHaveProperty('agent_type_id');
+    expect(result).toMatchObject({ ok: true, signingKey: 'k1' });
+  });
+});

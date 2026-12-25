@@ -36,10 +36,13 @@ import (
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	eventsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/messagehook"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
+	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -214,7 +217,7 @@ func initController(
 		admission,
 		tenants,
 		logger,
-	).WithModelCatalog(inferenceClient)
+	).WithModelCatalog(inferenceClient).WithMessages(cipher, triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath))
 
 	// The webhook path prefix is basePath + /webhooks/. Registered sources post
 	// to this address, so it must match the ingress route.
@@ -228,6 +231,12 @@ func initController(
 		tc.Current.Server.BasePath+"/webhooks/",
 		logger,
 	)
+
+	// Message triggers post with the token of the tenant's Slack integration, or to an address that a person entered.
+	// Such an address must be public, whatever its name leads to at the time. Set before the worker takes a fire.
+	connections := egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger)
+	svc.SetMessenger(triggers.NewMessenger(triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath), connections,
+		slackclient.NewClient(logger), messagehook.NewClient(logger, &httpclient.EndpointGuard{}), cipher, tc.Current.Feedback.ConsoleURL))
 
 	// The delivery worker is what actually starts runs. Every fire is durably
 	// queued first, so one the platform acknowledged survives a restart and
@@ -252,7 +261,7 @@ func initController(
 	// Integration feedback, rendered by the consumer's lock holder with minted
 	// tokens.
 	feedback := triggers.NewFeedback(repo, triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath),
-		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), tc.Current.Feedback.ConsoleURL, b, logger)
+		connections, tc.Current.Feedback.ConsoleURL, b, logger)
 	svc.SetFeedback(feedback)
 	consumer := triggers.NewEventConsumer(svc, repo, events, storage.NewSessionLocker(db.Pool()), logger)
 	consumer.WhileHeld(feedback.Sweep)

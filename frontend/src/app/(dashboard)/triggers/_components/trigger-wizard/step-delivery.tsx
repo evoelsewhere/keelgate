@@ -27,6 +27,7 @@ export function StepDelivery({ state, patch, definition }: StepComponentProps) {
     <DeliverySection
       value={value}
       kind={definition.apiKind}
+      message={state.sendsMessage}
       coalesceKeyExample={definition.coalesceKeyExample?.(state.eventType)}
       onChange={({ coalesce, ...rest }) =>
         patch({

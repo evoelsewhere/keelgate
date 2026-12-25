@@ -9,6 +9,7 @@
 
 import { FormField, Input, TemplateField } from '@keelgate/hades';
 import type { TemplateCatalogEntry } from '@keelgate/hades';
+import { MESSAGE_TEXT } from './message-target';
 
 interface TriggerNameFieldProps {
   value: string;
@@ -55,6 +56,8 @@ interface PromptFieldProps {
   catalogLabel?: string;
   placeholder: string;
   disabled?: boolean;
+  /** The text of a message in place of a prompt, which may stay empty. */
+  message?: boolean;
 }
 
 export function PromptField({
@@ -65,18 +68,25 @@ export function PromptField({
   catalogLabel,
   placeholder,
   disabled,
+  message = false,
 }: PromptFieldProps) {
+  const label = message ? MESSAGE_TEXT.label : 'Prompt';
   return (
-    <FormField label="Prompt" id="trigger-prompt" hint={hint} required>
+    <FormField
+      label={label}
+      id="trigger-prompt"
+      hint={message ? MESSAGE_TEXT.hint : hint}
+      required={!message}
+    >
       <TemplateField
         id="trigger-prompt"
         code
-        aria-label="Prompt"
+        aria-label={label}
         value={value}
         onChange={onChange}
         catalog={catalog}
         catalogLabel={catalogLabel}
-        placeholder={placeholder}
+        placeholder={message ? MESSAGE_TEXT.placeholder : placeholder}
         disabled={disabled}
       />
     </FormField>

@@ -68,6 +68,8 @@ const OUTCOME_REASONS: Record<string, string> = {
   paused: 'The trigger was paused',
   cancelled: 'The trigger was deleted',
   joined: 'Joined a run',
+  sent: 'Message sent',
+  repeated: 'Already said within the hour',
 };
 
 /** This trigger's row in a delivery's fan-out, if it has one. */

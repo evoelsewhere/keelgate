@@ -453,6 +453,12 @@ func (j *RetentionJob) purge(ctx context.Context) {
 			logging.Field{Key: "error", Value: err.Error()})
 	}
 
+	// A message that waits is said again after its window, so older rows say nothing.
+	if _, err := j.repo.PruneMessages(ctx, 24*messageWindow); err != nil {
+		j.logger.Error(ctx, "forgetting old messages failed",
+			logging.Field{Key: "error", Value: err.Error()})
+	}
+
 	n, err := j.repo.PurgePayloads(ctx, j.defaultDays)
 	if err != nil {
 		// Loud: a retention promise that has silently stopped running is worse

@@ -51,11 +51,11 @@ var enums = map[string][]string{
 	"agent_state":           {"provisioning", "active", "deleting", "deleted"},
 	"identity_mode":         {"autonomous", "delegated"},
 	"trigger_kind":          {"webhook", "scheduled", "manual", "event"},
-	"target_kind":           {"agent", "routed"},
+	"target_kind":           {"agent", "routed", "message"},
 	"overflow":              {"wait", "replace", "refuse"},
 	"resource_source":       {"api", "declared"},
 	"delivery_status":       {"failed", "denied"},
-	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "run_loop", "agents_unavailable", "timeout", "dispatch_failed"},
+	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "run_loop", "agents_unavailable", "timeout", "dispatch_failed", "message_not_sent"},
 	"feedback_reason":       {"unavailable", "refused", "mint_failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
@@ -241,7 +241,8 @@ type TriggerPayload struct {
 	ID               string           `json:"id" doc:"The trigger id."`
 	Name             string           `json:"name" doc:"The trigger name."`
 	Kind             string           `json:"kind" doc:"What starts the trigger." enum:"trigger_kind"`
-	TargetKind       string           `json:"target_kind" doc:"Whether the trigger runs one agent or chooses one." enum:"target_kind"`
+	TargetKind       string           `json:"target_kind" doc:"Whether the trigger runs one agent, chooses one or sends a message." enum:"target_kind"`
+	MessageTo        string           `json:"message_to,omitempty" doc:"Where a message trigger sends: the Slack integration and channel, or the host of a web address."`
 	SourceID         string           `json:"source_id,omitempty" doc:"The webhook source of a webhook trigger."`
 	AgentTypeID      string           `json:"agent_type_id,omitempty" doc:"The agent the trigger runs."`
 	AgentSlug        string           `json:"agent_slug,omitempty" doc:"The slug of the agent the trigger runs."`
@@ -290,7 +291,7 @@ type DeliveryPayload struct {
 	TriggerID        string `json:"trigger_id" doc:"The trigger that fired."`
 	TriggerName      string `json:"trigger_name,omitempty" doc:"The trigger name."`
 	Status           string `json:"status" doc:"The outcome." enum:"delivery_status"`
-	Reason           string `json:"reason" doc:"Why the run did not start." enum:"delivery_reason"`
+	Reason           string `json:"reason" doc:"Why the run did not start or the message was not sent." enum:"delivery_reason"`
 	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery is from, linked to the account that caused it."`
 	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
 	SenderMatch      string `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
