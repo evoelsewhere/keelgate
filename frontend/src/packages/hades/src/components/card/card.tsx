@@ -43,6 +43,9 @@ import type { MaxHeight, OverflowValue } from '../layout/sizing';
 
 // ─── Card ─────────────────────────────────────────────────────────────────────
 
+/** Whether the parts are in a `plain` card, which has no edge to keep them away from. */
+const PlainCardContext = React.createContext(false);
+
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   /**
    * When true, makes the card a flex column container. Required when you need
@@ -177,6 +180,13 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
    * ```
    */
   divide?: boolean;
+
+  /**
+   * When `true`, draws no box: no fill, border, corners or inline padding, and no rule under the
+   * header. Use for the sections of a page that stand on the page's own sheet, where a box would
+   * be a box in a box. Give the sections more space between them than the parts have within.
+   */
+  plain?: boolean;
 }
 
 const Card = React.forwardRef<HTMLDivElement, CardProps>(
@@ -195,14 +205,16 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
       border = 'subtle',
       transparent = false,
       divide = false,
+      plain = false,
       children,
       ...props
     },
     ref,
   ) => {
-    return (
+    const card = (
       <div
         ref={ref}
+        data-plain={plain ? 'true' : undefined}
         data-interactive={interactive ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}
         className={cn(
@@ -234,6 +246,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
             'cursor-pointer transition-colors hover:bg-surface-elevated/50 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/30',
           overflowY && OVERFLOW_Y[overflowY],
           maxHeight && MAX_H.base[maxHeight],
+          plain && 'overflow-visible rounded-none border-0 bg-transparent',
           className,
         )}
         {...props}
@@ -241,6 +254,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
         {children}
       </div>
     );
+    return <PlainCardContext.Provider value={plain}>{card}</PlainCardContext.Provider>;
   },
 );
 Card.displayName = 'Card';
@@ -358,6 +372,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
     },
     ref,
   ) => {
+    const plain = React.useContext(PlainCardContext);
     const hasNewAnatomy =
       leadingIcon !== undefined ||
       title !== undefined ||
@@ -368,9 +383,9 @@ const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
       <div
         ref={ref}
         className={cn(
-          'flex flex-col gap-1.5 px-6',
-          compact ? 'py-2.5' : 'py-3.5',
-          divider && 'border-b border-border-subtle',
+          'flex flex-col gap-1.5',
+          plain ? 'min-h-11 justify-center pb-3' : cn('px-6', compact ? 'py-2.5' : 'py-3.5'),
+          divider && !plain && 'border-b border-border-subtle',
           className,
         )}
         {...props}
@@ -553,11 +568,12 @@ export interface CardContentProps extends React.HTMLAttributes<HTMLDivElement> {
  */
 const CardContent = React.forwardRef<HTMLDivElement, CardContentProps>(
   ({ className, padded = false, flush = false, grow = false, compact = false, ...props }, ref) => {
+    const plain = React.useContext(PlainCardContext);
     return (
       <div
         ref={ref}
         className={cn(
-          flush
+          flush || plain
             ? 'p-0'
             : compact
               ? cn('px-3 pb-3', padded ? 'pt-3' : 'pt-0')

@@ -146,14 +146,19 @@ describe('Badge', () => {
 });
 
 describe('Badge neutral borders', () => {
-  it.each(['secondary', 'outline', 'dim'] as const)(
-    'draws %s with the hairline border',
+  it.each(['default', 'secondary', 'healthy'] as const)(
+    'draws %s as a fill with no line',
     (variant) => {
       render(<Badge variant={variant}>v1</Badge>);
-      expect(screen.getByText('v1')).toHaveClass('border-border-subtle');
-      expect(screen.getByText('v1')).not.toHaveClass('border-border');
+      expect(screen.getByText('v1')).toHaveClass('border-transparent', 'bg-foreground/[0.05]');
     },
   );
+
+  it.each(['outline', 'dim'] as const)('draws %s with the hairline border', (variant) => {
+    render(<Badge variant={variant}>v1</Badge>);
+    expect(screen.getByText('v1')).toHaveClass('border-border-subtle');
+    expect(screen.getByText('v1')).not.toHaveClass('border-border');
+  });
 
   it('keeps the stronger border on a reserved role', () => {
     render(<Badge variant="reserved">admin</Badge>);

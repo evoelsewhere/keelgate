@@ -53,8 +53,10 @@ export interface PageLayoutProps {
  * a fixed header bar, and a scrollable main content area. Compose with
  * `Section` for internal content grouping.
  *
- * The layout is purely structural — no colour opinions beyond the background
- * token, so individual zones can be themed independently.
+ * The sidebar stands on the canvas; the header and the content share one sheet
+ * that lies on it, so the change of tone parts them and no rule crosses the page.
+ * Below `md` the sheet fills the screen. The header draws a hairline only while
+ * content is scrolled beneath it.
  *
  * Sidebar and header are both optional: omit the sidebar for full-width
  * canvas layouts; omit the header for minimal shells.
@@ -90,53 +92,73 @@ const PageLayout = ({
   sidebarCollapsed = false,
   children,
   className,
-}: PageLayoutProps) => (
-  <div
-    data-slot="page-layout"
-    className={cn('flex h-dvh w-full overflow-hidden bg-background', className)}
-  >
-    {/* Mobile drawer overlay — only rendered on viewports narrower than md when provided */}
-    {sidebar && mobileDrawer}
+}: PageLayoutProps) => {
+  const [scrolled, setScrolled] = React.useState(false);
+  return (
+    <div
+      data-slot="page-layout"
+      className={cn('flex h-dvh w-full overflow-hidden bg-canvas', className)}
+    >
+      {/* Mobile drawer overlay — only rendered on viewports narrower than md when provided */}
+      {sidebar && mobileDrawer}
 
-    {sidebar && (
-      <aside
-        data-slot="page-layout-sidebar"
-        data-collapsed={sidebarCollapsed || undefined}
-        className={cn(
-          'h-full shrink-0 flex-col bg-surface',
-          // The hairline on the edge is a shadow, so the sidebar adds no pixel to its width.
-          'shadow-[1px_0_0_0_var(--color-border-subtle)]',
-          // A rail from md; full width from lg unless folded.
-          'w-60 md:w-14 transition-[width] duration-200 motion-reduce:transition-none',
-          sidebarCollapsed ? 'lg:w-14' : 'lg:w-60',
-          // Hide the fixed sidebar on mobile; the drawer takes over below md
-          mobileDrawer ? 'hidden md:flex' : 'flex',
-        )}
-      >
-        {sidebarHeader && (
-          <header className="h-12 shrink-0 shadow-[0_1px_0_0_var(--color-border-subtle)]">
-            {sidebarHeader}
-          </header>
-        )}
-        {/* The menu is built to fit without scrolling. On a window too short for it, it scrolls
+      {sidebar && (
+        <aside
+          data-slot="page-layout-sidebar"
+          data-collapsed={sidebarCollapsed || undefined}
+          className={cn(
+            // The block padding is the sheet's margin, so the logo and the header share a line.
+            'h-full shrink-0 flex-col md:py-2',
+            // A rail from md; full width from lg unless folded.
+            'w-60 md:w-14 transition-[width] duration-200 motion-reduce:transition-none',
+            sidebarCollapsed ? 'lg:w-14' : 'lg:w-60',
+            // Hide the fixed sidebar on mobile; the drawer takes over below md
+            mobileDrawer ? 'hidden md:flex' : 'flex',
+          )}
+        >
+          {sidebarHeader && <header className="h-12 shrink-0">{sidebarHeader}</header>}
+          {/* The menu is built to fit without scrolling. On a window too short for it, it scrolls
             with no scrollbar drawn (nothing to take width from the rail's icons); every link stays
             reachable with the wheel, touch and the keyboard, which scrolls to the focused link. */}
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
-          {sidebar}
-        </div>
-        {sidebarFooter && <footer className="shrink-0">{sidebarFooter}</footer>}
-      </aside>
-    )}
-    <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-      {header && (
-        <header className="flex h-12 shrink-0 items-center bg-surface px-4 shadow-[0_1px_0_0_var(--color-border-subtle)] md:px-6">
-          {header}
-        </header>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
+            {sidebar}
+          </div>
+          {sidebarFooter && <footer className="shrink-0">{sidebarFooter}</footer>}
+        </aside>
       )}
-      <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+      <div
+        data-slot="page-layout-sheet"
+        className={cn(
+          'flex min-w-0 flex-1 flex-col overflow-hidden bg-surface',
+          'md:my-2 md:mr-2 md:rounded-lg md:shadow-sm',
+          !sidebar && 'md:ml-2',
+        )}
+      >
+        {header && (
+          <header
+            data-scrolled={scrolled || undefined}
+            className={cn(
+              // Above the content, which would otherwise cover the hairline.
+              'relative z-10 flex h-12 shrink-0 items-center px-4 transition-shadow duration-150 md:px-6',
+              scrolled && 'shadow-[0_1px_0_0_var(--color-border-subtle)]',
+            )}
+          >
+            {header}
+          </header>
+        )}
+        <main
+          className="min-w-0 flex-1 overflow-y-auto"
+          onScroll={(e) => {
+            // A list or menu inside the page scrolls on its own; React hands its event up as well.
+            if (e.target === e.currentTarget) setScrolled(e.currentTarget.scrollTop > 0);
+          }}
+        >
+          {children}
+        </main>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 PageLayout.displayName = 'PageLayout';
 

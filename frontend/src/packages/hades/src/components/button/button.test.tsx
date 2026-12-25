@@ -6,7 +6,8 @@ import { Button } from './button';
 // that CVA actually wired the right classes, not just that the component renders.
 const VARIANT_CLASS = {
   default: 'bg-accent',
-  secondary: 'bg-surface-elevated',
+  secondary: 'bg-foreground/[0.06]',
+  field: 'bg-surface',
   outline: 'border',
   ghost: 'text-foreground',
   muted: 'text-subtle',
@@ -67,7 +68,7 @@ describe('Button', () => {
   });
 
   describe('variants', () => {
-    it.each(['default', 'secondary', 'outline', 'ghost', 'muted', 'destructive'] as const)(
+    it.each(['default', 'secondary', 'field', 'outline', 'ghost', 'muted', 'destructive'] as const)(
       'renders variant=%s and applies characteristic class',
       (variant) => {
         const { unmount } = render(<Button variant={variant}>Button</Button>);

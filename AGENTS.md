@@ -309,7 +309,7 @@ When implementing keelgate components:
 
 ## Frontend Development
 
-Visual style follows [DESIGN.md](DESIGN.md): Geist, achromatic, one blue accent, shadow-as-border, font weights 400, 500 and 600 only (no 700). Change colours, radii and fonts in the Hades tokens, then run `make hades-manifest`; never hardcode them in a component.
+Visual style follows [DESIGN.md](DESIGN.md): Geist, cool greys, one blue accent, shadow-as-border, font weights 400, 500 and 600 only (no 700). Change colours, radii and fonts in the Hades tokens, then run `make hades-manifest`; never hardcode them in a component.
 
 All product JSX must use Hades (`@keelgate/hades`). Raw HTML primitives are banned by ESLint with **zero escape hatches**. `eslint-disable` comments targeting any Hades rule are themselves a lint error (`local/no-hades-disable-comment`). Violations fail `pnpm lint`.
 

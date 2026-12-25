@@ -41,7 +41,7 @@ export function AgentInstructionsCard({
   if (!prompt) {
     return (
       <Stack asChild grow={fill}>
-        <Card column>
+        <Card plain column>
           <CardHeader compact title="Instructions" divider />
           <CardContent padded>
             <Stack direction="horizontal" align="center" justify="between">
@@ -64,6 +64,7 @@ export function AgentInstructionsCard({
       label="instructions"
       actions={<EditButton onEdit={onEdit} editDisabled={editDisabled} />}
       fill={fill}
+      plain
     />
   );
 }

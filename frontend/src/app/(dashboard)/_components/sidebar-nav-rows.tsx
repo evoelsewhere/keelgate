@@ -45,6 +45,7 @@ function PlaceLink({ place, ctx }: { place: ResolvedPlace; ctx: RowContext }) {
       state={current ? 'active' : 'default'}
       aria-current={own ? 'page' : current ? 'true' : undefined}
       icon={<Icon name={place.icon} />}
+      iconSize="lg"
       collapsed={rail}
       {...(count && { badge: count.count, badgeLabel: count.label })}
       asChild
