@@ -120,6 +120,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     dedupeEnabled: true,
     idleTimeoutSecs: null,
     autopauseEnabled: true,
+    runAgainOnLoss: false,
 
     coalesceEnabled: false,
     coalesceKey: '',
@@ -553,6 +554,7 @@ export function toDraft(def: TriggerKindDefinition, state: WizardState): Trigger
     }),
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
+    runAgainOnLoss: state.runAgainOnLoss,
     ...def.draftPatch(state),
   };
 }

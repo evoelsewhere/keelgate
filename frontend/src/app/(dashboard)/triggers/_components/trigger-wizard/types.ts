@@ -181,6 +181,7 @@ export interface TriggerDraft {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  runAgainOnLoss: boolean;
   /** Absent takes the install default. */
   idleTimeoutSecs?: number;
 }
@@ -290,6 +291,7 @@ export interface WizardState {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  runAgainOnLoss: boolean;
   /** Null takes the install default, as `NaN` does. */
   idleTimeoutSecs: number | null;
 

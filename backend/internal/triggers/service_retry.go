@@ -42,8 +42,11 @@ func (e *startAgainError) Unwrap() error { return e.err }
 // mayWait reports whether a fire that failed with err is tried again later. A
 // trigger that refuses rather than queues answers at once.
 func mayWait(t Trigger, p PendingDelivery, err error) bool {
-	return t.Overflow != OverflowRefuse && time.Since(p.EnqueuedAt) < maxQueueWait && passingFault(err)
+	return t.Overflow != OverflowRefuse && fresh(p) && passingFault(err)
 }
+
+// fresh reports whether a fire was queued recently enough to be tried again.
+func fresh(p PendingDelivery) bool { return time.Since(p.EnqueuedAt) < maxQueueWait }
 
 // passingFault reports whether err is a fault of the platform that passes by
 // itself, and says nothing about the trigger or the fire.

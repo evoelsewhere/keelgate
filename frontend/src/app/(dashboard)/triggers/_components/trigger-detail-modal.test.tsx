@@ -981,6 +981,7 @@ describe('delivery editing', () => {
         timeoutSeconds: expect.any(Number),
         dedupeEnabled: expect.any(Boolean),
         autopauseEnabled: expect.any(Boolean),
+        runAgainOnLoss: expect.any(Boolean),
       }),
     );
   });

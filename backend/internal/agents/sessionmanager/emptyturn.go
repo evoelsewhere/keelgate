@@ -373,6 +373,9 @@ func (reg *Registry) failErroredTurn(ctx context.Context, s *session) {
 	_ = s.runner.Close()
 }
 
+// containerStoppedMessage is the run_error message of a run that a drain cut off at its deadline.
+const containerStoppedMessage = "The agent's container was stopped before the run ended. Start a new run to continue."
+
 // reportFailure records the run_error for a run that failed when its session
 // closed, unless the run already reported it.
 func (reg *Registry) reportFailure(ctx context.Context, s *session) {
@@ -382,6 +385,9 @@ func (reg *Registry) reportFailure(ctx context.Context, s *session) {
 	f := RunErrorPayload{Code: events.RunErrorSubprocessExit, Message: "Agent process exited unexpectedly"}
 	if p := s.failure.Load(); p != nil {
 		f = *p
+	} else if s.cutByShutdown.Load() {
+		// A session that had finished its turn lost no work.
+		f.Message, f.CutOff = containerStoppedMessage, !s.isIdle.Load()
 	}
 	ev, err := newEvent(EventTypeRunError, f)
 	if err != nil {

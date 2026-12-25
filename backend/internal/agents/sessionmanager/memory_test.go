@@ -3,6 +3,7 @@ package sessionmanager
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -98,6 +100,9 @@ func (n *endNotifier) Notify(_ context.Context, runID string, ev Event) error {
 		_ = json.Unmarshal(ev.Payload, &p)
 		n.mu.Lock()
 		n.messages[runID] = p.Message
+		if p.Code != events.RunErrorOutOfMemory || p.CutOff {
+			n.messages[runID] = fmt.Sprintf("code %s, cut off %t", p.Code, p.CutOff)
+		}
 		n.mu.Unlock()
 	}
 	return nil

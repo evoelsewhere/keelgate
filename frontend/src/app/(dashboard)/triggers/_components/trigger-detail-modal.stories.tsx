@@ -170,6 +170,26 @@ export const WebhookAgentConfigurationDelivery: Story = {
   play: openTrigger('webhook-agent', 'Configuration', 'Delivery'),
 };
 
+/** The second run after the platform cut one off, turned on and not saved yet. */
+export const WebhookAgentConfigurationRunAgain: Story = {
+  play: async (ctx) => {
+    await openTrigger('webhook-agent', 'Configuration', 'Delivery')?.(ctx);
+    const option = await body().findByRole('switch', { name: /^Run again once/ });
+    await userEvent.click(option);
+    option.scrollIntoView({ block: 'center' });
+  },
+};
+
+/** A delivery whose first run the platform cut off links both of its runs. */
+export const ScheduledAgentRunAgainDelivery: Story = {
+  play: async (ctx) => {
+    await openTrigger('scheduled-agent')?.(ctx);
+    const rows = await body().findAllByRole('button', { name: /^Show payload for delivery/ });
+    await userEvent.click(rows[0]!);
+    (await body().findByText('run_4a1c77e0b2')).scrollIntoView({ block: 'center' });
+  },
+};
+
 /** Choosing Refuse on a webhook: the unsaved-changes dot on the rail, the refuse summary, no queue fields. */
 export const WebhookAgentConfigurationDeliveryRefuse: Story = {
   play: async (ctx) => {

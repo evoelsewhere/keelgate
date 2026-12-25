@@ -213,6 +213,7 @@ export interface TriggerRow {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  runAgainOnLoss: boolean;
   /** How long an idle run stays open. Absent takes the install default. */
   idleTimeoutSecs?: number;
   consecutiveFailures: number;
@@ -436,6 +437,7 @@ export function toTriggerRow(t: Trigger): TriggerRow {
     timeoutSeconds: t.timeout_seconds ?? 30,
     dedupeEnabled: t.dedupe_enabled ?? true,
     autopauseEnabled: t.autopause_enabled ?? true,
+    runAgainOnLoss: t.run_again_on_loss ?? false,
     ...(t.idle_timeout_secs ? { idleTimeoutSecs: t.idle_timeout_secs } : {}),
     consecutiveFailures: t.consecutive_failures ?? 0,
     autoPausedAt: t.auto_paused_at ?? null,
@@ -594,6 +596,7 @@ export interface TriggerPatch {
   enabled?: boolean;
   dedupeEnabled?: boolean;
   autopauseEnabled?: boolean;
+  runAgainOnLoss?: boolean;
   maxParallel?: number;
   overflow?: TriggerOverflow;
   maxQueueDepth?: number;
@@ -649,6 +652,7 @@ export function toTriggerUpdateRequest(patch: TriggerPatch): TriggerUpdateReques
     ...(patch.enabled !== undefined && { enabled: patch.enabled }),
     ...(patch.dedupeEnabled !== undefined && { dedupe_enabled: patch.dedupeEnabled }),
     ...(patch.autopauseEnabled !== undefined && { autopause_enabled: patch.autopauseEnabled }),
+    ...(patch.runAgainOnLoss !== undefined && { run_again_on_loss: patch.runAgainOnLoss }),
     ...(patch.maxParallel !== undefined && { max_parallel: patch.maxParallel }),
     ...(patch.overflow !== undefined && { overflow: patch.overflow }),
     ...(patch.maxQueueDepth !== undefined && { max_queue_depth: patch.maxQueueDepth }),

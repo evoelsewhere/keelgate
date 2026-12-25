@@ -512,7 +512,7 @@ var writeTools = map[string]struct {
 	"policy.roles.upsert":      {"policyservice/api/models.go", "upsertRoleRequest", []string{"tenant_id"}},
 	"runs.send_message":        {"agents/service.go", "SendMessageRequest", slices.Concat(runMentions, runCause)},
 	"runs.start": {"agents/service.go", "StartRunRequest", slices.Concat(runMentions, runCause, []string{
-		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs",
+		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs", "rerun_of",
 	})},
 	"triggers.deliveries.redeliver": {file: "triggers/models.go", body: "RedeliverRequest"},
 	"triggers.fire":                 {file: "triggers/models.go", body: "FireTriggerRequest"},

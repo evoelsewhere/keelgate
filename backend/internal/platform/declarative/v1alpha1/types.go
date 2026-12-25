@@ -296,7 +296,9 @@ type TriggerSpec struct {
 	IdleTimeoutSecs  *int  `json:"idleTimeoutSecs,omitempty"`
 	DedupeEnabled    *bool `json:"dedupeEnabled,omitempty"`
 	AutopauseEnabled *bool `json:"autopauseEnabled,omitempty"`
-	Enabled          bool  `json:"enabled"`
+	// RunAgainOnLoss starts a delivery's run once more when the platform cut the first one off. Unset is off.
+	RunAgainOnLoss *bool `json:"runAgainOnLoss,omitempty"`
+	Enabled        bool  `json:"enabled"`
 }
 
 // SenderRestriction limits a webhook trigger to listed sender ids or roles.

@@ -521,6 +521,9 @@ type Trigger struct {
 	TimeoutSeconds   int16 `json:"timeout_seconds"`
 	DedupeEnabled    bool  `json:"dedupe_enabled"`
 	AutopauseEnabled bool  `json:"autopause_enabled"`
+	// RunAgainOnLoss starts a delivery's run once more when the platform cut the first one off: its container or its
+	// sandbox was lost. Off by default, since the agent may have pushed or commented before.
+	RunAgainOnLoss bool `json:"run_again_on_loss"`
 	// IdleTimeout is how long, in seconds, a run this trigger starts may stay
 	// idle before its session closes. Nil takes the install's
 	// agents.idleTimeout.triggerSecs.
@@ -768,6 +771,7 @@ type AdmissionSettings struct {
 	TimeoutSeconds   *int16  `json:"timeout_seconds,omitempty"`
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty"`
+	RunAgainOnLoss   *bool   `json:"run_again_on_loss,omitempty"`
 	// IdleTimeoutSecs is how long a run the trigger starts may stay idle, at
 	// least 1. Omitted, the stored value is left as it is. 0 clears it, so the run
 	// takes the install's trigger idle timeout.

@@ -253,6 +253,9 @@ func (p *RuntimeProvisioner) Instances(ctx context.Context, at AgentType) (agent
 	for _, i := range insts {
 		if i.Finished {
 			out.Finished = append(out.Finished, i.ID)
+			if i.OutOfMemory {
+				out.OutOfMemory = append(out.OutOfMemory, i.ID)
+			}
 			continue
 		}
 		// The registry last writes a live agent instance's row when it binds the instance.

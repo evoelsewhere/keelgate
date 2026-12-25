@@ -19,6 +19,7 @@ const (
 	RunErrorLoopDetected    = "loop_detected"
 	RunErrorEmptyTurn       = "empty_turn"
 	RunErrorSubprocessExit  = "subprocess_exit"
+	RunErrorOutOfMemory     = "out_of_memory"
 	RunErrorBudgetExhausted = "budget_exhausted"
 	RunErrorStartFailed     = "start_failed"
 	RunErrorStalled         = "run_stalled"
@@ -43,7 +44,7 @@ var enums = map[string][]string{
 	"run_source_kind":   {"trigger", "pull_request", "repository", "branch", "issue", "thread", "link"},
 	"run_source_origin": {"direct", "observed", "inferred", "inherited"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
-		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
+		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorOutOfMemory, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
 		RunErrorTasksEnded, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
@@ -92,6 +93,7 @@ type RunPayload struct {
 	CompletedAt      *time.Time        `json:"completed_at,omitempty" doc:"When the run ended."`
 	DeletedAt        *time.Time        `json:"deleted_at,omitempty" doc:"When the run was terminated."`
 	Error            string            `json:"error,omitempty" doc:"The error code of an errored turn, or of a failed run's last run error." enum:"run_error"`
+	CutOff           bool              `json:"cut_off,omitempty" doc:"Whether the platform cut a failed run off in the middle of a turn: its container or its sandbox was lost. Set on agents.run.failed."`
 	Guardrail        *GuardrailFinding `json:"guardrail,omitempty" doc:"The loop guard finding of a warning."`
 	SenderTriggerID  string            `json:"sender_trigger_id,omitempty" doc:"The trigger that sent the run a message."`
 	StartedByUserID  string            `json:"started_by_user_id,omitempty" doc:"The person who started the run, linked to the account behind the delivery that started it."`
@@ -256,6 +258,7 @@ type TriggerPayload struct {
 	IdleTimeoutSecs  *int             `json:"idle_timeout_secs,omitempty" doc:"How long a run the trigger starts may stay idle, in seconds."`
 	DedupeEnabled    bool             `json:"dedupe_enabled" doc:"Whether a repeated delivery is dropped."`
 	AutopauseEnabled bool             `json:"autopause_enabled" doc:"Whether the trigger pauses after repeated failures."`
+	RunAgainOnLoss   bool             `json:"run_again_on_loss" doc:"Whether a delivery's run starts once more when the platform cut the first one off."`
 	Source           string           `json:"source" doc:"Whether the trigger was made through the API or declared." enum:"resource_source"`
 	Repository       string           `json:"repository,omitempty" doc:"The repository that declares the trigger."`
 }

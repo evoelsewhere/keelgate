@@ -162,6 +162,8 @@ type Instance struct {
 	Busy bool
 	// Finished reports a container that exited or is gone, which still holds its registry row.
 	Finished bool
+	// OutOfMemory reports a finished container that the kernel stopped for running out of memory.
+	OutOfMemory bool
 	// Outdated reports a container created from another pool template, such as the image of the release before.
 	Outdated bool
 	// MemoryLimit is the container's hard memory limit in bytes.

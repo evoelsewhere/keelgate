@@ -23,7 +23,8 @@ func newTriggerEntity(t *Trigger) events.TriggerPayload {
 		Schedule: schedule, GrantID: t.GrantID, Enabled: t.Enabled, AutoPausedAt: t.AutoPausedAt,
 		MaxParallel: t.MaxParallel, Overflow: t.Overflow, MaxQueueDepth: t.MaxQueueDepth,
 		TimeoutSeconds: t.TimeoutSeconds, IdleTimeoutSecs: t.IdleTimeout, DedupeEnabled: t.DedupeEnabled, AutopauseEnabled: t.AutopauseEnabled,
-		Source: t.Source, Repository: t.Repository,
+		RunAgainOnLoss: t.RunAgainOnLoss,
+		Source:         t.Source, Repository: t.Repository,
 	}
 }
 
