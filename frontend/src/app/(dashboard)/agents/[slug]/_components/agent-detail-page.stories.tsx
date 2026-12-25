@@ -361,6 +361,19 @@ export const ConfigureGuardrails: Story = {
   play: configureSection('Guardrails'),
 };
 
+/** An amount that is not a number, after Save changes: the field and the footer say what it takes. */
+export const ConfigureGuardrailsInvalidBudget: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  play: async (ctx) => {
+    await configureSection('Guardrails')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    const amount = await within(dialog).findByLabelText('Agent budget in USD');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '1,000');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+  },
+};
+
 export const ConfigureDangerZone: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   play: configureSection('Delete agent'),

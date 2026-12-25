@@ -20,6 +20,7 @@ let saveError: string | null = null;
 let saveErrorSection: string | null = null;
 const handleSave = vi.fn(async () => true);
 const setRunModelChoice = vi.fn();
+const setBudget = vi.fn();
 const storedMcpTools = ['mcp:github:issues.list:use', 'mcp:github:pulls.get:use', 'mcp:slack:use'];
 
 vi.mock('../_hooks/use-agent-configuration', () => ({
@@ -45,9 +46,8 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     availableConnections: [],
     connectors: [{ connection: 'jira', actions: ['read'] }],
     setDescription: vi.fn(),
-    budgetLimitUSD: '',
-    budgetCadence: 'monthly',
-    budgetPerRunUSD: '',
+    budgets: agentBudgetValues(null),
+    setBudget,
     maxConcurrentRuns: '10',
     idleTimeoutOn: false,
     idleTimeoutInput: '1200',
@@ -67,6 +67,7 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
 }));
 
 import { AgentConfigureModal } from './agent-configure-modal';
+import { agentBudgetValues } from '../../_lib/budgets';
 
 function renderModal(
   props: { initialSection?: string; onClose?: () => void } = {},
@@ -264,6 +265,12 @@ describe('AgentConfigureModal', () => {
     expect(screen.getByRole('switch', { name: 'Agent budget' })).toBeInTheDocument();
     expect(screen.queryByText('Planned')).toBeNull();
     expect(screen.queryByText('Coming soon')).toBeNull();
+  });
+
+  it('leaves the switch of a budget alone when its amount is cleared', () => {
+    renderModal({ initialSection: 'guardrails' });
+    fireEvent.change(screen.getByLabelText('Agent budget in USD'), { target: { value: '' } });
+    expect(setBudget.mock.calls).toEqual([['agentBudgetUsd', '']]);
   });
 
   it('states every value as text in a locked tenant', () => {
