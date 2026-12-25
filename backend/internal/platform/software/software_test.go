@@ -157,6 +157,7 @@ func TestResolve(t *testing.T) {
 		{[]Selection{{Name: "db"}, {Name: "queue"}}, ErrVariable},
 		{[]Selection{{Name: "db", Memory: "1Mi"}}, ErrMemory},
 		{[]Selection{{Name: "db", Memory: "much"}}, ErrMemory},
+		{[]Selection{{Name: "db", Memory: "9000000T"}}, ErrMemory},
 		{[]Selection{{Name: "cli", Memory: "1Gi"}}, ErrMemory},
 	} {
 		if _, err := c.Resolve(tc.selection); !errors.Is(err, tc.want) {
