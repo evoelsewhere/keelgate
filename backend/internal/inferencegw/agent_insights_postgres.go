@@ -138,3 +138,22 @@ func (r *PostgresInferenceUsageRepository) GetAgentCreatedAt(ctx context.Context
 	}
 	return at, nil
 }
+
+// AgentHasRun reports whether runID is a run of the tenant's present agent with
+// this slug that has not ended.
+func (r *PostgresInferenceUsageRepository) AgentHasRun(ctx context.Context, tenantID, slug, runID string) (bool, error) {
+	const q = `
+		SELECT EXISTS (
+			SELECT 1
+			FROM   runs r
+			JOIN   agent_types a ON a.id = r.agent_type_id AND a.tenant_id = r.tenant_id
+			WHERE  r.id = $1 AND r.tenant_id = $2
+			  AND  r.state NOT IN ('completed', 'failed', 'budget_exhausted')
+			  AND  a.slug = $3 AND a.deleted_at IS NULL
+		)`
+	var found bool
+	if err := r.pool.QueryRow(ctx, q, runID, tenantID, slug).Scan(&found); err != nil {
+		return false, fmt.Errorf("find the agent's run: %w", err)
+	}
+	return found, nil
+}
