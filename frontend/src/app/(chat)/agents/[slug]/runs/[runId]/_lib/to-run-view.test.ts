@@ -271,7 +271,7 @@ describe('tool calls', () => {
     });
   });
 
-  it('reads TodoWrite as the plan', () => {
+  it.each(['TodoWrite', 'update_todos'])('reads %s as the plan', (name) => {
     const { entries } = entriesOf(
       [
         {
@@ -281,7 +281,7 @@ describe('tool calls', () => {
           elements: [
             {
               kind: 'tool',
-              tool: tool('TodoWrite', {
+              tool: tool(name, {
                 todos: [
                   { content: 'Read the diff', status: 'completed' },
                   { content: 'Post a review', status: 'in_progress' },

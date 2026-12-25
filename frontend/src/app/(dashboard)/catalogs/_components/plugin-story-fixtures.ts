@@ -50,18 +50,10 @@ function componentUses(part: PluginComponent): PluginUse[] {
     case 'rule':
       return uses('yes');
     case 'agent':
-      return uses(
-        'yes',
-        ['yes', 'Tool limits do not apply.'],
-        ['yes', 'Tool limits do not apply.'],
-      );
+      return uses('yes', ['yes', 'Tool limits do not apply.'], 'yes');
     case 'hook':
       return part.hook?.type === 'command' && part.hook.format !== 'cursor' && !part.hook.if
-        ? uses(
-            'accept',
-            ['no', 'Codex does not run plugin hooks here.'],
-            ['no', 'Evo Harness does not run plugin hooks here.'],
-          )
+        ? uses('accept', ['no', 'Codex does not run plugin hooks here.'], 'accept')
         : uses(['no', 'This kind of hook is not run.']);
     case 'mcp_server':
       return uses(part.server?.transport === 'stdio' ? 'accept' : 'gateway');
@@ -613,9 +605,13 @@ export const BUNDLE_PLUGIN: BundlePlugin = {
   counts: CLAUDE_PLUGIN.counts,
   programs: CLAUDE_PLUGIN.programs,
   skills: [],
-  uses: { 'claude-code': ['2 hooks', '1 language server'], codex: ['4 hooks'] },
+  uses: {
+    'claude-code': ['2 hooks', '1 language server'],
+    codex: ['4 hooks'],
+    evo: ['2 hooks', '1 language server'],
+  },
   servers: [{ name: 'tracker', state: 'not_connected' }],
-  toAccept: { 'claude-code': 2, codex: 1, evo: 1 },
+  toAccept: { 'claude-code': 2, codex: 1, evo: 2 },
   missing: false,
 };
 

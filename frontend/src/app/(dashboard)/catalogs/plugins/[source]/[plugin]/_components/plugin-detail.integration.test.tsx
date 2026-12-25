@@ -204,7 +204,7 @@ describe('plugin words', () => {
     const rows = Object.fromEntries(
       supportRows(CLAUDE_PLUGIN).map((r) => [r.key, r.cells.map((c) => c.word)]),
     );
-    expect(rows.hooks).toEqual(['After you accept it', 'No', 'No']);
+    expect(rows.hooks).toEqual(['After you accept it', 'No', 'After you accept it']);
     expect(rows.remote).toEqual(Array(3).fill('Through the tool gateway'));
     expect(rows.other).toEqual(Array(3).fill('No'));
   });

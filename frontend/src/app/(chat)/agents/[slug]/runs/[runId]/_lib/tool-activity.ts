@@ -143,6 +143,7 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
     case 'closeAgent':
       return { kind: 'other', label: 'Closed', target: subagents(input) || 'subagent' };
     case 'TodoWrite':
+    case 'update_todos':
       return { kind: 'other', label: 'Updated the plan', target: '' };
     case 'Skill':
     case 'skill':

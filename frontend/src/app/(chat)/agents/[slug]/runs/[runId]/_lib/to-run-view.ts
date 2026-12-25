@@ -116,13 +116,13 @@ export function acpCallOf(tool: ToolCall): AcpToolCall {
   };
 }
 
-const PLAN_TOOLS = new Set(['TodoWrite']);
+const PLAN_TOOLS = new Set(['TodoWrite', 'update_todos']);
 const PLAN_STATUS: Record<string, Plan['items'][number]['status']> = {
   completed: 'done',
   in_progress: 'active',
 };
 
-/** The agent's to-do list, from a TodoWrite call. */
+/** The agent's to-do list, from Claude Code's or Evo's call. */
 function planOf(tool: ToolCall): Plan {
   const todos = Array.isArray(tool.input.todos) ? tool.input.todos : [];
   return {
