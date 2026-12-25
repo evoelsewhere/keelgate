@@ -222,3 +222,33 @@ func TestListByHost_ReturnsEverySameHostConnection(t *testing.T) {
 		}
 	}
 }
+
+// A file that is emptied or removed after a list was read is a fault of the
+// volume, not a tenant with no connection left. Only a written list replaces one.
+func TestConnectionRegistry_KeepsTheListWhenTheFileIsLost(t *testing.T) {
+	ctx := context.Background()
+	r := newTestRegistry(t, sampleRegistry)
+	reloads := 0
+	r.OnReload(func(context.Context) { reloads++ })
+
+	for _, lose := range []func() error{
+		func() error { return os.WriteFile(r.path, []byte("\n"), 0o600) },
+		func() error { return os.Remove(r.path) },
+	} {
+		if err := lose(); err != nil {
+			t.Fatal(err)
+		}
+		r.reload(ctx)
+		if list, _ := r.ListByTenant(ctx, ""); len(list) != 3 || reloads != 0 {
+			t.Fatalf("after the loss: %d connections, %d reloads, want 3 and 0", len(list), reloads)
+		}
+	}
+
+	if err := os.WriteFile(r.path, []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.reload(ctx)
+	if list, _ := r.ListByTenant(ctx, ""); len(list) != 0 || reloads != 1 {
+		t.Fatalf("after a written []: %d connections, %d reloads, want 0 and 1", len(list), reloads)
+	}
+}
