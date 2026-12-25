@@ -1008,6 +1008,25 @@ func (r *PostgresRepository) ReleaseRunDelivery(ctx context.Context, id string) 
 	return nil
 }
 
+// DiscardUnqueuedRun fails a run that was never queued and frees its delivery, in one step with the check: QueueRun takes
+// the run only while it is pending. A run that failed before it was queued only gives its delivery back.
+func (r *PostgresRepository) DiscardUnqueuedRun(ctx context.Context, id string) (bool, error) {
+	discarded := false
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		tag, err := r.pool.Exec(ctx, `
+			UPDATE runs SET delivery_id=NULL, updated_at=$1
+			WHERE id=$2 AND not_before IS NULL AND state IN ('pending', 'failed')`, time.Now().UTC(), id)
+		if err != nil {
+			return fmt.Errorf("discard unqueued run: %w", err)
+		}
+		if discarded = tag.RowsAffected() > 0; !discarded {
+			return nil
+		}
+		return r.MarkRunFailed(ctx, id)
+	})
+	return discarded && err == nil, err
+}
+
 // SetRunSummary writes the task summary set-once: the first summary for a run
 // wins. A resumed session's first message would otherwise re-summarize and
 // clobber the original task label, so the UPDATE only fires while summary IS

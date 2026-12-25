@@ -1109,6 +1109,10 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	}
 	span.SetAttributes(observability.AgentSlugKey.String(at.Slug))
 
+	// From here the deletion finishes also when the caller has left. Stopping the sandboxes of the agent's runs can take
+	// longer than a proxy waits, and the agent would stay in deleting.
+	ctx = context.WithoutCancel(ctx)
+
 	// Allow retrying a stuck deletion; skip state transition if already deleting.
 	// Also accept provisioning state — partially-created agent types must be deletable.
 	// The move and the deprovision each hold the agent lock. A scaler pass or a cold wake binds an instance only

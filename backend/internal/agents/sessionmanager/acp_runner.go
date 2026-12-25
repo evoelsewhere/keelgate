@@ -22,10 +22,12 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
+// acpInitializeTimeout bounds the harness's answer to initialize. Tests shorten it.
+var acpInitializeTimeout = 30 * time.Second
+
 const (
-	acpInitializeTimeout = 30 * time.Second
-	acpCloseGrace        = 5 * time.Second
-	acpSteeringMethod    = "_session/steering"
+	acpCloseGrace     = 5 * time.Second
+	acpSteeringMethod = "_session/steering"
 	// acpUnhandledSystemPrefix starts the stderr line claude-agent-acp writes
 	// for a system SDK message it does not handle and drops, such as
 	// ui_invalidate. Other "Unexpected case:" lines can mean a failed turn.
@@ -327,21 +329,9 @@ func (r *acpRunner) watchConn(conn *acp.Connection, proc acpProc) {
 // one being resumed, then applies the profile's mode. Only initialize has a
 // deadline: a session/load replays the whole history.
 func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
-	caps := map[string]any{
-		"fs":          map[string]bool{"readTextFile": false, "writeTextFile": false},
-		"terminal":    false,
-		"elicitation": map[string]any{"form": map[string]any{}},
-	}
-	maps.Copy(caps, r.cfg.Profile.ClientCapabilities())
-	ictx, cancel := context.WithTimeout(ctx, acpInitializeTimeout)
-	init, err := acp.SendRequest[acp.InitializeResponse](r.conn, ictx, acp.AgentMethodInitialize, map[string]any{
-		"protocolVersion":    acp.ProtocolVersionNumber,
-		"clientCapabilities": caps,
-		"clientInfo":         map[string]string{"name": "session-manager", "version": "1"},
-	})
-	cancel()
+	init, err := r.initialize(ctx)
 	if err != nil {
-		return fmt.Errorf("initialize: %w", err)
+		return err
 	}
 	agentCaps := init.AgentCapabilities
 	sp := r.cfg.Profile.SessionParams(workDir)
@@ -398,6 +388,32 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	r.ownTurns = sp.OwnTurns
 	r.mu.Unlock()
 	return nil
+}
+
+// initialize tells the adapter what the platform can do and returns what the adapter can.
+func (r *acpRunner) initialize(ctx context.Context) (acp.InitializeResponse, error) {
+	caps := map[string]any{
+		"fs":          map[string]bool{"readTextFile": false, "writeTextFile": false},
+		"terminal":    false,
+		"elicitation": map[string]any{"form": map[string]any{}},
+	}
+	maps.Copy(caps, r.cfg.Profile.ClientCapabilities())
+	ictx, cancel := context.WithTimeout(ctx, acpInitializeTimeout)
+	init, err := acp.SendRequest[acp.InitializeResponse](r.conn, ictx, acp.AgentMethodInitialize, map[string]any{
+		"protocolVersion":    acp.ProtocolVersionNumber,
+		"clientCapabilities": caps,
+		"clientInfo":         map[string]string{"name": "session-manager", "version": "1"},
+	})
+	slow := ictx.Err() != nil && ctx.Err() == nil
+	cancel()
+	if err != nil && slow {
+		// The SDK's error does not say that the time was up.
+		return init, fmt.Errorf("%w: initialize: %w", errStartTimeout, err)
+	}
+	if err != nil {
+		return init, fmt.Errorf("initialize: %w", err)
+	}
+	return init, nil
 }
 
 // handle answers everything the adapter sends. Notifications run in order on

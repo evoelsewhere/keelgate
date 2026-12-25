@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -584,6 +585,18 @@ func (m *mockRepository) ReleaseRunDelivery(_ context.Context, id string) error 
 		r.StartedBy = &sb
 	}
 	return nil
+}
+
+// DiscardUnqueuedRun fails a run that is not among the queued ones and frees its delivery.
+func (m *mockRepository) DiscardUnqueuedRun(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	r, ok := m.runs[id]
+	unqueued := ok && !slices.Contains(m.queued, id) && (r.State == RunStatePending || r.State == RunStateFailed)
+	m.mu.Unlock()
+	if !unqueued {
+		return false, nil
+	}
+	return true, errors.Join(m.MarkRunFailed(ctx, id), m.ReleaseRunDelivery(ctx, id))
 }
 
 func (m *mockRepository) MarkRunFailed(ctx context.Context, id string) error {
