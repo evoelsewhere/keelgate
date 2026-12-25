@@ -297,6 +297,9 @@ func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing 
 	if err := d.waitReady(ctx, rec, req.Port, d.cfg.sandboxReadyWait()); err != nil {
 		return SandboxResult{}, fmt.Errorf("wait for sandbox ready (run %s): %w", req.RunID, err)
 	}
+	if err := d.markServing(ctx, existing.ID); err != nil {
+		return SandboxResult{}, err
+	}
 	res, err := d.sandboxResult(existing, req, false)
 	if err != nil {
 		return SandboxResult{}, err
@@ -312,6 +315,22 @@ func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing 
 		}
 	}
 	return res, nil
+}
+
+// markServing marks a sandbox ready that serves only after its launch gave up on it. The egress gateway refuses one that
+// is still creating, and Reconcile removes it.
+func (d *Driver) markServing(ctx context.Context, id string) error {
+	rec, err := d.reg.Get(ctx, id)
+	if errors.Is(err, ErrNoRecord) || err == nil && rec.State != StateCreating {
+		return nil
+	}
+	if err == nil {
+		err = d.reg.SetState(ctx, id, StateReady)
+	}
+	if err != nil {
+		return fmt.Errorf("mark sandbox ready: %w", err)
+	}
+	return nil
 }
 
 // sandboxLive reports a sandbox container that runs.
