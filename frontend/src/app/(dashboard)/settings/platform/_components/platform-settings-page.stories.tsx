@@ -5,6 +5,8 @@ import type { MockHandler } from '@keelgate/storybook/mock-api';
 import { PlatformSettingsPage } from './platform-settings-page';
 import {
   CHANGED_SETTINGS,
+  NO_PAUSE,
+  PAUSED,
   PALE_THEME,
   THEME_DOCUMENT,
   WRONG_THEME,
@@ -31,10 +33,11 @@ const REFUSED = {
   message: 'invalid value: the SVG has a <script> element, which a logo may not have',
 };
 
-const withSettings = (answer: MockHandler) =>
+const withSettings = (answer: MockHandler, pause: MockHandler = { data: NO_PAUSE }) =>
   dashboardPage({
     ...SERVER,
     'GET /api/platform-settings': answer,
+    'GET /api/run-pause': pause,
     'PUT /api/platform-settings/:key': { data: {} },
     'DELETE /api/platform-settings/:key': { data: {} },
     'POST /api/platform-settings/theme-assets': () =>
@@ -59,6 +62,9 @@ export const Default: Story = { decorators: [withSettings({ data: view() })] };
 export const Changed: Story = {
   decorators: [withSettings({ data: view(CHANGED_SETTINGS) })],
 };
+
+/** New runs are paused: the card and the line on top say why, until when and what is still at work. */
+export const Paused: Story = { decorators: [withSettings({ data: view() }, { data: PAUSED })] };
 
 /** A name set in a file of the bundle, and a mounted theme file. */
 export const FromFiles: Story = {
@@ -119,6 +125,22 @@ export const ShorterRetention: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save days' }));
   },
 };
+
+const DAY = 24 * 60 * 60 * 1000;
+const backupMade = (ago: number) =>
+  withSettings(() =>
+    Response.json({
+      data: view(CHANGED_SETTINGS, {
+        last_backup: { at: new Date(Date.now() - ago).toISOString() },
+      }),
+    }),
+  );
+
+/** `make backup` ran on the host this night. */
+export const BackupMade: Story = { decorators: [backupMade(DAY / 4)] };
+
+/** Backups were made, and no more for some days. */
+export const BackupOld: Story = { decorators: [backupMade(4 * DAY)] };
 
 export const NotThePlatformOrganization: Story = {
   args: { themeInUse: IN_USE },

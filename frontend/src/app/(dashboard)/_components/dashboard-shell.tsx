@@ -14,6 +14,7 @@ import { LiveWorkProvider } from './live-work';
 import { MobileSidebarDrawer } from './mobile-sidebar-drawer';
 import { PageGutter } from './page-gutter';
 import { PlacePagesRow } from './place-pages';
+import { RunPauseLine } from './run-pause-line';
 import { SidebarBrandHeader } from './sidebar-brand-header';
 import { SidebarFooter } from './sidebar-footer';
 import { SidebarStateProvider, useSidebarState } from './sidebar-state';
@@ -39,6 +40,7 @@ function Chrome({
       header={<DashboardHeader />}
       mobileDrawer={<MobileSidebarDrawer version={version} />}
     >
+      <RunPauseLine />
       <Show below="md">
         <PlacePagesRow />
       </Show>

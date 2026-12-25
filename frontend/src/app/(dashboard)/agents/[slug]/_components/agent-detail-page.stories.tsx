@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, spyOn, userEvent, within } from 'storybook/test';
 import type { AgentOverviewResponse, AgentType } from '@keelgate/shared/api';
+import { withoutBudgets } from '../../_components/agents-insights-mock-data';
 import { AGENT_TYPES, CODE_REVIEWER, MCP_SERVERS } from '../../_components/agents-mock-data';
 import type { Period } from '../../_lib/spend';
 import { rowFor, runRowsFor, runsFor, withRoutes } from './agent-detail-page-mock-data';
@@ -76,6 +77,12 @@ export const Overview90dOutlier: Story = overviewStory(
 export const OverviewNoBudget: Story = overviewStory((slug, period) =>
   mockOverview(slug, period, { noBudget: true }),
 );
+
+/** The agent's budget could not be read, which is not the same as none: the card says so. */
+export const OverviewBudgetNotLoaded: Story = overviewStory((slug, period) => {
+  const overview = mockOverview(slug, period);
+  return { ...overview, insights: withoutBudgets(overview.insights!) };
+});
 
 const NO_RUNS: AgentType = { ...CODE_REVIEWER, slug: 'no-runs', name: 'No Runs' };
 const SINGLE_RUN: AgentType = { ...CODE_REVIEWER, slug: 'single-run', name: 'Single Run' };

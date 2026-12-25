@@ -1,5 +1,6 @@
 // The words for what a queued run waits for, the same on the page of the run and in the list of runs.
 
+import { pauseEnd } from '@keelgate/lib/run-pause';
 import type { QueuedRun } from '@keelgate/shared/api';
 
 const GIB = 2 ** 30;
@@ -58,6 +59,11 @@ function reason(wait: QueuedRun, clock: (iso: string) => string): string {
       const n = wait.failures ?? 1;
       const failed = `The start failed ${n === 1 ? 'once' : `${n} times`}.`;
       return wait.retry_at ? `${failed} The next try is at ${clock(wait.retry_at)}.` : failed;
+    }
+    case 'paused': {
+      const until = wait.pause_ends_at ? ` at ${pauseEnd(wait.pause_ends_at)}` : '';
+      const why = wait.pause_reason ? `: ${wait.pause_reason.replace(/\.$/, '')}` : '';
+      return `Waiting for the pause to end${until}${why}.`;
     }
     case 'turn':
       return 'Waiting for its turn.';

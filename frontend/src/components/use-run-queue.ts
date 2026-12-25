@@ -8,7 +8,7 @@
  * no longer queued is not in the answer. A read that fails empties it, since what a run waited for a
  * while ago says nothing about now.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { QueuedRun } from '@keelgate/shared/api';
 
@@ -32,17 +32,20 @@ async function fetchQueue(ids: string[]): Promise<RunQueue> {
   }
 }
 
-/** `runIds` are the queued runs on the page. */
-export function useRunQueue(runIds: readonly string[]): RunQueue {
+/** `runIds` are the queued runs on the page. `reload` reads the queue at once, after a change to it. */
+export function useRunQueue(runIds: readonly string[]): { queue: RunQueue; reload: () => void } {
   const key = [...runIds].sort().join(',');
   const [queue, setQueue] = useState<RunQueue>(NONE);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     if (key === '') return;
-    let current = true;
+    // Only the newest read answers. The end of the effect drops those on their way.
+    let latest = 0;
     const read = async () => {
+      const mine = ++latest;
       const next = await fetchQueue(key.split(','));
-      if (current) setQueue(next);
+      if (latest === mine) setQueue(next);
     };
     void read();
     const whenVisible = () => {
@@ -51,11 +54,12 @@ export function useRunQueue(runIds: readonly string[]): RunQueue {
     const timer = window.setInterval(whenVisible, REFRESH_MS);
     document.addEventListener('visibilitychange', whenVisible);
     return () => {
-      current = false;
+      latest = -1;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', whenVisible);
     };
-  }, [key]);
+  }, [key, reloads]);
 
-  return key === '' ? NONE : queue;
+  const reload = useCallback(() => setReloads((n) => n + 1), []);
+  return { queue: key === '' ? NONE : queue, reload };
 }

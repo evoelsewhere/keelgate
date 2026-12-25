@@ -24,6 +24,7 @@ import * as agents from './agents-client';
 import * as environments from './environments-client';
 import * as triggers from './triggers-client';
 import * as runRoute from '../app/api/agents/runs/[runId]/route';
+import * as frontRoute from '../app/api/agents/runs/[runId]/front/route';
 import * as interruptRoute from '../app/api/agents/runs/[runId]/interrupt/route';
 import * as runAgainRoute from '../app/api/agents/runs/[runId]/run-again/route';
 import * as messagesRoute from '../app/api/agents/runs/[runId]/messages/route';
@@ -93,6 +94,7 @@ const routes: [string, unknown, string, string][] = [
   ['run', runRoute.GET, 'GET', 'runId'],
   ['run delete', runRoute.DELETE, 'DELETE', 'runId'],
   ['interrupt', interruptRoute.POST, 'POST', 'runId'],
+  ['move to the front', frontRoute.POST, 'POST', 'runId'],
   ['run again', runAgainRoute.POST, 'POST', 'runId'],
   ['message', messagesRoute.POST, 'POST', 'runId'],
   ['run usage', usageRoute.GET, 'GET', 'runId'],

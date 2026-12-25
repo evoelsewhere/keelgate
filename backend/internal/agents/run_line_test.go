@@ -117,7 +117,7 @@ func TestReserveSandboxLeavesTheLastPlaceToTheRunAhead(t *testing.T) {
 func queued(id, agent string, created time.Time, wait *RunWait) lineRun {
 	since := created.Add(time.Second)
 	return lineRun{Run: Run{ID: id, TenantID: "t1", AgentTypeID: agent, AgentSlug: agent, AgentName: "Agent " + agent, State: RunStatePending,
-		CreatedAt: created, UpdatedAt: created}, Wait: wait, WaitingSince: &since, NotBefore: created.Add(time.Minute), MaxRuns: 5}
+		CreatedAt: created, UpdatedAt: created}, Wait: wait, WaitingSince: &since, LineAt: created, NotBefore: created.Add(time.Minute), MaxRuns: 5}
 }
 
 func TestLine_SaysWhatEachRunWaitsFor(t *testing.T) {
@@ -187,5 +187,25 @@ func TestHandleRunQueue(t *testing.T) {
 	some := get("?run_id=r204&run_id=r3&run_id=deleted-agent")
 	if len(some.Runs) != 2 || some.Runs[0].Place != 4 || some.Runs[1].Place != 205 {
 		t.Errorf("answer = %+v, want r3 and r204 with their places in the whole line", some.Runs)
+	}
+}
+
+// A pause holds every queued run but the one that a worker starts already.
+func TestLine_SaysThatNewRunsArePaused(t *testing.T) {
+	now := time.Now().UTC()
+	starting := queued("starting", "a", now.Add(-3*time.Second), nil)
+	starting.Claimed = true
+	limited := queued("limited", "a", now.Add(-time.Second), nil)
+	limited.AtWork = limited.MaxRuns
+	l := line{runs: []lineRun{starting, queued("memory", "a", now.Add(-2*time.Second), &RunWait{Reason: WaitMemory, Needed: 6}), limited},
+		pause: &linePause{Reason: "deployment", EndsAt: now.Add(time.Hour)}}
+	got := l.seenBy("t1", RunScope{AgentTypeIDs: []string{"a"}, Vis: RunVisibility{SeeAll: true}}, now)
+	if len(got) != 3 || got[0].Reason != WaitTurn || got[0].PauseReason != "" {
+		t.Fatalf("runs = %+v, want the first to be starting", got)
+	}
+	for i, q := range got[1:] {
+		if q.Reason != WaitPaused || q.PauseReason != "deployment" || !q.PauseEndsAt.Equal(now.Add(time.Hour)) || q.Place != i+1 || q.NeededBytes != 0 {
+			t.Errorf("run %s = %+v, want it to wait for the end of the pause", q.RunID, q)
+		}
 	}
 }

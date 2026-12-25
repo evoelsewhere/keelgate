@@ -29,6 +29,7 @@ export function faultWords({
     case 'invalid_manifest':
       return { title: 'The last change to this integration was refused', body: inRepository };
     case 'failing':
-      return { title: 'This integration is failing', body: fault.message };
+    case 'expiring':
+      return { title: fault.reason, body: fault.message };
   }
 }

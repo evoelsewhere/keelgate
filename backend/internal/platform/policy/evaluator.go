@@ -57,11 +57,11 @@ type Evaluator interface {
 	// bundle: per-principal grant budgets (data.budgets) and role budget
 	// definitions (data.role_budgets). Role membership is not resolvable here —
 	// callers attribute role budgets to principals from request-time data.
-	// Fails open: returns empty maps on any bundle or evaluation error.
+	// A tenant without a bundle has none. Budgets that cannot be read are an error.
 	ListBudgets(ctx context.Context, tenantID string) (map[BudgetKey]PrincipalBudget, map[string]RoleBudget, error)
 
 	// GetTenantBudget returns the tenant's rollup cap from the compiled bundle,
-	// or nil when none is configured. Fails open: returns nil on any error.
+	// or nil when none is configured. A cap that cannot be read is an error.
 	GetTenantBudget(ctx context.Context, tenantID string) (*TenantBudget, error)
 
 	// TenantDenied reports whether the tenant's bundle marks it failed closed.

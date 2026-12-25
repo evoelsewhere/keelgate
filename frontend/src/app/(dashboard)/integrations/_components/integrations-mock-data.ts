@@ -62,6 +62,13 @@ function faultOf(kind: IntegrationFault['kind'], name: string): IntegrationFault
         reason: 'Connection not updated',
         message: `Connection ${name} was not updated: a Connection with that name exists and does not belong to this integration.`,
       };
+    case 'expiring':
+      return {
+        kind,
+        reason: 'The comment token expires in 5 days',
+        message:
+          'It ends on 30 December 2026 at 13:00 UTC. Comments are not posted after that. Replace it before.',
+      };
     case 'failing':
       return {
         kind,
@@ -371,6 +378,36 @@ export const UNREADABLE_GITHUB = fromConsole(GITHUB, {
     reason: 'Credential cannot be read',
     message: 'The credential cannot be read. Enter it again.',
   },
+});
+
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+
+/** A check two minutes ago, which found nothing. */
+export const CHECKED_GITHUB = fromConsole(GITHUB, {
+  check: { checked_at: minutesAgo(2), answered: true },
+});
+
+/** Three checks in a row found that GitHub refuses the App's key. */
+export const REFUSED_KEY_GITHUB = fromConsole(GITHUB, {
+  check: { checked_at: minutesAgo(2), answered: true },
+  fault: {
+    kind: 'failing',
+    reason: "GitHub refuses the App's key",
+    message:
+      'The private key was deleted on GitHub, or it is not one of this App. Create a new key there and replace this one.',
+  },
+});
+
+/** The comment token ends soon, and works still. */
+export const EXPIRING_TOKEN_GITHUB = fromConsole(GITHUB, {
+  console: { ...CONSOLE_GITHUB.integration.console!, comment_account: 'example-bot' },
+  check: { checked_at: minutesAgo(1), answered: true },
+  fault: faultOf('expiring', 'github'),
+});
+
+/** GitHub did not answer the last check. */
+export const UNANSWERED_GITHUB = fromConsole(GITHUB, {
+  check: { checked_at: minutesAgo(125), answered: false },
 });
 
 const IN_A_WEEK = new Date(Date.now() + 7 * DAY).toISOString();

@@ -105,6 +105,7 @@ func (c *MintController) Middleware() mw.MiddlewareHandler {
 // Boot registers the mint route.
 func (c *MintController) Boot(mux *api.Mux) {
 	mux.Handle("POST /internal/connections/{name}/token", c.handleMint)
+	mux.Handle("POST /internal/connections/{name}/check", c.handleCheck)
 }
 
 type mintRequest struct {
@@ -119,27 +120,21 @@ type mintResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// handleMint returns a token for the connection, narrowed to the requested
-// permissions when the request names any. It serves only a
-// connection an Integration projects: a standalone connection belongs to no
-// integration whose components may hold its credential.
-func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
+// connectionOf returns the tenant's connection the path names. It answers the request and returns nil when there is
+// none, or when it is standalone.
+func (c *MintController) connectionOf(w http.ResponseWriter, r *http.Request, tenantID string) *credentials.Connection {
 	ctx := r.Context()
-	var req mintRequest
-	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
-		return
-	}
-	if req.TenantID == "" {
+	if tenantID == "" {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ValidationError(api.ErrCodeMissingField, "tenant_id is required", nil), nil)
-		return
+		return nil
 	}
 	name := r.PathValue("name")
-	conns, err := c.connRegistry.ListByTenant(ctx, req.TenantID)
+	conns, err := c.connRegistry.ListByTenant(ctx, tenantID)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.InternalError(api.ErrCodeInternalError, "failed to list connections", nil), err)
-		return
+		return nil
 	}
 	var conn *credentials.Connection
 	for _, cn := range conns {
@@ -151,11 +146,28 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	if conn == nil {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.NotFoundError(api.ErrCodeResourceNotFound, "connection not found", nil), nil)
-		return
+		return nil
 	}
 	if conn.Integration == "" {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ForbiddenError(api.ErrCodeForbidden, "connection does not belong to an integration", nil), nil)
+		return nil
+	}
+	return conn
+}
+
+// handleMint returns a token for the connection, narrowed to the requested
+// permissions when the request names any. It serves only a
+// connection an Integration projects: a standalone connection belongs to no
+// integration whose components may hold its credential.
+func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req mintRequest
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	conn := c.connectionOf(w, r, req.TenantID)
+	if conn == nil {
 		return
 	}
 	caller := callerOf(r)
@@ -192,6 +204,9 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	api.JSON(ctx, w, c.logger, http.StatusOK, mintResponse{Token: cred.Token, ExpiresAt: cred.ExpiresAt})
 }
+
+// errNoCheck is returned for an adapter whose connector has no Checker.
+var errNoCheck = errors.New("adapter has no check")
 
 // errNoStandaloneMint is returned for an adapter that mints only for a classified request.
 var errNoStandaloneMint = errors.New("adapter has no standalone mint")
