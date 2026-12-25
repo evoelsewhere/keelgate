@@ -21,6 +21,11 @@ type registerRoutesRequest struct {
 	// prune-on-publish behavior. Honored only for global (SYSTEM) registrations
 	// — tenant registrations never prune.
 	SkipPrune bool `json:"skip_prune,omitempty"`
+	// PruneExcept asks for the prune although SkipPrune is set, except for the
+	// scopes that start with one of these: those of something the service still
+	// has and does not declare now. SkipPrune beside it holds back a policy
+	// service of an earlier version, which does not read this field.
+	PruneExcept []string `json:"prune_except,omitempty"`
 }
 
 // handleListRoutes handles GET /policy/routes.
@@ -90,7 +95,8 @@ func (c *Controller) handleRegisterRoutes(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := c.svc.RegisterRoutesWithPrune(ctx, req.Service, tenantID, req.Routes, req.Scopes, !req.SkipPrune); err != nil {
+	prune := !req.SkipPrune || len(req.PruneExcept) > 0
+	if err := c.svc.RegisterRoutesWithPrune(ctx, req.Service, tenantID, req.Routes, req.Scopes, prune, req.PruneExcept...); err != nil {
 		platformapi.ErrorResponse(ctx, w, c.logger, routesErrorResponse(err), err)
 		return
 	}

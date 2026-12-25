@@ -68,8 +68,8 @@ func TestTwoWriters_AListIsCompleteOnceBothWroteIt(t *testing.T) {
 				}
 			}
 			each(func(list string) error {
-				if _, complete, err := declarative.ReadRegistryList(list); err != nil || complete != tc.complete {
-					t.Errorf("%s: complete = %v, err = %v, want %v", filepath.Base(list), complete, err, tc.complete)
+				if got, err := declarative.ReadRegistryList(list); err != nil || got.Complete != tc.complete {
+					t.Errorf("%s: complete = %v, err = %v, want %v", filepath.Base(list), got.Complete, err, tc.complete)
 				}
 				return nil
 			})

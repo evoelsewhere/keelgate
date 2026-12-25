@@ -64,6 +64,8 @@ type ConnectionRegistry struct {
 	loaded bool
 	// complete is set while conns holds the entries of both writers of the file.
 	complete bool
+	// refused are the names of the connections that exist and cannot be served now.
+	refused  []string
 	onReload func(ctx context.Context)
 }
 
@@ -73,11 +75,11 @@ type ConnectionRegistry struct {
 // returns ErrConnectionNotFound for every host until a reload populates it.
 func LoadConnectionRegistry(ctx context.Context, path string, logger logging.Logger) (*ConnectionRegistry, error) {
 	r := &ConnectionRegistry{path: path, logger: logger}
-	conns, found, complete, err := loadConnections(ctx, path, logger)
+	conns, found, list, err := loadConnections(ctx, path, logger)
 	if err != nil {
 		return nil, err
 	}
-	r.conns, r.loaded, r.complete = conns, found, complete
+	r.conns, r.loaded, r.complete, r.refused = conns, found, list.Complete, list.Refused
 	logger.Info(ctx, "connection registry loaded",
 		logging.Field{Key: "path", Value: path},
 		logging.Field{Key: "connections", Value: len(conns)},
@@ -163,11 +165,11 @@ func (r *ConnectionRegistry) byTenant(tenantID string) []*Connection {
 
 // ListAndComplete is ListByTenant, and whether the list holds the connections of
 // both the files and the console, in one read. A connection that a complete list
-// leaves out is gone.
-func (r *ConnectionRegistry) ListAndComplete(tenantID string) ([]*Connection, bool) {
+// leaves out is gone, unless refused names it: that one cannot be served now.
+func (r *ConnectionRegistry) ListAndComplete(tenantID string) (conns []*Connection, refused []string, complete bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.byTenant(tenantID), r.complete
+	return r.byTenant(tenantID), r.refused, r.complete
 }
 
 // Watch watches the directory containing connections.json and reloads the
@@ -248,7 +250,7 @@ func (r *ConnectionRegistry) Watch(ctx context.Context) {
 // malformed file never blanks the registry, and neither does a file that is
 // empty or gone after a list was read: `keelgate apply` writes [] for none.
 func (r *ConnectionRegistry) reload(ctx context.Context) {
-	conns, found, complete, err := loadConnections(ctx, r.path, r.logger)
+	conns, found, list, err := loadConnections(ctx, r.path, r.logger)
 	if err != nil {
 		r.logger.Error(ctx, "connection registry reload failed; keeping current connections",
 			logging.Field{Key: "error", Value: err.Error()},
@@ -263,7 +265,7 @@ func (r *ConnectionRegistry) reload(ctx context.Context) {
 			logging.Field{Key: "path", Value: r.path})
 		return
 	}
-	r.conns, r.complete = conns, complete
+	r.conns, r.complete, r.refused = conns, list.Complete, list.Refused
 	r.loaded = r.loaded || found
 	hook := r.onReload
 	r.mu.Unlock()
@@ -278,32 +280,33 @@ func (r *ConnectionRegistry) reload(ctx context.Context) {
 
 // loadConnections reads and parses connections.json into Connection values.
 // found reports whether a list was read. An empty path, an absent file and a file
-// with nothing in it hold none, which is not an error. complete is that of
-// declarative.ReadRegistryList.
-func loadConnections(ctx context.Context, path string, logger logging.Logger) (conns []*Connection, found, complete bool, err error) {
+// with nothing in it hold none, which is not an error. list is what conns was
+// parsed from.
+func loadConnections(ctx context.Context, path string, logger logging.Logger) (conns []*Connection, found bool, list declarative.RegistryList, err error) {
+	none := declarative.RegistryList{}
 	if path == "" {
 		logger.Warn(ctx, "connection registry path is empty; no connections will be brokered")
-		return nil, false, false, nil
+		return nil, false, none, nil
 	}
 
-	data, complete, err := declarative.ReadRegistryList(path)
+	list, err = declarative.ReadRegistryList(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			logger.Warn(ctx, "connection registry file does not exist; no connections until `keelgate apply` writes it",
 				logging.Field{Key: "path", Value: path})
-			return nil, false, false, nil
+			return nil, false, none, nil
 		}
-		return nil, false, false, fmt.Errorf("read connection registry %q: %w", path, err)
+		return nil, false, none, fmt.Errorf("read connection registry %q: %w", path, err)
 	}
 
-	trimmed := strings.TrimSpace(string(data))
+	trimmed := strings.TrimSpace(string(list.Data))
 	if trimmed == "" {
-		return nil, false, false, nil
+		return nil, false, none, nil
 	}
 
 	var entries []registryEntry
 	if err := json.Unmarshal([]byte(trimmed), &entries); err != nil {
-		return nil, false, false, fmt.Errorf("parse connection registry %q: %w", path, err)
+		return nil, false, none, fmt.Errorf("parse connection registry %q: %w", path, err)
 	}
 
 	conns = make([]*Connection, 0, len(entries))
@@ -325,7 +328,7 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) (c
 			Origin:          e.Origin,
 		})
 	}
-	return conns, true, complete, nil
+	return conns, true, list, nil
 }
 
 // normalizeHost lowercases a host and strips any :port suffix so base_host
@@ -346,9 +349,9 @@ func normalizeHost(host string) string {
 }
 
 // isRelevantRegistryEvent reports whether an fsnotify event on the watched
-// directory is a change of the registry file or of the one that names its writers.
+// directory is a change of the registry file or of one of the files beside it.
 func isRelevantRegistryEvent(event fsnotify.Event, base string) bool {
-	if name := filepath.Base(event.Name); name != base && name != declarative.RegistryWritersFile(base) {
+	if !declarative.IsRegistryFile(filepath.Base(event.Name), base) {
 		return false
 	}
 	return event.Has(fsnotify.Write) ||
