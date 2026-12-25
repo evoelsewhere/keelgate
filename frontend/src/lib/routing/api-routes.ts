@@ -600,6 +600,11 @@ export const ApiRoute = {
       `${API_BASE}/agents/runs/stream?${params.toString()}`,
     skillUsage: (params: URLSearchParams): `${typeof API_BASE}/agents/runs/skill-usage?${string}` =>
       `${API_BASE}/agents/runs/skill-usage?${params.toString()}`,
+    /** What queued runs wait for: those named, or every one the caller may read. */
+    queue: (runIds: readonly string[]): `${typeof API_BASE}/agents/runs/queue${string}` => {
+      const query = new URLSearchParams(runIds.map((id) => ['run_id', id])).toString();
+      return `${API_BASE}/agents/runs/queue${query ? `?${query}` : ''}`;
+    },
     /** Run stats across every agent the caller may read, for one window. */
     stats: (
       period: AgentInsightsPeriod,

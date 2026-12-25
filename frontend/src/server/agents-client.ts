@@ -17,6 +17,7 @@ import type {
   EffectiveAccess,
   EffectiveAccessPreviewRequest,
   GraderDetail,
+  QueuedRun,
   RunGradesResponse,
   RunLinkChainResponse,
   RunsPage,
@@ -198,6 +199,18 @@ export async function fetchAgentGrader(
 ): Promise<GraderDetail | undefined> {
   return request<GraderDetail>(
     `/api/v1/agent-types/${segment(agentTypeId)}/graders/${segment(name)}`,
+    accessToken,
+  );
+}
+
+/** The queued runs the caller may read, in line; only those named when any are. */
+export async function fetchQueuedRuns(
+  accessToken: string,
+  runIds: readonly string[],
+): Promise<{ runs: QueuedRun[] } | undefined> {
+  const query = new URLSearchParams(runIds.map((id) => ['run_id', id])).toString();
+  return request<{ runs: QueuedRun[] }>(
+    `/api/v1/runs/queue${query ? `?${query}` : ''}`,
     accessToken,
   );
 }

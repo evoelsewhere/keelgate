@@ -65,7 +65,8 @@ var (
 type runQueue interface {
 	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
 	ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error)
-	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
+	// ReleaseRunClaim stores what the run waits for, nil for nothing but its turn.
+	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, wait *RunWait) error
 	ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
@@ -359,7 +360,7 @@ func (s *RunService) startBudgetOf(run Run) time.Duration {
 // reserveSandbox keeps host memory for the sandbox of a run that a trigger started, so that runs that start together do not
 // take the memory each of them needs next. A run of a person starts without it: its agent can answer before it has a
 // sandbox. An agent at its total is left to placement, which waits for a run of its own to end.
-func (s *RunService) reserveSandbox(ctx context.Context, run Run, at AgentType) error {
+func (s *RunService) reserveSandbox(ctx context.Context, run Run, at AgentType, ahead []runAhead) error {
 	if run.StartedBy == nil {
 		return nil
 	}
@@ -371,13 +372,17 @@ func (s *RunService) reserveSandbox(ctx context.Context, run Run, at AgentType) 
 		return errAgentAtTotal
 	}
 	bytes, err := s.sandboxBytes(ctx, run, at)
+	// The agent's last places belong to its runs that stand before this one and need no more memory.
+	if err == nil && counts.Active+counts.Starting+sameAgentAhead(ahead, at.ID, bytes) >= at.MaxConcurrentRuns {
+		return errAgentAtTotal
+	}
 	if err != nil {
 		// The sandbox itself reports what is wrong with its environment.
 		s.logger.Warn(ctx, "read the size of the run's sandbox failed; it starts without a reservation",
 			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 		return nil
 	}
-	return s.runtime.ReserveSandbox(ctx, at, run.ID, bytes)
+	return s.runtime.ReserveSandbox(ctx, at, run.ID, bytes, memoryAhead(ahead))
 }
 
 // placement is the instance placeRun assigned a run to. wokeAt is when the run's start bound the instance to its cold agent, zero when it did not.
@@ -412,9 +417,14 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 		s.releaseStart(ctx, span, run.ID, claimedAt, errAgentProvisioning)
 		return placement{}, false
 	}
-	if err = s.reserveSandbox(ctx, run, *at); err == nil {
+	ahead, err := s.placement.RunsAhead(ctx, run.ID)
+	if err != nil {
+		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, err, unplacedReason)
+		return placement{}, false
+	}
+	if err = s.reserveSandbox(ctx, run, *at, ahead); err == nil {
 		var placed placement
-		if placed, err = s.assignOrWake(ctx, run, claimedAt, at); err == nil {
+		if placed, err = s.assignOrWake(ctx, run, claimedAt, at, ahead); err == nil {
 			return placed, true
 		}
 		s.runtime.ReleaseSandbox(run.ID)
@@ -476,12 +486,12 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 
 // assignOrWake assigns the run to an instance of its agent, or binds a pool instance when the agent has none. A wake that
 // finds no pool instance, or an instance another start or the scaler bound, returns errNoReadyInstance.
-func (s *RunService) assignOrWake(ctx context.Context, run Run, claimedAt time.Time, at *AgentType) (placement, error) {
+func (s *RunService) assignOrWake(ctx context.Context, run Run, claimedAt time.Time, at *AgentType, ahead []runAhead) (placement, error) {
 	inst, err := s.assignInstance(ctx, run, claimedAt, at)
 	if !errors.Is(err, errAgentCold) {
 		return placement{at: at, inst: inst}, err
 	}
-	inst, wokeAt, err := s.wakeAgent(ctx, run, claimedAt, at)
+	inst, wokeAt, err := s.wakeAgent(ctx, run, claimedAt, at, ahead)
 	if errors.Is(err, errNoPoolInstance) || errors.Is(err, errAgentCold) {
 		err = fmt.Errorf("%w: %w", errNoReadyInstance, err)
 	}
@@ -493,8 +503,9 @@ const eventAgentWaking = "agent_waking"
 
 // wakeAgent binds a pool instance to the run's cold agent and assigns the run to it under the agent lock, then
 // sends the "waking agent" event. It returns the instance and when the bind was made. An agent that has an
-// instance by then returns errAgentCold, and the run waits for that instance.
-func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time, at *AgentType) (string, time.Time, error) {
+// instance by then returns errAgentCold, and the run waits for that instance. A run with no memory kept for it waits
+// behind the tenant's runs ahead of it that need the memory of an instance too.
+func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time, at *AgentType, ahead []runAhead) (string, time.Time, error) {
 	var (
 		inst   string
 		wokeAt time.Time
@@ -522,6 +533,12 @@ func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time
 		}
 		if len(live.Live) > 0 {
 			return errAgentCold
+		}
+		if run.StartedBy == nil {
+			if first, ok := instanceAhead(ahead, run.TenantID, live.MemoryLimitBytes); ok {
+				short := &dockerruntime.ShortError{Needed: live.MemoryLimitBytes, Free: first.Free}
+				return errors.Join(fmt.Errorf("%w: %w: %w", errNoPoolInstance, errHostFull, short), s.runtime.NoteQueuedRun(ctx, *at))
+			}
 		}
 		wokeAt = time.Now()
 		if inst, err = s.runtime.BindInstance(ctx, *at, true); err != nil {
@@ -645,6 +662,8 @@ var errAgentProvisioning = errors.New("agent is still provisioning")
 // placementStore is the run counts, agent lock and instance assignment that placing a run takes.
 type placementStore interface {
 	AgentRunCounts(ctx context.Context, agentTypeID string) (AgentRunCounts, error)
+	// RunsAhead lists the runs before runID in line that wait for host memory.
+	RunsAhead(ctx context.Context, runID string) ([]runAhead, error)
 	StartingRunsPerInstance(ctx context.Context, agentTypeID string, assignedSince time.Time) (map[string]int, error)
 	// WithAgentLock runs fn holding the agent's lock. Calls made with fn's ctx join its transaction.
 	WithAgentLock(ctx context.Context, agentTypeID string, fn func(ctx context.Context) error) error
@@ -909,7 +928,7 @@ func (s *RunService) chargeStart(ctx context.Context, span trace.Span, run Run, 
 func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
 	observability.RecordFailure(span, cause, errStartReleased)
 	ctx = context.WithoutCancel(ctx)
-	if err := s.queue.ReleaseRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
+	if err := s.queue.ReleaseRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval()), waitOf(cause)); err != nil {
 		s.logger.Warn(ctx, "release run claim failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 		return

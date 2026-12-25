@@ -8,6 +8,7 @@ import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import type { MockStreamEvent } from '@keelgate/storybook/mock-event-source';
 import type {
   AgentRunStats,
+  QueuedRun,
   RunHandoff,
   RunSender,
   RunSource,
@@ -260,6 +261,40 @@ export function buildHandedOnRuns(): RunWithAttribution[] {
   );
 }
 
+/** The default runs with three queued ones: for memory, for their agent's limit and after a failed start. */
+export function buildQueuedRuns(): RunWithAttribution[] {
+  return buildRuns().map((r, i) =>
+    i === 1 || i === 2 || i === 5
+      ? { ...r, state: 'pending' as const, started_at: null, completed_at: null }
+      : r,
+  );
+}
+
+/** What the queued runs of `runs` wait for, as GET /api/v1/runs/queue says it. */
+function queueOf(runs: RunWithAttribution[]): QueuedRun[] {
+  const waits: Partial<QueuedRun>[] = [
+    {
+      reason: 'memory',
+      needed_bytes: 5.6 * 2 ** 30,
+      free_bytes: 1.6 * 2 ** 30,
+      held_by: [{ id: 'at-builder', slug: 'builder', name: 'Builder' }],
+      held_by_others: true,
+      place: 1,
+    },
+    { reason: 'agent_limit', running: 2, limit: 2, place: 1 },
+    { reason: 'retry', failures: 2, retry_at: new Date(Date.now() + 40_000).toISOString() },
+  ];
+  return runs
+    .filter((r) => r.state === 'pending')
+    .map((r, i) => ({
+      run_id: r.id,
+      agent: { id: r.agent_type_id, slug: r.agent_slug ?? '', name: r.agent_name ?? '' },
+      reason: 'turn',
+      since: r.created_at,
+      ...waits[i],
+    }));
+}
+
 /** Whether a run passes the list's filters, as keelgate-agents decides. */
 function passes(r: RunWithAttribution, q: URLSearchParams): boolean {
   const states = q.get('state')?.split(',');
@@ -342,6 +377,7 @@ export function runsRoutes(runs: RunWithAttribution[]): MockRoutes {
   return {
     'GET /api/agents/types': { data: AGENT_TYPES },
     'GET /api/agents/runs/stats': { data: statsFor(runs) },
+    'GET /api/agents/runs/queue': { data: queueOf(runs) },
     'GET /api/agents/runs': (request: MockRequest) => runsPage(runs, request),
   };
 }

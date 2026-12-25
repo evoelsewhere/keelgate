@@ -19,6 +19,14 @@ vi.mock('../_hooks/use-runs-feed', () => ({ useRunsFeed: () => feed.current }));
 const counts = vi.hoisted(() => ({ current: {} as RunCounts }));
 vi.mock('../_hooks/use-run-counts', () => ({ useRunCounts: () => counts.current }));
 const openPage = vi.hoisted(() => ({ runs: [] as unknown[], query: '' }));
+const queue = vi.hoisted(() => ({ asked: [] as readonly string[], answer: new Map() }));
+vi.mock('@keelgate/components', async (original) => ({
+  ...(await original<typeof import('@keelgate/components')>()),
+  useRunQueue: (ids: readonly string[]) => {
+    queue.asked = ids;
+    return queue.answer;
+  },
+}));
 vi.mock('../_services/runs-api', () => ({
   fetchRunsPage: (query: URLSearchParams) => {
     openPage.query = query.toString();
@@ -100,6 +108,8 @@ beforeEach(() => {
   nav.search = '';
   openPage.runs = [];
   openPage.query = '';
+  queue.asked = [];
+  queue.answer = new Map();
   withFeed();
   counts.current = { status: 'ready', stats: STATS };
 });
@@ -126,6 +136,34 @@ describe('RunsPage', () => {
     );
     expect(card.getByText('Handed on')).toBeInTheDocument();
     expect(card.queryByText('Waiting for a reply')).not.toBeInTheDocument();
+  });
+
+  it('says what a queued run waits for, on its card and in the list, and asks for no other run', async () => {
+    const agent = { id: 'agt', slug: 'coder', name: 'Coder' };
+    const wait = { agent, reason: 'agent_limit', since: run.created_at, running: 1, limit: 1 };
+    queue.answer = new Map([
+      ['run-q', { ...wait, run_id: 'run-q', place: 1 }],
+      ['run-r', { ...wait, run_id: 'run-r', place: 2 }],
+      ['run-1', { ...wait, run_id: 'run-1', place: 3 }],
+    ]);
+    const queued = { ...run, id: 'run-q', state: 'pending' as const, completed_at: null };
+    openPage.runs = [queued];
+    withFeed({ runs: [run] });
+    const { unmount } = renderWithProviders(<RunsPage />);
+    const card = within(await screen.findByRole('region', { name: 'In progress' }));
+    expect(
+      card.getByText(/^Waiting for Coder: 1 of 1 run is at work\. First in line/),
+    ).toBeVisible();
+    // The run that has ended says nothing, though an old answer names it.
+    expect(screen.queryByText(/Third in line/)).not.toBeInTheDocument();
+    expect(queue.asked).toEqual(['run-q']);
+    unmount();
+
+    nav.search = 'quick=waiting';
+    openPage.runs = [];
+    withFeed({ runs: [{ ...queued, id: 'run-r' }] });
+    renderWithProviders(<RunsPage />);
+    expect(screen.getByText(/Second in line/)).toBeVisible();
   });
 
   it('offers Clear filters when the filters match nothing, and clearing resets them', () => {
