@@ -3,8 +3,7 @@
 export const AGENT_FRAMEWORKS = [
   { id: 'claude-code', label: 'Claude Code', description: "Anthropic's agentic coding harness." },
   { id: 'codex', label: 'Codex', description: "OpenAI's coding agent runtime." },
-  { id: 'opencode', label: 'OpenCode', description: 'Open-source, model-agnostic agent.' },
-  { id: 'evo', label: 'Evo', description: "Evo's coding agent, for any model." },
+  { id: 'evo', label: 'Evo Harness', description: 'Open-source coding agent, for any model.' },
 ] as const;
 
 export type AgentFramework = (typeof AGENT_FRAMEWORKS)[number]['id'];
@@ -12,6 +11,5 @@ export type AgentFramework = (typeof AGENT_FRAMEWORKS)[number]['id'];
 export const FRAMEWORK_LABELS: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
-  opencode: 'OpenCode',
-  evo: 'Evo',
+  evo: 'Evo Harness',
 };

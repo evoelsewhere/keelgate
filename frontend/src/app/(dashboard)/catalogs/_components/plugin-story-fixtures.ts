@@ -33,16 +33,11 @@ const ADMIN = { id: 'u-1', name: 'Dana Admin' };
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-const HARNESSES = ['claude-code', 'codex', 'opencode', 'evo'] as const;
+const HARNESSES = ['claude-code', 'codex', 'evo'] as const;
 type State = PluginUse['state'] | [PluginUse['state'], string];
 
-const uses = (
-  claude: State,
-  codex: State = claude,
-  opencode: State = codex,
-  evo: State = opencode,
-): PluginUse[] =>
-  [claude, codex, opencode, evo].map((value, i) => {
+const uses = (claude: State, codex: State = claude, evo: State = codex): PluginUse[] =>
+  [claude, codex, evo].map((value, i) => {
     const [state, note] = Array.isArray(value) ? value : [value];
     return { harness: HARNESSES[i]!, state, ...(note && { note }) };
   });
@@ -65,8 +60,7 @@ function componentUses(part: PluginComponent): PluginUse[] {
         ? uses(
             'accept',
             ['no', 'Codex does not run plugin hooks here.'],
-            ['no', 'OpenCode does not run plugin hooks here.'],
-            ['no', 'Evo does not run plugin hooks here.'],
+            ['no', 'Evo Harness does not run plugin hooks here.'],
           )
         : uses(['no', 'This kind of hook is not run.']);
     case 'mcp_server':
@@ -621,7 +615,7 @@ export const BUNDLE_PLUGIN: BundlePlugin = {
   skills: [],
   uses: { 'claude-code': ['2 hooks', '1 language server'], codex: ['4 hooks'] },
   servers: [{ name: 'tracker', state: 'not_connected' }],
-  toAccept: { 'claude-code': 2, codex: 1, opencode: 1, evo: 1 },
+  toAccept: { 'claude-code': 2, codex: 1, evo: 1 },
   missing: false,
 };
 

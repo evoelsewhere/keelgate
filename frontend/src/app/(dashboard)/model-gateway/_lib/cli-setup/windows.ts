@@ -11,7 +11,6 @@ import {
   codexConfig,
   evoConfig,
   markers,
-  openCodeConfig,
   startLine,
   type Markers,
   type SetupPlan,
@@ -199,28 +198,6 @@ function codex(plan: SetupPlan) {
   };
 }
 
-function openCode(plan: SetupPlan) {
-  const config = openCodeConfig(plan);
-  const relative = `.config\\${plan.slug}\\opencode.json`;
-  return {
-    manual: [
-      `Merge this into your OpenCode config, or save it as ${relative}:`,
-      ...config,
-      'These user environment variables:',
-      `OPENCODE_CONFIG=<your profile>\\${relative}`,
-      `${KEY_VARIABLES.opencode}=${plan.key}`,
-    ],
-    body: `${FILE_HELPERS}
-  $path = Join-Path $env:USERPROFILE ${powershellQuote(relative)}
-  $old = Get-Setting 'OPENCODE_CONFIG'
-  if ($old -and $old -ne $path) { Write-Refusal "OPENCODE_CONFIG already names $old."; return }
-  $config = ${list(config)}
-  Write-SetupFile $path (($config -join "\`n") + "\`n") $false
-  Set-Setting 'OPENCODE_CONFIG' $path
-  Set-Setting ${powershellQuote(KEY_VARIABLES.opencode)} ${powershellQuote(plan.key)}`,
-  };
-}
-
 function evo(plan: SetupPlan) {
   const { block, lines: config } = evoConfig(plan);
   return {
@@ -244,7 +221,7 @@ function evo(plan: SetupPlan) {
   };
 }
 
-const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode, evo };
+const TOOLS = { 'claude-code': claudeCode, codex, evo };
 
 export function powershellCommand(
   plan: SetupPlan,

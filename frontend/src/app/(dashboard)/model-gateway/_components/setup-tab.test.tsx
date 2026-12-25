@@ -96,7 +96,6 @@ describe('SetupTab effort', () => {
   it.each([
     ['claude-code', /\/effort/],
     ['codex', /model_reasoning_effort/],
-    ['opencode', /Ctrl\+T/],
     ['evo', /--thinking/],
   ])('says how to change the effort in %s', (tool, words) => {
     renderWithProviders(

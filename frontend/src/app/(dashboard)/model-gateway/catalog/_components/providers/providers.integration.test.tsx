@@ -199,7 +199,7 @@ describe('adding a provider', () => {
     expect(screen.getByRole('button', { name: 'Offer models' })).toBeDisabled();
     // Each row names the CLIs that can call the model, each with its mark, and a missing price.
     const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
-    expect(rows.filter((row) => row.endsWith('Works withOpenCodeNo price'))).toHaveLength(1);
+    expect(rows.filter((row) => row.endsWith('Works withEvo HarnessNo price'))).toHaveLength(1);
     expect(screen.getByText(/does not count against budgets/)).toBeInTheDocument();
 
     await user.type(screen.getByRole('searchbox'), 'claude-c');

@@ -11,7 +11,7 @@ import { plural } from './skill-format';
 
 export type PartKind = PluginComponentKind | 'skill';
 
-export const HARNESS_IDS: readonly HarnessId[] = ['claude-code', 'codex', 'opencode', 'evo'];
+export const HARNESS_IDS: readonly HarnessId[] = ['claude-code', 'codex', 'evo'];
 
 export const HARNESS_LABEL: Record<HarnessId, string> = FRAMEWORK_LABELS;
 

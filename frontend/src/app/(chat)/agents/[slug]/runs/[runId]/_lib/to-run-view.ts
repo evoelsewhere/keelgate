@@ -49,10 +49,9 @@ const ACP_KIND: Record<ToolKind, AcpKind> = {
   other: 'other',
 };
 
-/** The text of each file an edit call changed, from Claude Code's, OpenCode's and Evo's inputs. */
+/** The text of each file an edit call changed, from Claude Code's and Evo's inputs. */
 function diffsOf(name: string, input: Record<string, unknown>): AcpToolCall['diffs'] {
-  const path =
-    str(input.file_path) ?? str(input.filePath) ?? str(input.notebook_path) ?? str(input.path);
+  const path = str(input.file_path) ?? str(input.notebook_path) ?? str(input.path);
   if (!path) return undefined;
   if (name === 'Write' || name === 'write')
     return [{ path, oldText: null, newText: String(input.content ?? '') }];
@@ -62,8 +61,8 @@ function diffsOf(name: string, input: Record<string, unknown>): AcpToolCall['dif
       oldText: String(e.old_string ?? e.oldText ?? ''),
       newText: String(e.new_string ?? e.newText ?? ''),
     }));
-  const oldText = input.old_string ?? input.oldString;
-  const newText = input.new_string ?? input.newString;
+  const oldText = input.old_string;
+  const newText = input.new_string;
   return typeof oldText === 'string' && typeof newText === 'string'
     ? [{ path, oldText, newText }]
     : undefined;
@@ -86,8 +85,6 @@ export function acpCallOf(tool: ToolCall): AcpToolCall {
   const kind: AcpKind = d.kind === 'web' && !str(tool.input.url) ? 'search' : ACP_KIND[d.kind];
   const exit = d.kind === 'command' ? /Exit code (\d+)/.exec(tool.result) : null;
   const denial = policyDenial(tool);
-  // OpenCode names the platform's runtime tools runtime_<tool>.
-  const toolName = tool.name.replace(/^runtime_/, 'mcp__runtime__');
   return {
     id: tool.id,
     kind,
@@ -99,7 +96,7 @@ export function acpCallOf(tool: ToolCall): AcpToolCall {
     ...(exit ? { exitCode: Number(exit[1]) } : {}),
     ...(d.kind === 'write' ? { diffs: diffsOf(tool.name, tool.input) } : {}),
     ...(tool.name === 'fileChange' ? { changes: changesOf(tool.input) } : {}),
-    meta: { toolName, ...(tool.parentId ? { parentId: tool.parentId } : {}) },
+    meta: { toolName: tool.name, ...(tool.parentId ? { parentId: tool.parentId } : {}) },
     startedAt: tool.startedAt ?? tool.receivedAt,
     endedAt: tool.endedAt,
     // The browser's clock counts a call it saw start: the server's may be off.
@@ -119,7 +116,7 @@ export function acpCallOf(tool: ToolCall): AcpToolCall {
   };
 }
 
-const PLAN_TOOLS = new Set(['TodoWrite', 'todowrite']);
+const PLAN_TOOLS = new Set(['TodoWrite']);
 const PLAN_STATUS: Record<string, Plan['items'][number]['status']> = {
   completed: 'done',
   in_progress: 'active',

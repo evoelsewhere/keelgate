@@ -18,8 +18,7 @@ type Story = StoryObj<typeof Branded>;
 const NAMES = [
   ['claude-code', 'Claude Code'],
   ['codex', 'Codex'],
-  ['opencode', 'OpenCode'],
-  ['evo', 'Evo'],
+  ['evo', 'Evo Harness'],
   ['cursor', 'Cursor'],
   ['claude', 'Claude'],
   ['anthropic', 'Anthropic'],

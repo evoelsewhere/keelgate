@@ -11,7 +11,6 @@ import type { ModelObject, ReasoningEffort, StartRunRequest } from '@keelgate/sh
 const DIALECT: Record<string, ModelObject['dialects'][number]> = {
   'claude-code': 'anthropic',
   codex: 'responses',
-  opencode: 'openai',
   evo: 'openai',
 };
 

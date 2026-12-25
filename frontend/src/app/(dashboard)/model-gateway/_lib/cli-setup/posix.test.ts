@@ -143,7 +143,7 @@ describe.skipIf(!hasBash)('the shell command', { timeout: 120_000 }, () => {
 
   it('keeps hostile values as text', () => {
     const hostile = { ...input, key: HOSTILE, model: HOSTILE, productName: HOSTILE };
-    for (const tool of ['claude-code', 'codex', 'opencode', 'evo'] as const) {
+    for (const tool of ['claude-code', 'codex', 'evo'] as const) {
       expect(run(buildCommand({ ...hostile, tool }))).toMatchObject({ status: 0 });
     }
     expect(fs.existsSync(at('pwned'))).toBe(false);
@@ -317,36 +317,6 @@ wire_api = "responses"
     it('follows CODEX_HOME', () => {
       expect(run(buildCommand(codex), { env: { CODEX_HOME: `${home}/elsewhere` } }).status).toBe(0);
       expect(read('elsewhere/config.toml')).toContain('model_provider = "acme"');
-    });
-  });
-
-  describe('OpenCode', () => {
-    const openCode = { ...input, tool: 'opencode' as const };
-
-    it('writes its own config, names it in the profile and keeps Claude Code’s block', () => {
-      run(buildCommand(input));
-      const command = buildCommand(openCode);
-      expect(run(command)).toMatchObject({ status: 0 });
-      const profile = read('.bashrc');
-      expect(profile).toContain('# >>> acme claude-code setup >>>');
-      expect(profile).toContain('export OPENCODE_CONFIG="$HOME/.config/acme/opencode.json"');
-      expect(JSON.parse(read('.config/acme/opencode.json')).model).toBe(
-        'acme/anthropic/claude-sonnet-4-6',
-      );
-      expect(run(command).status).toBe(0);
-      expect(read('.bashrc')).toBe(profile);
-    });
-
-    it.each([
-      { env: { OPENCODE_CONFIG: '/somewhere/else.json' }, profile: '' },
-      { env: {}, profile: 'export OPENCODE_CONFIG=/somewhere/else.json\n' },
-    ])('changes nothing when another config is named: %j', ({ env, profile }) => {
-      write('.bashrc', profile);
-      const result = run(buildCommand(openCode), { env });
-      expect(result.status).not.toBe(0);
-      expect(result.output).toContain('OPENCODE_CONFIG');
-      expect(read('.bashrc')).toBe(profile);
-      expect(fs.existsSync(at('.config'))).toBe(false);
     });
   });
 

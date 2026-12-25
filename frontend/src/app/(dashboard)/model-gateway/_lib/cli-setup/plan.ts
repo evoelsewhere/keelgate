@@ -5,14 +5,13 @@
 import { deriveSlug } from '@keelgate/lib/slug';
 import type { ReasoningEffort } from '@keelgate/shared/api';
 
-export type CliTool = 'claude-code' | 'codex' | 'opencode' | 'evo';
+export type CliTool = 'claude-code' | 'codex' | 'evo';
 export type CliSystem = 'posix' | 'windows';
 
 export const TOOL_LABELS: Record<CliTool, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex CLI',
-  opencode: 'OpenCode',
-  evo: 'Evo',
+  evo: 'Evo Harness',
 };
 
 export interface SetupInput {
@@ -46,7 +45,6 @@ const FALLBACK_SLUG = 'provider';
 /** Each tool has its own variable, so setting up one does not take the key from another. */
 export const KEY_VARIABLES = {
   codex: 'KEELGATE_CODEX_KEY',
-  opencode: 'KEELGATE_OPENCODE_KEY',
   evo: 'KEELGATE_EVO_KEY',
 } as const;
 
@@ -128,43 +126,6 @@ export function codexConfig({ slug, productName, baseUrl, model, efforts }: Setu
       `wire_api = "responses"`,
     ],
   };
-}
-
-/** One variant for each level, which OpenCode offers beside the model. */
-function openCodeModel(efforts: ReasoningEffort[]) {
-  if (efforts.length === 0) return {};
-  return {
-    variants: Object.fromEntries(efforts.map((level) => [level, { reasoningEffort: level }])),
-  };
-}
-
-export function openCodeConfig({
-  slug,
-  productName,
-  baseUrl,
-  model,
-  efforts,
-}: SetupPlan): string[] {
-  const NAME = '__NAME__';
-  const json = JSON.stringify(
-    {
-      $schema: 'https://opencode.ai/config.json',
-      model: `${slug}/${model}`,
-      provider: {
-        [slug]: {
-          npm: '@ai-sdk/openai-compatible',
-          name: NAME,
-          options: { baseURL: `${baseUrl}/v1`, apiKey: `{env:${KEY_VARIABLES.opencode}}` },
-          models: { [model]: openCodeModel(efforts) },
-        },
-      },
-    },
-    null,
-    2,
-  );
-  // OpenCode replaces {env:…} and {file:…} anywhere in its config, so the name escapes its braces.
-  const name = JSON.stringify(productName).replace(/\{/g, '\\u007b');
-  return json.replace(`"${NAME}"`, () => name).split('\n');
 }
 
 /** Evo's levels that its models have unless the config says otherwise. */

@@ -10,7 +10,6 @@ import { Icon, Stack, type IconName, type IconSize } from '@keelgate/hades';
 const MARKS: Record<string, IconName> = {
   'claude-code': 'claude-code',
   codex: 'codex',
-  opencode: 'opencode',
   evo: 'evo',
   cursor: 'cursor',
   claude: 'claude',

@@ -247,9 +247,6 @@ const OpenAIMark = mark('openai', [
     clipRule: 'evenodd',
   },
 ]);
-const OpenCodeMark = mark('opencode', [
-  { d: 'M16 6H8v12h8V6zm4 16H4V2h16v20z', fillRule: 'evenodd', clipRule: 'evenodd' },
-]);
 const evoStroke = { fill: 'none', strokeWidth: '8', strokeLinecap: 'round' };
 const EvoMark = mark('evo', [
   {
@@ -404,7 +401,6 @@ export type IconName =
   | 'codex'
   | 'evo'
   | 'openai'
-  | 'opencode'
   | 'cursor'
   | 'bedrock'
   | 'azure'
@@ -589,7 +585,6 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   anthropic: AnthropicMark,
   codex: CodexMark,
   openai: OpenAIMark,
-  opencode: OpenCodeMark,
   cursor: CursorMark,
   bedrock: BedrockMark,
   azure: AzureMark,

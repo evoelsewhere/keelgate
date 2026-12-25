@@ -214,7 +214,7 @@ function SuccessPanel({ onClose }: { onClose: () => void }) {
   if (!created) return null;
 
   const model = catalogues.models.find((m) => m.id === fields.modelId);
-  const frameworkName = FRAMEWORK_LABELS[fields.framework];
+  const frameworkName = FRAMEWORK_LABELS[fields.framework] ?? fields.framework;
   const summary: { icon: IconName; label: string; value: string }[] = [
     { icon: 'cpu', label: 'Model', value: model ? model.display_name || model.id : fields.modelId },
     ...(fields.reasoningEffort

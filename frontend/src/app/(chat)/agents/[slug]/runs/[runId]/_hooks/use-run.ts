@@ -864,7 +864,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         payload.state === 'terminated'
       ) {
         // The run settled with the message in hand: a runtime that reads a
-        // message within the turn (Codex, OpenCode) may produce nothing after it.
+        // message within the turn (Codex, Evo) may produce nothing after it.
         markDelivered([...queued.keys()]);
         flushInProgress(true);
         setIsPending(false);

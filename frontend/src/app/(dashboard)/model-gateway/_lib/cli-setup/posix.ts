@@ -11,7 +11,6 @@ import {
   codexConfig,
   evoConfig,
   markers,
-  openCodeConfig,
   startLine,
   type Markers,
   type SetupPlan,
@@ -211,30 +210,6 @@ ${writeProfile(keyBlock, [keyLine])}`,
   };
 }
 
-function openCode(plan: SetupPlan) {
-  const config = openCodeConfig(plan);
-  const block = markers(plan.slug, 'opencode');
-  const path = `$HOME/.config/${plan.slug}/opencode.json`;
-  // Double quotes: $HOME is expanded when the profile is read, and the slug needs no quoting.
-  const lines = [`export OPENCODE_CONFIG="${path}"`, exportLine(KEY_VARIABLES.opencode, plan.key)];
-  return {
-    manual: [
-      `Merge this into your OpenCode config, or save it as ~/.config/${plan.slug}/opencode.json:`,
-      ...config,
-      'In your shell profile:',
-      ...lines,
-    ],
-    body: `file="${path}"
-${checkProfile(block)}
-[ "\${OPENCODE_CONFIG:-$file}" = "$file" ] || refuse "OPENCODE_CONFIG already names $OPENCODE_CONFIG."
-if assigns OPENCODE_CONFIG; then refuse "$rc already sets OPENCODE_CONFIG."; fi
-${printLines(config)} > "$tmp/opencode.json"
-save "$tmp/opencode.json" "$file"
-printf 'Wrote %s\\n' "$file"
-${writeProfile(block, lines)}`,
-  };
-}
-
 function evo(plan: SetupPlan) {
   const { block: fileBlock, lines: config } = evoConfig(plan);
   const block = markers(plan.slug, 'evo');
@@ -257,7 +232,7 @@ ${writeProfile(block, [keyLine])}`,
   };
 }
 
-const TOOLS = { 'claude-code': claudeCode, codex, opencode: openCode, evo };
+const TOOLS = { 'claude-code': claudeCode, codex, evo };
 
 const DELIMITER = 'CLI_SETUP';
 

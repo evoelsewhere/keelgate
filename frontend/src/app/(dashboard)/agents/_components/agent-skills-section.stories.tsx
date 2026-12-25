@@ -21,7 +21,7 @@ const WITH_PLUGIN: SkillBundle[] = BUNDLE_FIXTURES.map((b, i) =>
         plugins: [
           {
             ...BUNDLE_PLUGIN,
-            uses: { ...BUNDLE_PLUGIN.uses, opencode: ['4 hooks'] },
+            uses: { ...BUNDLE_PLUGIN.uses, evo: ['4 hooks'] },
             servers: [
               { name: 'linear', state: 'connected', server: 'linear' },
               { name: 'tracker', state: 'not_connected' },
@@ -96,7 +96,7 @@ export const ClaudeCode: Story = {};
 export const Codex: Story = { args: { framework: 'codex' } };
 export const RepositoryOff: Story = { args: { value: false } };
 export const ReadOnly: Story = { args: { readOnly: true } };
-export const Phone: Story = { args: { framework: 'opencode' }, ...PHONE };
+export const Phone: Story = { args: { framework: 'evo' }, ...PHONE };
 
 function Defaults() {
   return (

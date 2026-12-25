@@ -265,7 +265,6 @@ describe('tool calls', () => {
 
   it('reads the sandbox provision and an MCP call by their tool names', () => {
     expect(stepOf(acpCallOf(tool('mcp__runtime__provision_sandbox', {}))).kind).toBe('sandbox');
-    expect(stepOf(acpCallOf(tool('runtime_provision_sandbox', {}))).kind).toBe('sandbox');
     expect(stepOf(acpCallOf(tool('mcp__github__get_pull_request', {})))).toMatchObject({
       kind: 'mcp',
       target: 'github, get_pull_request',

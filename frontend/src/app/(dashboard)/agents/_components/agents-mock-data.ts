@@ -130,7 +130,7 @@ export const AGENT_TYPES: AgentType[] = [
     name: 'Release Notes',
     slug: 'release-notes',
     description: 'Drafts release notes from merged pull requests and posts them to Slack.',
-    framework: 'opencode',
+    framework: 'evo',
     model_id: 'anthropic/claude-haiku-4-5',
     identity_mode: 'delegated',
     connectors: [
@@ -187,7 +187,7 @@ const EXTRA_NAMES: Array<[string, string]> = [
   ['Spec Reviewer', 'Reviews product specs for gaps before engineering picks them up.'],
 ];
 
-const FRAMEWORKS: AgentType['framework'][] = ['claude-code', 'codex', 'opencode'];
+const FRAMEWORKS: AgentType['framework'][] = ['claude-code', 'codex', 'evo'];
 const MODELS = [
   'anthropic/claude-sonnet-4-6',
   'anthropic/claude-haiku-4-5',

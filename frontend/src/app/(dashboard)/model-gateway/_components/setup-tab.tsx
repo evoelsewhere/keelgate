@@ -94,16 +94,10 @@ const EFFORT_HINTS: Record<CliTool, React.ReactNode> = {
       <Code>config.toml</Code>.
     </>
   ),
-  opencode: (
-    <>
-      To change how much the model thinks, switch the model variant with <Code>Ctrl+T</Code> in
-      OpenCode.
-    </>
-  ),
   evo: (
     <>
-      To change how much the model thinks, start Evo with <Code>--thinking</Code> and a level, such
-      as <Code>high</Code>.
+      To change how much the model thinks, start Evo Harness with <Code>--thinking</Code> and a
+      level, such as <Code>high</Code>.
     </>
   ),
 };

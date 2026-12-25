@@ -115,57 +115,6 @@ wire_api = "responses"`}
   );
 }
 
-/** The lines of a model's `variants`, one for each effort it takes. */
-const variants = (levels: string[]) =>
-  levels.map((level) => `            "${level}": { "reasoningEffort": "${level}" }`).join(',\n');
-
-function OpenCodeGuide({ baseUrl }: { baseUrl: string }) {
-  const { productName } = useBrand();
-  const providerKey = deriveSlug(productName) || FALLBACK_PROVIDER_KEY;
-  return (
-    <Snippet
-      about={<>Add {productName} as a provider, with the models you want to use.</>}
-      file="~/.config/opencode/opencode.jsonc"
-      code={`{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "${providerKey}": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "${productName}",
-      "options": {
-        "baseURL": "${baseUrl}/v1",
-        "apiKey": "{env:KEELGATE_API_KEY}"
-      },
-      "models": {
-        "anthropic/claude-sonnet-4-6": {
-          "name": "Claude Sonnet 4.6",
-          "variants": {
-${variants(['low', 'medium', 'high', 'max'])}
-          }
-        },
-        "anthropic/claude-opus-4-7": {
-          "name": "Claude Opus 4.7",
-          "variants": {
-${variants(['low', 'medium', 'high', 'xhigh', 'max'])}
-          }
-        },
-        "anthropic/claude-haiku-4-5": {
-          "name": "Claude Haiku 4.5"
-        }
-      }
-    }
-  }
-}`}
-      note={
-        <>
-          <Code>{'{env:KEELGATE_API_KEY}'}</Code> reads the key from your environment, so you do not
-          need <Code>/connect</Code>.
-        </>
-      }
-    />
-  );
-}
-
 function EvoGuide({ baseUrl }: { baseUrl: string }) {
   const { productName } = useBrand();
   const providerKey = deriveSlug(productName) || FALLBACK_PROVIDER_KEY;
@@ -193,7 +142,7 @@ function EvoGuide({ baseUrl }: { baseUrl: string }) {
 }`}
       note={
         <>
-          <Code>$KEELGATE_API_KEY</Code> reads the key from your environment. Start Evo with{' '}
+          <Code>$KEELGATE_API_KEY</Code> reads the key from your environment. Start Evo Harness with{' '}
           <Code>{`evo --model ${providerKey}/anthropic/claude-sonnet-4-6`}</Code>.
         </>
       }
@@ -269,8 +218,7 @@ export CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1`}
 const TOOLS = [
   { value: 'claude-code', label: 'Claude Code', Guide: ClaudeCodeGuide },
   { value: 'codex', label: 'Codex CLI', Guide: CodexGuide },
-  { value: 'opencode', label: 'OpenCode', Guide: OpenCodeGuide },
-  { value: 'evo', label: 'Evo', Guide: EvoGuide },
+  { value: 'evo', label: 'Evo Harness', Guide: EvoGuide },
   { value: 'vscode', label: 'VS Code', Guide: VSCodeGuide },
 ];
 

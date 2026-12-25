@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCommand, type SetupInput } from '.';
-import { setupPlan, openCodeConfig, codexConfig, evoConfig } from './plan';
+import { setupPlan, codexConfig, evoConfig } from './plan';
 import { shellQuote } from './posix';
 import { powershellQuote } from './windows';
 
@@ -13,7 +13,7 @@ const input: SetupInput = {
   productName: 'Acme Control',
 };
 
-const TOOLS = ['claude-code', 'codex', 'opencode', 'evo'] as const;
+const TOOLS = ['claude-code', 'codex', 'evo'] as const;
 
 describe('the effort of the chosen model', () => {
   const efforts = ['low', 'medium', 'high', 'max'] as const;
@@ -34,20 +34,6 @@ describe('the effort of the chosen model', () => {
     for (const levels of [[], ['high' as const]]) {
       expect(codexConfig(plan({ efforts: levels })).top.join()).not.toContain('effort');
     }
-  });
-
-  it('gives OpenCode one variant for each level', () => {
-    const models = (over?: Partial<SetupInput>) =>
-      JSON.parse(openCodeConfig(plan(over)).join('\n')).provider['acme-control'].models;
-    expect(models()[input.model]).toEqual({
-      variants: {
-        low: { reasoningEffort: 'low' },
-        medium: { reasoningEffort: 'medium' },
-        high: { reasoningEffort: 'high' },
-        max: { reasoningEffort: 'max' },
-      },
-    });
-    expect(models({ efforts: [] })[input.model]).toEqual({});
   });
 });
 
@@ -84,7 +70,7 @@ describe('evoConfig', () => {
   it('says which model to start with', () => {
     for (const system of ['posix', 'windows'] as const) {
       expect(buildCommand({ ...input, tool: 'evo', system })).toContain(
-        'then start Evo: evo --model acme-control/anthropic/claude-sonnet-4-6',
+        'then start Evo Harness: evo --model acme-control/anthropic/claude-sonnet-4-6',
       );
     }
   });
@@ -140,24 +126,14 @@ describe('buildCommand', () => {
 });
 
 describe('the settings', () => {
-  it('drops a trailing slash of the address and ends the OpenAI ones in /v1', () => {
+  it('drops a trailing slash of the address and ends the ones of Codex in /v1', () => {
     const plan = setupPlan(input);
     expect(plan.baseUrl).toBe('https://api.example.com');
     expect(codexConfig(plan).table).toContain('base_url = "https://api.example.com/v1"');
-    expect(openCodeConfig(plan).join('\n')).toContain('"baseURL": "https://api.example.com/v1"');
   });
 
   it('falls back to a fixed key for a name with no ASCII letters', () => {
     expect(setupPlan({ ...input, productName: '東京' }).slug).toBe('provider');
-  });
-
-  it('gives OpenCode a config that reads back, with no substitution in the name', () => {
-    const name = 'A "quoted" {env:HOME} $x';
-    const text = openCodeConfig(setupPlan({ ...input, productName: name })).join('\n');
-    const config = JSON.parse(text);
-    const [provider] = Object.values(config.provider) as { name: string }[];
-    expect(provider!.name).toBe(name);
-    expect(text.match(/\{env:/g)).toHaveLength(1);
   });
 
   it('quotes for each shell', () => {
