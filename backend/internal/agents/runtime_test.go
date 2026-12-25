@@ -100,7 +100,7 @@ func (f *fakeDriver) PrefetchImage(context.Context, string, []string)           
 func (f *fakeDriver) ImageOnHost(context.Context, string) (bool, error)           { return true, nil }
 func (f *fakeDriver) MemoryInUse(context.Context) (int64, int64, error)           { return 0, 0, nil }
 func (f *fakeDriver) MemoryShortage(context.Context) ([]int64, error)             { return nil, nil }
-func (f *fakeDriver) ReserveSandbox(context.Context, string, string, string, int64) error {
+func (f *fakeDriver) ReserveSandbox(context.Context, string, string, string, int64, []dockerruntime.Ahead) error {
 	return f.reserveErr
 }
 func (f *fakeDriver) ReleaseSandbox(string)                                      {}

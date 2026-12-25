@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Alert, Button, Callout, EmptyState, Icon, Skeleton, Stack, Text } from '@keelgate/hades';
-import { PageHeader, useFitsTable } from '@keelgate/components';
+import { PageHeader, useFitsTable, useRunQueue } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import { fetchAgentTypes } from '../../agents/_services/agents-api';
@@ -179,6 +179,11 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
   const cards = filters.quick === 'all' && feed.pageIndex === 0;
   const [expanded, setExpanded] = useState(false);
   const inProgress = useOpenRuns(filters, feed.runs, counts.stats, cards);
+  const queued = useMemo(
+    () => [...inProgress, ...feed.runs].filter((r) => r.state === 'pending').map((r) => r.id),
+    [inProgress, feed.runs],
+  );
+  const queue = useRunQueue([...new Set(queued)]);
   const { open, rows } = useMemo(() => {
     const byId = indexAgentTypes(agentTypes);
     const known = [...feed.runs, ...inProgress];
@@ -186,13 +191,14 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
       ...toRunRow(r, byId),
       trail: trailOf(handoffsOf(r, known)),
       fresh: feed.liveIds.has(r.id),
+      wait: queue.get(r.id),
     });
     const carded = new Set(inProgress.map((r) => r.id));
     return {
       open: inProgress.map(toRow),
       rows: feed.runs.filter((r) => !carded.has(r.id)).map(toRow),
     };
-  }, [feed.runs, feed.liveIds, inProgress, agentTypes]);
+  }, [feed.runs, feed.liveIds, inProgress, agentTypes, queue]);
 
   const filtered =
     filters.quick !== 'all' ||

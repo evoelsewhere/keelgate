@@ -134,6 +134,8 @@ export type { RecordCardProps, RecordCardField } from './record-card';
 export { useIsDesktop } from './use-is-desktop';
 
 /** Dates and "4m ago" in the reader's time zone, without a difference between server and browser. */
+export { useRunQueue } from './use-run-queue';
+export type { RunQueue } from './use-run-queue';
 export { LocalTime, RenderedAtProvider, TimeAgo, useNow, useTimeZone } from './local-time';
 
 /** The title, description and wrapping actions every dashboard page opens with. */

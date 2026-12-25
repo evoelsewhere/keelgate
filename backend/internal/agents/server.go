@@ -172,6 +172,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/runs/stats", c.handleTenantRunStats)
 	mux.Handle("GET /api/v1/runs/stream", c.handleStreamRuns)
 	mux.Handle("GET /api/v1/runs/skill-usage", c.handleSkillUsage)
+	mux.Handle("GET /api/v1/runs/queue", c.handleRunQueue)
 	mux.Handle("GET /api/v1/run-outcomes", c.handleRunOutcomes)
 	mux.Handle("GET /api/v1/run-stats/{slug}", c.handleRunStats)
 	mux.Handle("GET /api/v1/runs/{id}", c.handleGetRun)
@@ -622,6 +623,19 @@ func (c *Controller) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		next = &page.NextCursor
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"runs": runs, "next_cursor": next, "limit": p.Limit})
+}
+
+// handleRunQueue handles GET /api/v1/runs/queue?run_id=: the queued runs the caller may read, in line, and what each waits
+// for. run_id may repeat and narrows the answer, which holds at most maxRunsLimit runs. total is how many there are.
+func (c *Controller) handleRunQueue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	runs, err := c.runs.QueuedRuns(ctx, r.URL.Query()["run_id"])
+	if err != nil {
+		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to read the queue of runs", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"runs": runs[:min(len(runs), maxRunsLimit)], "total": len(runs)})
 }
 
 // parsePeriod reads the period and time_zone queries, writing the 400 and
