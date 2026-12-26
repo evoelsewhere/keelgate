@@ -381,7 +381,7 @@ describe('the fields of each verification method', () => {
   it('describes a stored source by the header or the name it uses', () => {
     const note = (verification: Record<string, unknown>) =>
       verificationNote(verification.method as never, { verification });
-    expect(note({ method: 'bearer' })).toMatch(/the token in the Authorization header/);
+    expect(note({ method: 'bearer' })).toMatch(/the bearer token in the Authorization header/);
     expect(note({ method: 'bearer', header: 'X-Api-Key' })).toMatch(/the X-Api-Key header/);
     expect(note({ method: 'basic', username: 'azure-devops' })).toMatch(/user name azure-devops/);
     expect(note({ method: 'hmac_sha256', timestamp: { header: 'X-T' } })).toMatch(

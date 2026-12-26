@@ -471,7 +471,7 @@ export function verificationNote(
   switch (method) {
     case 'bearer': {
       const header = text(verification?.header) || 'Authorization';
-      return `Deliveries are verified by the token in the ${header} header. Requests without it ${COUNTED}`;
+      return `Deliveries are verified by the bearer token in the ${header} header. Requests without it ${COUNTED}`;
     }
     case 'basic':
       return `Deliveries are verified by basic auth, with the user name ${text(verification?.username)} and the secret as the password. Requests without them ${COUNTED}`;
