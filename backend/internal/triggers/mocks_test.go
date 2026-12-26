@@ -1578,8 +1578,7 @@ func (m *mockRepository) allDeliveries() []*Delivery {
 }
 
 // purgeStoredBodies nulls every stored body and flags it purged, as the
-// retention sweep in PurgePayloads does. The clock belongs to the caller here,
-// so a test can say "and then the window passed" without arranging one.
+// retention sweep in PurgePayloads does.
 func (m *mockRepository) purgeStoredBodies() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

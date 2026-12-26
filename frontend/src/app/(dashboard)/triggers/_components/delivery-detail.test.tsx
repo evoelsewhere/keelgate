@@ -265,8 +265,7 @@ describe('redeliver is offered only where it recovers something', () => {
     },
   );
 
-  // A repeat stores a body only when the arrival may not be the redelivery it
-  // looks like, and then that body is the only copy of the event there is.
+  // A repeat that kept the event it swallowed, with whatever the row holds.
   function repeatDelivery(overrides: Partial<DeliveryRow> = {}): DeliveryRow {
     return delivery({
       status: 'duplicate',

@@ -1512,9 +1512,8 @@ func TestPostgres_AReusedEventIDKeepsTheEventItSwallows(t *testing.T) {
 
 // Retention nulls the body of a delivery and keeps every other column, so a
 // repeat that arrives afterwards has less to be compared with. Two events of one
-// length that begin alike are the case the platform cannot settle, and against
-// the real store that is where the second one used to be dropped: the first
-// body was gone and the second was not kept. The purge here is the real one.
+// length that begin alike are the case the platform cannot settle, and the purge
+// here is the real one.
 func TestPostgres_APurgedBodyLeavesTheRepeatItCannotCompare(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()

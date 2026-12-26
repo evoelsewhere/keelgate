@@ -466,14 +466,12 @@ describe('isRedeliverable', () => {
 });
 
 describe('repeatCarriesEvent', () => {
-  /** A repeat of a delivery, with whatever the row it landed on holds. */
+  // A repeat of a delivery, with whatever the row it landed on holds.
   function repeat(overrides: Partial<DeliveryRow> = {}): DeliveryRow {
     return row({ status: 'duplicate', payloadBytes: 601, payloadPurged: false, ...overrides });
   }
 
   it('offers replay of the repeat that kept an event nothing ran from', () => {
-    // A sender that reused an event id for different content, or a repeat whose
-    // original is no longer stored in full: the body is on this row alone.
     expect(repeatCarriesEvent(repeat())).toBe(true);
   });
 

@@ -112,8 +112,7 @@ describe('the event id setting', () => {
   });
 
   it('says what happens to a repeat that carries something else', () => {
-    // It used to be dropped and called a redelivery. It is kept now, and the
-    // delivery it landed on can be replayed, so the line says both.
+    // It used to be dropped and called a redelivery.
     expect(eventIdReuseNote('path')).toMatch(
       /A repeat that carries something else is kept, and can be replayed/,
     );
