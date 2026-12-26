@@ -17,6 +17,7 @@ func registerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, product
 	registerRunTools(srv, b, jc)
 	registerGraderTools(srv, b, jc)
 	registerAgentVersionTools(srv, b, jc)
+	registerMemoryTools(srv, b, jc)
 	registerModelTools(srv, b, jc, product)
 	registerPolicyTools(srv, b, jc)
 	registerBudgetTools(srv, b, jc)

@@ -1,0 +1,300 @@
+package agents
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+)
+
+// memoryStore is the storage of notes. *PostgresRepository implements it.
+type memoryStore interface {
+	OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error)
+	Memory(ctx context.Context, tenantID, id string) (*Memory, error)
+	MemoryRepositories(ctx context.Context, tenantID string) ([]MemoryRepository, error)
+	CreateMemory(ctx context.Context, m Memory) (saved *Memory, created bool, err error)
+	ChangeMemory(ctx context.Context, tenantID, id string, version int, by string, change func(*Memory) error) (*Memory, error)
+
+	UsableMemories(ctx context.Context, tenantID, agentTypeID string, repositories []string) ([]Memory, error)
+	GiveMemories(ctx context.Context, runID, given string, notes []Memory) error
+	GivenMemories(ctx context.Context, runID string) ([]GivenMemory, error)
+	PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string) error
+	ProposalOf(ctx context.Context, runID string) (*Memory, error)
+	CauseBefore(ctx context.Context, run Run) (cause Run, found bool, err error)
+}
+
+// MemoryRepository is a repository with notes.
+type MemoryRepository struct {
+	Repository string `json:"repository"`
+	Active     int    `json:"active"`
+	Waiting    int    `json:"waiting"`
+}
+
+// GivenMemory is a note as a run got it.
+type GivenMemory struct {
+	ID string `json:"id"`
+	MemoryOwner
+	MemoryBody
+	Version int `json:"version"`
+	// ChangedSince is true when the note has a newer version, and State is where it stands now.
+	ChangedSince bool        `json:"changed_since"`
+	State        MemoryState `json:"state"`
+	Trust        MemoryTrust `json:"trust"`
+	// Given is start for a note the run started with, and recall for one it searched for.
+	Given          string         `json:"given"`
+	GivenAt        time.Time      `json:"given_at"`
+	Feedback       MemoryFeedback `json:"feedback"`
+	FeedbackReason string         `json:"feedback_reason"`
+}
+
+// OwnerMemoryList is the answer of the list of one owner.
+type OwnerMemoryList struct {
+	Memories []Memory `json:"memories"`
+	CanWrite bool     `json:"can_write"`
+	// The limits, so that a form can say them.
+	MaxText   int `json:"max_text"`
+	MaxActive int `json:"max_active"`
+}
+
+// MemoryService manages notes for people. What a run does with them is in RunService.
+type MemoryService struct {
+	store  memoryStore
+	types  *AgentTypeService
+	authz  *Authz
+	names  personNames
+	logger logging.Logger
+	now    func() time.Time
+}
+
+// NewMemoryService builds the service.
+func NewMemoryService(store memoryStore, types *AgentTypeService, authz *Authz, names personNames, logger logging.Logger) *MemoryService {
+	return &MemoryService{store: store, types: types, authz: authz, names: names, logger: logger, now: time.Now}
+}
+
+// newMemoryID is short, since runs read and repeat it.
+func newMemoryID() string {
+	id := uuid.New()
+	return "mem-" + hex.EncodeToString(id[:6])
+}
+
+// checkMemories returns nil when the caller may do action on the notes of repositories.
+func (a *Authz) checkMemories(ctx context.Context, action string) error {
+	r, err := a.eval.Check(ctx, policy.CheckInput{
+		Claims: claimsFromContext(ctx), Delegation: policy.DelegationFromContext(ctx),
+		ResourceType: "agents", PathSegments: []string{"memories"}, Action: action,
+	})
+	if err != nil {
+		return fmt.Errorf("authz check memories: %w", err)
+	}
+	if !r.Allow {
+		return fmt.Errorf("%w: the memories of repositories need the agents:memories:%s scope", ErrForbidden, action)
+	}
+	return nil
+}
+
+// checkOwner holds a caller to the owner of the notes. Those of an agent follow the agent: who may read it reads them,
+// and who may change it writes them, since a note changes how it works.
+func (s *MemoryService) checkOwner(ctx context.Context, o MemoryOwner, action string) error {
+	if o.AgentTypeID == "" {
+		return s.authz.checkMemories(ctx, action)
+	}
+	at, err := s.types.GetAgentType(ctx, o.AgentTypeID)
+	if err != nil || action == "read" {
+		return err
+	}
+	return s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault())
+}
+
+// cleanOwner checks that o names one owner and brings a repository into its stored form.
+func cleanOwner(o MemoryOwner) (MemoryOwner, error) {
+	if (o.AgentTypeID == "") == (o.Repository == "") {
+		return o, fmt.Errorf("%w: name an agent_type_id or a repository", ErrInvalidMemory)
+	}
+	if o.Repository == "" {
+		return o, nil
+	}
+	name := strings.ToLower(strings.TrimSuffix(strings.Trim(strings.TrimPrefix(strings.TrimSpace(o.Repository), "https://"), "/"), ".git"))
+	parts := strings.Split(name, "/")
+	if len(parts) == 2 {
+		parts = append([]string{"github.com"}, parts...)
+	}
+	if len(parts) != 3 || parts[0] == "" || !validRepoPath(parts[1:]) {
+		return o, fmt.Errorf("%w: repository must be owner/name or host/owner/name", ErrInvalidMemory)
+	}
+	o.Repository = strings.Join(parts, "/")
+	return o, nil
+}
+
+// List returns the notes of one owner.
+func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryList, error) {
+	o, err := cleanOwner(o)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.checkOwner(ctx, o, "read"); err != nil {
+		return nil, err
+	}
+	notes, err := s.store.OwnerMemories(ctx, tenantFromContext(ctx), o)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for i := range notes {
+		s.show(ctx, &notes[i], names)
+	}
+	return &OwnerMemoryList{Memories: notes, CanWrite: isPerson(ctx) && s.checkOwner(ctx, o, "write") == nil,
+		MaxText: maxMemoryText, MaxActive: maxActiveMemories}, nil
+}
+
+// show puts the names of people in place of their ids. names keeps those that were read.
+func (s *MemoryService) show(ctx context.Context, m *Memory, names map[string]string) {
+	for _, who := range []*string{&m.Author, &m.DecidedBy} {
+		if *who == "" || strings.HasPrefix(*who, "agent:") || *who == dreamAuthor || s.names == nil {
+			continue
+		}
+		name, known := names[*who]
+		if !known {
+			var err error
+			if name, err = s.names.PersonName(ctx, m.TenantID, *who); err != nil {
+				s.logger.Warn(ctx, "read the name of a memory's author", logging.Field{Key: "error", Value: err.Error()})
+			}
+			names[*who] = name
+		}
+		if *who = name; name == "" {
+			*who = "A person"
+		}
+	}
+	if m.Sources == nil {
+		m.Sources = []string{}
+	}
+	if m.Wrongs == nil {
+		m.Wrongs = []string{}
+	}
+}
+
+// Repositories lists the repositories that have notes.
+func (s *MemoryService) Repositories(ctx context.Context) ([]MemoryRepository, error) {
+	if err := s.authz.checkMemories(ctx, "read"); err != nil {
+		return nil, err
+	}
+	return s.store.MemoryRepositories(ctx, tenantFromContext(ctx))
+}
+
+// Create stores a note that a person wrote. It is in use at once.
+func (s *MemoryService) Create(ctx context.Context, w MemoryWrite) (*Memory, error) {
+	if !isPerson(ctx) {
+		return nil, ErrMemoryNeedsPerson
+	}
+	o, err := cleanOwner(w.MemoryOwner)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.checkOwner(ctx, o, "write"); err != nil {
+		return nil, err
+	}
+	body, err := w.clean()
+	if err != nil {
+		return nil, err
+	}
+	end, err := memoryEnd(s.now(), w.ExpiresInDays)
+	if err != nil {
+		return nil, err
+	}
+	m, created, err := s.store.CreateMemory(ctx, Memory{ID: newMemoryID(), TenantID: tenantFromContext(ctx), MemoryOwner: o, MemoryBody: body,
+		State: MemoryActive, Trust: TrustPerson, Author: callerSubject(ctx), ExpiresAt: end})
+	if err != nil {
+		return nil, err
+	}
+	if !created {
+		return nil, fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
+	}
+	s.show(ctx, m, map[string]string{})
+	return m, nil
+}
+
+// Change edits a note or decides on it. Whoever edits the text of a note vouches for it: its trust becomes a person's.
+func (s *MemoryService) Change(ctx context.Context, id string, c MemoryChange) (*Memory, error) {
+	if !isPerson(ctx) {
+		return nil, ErrMemoryNeedsPerson
+	}
+	tenantID := tenantFromContext(ctx)
+	before, err := s.store.Memory(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.checkOwner(ctx, before.owner(), "read"); errors.Is(err, ErrForbidden) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if err = s.checkOwner(ctx, before.owner(), "write"); err != nil {
+		return nil, err
+	}
+	m, err := s.store.ChangeMemory(ctx, tenantID, id, c.Version, callerSubject(ctx), func(m *Memory) error { return c.apply(m, s.now()) })
+	if err != nil {
+		return nil, err
+	}
+	s.show(ctx, m, map[string]string{})
+	return m, nil
+}
+
+// decisions maps each decision to the states it starts from and the one it leads to.
+var decisions = map[string]struct {
+	from []MemoryState
+	to   MemoryState
+}{
+	"accept":  {[]MemoryState{MemoryProposed}, MemoryActive},
+	"reject":  {[]MemoryState{MemoryProposed}, MemoryRejected},
+	"retire":  {[]MemoryState{MemoryActive}, MemoryRetired},
+	"restore": {[]MemoryState{MemoryRetired, MemoryRejected}, MemoryActive},
+}
+
+func (c MemoryChange) apply(m *Memory, now time.Time) error {
+	written := m.Text
+	if c.Text != nil {
+		m.Text = *c.Text
+	}
+	if c.Reason != nil {
+		m.Reason = *c.Reason
+	}
+	if c.Sources != nil {
+		m.Sources = *c.Sources
+	}
+	if c.Text != nil || c.Reason != nil || c.Sources != nil {
+		body, err := m.clean()
+		if err != nil {
+			return err
+		}
+		if m.MemoryBody = body; m.Text != written {
+			m.Trust = TrustPerson
+		}
+	}
+	if c.Decision != "" {
+		d, ok := decisions[c.Decision]
+		if !ok {
+			return fmt.Errorf("%w: decision must be accept, reject, retire or restore", ErrInvalidMemory)
+		}
+		if !slices.Contains(d.from, m.State) {
+			return ErrMemoryChanged
+		}
+		m.State = d.to
+	}
+	// A note that comes into use lasts its full time from then on, and so does one whose days are given.
+	comes := m.State == MemoryActive && c.Decision != ""
+	if comes || c.ExpiresInDays != 0 {
+		end, err := memoryEnd(now, c.ExpiresInDays)
+		if err != nil {
+			return err
+		}
+		m.ExpiresAt = end
+	}
+	return nil
+}

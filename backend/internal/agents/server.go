@@ -40,6 +40,7 @@ type Controller struct {
 	// images, graders, services and suggestions add their routes when set.
 	images            *ConsoleImages
 	graders           *ConsoleGraders
+	memories          *MemoryService
 	services          *TeamServices
 	suggestions       *SuggestionService
 	repositoryImports *RepositoryImportService
@@ -165,6 +166,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	}
 	c.bootGraderWrites(mux)
 	c.bootAgentConfigs(mux)
+	c.bootMemories(mux)
 	c.bootRepositoryImports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)

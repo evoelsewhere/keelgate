@@ -168,6 +168,32 @@ the harness of a version of its own. It is an edit with the checks of any other.
 and environments alone, because an earlier version may have had rights that were taken away since, and names the ones that
 differ in `not_restored`. An agent of a file or a repository is refused as for any edit.
 
+## Memories
+
+A memory is a note of at most 500 characters that later runs start with. It belongs to one agent or to one repository
+(`host/owner/name`). `memories` holds its state, `memory_versions` a row for each edit of its text, and `run_memories` which
+run got which version. Nothing is deleted.
+
+At its start a run gets the notes in use of its agent, then those of the repositories it knows from its start and whose
+contents its agent may read through a connection: 10 at most, and 5,000 characters. A run of an agent that works with a
+person's access gets none of a repository. They stand at the end of its instructions and not in the first message, because a
+harness sums up old messages in a long run and keeps the instructions. The block says that they are notes and give no right.
+A run whose notes cannot be read starts without them. A start tried again gives the notes of its first try.
+
+| `state` | Reaches runs |
+| --- | --- |
+| `proposed` | no. It waits for a person, 30 days at most |
+| `active` | yes, until `expires_at`: 90 days after a person last vouched for it, 180 at most |
+| `retired`, `rejected` | no |
+
+Each run has the tools `recall`, `remember` and `memory_feedback`. `remember` proposes one note for each run, and never for a
+delegated agent. The platform sets where it comes from (`trust`): `person`, `agent` for a run that somebody of the tenant or a
+schedule caused, and `outside` for any other. A run handed on by an agent takes the trust of the run before it that none
+handed on. A trust of `agent` says who caused the run and not what the run read.
+
+Only a person may write, accept or retire a note, whatever the scopes of an agent are. A note of an agent follows the right
+to read or change that agent, and a note of a repository takes `agents:memories:read` or `:write`.
+
 ## Tickets
 
 `GET /api/v1/runs/tickets?limit=&cursor=` lists the issues and pull requests with runs the caller may read. A ticket is a

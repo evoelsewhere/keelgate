@@ -81,6 +81,11 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"runs.configuration", map[string]any{"run_id": "run-1"}, []string{"GET", "/api/v1/runs/run-1/configuration", "null"}},
 		{"agents.versions.list", map[string]any{"agent_type_id": "at-1"}, []string{"GET", "/api/v1/agent-types/at-1/configurations", "null"}},
 		{"agents.versions.restore", map[string]any{"agent_type_id": "at-1", "digest": "abc"}, []string{"POST", "/api/v1/agent-types/at-1/configurations/abc/restore", "null"}},
+		{"runs.memories", map[string]any{"run_id": "run-1"}, []string{"GET", "/api/v1/runs/run-1/memories", "null"}},
+		{"memories.list", map[string]any{"repository": "acme/shop"}, []string{"GET", "/api/v1/memories?repository=acme%2Fshop", "null"}},
+		{"memories.repositories", map[string]any{}, []string{"GET", "/api/v1/memories/repositories", "null"}},
+		{"memories.create", map[string]any{"agent_type_id": "at-1", "text": "Lint first."}, []string{"POST", "/api/v1/memories", `{"agent_type_id":"at-1","text":"Lint first."}`}},
+		{"memories.change", map[string]any{"id": "mem-1", "version": 2, "decision": "accept"}, []string{"PATCH", "/api/v1/memories/mem-1", `{"decision":"accept","id":"mem-1","version":2}`}},
 		{"models.pricing.set_override", map[string]any{"provider": "bedrock", "model_id": "m", "input_cost_per_1m": nil, "output_cost_per_1m": 15}, []string{"PUT", "/v1/catalog/pricing/bedrock/m/override", `{"input_cost_per_1m":null,"output_cost_per_1m":15}`}},
 		{"policy.explain", map[string]any{"principal_type": "AGENT", "principal_id": "a"}, []string{"GET", "/v1/policy/scopes/explain?principal_id=a&principal_type=AGENT", "null"}},
 		{"agents.update", map[string]any{"agent_type_id": "at-1", "bundles": []any{}, "repository_content": false}, []string{"PATCH", "/api/v1/agent-types/at-1", `{"agent_type_id":"at-1","bundles":[],"repository_content":false}`}},
@@ -160,6 +165,7 @@ func TestForwardedTools_RefuseAnEmptyPathValue(t *testing.T) {
 		"triggers.deliveries.get":  {"id": ""},
 		"graders.delete":           {"agent_type_id": "at-1", "name": ""},
 		"agents.versions.restore":  {"agent_type_id": "at-1", "digest": ""},
+		"memories.change":          {"id": "", "version": 1},
 		"catalogs.plugins.file":    {"source": "acme", "name": "kit", "path": ""},
 	} {
 		if text := call(tool, args); len(*last) != 0 || !strings.Contains(text, "is required") {

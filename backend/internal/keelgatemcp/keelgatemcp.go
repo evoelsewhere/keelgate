@@ -135,6 +135,7 @@ var accessNouns = map[string]string{
 	"budgets.":                 "budgets",
 	"triggers.":                "triggers",
 	"graders.":                 "graders",
+	"memories.":                "memories",
 	"runs.":                    "runs",
 	"identity.":                "the user directory",
 	"pats.":                    "API keys",

@@ -213,6 +213,7 @@ func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, 
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
+	req.SystemPrompt += s.startMemories(ctx, *at, run, access)
 	req.ModelFacts = s.factsOfModel(ctx, *at, run.ID)
 	req.Skills = skills.deliver
 	req.Plugins = skills.plugins

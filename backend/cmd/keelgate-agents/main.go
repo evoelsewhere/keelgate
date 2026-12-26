@@ -340,6 +340,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	runSvc.SetTickets(repo, defaults)
 	runSvc.SetConfigStore(repo)
 	atSvc.SetConfigStore(repo)
+	runSvc.SetMemories(repo)
+	controller.SetMemories(agents.NewMemoryService(repo, atSvc, authz, repo, logger))
 	controller.SetTeamServices(teamServices)
 
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
@@ -630,6 +632,10 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "GET", RequiredScope: "agents:types:read"},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "DELETE", RequiredScope: ""},
+		// Handler-owned: the notes of an agent follow the right to the agent, those of a repository take agents:memories.
+		{PathPrefix: "/api/v1/memories", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/memories", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/memories/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/environments", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environments", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environments/", Method: "GET", RequiredScope: "agents:environments:read"},
@@ -725,6 +731,8 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:delegated:read", ResourceType: "agents", PathSegments: []string{"delegated"}, Action: "read", Description: "View the runs of delegated agents that other people started, with their messages, events and outputs"},
 		{Scope: "agents:environments:read", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "read", Description: "View and list sandbox environments and the registered sandbox images"},
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
+		{Scope: "agents:memories:read", ResourceType: "agents", PathSegments: []string{"memories"}, Action: "read", Description: "View the memories of repositories, which the runs that work on them start with"},
+		{Scope: "agents:memories:write", ResourceType: "agents", PathSegments: []string{"memories"}, Action: "write", Description: "Write, accept and retire the memories of repositories. A memory of an agent needs the right to change that agent instead"},
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
 		{Scope: "platform:integrations:write", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "write", Description: "Connect, change and disconnect integrations in the console"},
 		{Scope: "platform:mcp-servers:read", ResourceType: "platform", PathSegments: []string{"mcp-servers"}, Action: "read", Description: "View MCP servers and their settings"},

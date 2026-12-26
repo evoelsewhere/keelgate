@@ -25,6 +25,7 @@ func TestBuiltinRoleScopes(t *testing.T) {
 	vocab := []*vocabulary.ScopeEntry{
 		entry("agents:types:read"),
 		entry("agents:environments:read"),
+		entry("agents:memories:read"),
 		entry("triggers:read"),
 		entry("inference:list"),
 		entry("inference:invoke"),

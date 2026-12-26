@@ -339,3 +339,19 @@ func newGraderEntity(g Grader) events.GraderPayload {
 func graderEvent(t events.Type, g Grader, changed []string) events.Event {
 	return events.Event{Type: t, Tenant: g.TenantID, Subject: "graders/" + g.Name, Agent: g.AgentSlug, Entity: newGraderEntity(g), Changed: changed}
 }
+
+func newMemoryEntity(m Memory) events.MemoryPayload {
+	return events.MemoryPayload{
+		ID: m.ID, AgentID: m.AgentTypeID, Repository: m.Repository, State: string(m.State), Version: m.Version,
+		Trust: string(m.Trust), RunID: m.RunID, ExpiresAt: m.ExpiresAt,
+	}
+}
+
+// memoryChanges lists the fields of the payload that differ.
+func memoryChanges(before, after Memory) []string {
+	return events.Changed(newMemoryEntity(before), newMemoryEntity(after))
+}
+
+func memoryEvent(t events.Type, m Memory, changed ...string) events.Event {
+	return events.Event{Type: t, Tenant: m.TenantID, Subject: "memories/" + m.ID, RunID: m.RunID, Entity: newMemoryEntity(m), Changed: changed}
+}

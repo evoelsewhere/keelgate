@@ -128,6 +128,8 @@ type RunService struct {
 	checks *checks
 	// configs keeps what each run started with; nil = the digest only
 	configs configStore
+	// memories are the notes runs start with; nil = none
+	memories memoryStore
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// hostFullAt is when the host last had no memory for a queued run, in Unix nanoseconds.

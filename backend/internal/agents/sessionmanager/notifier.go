@@ -98,6 +98,9 @@ type Notifier interface {
 	ProvisionSandbox(ctx context.Context, runID string, environment string, replace bool) (Sandbox, error)
 	// ListEnvironments returns keelgate-agents' list of the run's environments unchanged.
 	ListEnvironments(ctx context.Context, runID string) (json.RawMessage, error)
+	// Memories passes a request of the run about its memories on to keelgate-agents and returns the answer. action is
+	// recall, remember or feedback. A refusal is a *MemoryRefused.
+	Memories(ctx context.Context, runID, action string, body json.RawMessage) (json.RawMessage, error)
 	GetSandbox(ctx context.Context, runID string) (Sandbox, bool, error)
 	// SetSummary reports the run's generated task summary to keelgate-agents, which
 	// persists it set-once. Best-effort.
@@ -118,6 +121,9 @@ func (NoopNotifier) ProvisionSandbox(_ context.Context, _ string, _ string, _ bo
 }
 func (NoopNotifier) ListEnvironments(_ context.Context, _ string) (json.RawMessage, error) {
 	return json.RawMessage(`{"environments":[]}`), nil
+}
+func (NoopNotifier) Memories(context.Context, string, string, json.RawMessage) (json.RawMessage, error) {
+	return json.RawMessage(`{"memories":[]}`), nil
 }
 func (NoopNotifier) GetSandbox(_ context.Context, _ string) (Sandbox, bool, error) {
 	return Sandbox{}, false, nil
@@ -424,6 +430,46 @@ func (n *HTTPNotifier) ListEnvironments(ctx context.Context, runID string) (json
 	var raw json.RawMessage
 	if err := n.lifecycleClient.DecodeJSON(span, resp, &raw); err != nil {
 		return nil, fmt.Errorf("decode environments: %w", err)
+	}
+	return raw, nil
+}
+
+// MemoryRefused is an answer of keelgate-agents that the agent can act on, such as a text that is too long.
+type MemoryRefused struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *MemoryRefused) Error() string { return e.Message }
+
+func (n *HTTPNotifier) Memories(ctx context.Context, runID, action string, body json.RawMessage) (json.RawMessage, error) {
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	_, span, resp, err := n.lifecycleClient.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodPost, BaseURL: n.baseURL, Path: "/internal/runs/{runID}/memories/{action}", Params: []string{runID, action},
+		Header: header, Body: bytes.NewReader(body),
+	})
+	defer span.End()
+	if err != nil {
+		return nil, fmt.Errorf("memories %s: %w", action, err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict:
+		var refused struct {
+			Message string `json:"message"`
+		}
+		if n.lifecycleClient.DecodeJSON(span, resp, &refused) == nil && refused.Message != "" {
+			return nil, &MemoryRefused{StatusCode: resp.StatusCode, Message: refused.Message}
+		}
+		return nil, errNotifierUnexpectedStatus
+	default:
+		return nil, n.lifecycleClient.HandleErrorResponse(span, resp, errNotifierUnexpectedStatus)
+	}
+	var raw json.RawMessage
+	if err := n.lifecycleClient.DecodeJSON(span, resp, &raw); err != nil {
+		return nil, fmt.Errorf("decode memories: %w", err)
 	}
 	return raw, nil
 }

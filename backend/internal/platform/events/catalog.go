@@ -48,6 +48,8 @@ const (
 	GraderCreated           Type = "agents.grader.created.v1"
 	GraderUpdated           Type = "agents.grader.updated.v1"
 	GraderDeleted           Type = "agents.grader.deleted.v1"
+	MemoryCreated           Type = "agents.memory.created.v1"
+	MemoryUpdated           Type = "agents.memory.updated.v1"
 
 	AgentDefaultsUpdated Type = "agents.defaults.updated.v1"
 
@@ -176,6 +178,8 @@ var catalog = map[Type]entry{
 	GraderCreated:           {kind[GraderPayload](), "A Grader was created."},
 	GraderUpdated:           {kind[GraderPayload](), "A Grader was changed."},
 	GraderDeleted:           {kind[GraderPayload](), "A Grader was deleted."},
+	MemoryCreated:           {kind[MemoryPayload](), "A person wrote a memory, or a run proposed one."},
+	MemoryUpdated:           {kind[MemoryPayload](), "A memory was accepted, rejected, retired or changed."},
 
 	AgentDefaultsUpdated: {kind[AgentDefaultsPayload](), "The settings the tenant's agents take by default were saved."},
 

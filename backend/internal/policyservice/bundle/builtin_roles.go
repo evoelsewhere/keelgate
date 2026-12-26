@@ -26,6 +26,7 @@ var (
 	viewerScopes = []string{
 		"agents:types:read",
 		"agents:environments:read",
+		"agents:memories:read",
 		"triggers:read",
 		"inference:list",
 		"platform:connections:read",
@@ -43,6 +44,7 @@ var (
 	)
 	operatorScopes = append(slices.Clone(builderScopes),
 		"agents:types:autonomous:write",
+		"agents:memories:write",
 		"egress:connect",
 		"triggers:write",
 		"trigger:fire",

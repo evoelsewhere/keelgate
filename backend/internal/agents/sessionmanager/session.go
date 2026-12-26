@@ -907,6 +907,17 @@ func (reg *Registry) ListEnvironments(ctx context.Context, runID string) (json.R
 	return reg.notifier.ListEnvironments(ctx, runID)
 }
 
+// Memories passes a request of a live run about its memories on. See Notifier.
+func (reg *Registry) Memories(ctx context.Context, runID, action string, body json.RawMessage) (json.RawMessage, error) {
+	reg.mu.RLock()
+	_, ok := reg.sessions[runID]
+	reg.mu.RUnlock()
+	if !ok {
+		return nil, ErrSessionNotFound
+	}
+	return reg.notifier.Memories(ctx, runID, action, body)
+}
+
 // writeSandboxDescriptor writes the exec token, then the endpoint: keelgate-shell
 // keys off the endpoint, so it never sees one whose token is still missing.
 //

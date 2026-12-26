@@ -355,7 +355,7 @@ var _ acpProfile = (*codexProfile)(nil)
 // sandboxToolInstructions tells a Codex agent to provision a sandbox, and where
 // to find the tool. Codex keeps MCP tools out of the model's tool list until
 // they are searched for. Claude Code and Evo list them directly.
-const sandboxToolInstructions = `Commands run only in a sandbox. Provision one with the provision_sandbox tool before your first command. If the tool is not already in your tool list, search for it by name.`
+const sandboxToolInstructions = `Commands run only in a sandbox. Provision one with the provision_sandbox tool before your first command. If the tool is not already in your tool list, search for it by name. The tools recall, remember and memory_feedback are found the same way.`
 
 // codexDeveloperInstructions is the agent's own prompt with the sandbox
 // instructions appended, or those instructions alone when the agent has no prompt.

@@ -207,3 +207,36 @@ func TestOptionalBool(t *testing.T) {
 		}
 	}
 }
+
+// The notes of a repository reach only a run whose agent reads that repository through a connection, also when the
+// agent takes no files from its repositories.
+func TestMemoryRepositories(t *testing.T) {
+	f, repo, _, _ := repositoryFixture(t)
+	off := false
+	for name, tc := range map[string]struct {
+		edit    func(*AgentType)
+		actions []string
+		want    []string
+	}{
+		"reads the contents":              {func(*AgentType) {}, []string{"contents:read"}, []string{"github.com/acme/web"}},
+		"takes no files from it":          {func(at *AgentType) { at.RepositoryContent = &off }, []string{"contents:read"}, []string{"github.com/acme/web"}},
+		"reads its issues alone":          {func(*AgentType) {}, []string{"issues:read"}, nil},
+		"has no connection":               {func(*AgentType) {}, nil, nil},
+		"works with the access of others": {func(at *AgentType) { at.IdentityMode = IdentityModeDelegated }, []string{"contents:read"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			at := *repo.agentTypes["at-1"]
+			tc.edit(&at)
+			// The other repository belongs to an owner that no connection covers.
+			run := Run{ID: "run-1", Sources: []RunSource{{Kind: RunSourceIssue, URL: "https://github.com/Acme/Web/issues/3"},
+				{Kind: RunSourceRepository, URL: "https://github.com/other/lib"}}}
+			access := &EffectiveAccess{}
+			if tc.actions != nil {
+				access.Connectors = []Connector{{Connection: "github", Actions: tc.actions}}
+			}
+			if got := f.run.memoryRepositories(t.Context(), at, run, access); !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

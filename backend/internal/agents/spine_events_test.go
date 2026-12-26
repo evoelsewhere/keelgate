@@ -287,6 +287,9 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 		Environments: []AgentEnvironment{{EnvironmentID: "env-1"}}, Connectors: []Connector{{Connection: "github"}}}
 	env := Environment{ID: "env-1", Slug: "go", Name: "Go", SandboxImage: "img", Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "5Gi"}}
 	grader := Grader{ID: "g1", TenantID: "t1", Name: "reviews", AgentTypeID: "a1", AgentSlug: "reviewer", Description: "d", MinPassRate: new(90), CurrentVersion: "v1"}
+	note := Memory{ID: "mem-1", TenantID: "t1", MemoryOwner: MemoryOwner{AgentTypeID: "at-1"}, State: MemoryProposed, Version: 1, Trust: TrustOutside, RunID: run.ID, ExpiresAt: now}
+	accepted := note
+	accepted.State, accepted.Version, accepted.Trust, accepted.ExpiresAt = MemoryActive, 2, TrustPerson, now.Add(time.Hour)
 	failed, _ := stateEvent(RunStateActive, run, runFailure{code: events.RunErrorSandboxLost})
 	linked := run
 	linked.LinkChainID = uuid.NewString()
@@ -304,6 +307,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 		createdEvent(linked), linkedEvent(linked, runLink{chainID: linked.LinkChainID, merged: []string{uuid.NewString()}, objects: linked.Sources[:1]}),
 		agentEvent(events.AgentUpdated, at, nil), environmentEvent(events.EnvironmentUpdated, env, nil),
 		graderEvent(events.GraderUpdated, grader, nil),
+		memoryEvent(events.MemoryCreated, note), memoryEvent(events.MemoryUpdated, accepted, memoryChanges(note, accepted)...),
 		agentDefaultsEvent("t1", AgentDefaults{RepositoryContent: false, UpdatedBy: "user:1", UpdatedByName: "Ann"}),
 	} {
 		if err := events.ValidatePayload(ev.Type, ev.Entity); err != nil {
@@ -312,6 +316,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	}
 	for typ, fields := range map[events.Type]any{
 		events.AgentUpdated: newAgentFields(at), events.EnvironmentUpdated: newEnvironmentFields(env), events.GraderUpdated: newGraderEntity(grader),
+		events.MemoryUpdated: newMemoryEntity(note),
 	} {
 		for _, name := range events.Changed(map[string]any{}, fields) {
 			if !slices.Contains(events.Changeable(typ), name) {
