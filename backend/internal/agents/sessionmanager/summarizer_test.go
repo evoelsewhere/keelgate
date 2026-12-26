@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -31,7 +32,7 @@ func TestSummarizer_CallsMessagesEndpointWithModel(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL+"/run/run-1", "anthropic/claude-sonnet-4-6", "please refactor the auth module")
+	got, err := s.Summarize(context.Background(), srv.URL+"/run/run-1", "anthropic/claude-sonnet-4-6", "please refactor the auth module", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -63,7 +64,7 @@ func TestSummarizer_OmitsTemperature(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	if _, err := s.Summarize(context.Background(), srv.URL, "anthropic/claude-sonnet-5", "x"); err != nil {
+	if _, err := s.Summarize(context.Background(), srv.URL, "anthropic/claude-sonnet-5", "x", true); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if body == nil {
@@ -86,7 +87,7 @@ func TestSummarizer_TruncatesToMaxChars(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL, "m", "x")
+	got, err := s.Summarize(context.Background(), srv.URL, "m", "x", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -126,7 +127,7 @@ func TestSummarizer_ErrorOnNon200(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	if _, err := s.Summarize(context.Background(), srv.URL, "m", "x"); err == nil {
+	if _, err := s.Summarize(context.Background(), srv.URL, "m", "x", true); err == nil {
 		t.Fatal("expected error for 403 response, got nil")
 	}
 }
@@ -140,7 +141,7 @@ func TestSummarizer_ErrorOnEmptyContentAndMessage(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	if _, err := s.Summarize(context.Background(), srv.URL, "m", "  \n"); err == nil {
+	if _, err := s.Summarize(context.Background(), srv.URL, "m", "  \n", true); err == nil {
 		t.Fatal("expected error for empty content and blank message, got nil")
 	}
 }
@@ -156,7 +157,7 @@ func TestSummarizer_SkipsLeadingThinkingBlock(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL, "m", "x")
+	got, err := s.Summarize(context.Background(), srv.URL, "m", "x", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -177,7 +178,7 @@ func TestSummarizer_FallsBackOnThinkingBlockOnly(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL, "m", "\nSummarise https://github.com/evoelsewhere/keelgate/pull/768\nmore detail")
+	got, err := s.Summarize(context.Background(), srv.URL, "m", "\nSummarise https://github.com/evoelsewhere/keelgate/pull/768\nmore detail", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -186,122 +187,92 @@ func TestSummarizer_FallsBackOnThinkingBlockOnly(t *testing.T) {
 	}
 }
 
-// thinkingServer rejects any thinking setting listed in rejects with a 400,
-// records the thinking value of every request, and otherwise returns a label.
-func thinkingServer(rejects map[string]bool, seen *[]string) *httptest.Server {
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// strictServer answers like the gateway in front of a model that takes no
+// thinking setting but the default. It serves the model only on the API whose
+// path ends in served, and records every path and body.
+func strictServer(t *testing.T, served string, paths *[]string, bodies *[]map[string]any) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &body)
-		kind := "omitted"
-		if th, ok := body["thinking"].(map[string]any); ok {
-			kind, _ = th["type"].(string)
-		}
-		*seen = append(*seen, kind)
+		*paths, *bodies = append(*paths, r.URL.Path), append(*bodies, body)
 		w.Header().Set("Content-Type", "application/json")
-		if rejects[kind] {
+		messages := strings.HasSuffix(r.URL.Path, "/v1/messages")
+		switch {
+		case !strings.HasSuffix(r.URL.Path, served) && messages:
 			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`{"message":"unsupported thinking"}`)) //nolint:errcheck
-			return
+			w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"this model is not supported on this endpoint; use POST /v1/chat/completions for non-Anthropic models"}}`)) //nolint:errcheck
+		case !strings.HasSuffix(r.URL.Path, served):
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"code":"model_not_supported","message":"this model is not supported on this endpoint"}`)) //nolint:errcheck
+		case body["thinking"] != nil:
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"\"thinking.type.disabled\" is not supported for this model"}}`)) //nolint:errcheck
+		case messages:
+			w.Write([]byte(`{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":"Label"}]}`)) //nolint:errcheck
+		default:
+			w.Write([]byte(`{"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"Label"}]}]}`)) //nolint:errcheck
 		}
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"Label"}]}`)) //nolint:errcheck
 	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
-// Each thinking setting the summarizer can send must yield a summary, and a
-// rejected setting must fall through to the next one.
-func TestSummarizer_ThinkingSettings(t *testing.T) {
-	tests := []struct {
-		name    string
-		rejects map[string]bool
-		want    []string
+// A refused call counts as a failed model call of the agent, so the first call
+// must already be one the model takes. Only a harness whose API does not match
+// its model costs a second one.
+func TestSummarizer_FirstCallIsTheOneTheModelTakes(t *testing.T) {
+	const messages, responses = "/v1/messages", "/v1/responses"
+	for _, tt := range []struct {
+		name          string
+		messagesFirst bool
+		served        string
+		want          []string
 	}{
-		{"disabled accepted", nil, []string{"disabled"}},
-		{"disabled rejected", map[string]bool{"disabled": true}, []string{"disabled", "between_tools"}},
-		{"both rejected", map[string]bool{"disabled": true, "between_tools": true}, []string{"disabled", "between_tools", "omitted"}},
-	}
-	for _, tt := range tests {
+		{"Claude Code", true, messages, []string{messages}},
+		{"another harness", false, responses, []string{responses}},
+		{"Claude Code, model served on responses only", true, responses, []string{messages, responses}},
+		{"another harness, model served on messages only", false, messages, []string{responses, messages}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var seen []string
-			srv := thinkingServer(tt.rejects, &seen)
-			defer srv.Close()
-
-			s := newSummarizer(logging.NewLogger())
-			got, err := s.Summarize(context.Background(), srv.URL, "m", "x")
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			var paths []string
+			var bodies []map[string]any
+			srv := strictServer(t, tt.served, &paths, &bodies)
+			got, err := newSummarizer(logging.NewLogger()).Summarize(context.Background(), srv.URL, "m", "x", tt.messagesFirst)
+			if err != nil || got != "Label" {
+				t.Fatalf("summary = %q, %v", got, err)
 			}
-			if got != "Label" {
-				t.Errorf("summary = %q, want %q", got, "Label")
+			if !slices.Equal(paths, tt.want) {
+				t.Errorf("calls = %v, want %v", paths, tt.want)
 			}
-			if strings.Join(seen, ",") != strings.Join(tt.want, ",") {
-				t.Errorf("thinking settings sent = %v, want %v", seen, tt.want)
+			// The thinking of the model shares the limit with the label.
+			last := bodies[len(bodies)-1]
+			if last["max_tokens"] != float64(1024) && last["max_output_tokens"] != float64(1024) {
+				t.Errorf("limit of %v is not 1024", last)
 			}
 		})
 	}
 }
 
-// A 400 on every setting is an error, and other statuses are not retried.
-func TestSummarizer_ThinkingRetryLimits(t *testing.T) {
-	var seen []string
-	srv := thinkingServer(map[string]bool{"disabled": true, "between_tools": true, "omitted": true}, &seen)
-	defer srv.Close()
-	s := newSummarizer(logging.NewLogger())
-	if _, err := s.Summarize(context.Background(), srv.URL, "m", "x"); err == nil {
-		t.Fatal("expected error when every setting is rejected")
-	}
-	if len(seen) != 3 {
-		t.Errorf("requests = %d, want 3", len(seen))
-	}
-
-	calls := 0
-	srv403 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	defer srv403.Close()
-	if _, err := s.Summarize(context.Background(), srv403.URL, "m", "x"); err == nil {
-		t.Fatal("expected error for 403")
-	}
-	if calls != 1 {
-		t.Errorf("requests on 403 = %d, want 1", calls)
-	}
-}
-
-// A thinking-enabled retry shares max_tokens with the thinking block, so it
-// needs room for both or the response has no text block.
-func TestSummarizer_ThinkingRetryHasRoomForText(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			MaxTokens int `json:"max_tokens"`
-			Thinking  *struct {
-				Type string `json:"type"`
-			} `json:"thinking"`
+// Any refusal other than "not supported on this endpoint" ends the attempt.
+func TestSummarizer_OtherRefusalIsNotRetried(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
+		for _, messagesFirst := range []bool{true, false} {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+				w.WriteHeader(status)
+				w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"thinking: unsupported"}}`)) //nolint:errcheck
+			}))
+			if _, err := newSummarizer(logging.NewLogger()).Summarize(context.Background(), srv.URL, "m", "x", messagesFirst); err == nil {
+				t.Errorf("%d: no error", status)
+			}
+			if calls != 1 {
+				t.Errorf("%d: calls = %d, want 1", status, calls)
+			}
+			srv.Close()
 		}
-		b, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(b, &body)
-		w.Header().Set("Content-Type", "application/json")
-		if body.Thinking != nil && body.Thinking.Type == "disabled" {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		if body.MaxTokens < 500 {
-			w.Write([]byte(`{"stop_reason":"max_tokens","content":[{"type":"thinking","thinking":"hm"}]}`)) //nolint:errcheck
-			return
-		}
-		w.Write([]byte(`{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"Label"}]}`)) //nolint:errcheck
-	}))
-	defer srv.Close()
-
-	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL, "m", "x")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "Label" {
-		t.Errorf("summary = %q, want %q", got, "Label")
 	}
 }
 
@@ -334,7 +305,7 @@ func TestSummarizer_FallsBackToResponsesWhenModelNotSupported(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL+"/run/run-9", "openai/gpt-6-sol", "audit the repo")
+	got, err := s.Summarize(context.Background(), srv.URL+"/run/run-9", "openai/gpt-6-sol", "audit the repo", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -369,7 +340,7 @@ func TestSummarizer_ResponsesWithoutOutputTextFallsBackToFirstLine(t *testing.T)
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	got, err := s.Summarize(context.Background(), srv.URL+"/run/run-9", "openai/gpt-6-sol", "\nfirst line\nsecond")
+	got, err := s.Summarize(context.Background(), srv.URL+"/run/run-9", "openai/gpt-6-sol", "\nfirst line\nsecond", true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -385,35 +356,10 @@ func TestSummarizer_ResponsesNon200ReturnsError(t *testing.T) {
 	defer srv.Close()
 
 	s := newSummarizer(logging.NewLogger())
-	if _, err := s.Summarize(context.Background(), srv.URL+"/run/run-9", "openai/gpt-6-sol", "x"); err == nil {
+	if _, err := s.Summarize(context.Background(), srv.URL+"/run/run-9", "openai/gpt-6-sol", "x", true); err == nil {
 		t.Fatal("expected an error")
 	}
 	if len(paths) != 2 {
 		t.Errorf("paths = %v, want one Messages and one Responses call", paths)
-	}
-}
-
-// A 400 that is not model_not_supported keeps the thinking-retry sequence and
-// never reaches the Responses API.
-func TestSummarizer_Other400DoesNotCallResponses(t *testing.T) {
-	var paths []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.Path)
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"thinking: unsupported"}}`)) //nolint:errcheck
-	}))
-	defer srv.Close()
-
-	s := newSummarizer(logging.NewLogger())
-	if _, err := s.Summarize(context.Background(), srv.URL+"/run/run-1", "anthropic/claude-x", "x"); err == nil {
-		t.Fatal("expected an error")
-	}
-	if len(paths) != len(summaryThinkingSettings) {
-		t.Errorf("got %d calls, want %d thinking attempts", len(paths), len(summaryThinkingSettings))
-	}
-	for _, p := range paths {
-		if strings.HasSuffix(p, "/v1/responses") || strings.HasSuffix(p, "/v1/chat/completions") {
-			t.Errorf("unexpected call to %s", p)
-		}
 	}
 }

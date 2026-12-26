@@ -40,7 +40,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 		}
 	}
 
-	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params), inferencegw.ProviderBedrock)
+	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params, convert.AnthropicBetaOptions(&params)...), inferencegw.ProviderBedrock)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: AnthropicMessages stream error",
 			logging.Field{Key: "error", Value: convert.LogMessage(err)},
@@ -84,7 +84,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 		}
 	}
 
-	stream := c.anthropicClient.Messages.NewStreaming(ctx, params)
+	stream := c.anthropicClient.Messages.NewStreaming(ctx, params, convert.AnthropicBetaOptions(&params)...)
 
 	ch := make(chan inferencegw.AnthropicStreamEvent, 32)
 	go func() {

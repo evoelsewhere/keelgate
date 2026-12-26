@@ -417,7 +417,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	if !c.serves[ip.APIMessages] {
 		return nil, c.unsupported(ip.APIMessages)
 	}
-	return forward(notEmpty(c.anthropic.Messages.NewStreaming(ctx, foldTrailingSystem(params)), c.name),
+	return forward(notEmpty(c.anthropic.Messages.NewStreaming(ctx, foldTrailingSystem(params), convert.AnthropicBetaOptions(&params)...), c.name),
 		func(ev anthropic.MessageStreamEventUnion) inferencegw.AnthropicStreamEvent {
 			return inferencegw.AnthropicStreamEvent{Event: ev}
 		},
@@ -429,7 +429,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 // message streams and accumulates one messages call. The SDK refuses a
 // non-streaming call whose max_tokens could run past ten minutes.
 func (c *Connector) message(ctx context.Context, params anthropic.MessageNewParams) (*anthropic.Message, error) {
-	msg, _, err := convert.AccumulateAnthropicStream(ctx, notEmpty(c.anthropic.Messages.NewStreaming(ctx, params), c.name), c.name)
+	msg, _, err := convert.AccumulateAnthropicStream(ctx, notEmpty(c.anthropic.Messages.NewStreaming(ctx, params, convert.AnthropicBetaOptions(&params)...), c.name), c.name)
 	return msg, err
 }
 

@@ -425,6 +425,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 		Runner:       runner,
 		Model:        req.Model,
 		InferenceURL: inferenceURL,
+		MessagesAPI:  framework == "claude-code",
 		Guardrails:   req.Guardrails.guardrails(),
 		IdleTimeout:  idleTimeoutFromSecs(req.IdleTimeoutSecs),
 		Triggered:    req.Triggered,

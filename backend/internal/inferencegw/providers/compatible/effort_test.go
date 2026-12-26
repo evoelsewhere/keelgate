@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +60,46 @@ func TestPassThroughKeepsEffort(t *testing.T) {
 			if !strings.Contains(bodies[path], want) {
 				t.Errorf("%s body %q lacks %s", path, bodies[path], want)
 			}
+		}
+	}
+}
+
+// The beta of a display value is added to the betas configured for the
+// endpoint, and a request that needs none carries only those.
+func TestMessagesNameTheirBeta(t *testing.T) {
+	t.Parallel()
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Values("anthropic-beta")
+		// The answer is not the point: the request is recorded.
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	c, err := New(Config{
+		BaseURL: srv.URL + "/v1", APIKey: "k", APIs: []ip.API{ip.APIMessages}, Headers: map[string]string{"anthropic-beta": "tools-1"},
+	}, "compatible:x", logging.NewLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	for display, want := range map[string][]string{
+		"updates": {"tools-1", "thinking-display-updates-2026-08-18"},
+		"omitted": {"tools-1"},
+	} {
+		var params anthropic.MessageNewParams
+		if err := params.UnmarshalJSON([]byte(`{"model":"claude-sonnet-5-6","max_tokens":10,"thinking":{"type":"adaptive","display":"` + display + `"},"messages":[{"role":"user","content":"hi"}]}`)); err != nil {
+			t.Fatal(err)
+		}
+		got = nil
+		_, _ = c.AnthropicMessages(context.Background(), params)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: anthropic-beta = %v, want %v", display, got, want)
+		}
+		got = nil
+		events, _ := c.AnthropicMessagesStream(context.Background(), params)
+		for range events { //nolint:revive // the request is what counts
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s, stream: anthropic-beta = %v, want %v", display, got, want)
 		}
 	}
 }

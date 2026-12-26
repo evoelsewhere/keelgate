@@ -20,11 +20,10 @@ import (
 const (
 	tracerName        = "github.com/evoelsewhere/keelgate/backend/internal/agents/sessionmanager"
 	summarizerTimeout = 15 * time.Second
-	summaryMaxTokens  = 60
-	// summaryThinkingMaxTokens is the limit when the request may let the model
-	// think. The thinking block shares max_tokens with the label.
-	summaryThinkingMaxTokens = 1024
-	summaryMaxChars          = 120
+	// summaryMaxTokens leaves room for a model that thinks first: its thinking
+	// shares the limit with the label.
+	summaryMaxTokens = 1024
+	summaryMaxChars  = 120
 
 	// The model is given the user's first message to an *agent* — which usually
 	// reads as a direct command ("build X", "audit Y"). Left alone it will try to
@@ -45,8 +44,8 @@ const (
 var (
 	errSummarizerUnexpectedStatus = errors.New("unexpected status from inference gateway")
 	// errSummarizerModelNotSupported means the gateway answered 400
-	// model_not_supported (Anthropic-format 400): the model is not served on the Messages API.
-	errSummarizerModelNotSupported = errors.New("model not supported on the messages endpoint")
+	// model_not_supported: the model is not served on the API that was called.
+	errSummarizerModelNotSupported = errors.New("model not supported on this endpoint")
 
 	// maxErrorBodyBytes caps how much of an error body is read to find its code.
 	maxErrorBodyBytes int64 = 64 << 10
@@ -55,8 +54,8 @@ var (
 // summarizer generates a short task label for a run by calling the inference
 // gateway over the *agent's own* authorized path.
 //
-// The call goes to {perRunBaseURL}/v1/messages — exactly where the agent
-// subprocess sends its own inference (see server.go). Because
+// The call goes to {perRunBaseURL}, exactly where the agent subprocess sends
+// its own inference (see server.go). Because
 // it originates from this instance, the enforcement proxy adds the agent's
 // platform token, OPA authorizes it under the same grant, and the gateway
 // attributes the (tiny) cost to the run's budget via the /run/{id} path prefix.
@@ -64,10 +63,9 @@ var (
 // the session-manager, not the keelgate-agents control plane (which has no
 // inference identity and does not know the run's effective model).
 //
-// Two dialects are spoken. The Messages API is tried first for every model. A
-// model the gateway does not serve there (non-Anthropic models, e.g. OpenAI
-// models on Bedrock) is answered 400 (an Anthropic-format error saying the model is not supported on the endpoint), and the summarizer
-// then makes one request to {perRunBaseURL}/v1/responses instead.
+// Two dialects are spoken, /v1/messages and /v1/responses. The first call goes
+// to the one that serves the run's model, because every refused call counts as
+// a failed model call of the agent: see messagesFirst of Summarize.
 type summarizer struct {
 	*httpclient.Base
 }
@@ -78,28 +76,13 @@ func newSummarizer(logger logging.Logger) *summarizer {
 
 // anthropic Messages API request/response shapes — the dialect the agent uses.
 // The request carries no sampling parameters: newer Anthropic models reject
-// temperature, and the label is short enough not to need it.
+// temperature, and the label is short enough not to need it. It carries no
+// thinking setting either: no value but the default is accepted by every model.
 type messagesRequest struct {
 	Model     string            `json:"model"`
 	MaxTokens int               `json:"max_tokens"`
 	System    string            `json:"system,omitempty"`
-	Thinking  *messagesThinking `json:"thinking,omitempty"`
 	Messages  []messagesMessage `json:"messages"`
-}
-
-// messagesThinking turns extended thinking off. A reasoning model otherwise
-// spends summaryMaxTokens on a thinking block and returns no text block.
-type messagesThinking struct {
-	Type string `json:"type"`
-}
-
-// summaryThinkingSettings lists the thinking settings Summarize tries in order.
-// Some models reject "disabled" with a 400 and want "between_tools"; a model
-// that accepts neither gets the field omitted (nil).
-var summaryThinkingSettings = []*messagesThinking{
-	{Type: "disabled"},
-	{Type: "between_tools"},
-	nil,
 }
 
 type messagesMessage struct {
@@ -120,8 +103,7 @@ type messagesContentBlock struct {
 	Text string `json:"text"`
 }
 
-// responsesRequest is the OpenAI Responses API request shape, used for models
-// the Messages API does not serve. It carries no temperature, reasoning or
+// responsesRequest is the OpenAI Responses API request shape. It carries no temperature, reasoning or
 // stream field.
 type responsesRequest struct {
 	Model           string `json:"model"`
@@ -148,32 +130,24 @@ type responsesContentPart struct {
 }
 
 // Summarize produces a ≤120-char one-sentence label for initialMessage using the
-// given model, calling {baseURL}/v1/messages, and {baseURL}/v1/responses once
-// when the gateway reports the model is not supported on the Messages API.
-// baseURL is the per-run inference base (e.g. http://keelgate-inference-gateway.../run/{runID}).
-func (s *summarizer) Summarize(ctx context.Context, baseURL, model, initialMessage string) (string, error) {
-	var result messagesResponse
-	var err error
-	for _, thinking := range summaryThinkingSettings {
-		var retry bool
-		result, retry, err = s.send(ctx, baseURL, model, initialMessage, thinking)
-		if !retry || errors.Is(err, errSummarizerModelNotSupported) {
-			break
-		}
+// given model. baseURL is the per-run inference base (e.g.
+// http://keelgate-inference-gateway.../run/{runID}).
+//
+// messagesFirst is set for a run whose harness itself speaks the Messages API,
+// so the gateway serves the model there. Any other run asks the Responses API,
+// which the gateway serves or translates for every chat model. When the gateway
+// still reports the model as not supported, the other API is asked once.
+func (s *summarizer) Summarize(ctx context.Context, baseURL, model, initialMessage string, messagesFirst bool) (string, error) {
+	first, second := s.askResponses, s.askMessages
+	if messagesFirst {
+		first, second = second, first
 	}
-	var text, stopReason string
-	var types []string
-	switch {
-	case errors.Is(err, errSummarizerModelNotSupported):
-		var resp responsesResponse
-		if resp, err = s.sendResponses(ctx, baseURL, model, initialMessage); err != nil {
-			return "", err
-		}
-		text, stopReason, types = firstOutputText(resp.Output), resp.Status, outputTypes(resp.Output)
-	case err != nil:
+	text, stopReason, types, err := first(ctx, baseURL, model, initialMessage)
+	if errors.Is(err, errSummarizerModelNotSupported) {
+		text, stopReason, types, err = second(ctx, baseURL, model, initialMessage)
+	}
+	if err != nil {
 		return "", err
-	default:
-		text, stopReason, types = firstText(result.Content), result.StopReason, blockTypes(result.Content)
 	}
 
 	if text == "" {
@@ -189,47 +163,45 @@ func (s *summarizer) Summarize(ctx context.Context, baseURL, model, initialMessa
 	return truncateSummary(text), nil
 }
 
-// send makes one summary request. retry is true when the gateway answered 400,
-// meaning the model may reject this thinking setting.
-func (s *summarizer) send(ctx context.Context, baseURL, model, initialMessage string, thinking *messagesThinking) (result messagesResponse, retry bool, err error) {
-	maxTokens := summaryMaxTokens
-	if thinking == nil || thinking.Type != "disabled" {
-		maxTokens = summaryThinkingMaxTokens
-	}
+// askMessages makes one Messages API summary request. types lists what the
+// reply held, for the log line of a reply without text.
+func (s *summarizer) askMessages(ctx context.Context, baseURL, model, initialMessage string) (text, stopReason string, types []string, err error) {
 	payload := messagesRequest{
 		Model:     model,
-		MaxTokens: maxTokens,
+		MaxTokens: summaryMaxTokens,
 		System:    summarizerSystemPrompt,
-		Thinking:  thinking,
 		Messages: []messagesMessage{
 			{Role: "user", Content: fmt.Sprintf(summaryPromptTemplate, initialMessage)},
 		},
 	}
-
-	retry, err = s.post(ctx, baseURL, "/v1/messages", payload, &result)
-	return result, retry, err
+	var result messagesResponse
+	if err := s.post(ctx, baseURL, "/v1/messages", payload, &result); err != nil {
+		return "", "", nil, err
+	}
+	return firstText(result.Content), result.StopReason, blockTypes(result.Content), nil
 }
 
-// sendResponses makes the single Responses API summary request.
-func (s *summarizer) sendResponses(ctx context.Context, baseURL, model, initialMessage string) (result responsesResponse, err error) {
+// askResponses makes one Responses API summary request.
+func (s *summarizer) askResponses(ctx context.Context, baseURL, model, initialMessage string) (text, stopReason string, types []string, err error) {
 	payload := responsesRequest{
 		Model:           model,
 		Instructions:    summarizerSystemPrompt,
 		Input:           fmt.Sprintf(summaryPromptTemplate, initialMessage),
-		MaxOutputTokens: summaryThinkingMaxTokens,
+		MaxOutputTokens: summaryMaxTokens,
 	}
-	_, err = s.post(ctx, baseURL, "/v1/responses", payload, &result)
-	return result, err
+	var result responsesResponse
+	if err := s.post(ctx, baseURL, "/v1/responses", payload, &result); err != nil {
+		return "", "", nil, err
+	}
+	return firstOutputText(result.Output), result.Status, outputTypes(result.Output), nil
 }
 
-// post sends payload to {baseURL}{path} and decodes a 200 reply into out.
-// retry is true when the gateway answered 400, meaning the model may reject
-// this request shape. A 400 with code model_not_supported returns
-// errSummarizerModelNotSupported with retry false.
-func (s *summarizer) post(ctx context.Context, baseURL, path string, payload, out any) (retry bool, err error) {
+// post sends payload to {baseURL}{path} and decodes a 200 reply into out. A 400
+// with code model_not_supported returns errSummarizerModelNotSupported.
+func (s *summarizer) post(ctx context.Context, baseURL, path string, payload, out any) error {
 	body, err := s.EncodeJSON(payload)
 	if err != nil {
-		return false, fmt.Errorf("encode summarize request: %w", err)
+		return fmt.Errorf("encode summarize request: %w", err)
 	}
 
 	header := http.Header{}
@@ -244,7 +216,7 @@ func (s *summarizer) post(ctx context.Context, baseURL, path string, payload, ou
 	_, span, resp, err := s.Do(observability.WithRun(ctx, runID), req)
 	defer span.End()
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
@@ -253,23 +225,23 @@ func (s *summarizer) post(ctx context.Context, baseURL, path string, payload, ou
 		resp.Body = io.NopCloser(bytes.NewReader(raw))
 		herr := s.HandleErrorResponse(span, resp, errSummarizerUnexpectedStatus)
 		if isModelNotSupported(raw) {
-			return false, fmt.Errorf("%w: %w", errSummarizerModelNotSupported, herr)
+			return fmt.Errorf("%w: %w", errSummarizerModelNotSupported, herr)
 		}
-		return true, herr
+		return herr
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, s.HandleErrorResponse(span, resp, errSummarizerUnexpectedStatus)
+		return s.HandleErrorResponse(span, resp, errSummarizerUnexpectedStatus)
 	}
 
-	return false, s.DecodeJSON(span, resp, out)
+	return s.DecodeJSON(span, resp, out)
 }
 
 // isModelNotSupported reports whether raw is the gateway's refusal of a model on
-// the Messages endpoint. The Messages endpoint writes Anthropic-format errors,
+// the endpoint that was called. The Messages endpoint writes Anthropic-format errors,
 // {"type":"error","error":{"type":"invalid_request_error","message":...}}, which
 // carry no code, so the case is recognized by its message ("... is not
-// supported on ..."). A top-level "code" of model_not_supported is also
-// accepted, for the platform error format.
+// supported on ..."). The Responses endpoint answers in the platform error
+// format, with a top-level "code" of model_not_supported.
 func isModelNotSupported(raw []byte) bool {
 	var e struct {
 		Code  string `json:"code"`
