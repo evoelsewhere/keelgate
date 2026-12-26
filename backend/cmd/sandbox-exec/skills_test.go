@@ -416,3 +416,43 @@ func TestExecute_PlatformCommandsUseUpNoAnnouncement(t *testing.T) {
 		}
 	}
 }
+
+// A worktree of a checkout holds the same skills. An agent that makes five of them reads the list once.
+func TestAnnounce_ASecondCheckoutListsOnlyWhatDiffers(t *testing.T) {
+	workspace := t.TempDir()
+	file := func(repo, name string) string {
+		return filepath.Join(workspace, runfs.SandboxDir, repo, ".claude", "skills", name, "SKILL.md")
+	}
+	skill := func(repo, name, description string) {
+		writeSkill(t, file(repo, name), "---\nname: "+name+"\ndescription: "+description+"\n---\n")
+	}
+	for _, name := range []string{"deploy", "lint", "test"} {
+		skill("main", name, "Old.")
+	}
+	a := newSkillAnnouncer(workspace)
+	if got := strings.Count(a.announce(0), "\n- "); got != 3 {
+		t.Fatalf("the first checkout lists %d skills, want 3", got)
+	}
+
+	skill("work", "deploy", "Old.")
+	skill("work", "lint", "New.")
+	skill("work", "test", "Old.")
+	skill("work", "extra", "Only here.")
+	want := "\nSkills found in work:\n- extra: Only here. (file: " + file("work", "extra") + ")\n- lint: New. (file: " + file("work", "lint") + ")\n" +
+		"\nwork has 2 of the files listed for main, unchanged. They are not listed again.\n"
+	if got := a.announce(0); got != want {
+		t.Errorf("announce =\n%s\nwant\n%s", got, want)
+	}
+	if got := a.announce(0); got != "" {
+		t.Errorf("announce with nothing new = %q", got)
+	}
+
+	// Once the first checkout is gone, its paths lead nowhere.
+	if err := os.RemoveAll(filepath.Join(workspace, runfs.SandboxDir, "main")); err != nil {
+		t.Fatal(err)
+	}
+	skill("again", "deploy", "Old.")
+	if got := a.announce(0); !strings.Contains(got, "- deploy: Old. (file: "+file("again", "deploy")) {
+		t.Errorf("after the first checkout left: %q, want deploy listed", got)
+	}
+}
