@@ -353,7 +353,7 @@ var listedFiles = []struct {
 	{regexp.MustCompile(`(^|/)(\.mcp\.json|\.cursor/mcp\.json)$`), skillsclient.KindMCPServer, "MCP servers of a repository are not started. Add them in the tool gateway."},
 	{regexp.MustCompile(`(^|/)(\.codex/config\.toml|opencode\.jsonc?)$`), skillsclient.KindOther, "Settings of a repository are not used."},
 	{regexp.MustCompile(`(^|/)\.(claude|codex|cursor)-plugin/(plugin|marketplace)\.json$|(^|/)(\.agents/plugins|\.github/plugin|\.plugin)/(plugin|marketplace)\.json$`),
-		skillsclient.KindOther, "This repository is a plugin marketplace. Import it in Catalogs."},
+		skillsclient.KindOther, "This repository is a plugin marketplace. Import it in Skills & plugins."},
 	{regexp.MustCompile(`(^|/)(CLAUDE|AGENTS|GEMINI)\.md$|(^|/)\.github/copilot-instructions\.md$`),
 		skillsclient.KindOther, "The harness reads it from the repository itself, so it is not delivered again."},
 }
