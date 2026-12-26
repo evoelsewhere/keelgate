@@ -8,7 +8,7 @@ import type {
   SkillsPage,
   MarketplaceOrigin,
 } from '@keelgate/shared/api';
-import { PAGE_SIZE, skillKey, type SkillsBrowse, type SkillsOverview } from '../_types';
+import { PAGE_SIZE, toPage, toSearch, type SkillsQuery } from '../_types';
 
 const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
 const TWO_HOURS_AGO = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
@@ -194,16 +194,13 @@ export const MARKETPLACE_FIXTURES = [
   marketplace('mattpocock-skills', 'mattpocock/skills', MATTPOCOCK_SKILLS, 'internal'),
 ];
 
-/** What skills-service answers for one overview page; the stories' BFF mock and tests use it. */
-export function skillsPage(browse: SkillsBrowse, keys: string[] = []): SkillsPage {
-  const query = browse.search.toLowerCase();
-  const matched = SKILL_FIXTURES.filter(
-    (s) =>
-      (!browse.favourites || keys.includes(skillKey(s))) &&
-      (!browse.marketplace || s.marketplace === browse.marketplace) &&
-      (!query || `${s.title} ${s.name} ${s.description}`.toLowerCase().includes(query)),
+/** What skills-service answers for one page of the wizard's picker; the stories' BFF mock and tests use it. */
+export function skillsPage({ search, page }: SkillsQuery): SkillsPage {
+  const query = search.toLowerCase();
+  const matched = SKILL_FIXTURES.filter((s) =>
+    `${s.title} ${s.name} ${s.description}`.toLowerCase().includes(query),
   );
-  const offset = (browse.page - 1) * PAGE_SIZE;
+  const offset = (page - 1) * PAGE_SIZE;
   return {
     skills: matched.slice(offset, offset + PAGE_SIZE),
     total: matched.length,
@@ -212,20 +209,9 @@ export function skillsPage(browse: SkillsBrowse, keys: string[] = []): SkillsPag
   };
 }
 
-export function storyOverview(
-  browse: Partial<SkillsBrowse> = {},
-  keys: string[] = [],
-): SkillsOverview {
-  const full = { marketplace: '', favourites: false, search: '', page: 1, ...browse };
-  const page = skillsPage(full, keys);
-  return {
-    marketplaces: MARKETPLACE_FIXTURES,
-    browse: full,
-    skills: page.skills,
-    total: page.total,
-    failures: [],
-  };
-}
+/** The same for a request to the BFF. */
+export const answerSkills = (query: URLSearchParams) =>
+  skillsPage({ search: toSearch(query.get('search')), page: toPage(query.get('page')) });
 
 /** A few saved favourites, as the preferences document would hold them. */
 export const STORY_FAVOURITES = [

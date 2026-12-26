@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { SkillSummary } from '@keelgate/shared/api';
+import type { SkillSummary, SkillsPage } from '@keelgate/shared/api';
 import { fetchSkills } from '../_services/skills-api';
-import { toSearch, type SkillsOverview, type SkillsLoadError } from '../_types';
-import { SEARCH_DEBOUNCE_MS } from './use-skills';
+import { toSearch, type SkillsLoadError } from '../_types';
+import { SEARCH_DEBOUNCE_MS } from './use-library';
 
 interface SkillPickerState {
   /** Every page loaded so far for the current search, in title order. */
@@ -13,7 +13,7 @@ interface SkillPickerState {
   loading: boolean;
   loadingMore: boolean;
   error: SkillsLoadError | null;
-  failures: SkillsOverview['failures'];
+  failures: NonNullable<SkillsPage['failures']>;
   query: string;
   setQuery(text: string): void;
   loadMore(): void;
@@ -28,7 +28,7 @@ export function useSkillPicker(): SkillPickerState {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<SkillsLoadError | null>(null);
-  const [failures, setFailures] = useState<SkillsOverview['failures']>([]);
+  const [failures, setFailures] = useState<NonNullable<SkillsPage['failures']>>([]);
   const [attempt, setAttempt] = useState(0);
   // The request on screen; it loads until its answer lands.
   const request = `${search}\n${page}\n${attempt}`;
@@ -48,17 +48,15 @@ export function useSkillPicker(): SkillPickerState {
   // Page 1 replaces the list; a later page adds to it. A newer request aborts the one in flight.
   useEffect(() => {
     const controller = new AbortController();
-    void fetchSkills({ marketplace: '', favourites: false, search, page }, controller.signal).then(
-      (result) => {
-        if (controller.signal.aborted) return;
-        setAnswered(request);
-        setError(result.error);
-        if (result.error) return;
-        setFailures(result.data.failures ?? []);
-        setTotal(result.data.total);
-        setSkills((prev) => (page === 1 ? result.data.skills : [...prev, ...result.data.skills]));
-      },
-    );
+    void fetchSkills({ search, page }, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      setAnswered(request);
+      setError(result.error);
+      if (result.error) return;
+      setFailures(result.data.failures ?? []);
+      setTotal(result.data.total);
+      setSkills((prev) => (page === 1 ? result.data.skills : [...prev, ...result.data.skills]));
+    });
     return () => controller.abort();
   }, [request, search, page]);
 

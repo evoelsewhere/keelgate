@@ -5,8 +5,9 @@
 import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Alert, Button, Icon, Stack, Text } from '@keelgate/hades';
-import type { SkillsOverview, SkillsLoadError } from '../_types';
-import { marketplaceLabel } from '../_types';
+import type { Marketplace, SkillsPage } from '@keelgate/shared/api';
+import { marketplaceLabel, type LibraryFailure, type SkillsLoadError } from '../_types';
+import { sourceNamed, type NamedSource } from '../_utils/source-names';
 
 interface LoadErrorAlertProps {
   error: SkillsLoadError;
@@ -58,12 +59,16 @@ const MISSING = 'Its skills are missing from this list.';
 const whatIsMissing = (reason: string) =>
   SAYS_NOTHING.test(reason.trim()) ? MISSING : `${reason.trim().replace(/\.?$/, '.')} ${MISSING}`;
 
-/** An all-Marketplaces page leaves out a Marketplace it could not read, and says so here. */
+/** The bundle wizard's picker leaves out a Marketplace it could not read, and says so here. */
 export function MarketplaceFailures({
   failures,
   marketplaces,
   retry,
-}: Pick<SkillsOverview, 'failures' | 'marketplaces'> & { retry: () => void }) {
+}: {
+  failures: NonNullable<SkillsPage['failures']>;
+  marketplaces: Marketplace[];
+  retry: () => void;
+}) {
   const repository = (slug: string) => {
     const found = marketplaces.find((m) => m.slug === slug);
     return found && marketplaceLabel(found);
@@ -74,6 +79,39 @@ export function MarketplaceFailures({
       key={failure.marketplace}
       title={`${repository(failure.marketplace) ?? failure.marketplace} did not load`}
       error={{ status: 502, message: whatIsMissing(failure.message) }}
+      onRetry={retry}
+    />
+  ));
+}
+
+const KIND_FAILED: Record<LibraryFailure['kind'], { title: string; means: string }> = {
+  skill: { title: 'Skills did not load', means: 'Only plugins are in this list.' },
+  plugin: { title: 'Plugins did not load', means: 'Only skills are in this list.' },
+  bundle: { title: 'Bundles did not load', means: 'Who uses what is not known now.' },
+};
+
+/** What the library could not read, a source or a whole kind, over the rest that it shows. */
+export function LibraryFailures({
+  failures,
+  sources,
+  retry,
+}: {
+  failures: LibraryFailure[];
+  sources: NamedSource[];
+  retry: () => void;
+}) {
+  return failures.map(({ kind, source, message }) => (
+    <LoadErrorAlert
+      key={source ?? kind}
+      title={
+        source === undefined
+          ? KIND_FAILED[kind].title
+          : `${sourceNamed(sources, source).label} did not load`
+      }
+      error={{
+        status: 502,
+        message: source === undefined ? KIND_FAILED[kind].means : whatIsMissing(message),
+      }}
       onRetry={retry}
     />
   ));

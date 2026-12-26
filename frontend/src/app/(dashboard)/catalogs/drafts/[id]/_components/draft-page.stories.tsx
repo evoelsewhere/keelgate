@@ -43,7 +43,7 @@ with open(sys.argv[2]) as values:
 `;
 
 const meta: Meta<typeof DraftPage> = {
-  title: 'Pages/Catalogs/Preview',
+  title: 'Pages/Skills and plugins/Preview',
   component: DraftPage,
   parameters: {
     layout: 'fullscreen',

@@ -111,7 +111,7 @@ function Summary({ bundles, assigned }: { bundles: SkillBundle[]; assigned: stri
   );
 }
 
-/** Bundles are edited on the Catalogs page; a new tab keeps unsaved agent changes. */
+/** Bundles are edited on their own page; a new tab keeps unsaved agent changes. */
 function BundlesLink({
   label,
   variant = 'ghost',

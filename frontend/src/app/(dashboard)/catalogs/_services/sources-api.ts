@@ -10,14 +10,10 @@ import type {
   SkillDraftPlugin,
   SkillFile,
   SkillSourceDetail,
-  SkillSourceSummary,
   UpdateSkillSourceRequest,
 } from '@keelgate/shared/api';
 import type { UploadFile } from '../_utils/upload-files';
 import { getData, type FetchResult } from './skills-api';
-
-export const fetchSources = (): Promise<FetchResult<SkillSourceSummary[]>> =>
-  getData(ApiRoute.skillSources.list());
 
 export const fetchSource = (slug: string): Promise<FetchResult<SkillSourceDetail>> =>
   getData(ApiRoute.skillSources.detail(slug));

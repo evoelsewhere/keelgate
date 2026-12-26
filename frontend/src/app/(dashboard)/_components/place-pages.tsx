@@ -54,6 +54,8 @@ function PageLink({ page, current }: { page: NavPage; current: boolean }) {
   );
 }
 
+const isListed = (page: NavPage) => !page.unlisted;
+
 /** The links, or nothing where the place is one page or the viewer is on a page beneath one. */
 export function PlacePages() {
   const { active } = useNav();
@@ -71,7 +73,7 @@ export function PlacePages() {
     else if (short > 0) strip.scrollLeft -= short;
   }, [currentId]);
 
-  if (!active?.exact || active.place.pages.length < 2) return null;
+  if (!active?.exact || active.place.pages.filter(isListed).length < 2) return null;
   return (
     <Stack
       ref={row}
@@ -82,7 +84,7 @@ export function PlacePages() {
     >
       <Stack asChild direction="horizontal" gap="none" height="full">
         <Navigation aria-label={`${active.place.label} pages`}>
-          {active.place.pages.map((page) => (
+          {active.place.pages.filter(isListed).map((page) => (
             <PageLink key={page.id} page={page} current={page.id === currentId} />
           ))}
         </Navigation>
@@ -94,7 +96,7 @@ export function PlacePages() {
 /** The row under the top bar on a phone, where the bar has no room for the links. */
 export function PlacePagesRow() {
   const { active } = useNav();
-  if (!active?.exact || active.place.pages.length < 2) return null;
+  if (!active?.exact || active.place.pages.filter(isListed).length < 2) return null;
   return (
     <Stack
       paddingInline="tight"

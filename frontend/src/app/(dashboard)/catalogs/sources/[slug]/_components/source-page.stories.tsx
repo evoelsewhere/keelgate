@@ -12,7 +12,7 @@ import { CLAUDE_PLUGIN } from '../../../_components/plugin-story-fixtures';
 import { SourcePage } from './source-page';
 
 const meta: Meta<typeof SourcePage> = {
-  title: 'Pages/Catalogs/Source',
+  title: 'Pages/Skills and plugins/Source',
   component: SourcePage,
   parameters: {
     layout: 'fullscreen',

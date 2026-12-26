@@ -62,7 +62,7 @@ export interface UserPreferences {
     favouriteModels: string[];
   };
   skills: {
-    /** `marketplace:path` keys of the skills the user has favourited on the /skills page. */
+    /** `marketplace:path` keys of the skills the user has favourited in the library. */
     favouriteSkills: string[];
   };
   setup: {

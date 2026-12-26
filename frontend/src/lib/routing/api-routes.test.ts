@@ -18,21 +18,10 @@ import { ApiRoute } from './api-routes';
  */
 describe('ApiRoute', () => {
   describe('skills', () => {
-    it('sends the Favourites view without a Marketplace', () => {
-      const url = new URL(
-        ApiRoute.skills.GET({
-          marketplace: 'a',
-          favourites: true,
-          search: '',
-          page: 2,
-        }),
-        'http://localhost',
-      );
+    it('leaves an empty search out', () => {
+      const url = new URL(ApiRoute.skills.GET({ search: '', page: 2 }), 'http://localhost');
       expect(url.pathname).toBe('/api/skills');
-      expect(Object.fromEntries(url.searchParams)).toEqual({
-        page: '2',
-        favourites: '1',
-      });
+      expect(Object.fromEntries(url.searchParams)).toEqual({ page: '2' });
     });
   });
   describe('triggerDeliveries.page', () => {
