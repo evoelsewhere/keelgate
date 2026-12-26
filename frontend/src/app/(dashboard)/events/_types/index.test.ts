@@ -192,3 +192,36 @@ describe('eventTone', () => {
     expect(eventTone('triggers.delivery.failed.v1')).toBe('error');
   });
 });
+
+describe('memory events', () => {
+  const memory = (verb: string, entity: Record<string, unknown>, changed?: string[]) =>
+    event({
+      type: `agents.memory.${verb}.v1`,
+      subject: 'memories/mem-1',
+      data: { entity, occurred_at: '2026-12-06T03:14:07Z', ...(changed && { changed }) },
+    });
+
+  it.each([
+    ['created', { state: 'proposed' }, undefined, 'Memory proposed by a run'],
+    ['created', { state: 'active' }, undefined, 'Memory added'],
+    ['updated', { state: 'active' }, ['state', 'expires_at'], 'Memory taken into use'],
+    ['updated', { state: 'rejected' }, ['state'], 'Memory rejected'],
+    ['updated', { state: 'active' }, ['version', 'trust'], 'Memory edited'],
+    ['updated', { state: 'active' }, ['expires_at'], 'Memory kept for longer'],
+    [
+      'created',
+      { state: 'active', repository: 'github.com/o/n' },
+      undefined,
+      'Memory added: github.com/o/n',
+    ],
+  ])('says %s %j %j', (verb, entity, changed, words) => {
+    expect(eventSummary(memory(verb, entity, changed))).toBe(words);
+  });
+
+  it('lists them under Agents and names the resource', () => {
+    expect(filterParams({ ...NO_FILTERS, tab: 'agents' }).getAll('category')).toContain(
+      'agents.memory',
+    );
+    expect(resourceOf(memory('created', {}))).toEqual({ kind: 'Memory', label: 'mem-1' });
+  });
+});

@@ -1,0 +1,208 @@
+'use client';
+
+/**
+ * @tier 3 · memory-scoped. One memory in its list: its content, where it comes from, what runs said
+ * about it, and what the reader may do with it.
+ */
+
+import type { ReactNode } from 'react';
+import Link from 'next/link';
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Callout,
+  List,
+  ListItem,
+  Stack,
+  Text,
+} from '@keelgate/hades';
+import { LocalTime, TimeAgo } from '@keelgate/components';
+import { APP_ROUTES } from '@keelgate/lib/routing/routes';
+import type { Memory } from '@keelgate/shared/api';
+import { plural } from '@keelgate/utils';
+import { visible } from '../../catalogs/_utils/visible';
+import { TRUST_WORDS, authorSlug, memoryName, whoIs } from '../_lib/memory-words';
+import { MemoryText, OutsideWarning } from './memory-text';
+
+export type MemoryAction = 'accept' | 'edit' | 'reject' | 'confirm' | 'retire' | 'restore';
+
+const LABEL: Record<MemoryAction, string> = {
+  accept: 'Accept',
+  edit: 'Edit',
+  reject: 'Reject',
+  confirm: 'Still true',
+  retire: 'Retire',
+  restore: 'Restore',
+};
+
+/** What can be done with a memory, by where it stands. */
+function actionsOf(m: Memory): MemoryAction[] {
+  switch (m.state) {
+    case 'proposed':
+      return ['accept', 'edit', 'reject'];
+    case 'active':
+      return ['edit', 'confirm', 'retire'];
+    default:
+      return ['restore'];
+  }
+}
+
+/** "run 2b4e8c1d", a link where the agent of the run is known. */
+function RunLink({ runId, slug }: { runId: string; slug: string | undefined }) {
+  const label = `run ${runId.slice(0, 8)}`;
+  if (!slug) return <>{label}</>;
+  return (
+    <Anchor asChild size="inherit">
+      <Link href={APP_ROUTES.agents.run(slug, runId)} prefetch={false}>
+        {label}
+      </Link>
+    </Anchor>
+  );
+}
+
+function Fact({ children }: { children: ReactNode }) {
+  return (
+    <Text as="span" size="caption" color="muted" tabular style={{ lineHeight: 1.5 }}>
+      {children}
+    </Text>
+  );
+}
+
+/** Who wrote the memory and what it came from, then its end and its use. */
+function Facts({ memory: m, slug }: { memory: Memory; slug: string | undefined }) {
+  const run = m.run_id && <RunLink runId={m.run_id} slug={slug ?? authorSlug(m)} />;
+  return (
+    <Stack direction="horizontal" gap="comfortable" wrap style={{ rowGap: 4 }}>
+      {m.state === 'proposed' ? (
+        <Fact>
+          {TRUST_WORDS[m.trust]}
+          {run && <>, {run}</>}
+          {m.dream_id && ', proposed by the nightly tidying'}
+        </Fact>
+      ) : (
+        <Fact>
+          Written by {whoIs(m.author)}
+          {m.trust !== 'person' && m.decided_by && m.state === 'active' && (
+            <>, accepted by {whoIs(m.decided_by)}</>
+          )}
+          {run && <>, from {run}</>}
+        </Fact>
+      )}
+      {m.state === 'proposed' && (
+        <Fact>
+          Proposed <TimeAgo at={m.created_at} />
+        </Fact>
+      )}
+      {m.state === 'active' && (
+        <Fact>
+          {m.expired ? 'Ended' : 'Ends'} <LocalTime at={m.expires_at} />
+        </Fact>
+      )}
+      {(m.state === 'retired' || m.state === 'rejected') && (
+        <Fact>
+          {m.state === 'retired' ? 'Retired' : 'Rejected'}
+          {m.decided_by && ` by ${whoIs(m.decided_by)}`}
+          {m.decided_at && (
+            <>
+              {' '}
+              on <LocalTime at={m.decided_at} />
+            </>
+          )}
+        </Fact>
+      )}
+      {m.state !== 'proposed' && (
+        <Fact>{m.runs ? `Given to ${plural(m.runs, 'run', 'runs')}` : 'No run got it yet'}</Fact>
+      )}
+      {m.helped > 0 && <Fact>Helped {m.helped}</Fact>}
+      {m.wrong > 0 && <Fact>Wrong {m.wrong}</Fact>}
+    </Stack>
+  );
+}
+
+/** What runs found instead, in their own words. */
+function Wrongs({ memory: m }: { memory: Memory }) {
+  return (
+    <Callout variant="warning">
+      <Stack gap="snug">
+        <Text size="supporting" weight="emphasis">
+          {plural(m.wrong, 'run says', 'runs say')} that this is wrong
+        </Text>
+        <List gap="snug">
+          {m.wrongs.map((reason, i) => (
+            <ListItem key={i}>
+              <Text
+                size="caption"
+                color="muted"
+                preserveWhitespace
+                style={{ overflowWrap: 'anywhere', lineHeight: 1.5 }}
+              >
+                “{visible(reason)}”
+              </Text>
+            </ListItem>
+          ))}
+        </List>
+        {m.wrong > m.wrongs.length && m.wrongs.length > 0 && (
+          <Text size="caption" color="muted">
+            The latest {m.wrongs.length} are shown.
+          </Text>
+        )}
+      </Stack>
+    </Callout>
+  );
+}
+
+export function MemoryRow({
+  memory: m,
+  slug,
+  problem,
+  busy,
+  onAction,
+}: {
+  memory: Memory;
+  /** The agent whose memory this is; a repository's names the agent only in its author. */
+  slug?: string;
+  /** Why the last action on this memory did not work. */
+  problem?: string | undefined;
+  busy: boolean;
+  /** Absent when the reader may only read. */
+  onAction?: (action: MemoryAction) => void;
+}) {
+  const waits = m.state === 'proposed';
+  return (
+    <Stack gap="cozy" padding="comfortable" minWidth="none">
+      {m.state === 'rejected' && (
+        <Stack direction="horizontal">
+          <Badge variant="muted" size="sm">
+            Rejected
+          </Badge>
+        </Stack>
+      )}
+      <MemoryText memory={m} />
+      <Facts memory={m} slug={slug} />
+      {waits && m.trust === 'outside' && <OutsideWarning />}
+      {m.wrong > 0 && <Wrongs memory={m} />}
+      {onAction && (
+        <Stack direction="horizontal" gap="snug" wrap>
+          {actionsOf(m).map((action, i) => {
+            const label = waits && action === 'edit' ? 'Edit and accept' : LABEL[action];
+            return (
+              <Button
+                key={action}
+                variant={i === 0 ? 'outline' : 'ghost'}
+                size="sm"
+                disabled={busy}
+                aria-label={`${label}: ${memoryName(m.text)}`}
+                onClick={() => onAction(action)}
+              >
+                {label}
+              </Button>
+            );
+          })}
+        </Stack>
+      )}
+      {problem && <Alert variant="error">{problem}</Alert>}
+    </Stack>
+  );
+}

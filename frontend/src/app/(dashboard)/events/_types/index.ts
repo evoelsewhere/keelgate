@@ -30,7 +30,11 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   { value: 'all', label: 'All', categories: [] },
   { value: 'runs', label: 'Runs', categories: ['agents.run'] },
   { value: 'sandboxes', label: 'Sandboxes', categories: ['agents.sandbox'] },
-  { value: 'agents', label: 'Agents', categories: ['agents.agent', 'agents.defaults'] },
+  {
+    value: 'agents',
+    label: 'Agents',
+    categories: ['agents.agent', 'agents.defaults', 'agents.memory'],
+  },
   {
     value: 'environments',
     label: 'Environments',
@@ -157,6 +161,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
   'agents.integration': 'Integration',
+  'agents.memory': 'Memory',
   'agents.connection': 'Connection',
   'agents.mcp_server': 'MCP server',
   'agents.oauth_client': 'OAuth client',
@@ -226,6 +231,24 @@ function pluginChange(entity: Record<string, unknown>): string {
   ].filter(Boolean);
   const name = str(entity.name);
   return `Plugin ${name ?? ''}: ${done.join(', ') || 'changed'}`;
+}
+
+/** What was done to a memory. Its text is not in the event, so the repository names it. */
+function memoryChange(e: KeelgateEvent, created: boolean): string {
+  const { state, repository } = e.data.entity;
+  const changed = e.data.changed ?? [];
+  const what = created
+    ? state === 'proposed'
+      ? 'proposed by a run'
+      : 'added'
+    : changed.includes('state')
+      ? state === 'active'
+        ? 'taken into use'
+        : (str(state) ?? 'changed')
+      : changed.includes('version')
+        ? 'edited'
+        : 'kept for longer';
+  return `Memory ${what}${str(repository) ? `: ${str(repository)}` : ''}`;
 }
 
 /** One short sentence saying what happened, without the principal. */
@@ -332,6 +355,10 @@ export function eventSummary(e: KeelgateEvent): string {
         : 'Image uploaded for the theme';
     case 'skills.plugin.updated':
       return pluginChange(entity);
+    case 'agents.memory.created':
+      return memoryChange(e, true);
+    case 'agents.memory.updated':
+      return memoryChange(e, false);
     case 'agents.defaults.updated':
       return `Agent defaults saved: use what the repository brings is ${entity.repository_content === false ? 'off' : 'on'}`;
     case 'declarative.resource.failed':
@@ -367,6 +394,7 @@ const RESOURCE_KIND: Record<string, string> = {
   'run-pause': 'Pause of new runs',
   'skill-plugins': 'Plugin',
   'agent-defaults': 'Agent defaults',
+  memories: 'Memory',
 };
 
 /** What the event concerns, from its subject: `runs/2b4e8c1d-…` reads as Run 2b4e8c1d. */

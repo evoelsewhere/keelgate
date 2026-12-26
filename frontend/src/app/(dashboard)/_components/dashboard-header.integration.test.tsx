@@ -78,8 +78,8 @@ describe('the pages of a place', () => {
   });
 
   it('says nothing where the heading of the page says it', () => {
-    renderAt('/agents');
-    expect(screen.queryByText('Agents')).toBeNull();
+    renderAt('/dashboard');
+    expect(screen.queryByText('Dashboard')).toBeNull();
   });
 
   it('changes the address in place between pages that share it, keeps the query, and Back returns', async () => {

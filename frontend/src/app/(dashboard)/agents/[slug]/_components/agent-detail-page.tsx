@@ -42,6 +42,9 @@ import { AgentConfigureModal } from './agent-configure-modal';
 import { AgentTriggersTab } from './agent-triggers-tab';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { AgentGradesTab } from './agent-grades';
+import { AgentVersionsTab } from './agent-versions';
+import { MemoryList } from '../../../memory/_components/memory-list';
+import { fetchAgentDetail } from '../_services/agent-detail-api';
 import { gradeFilterOf } from '../../_lib/grades';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../_types';
 import { canStartRun } from '../../_components/agent-actions';
@@ -49,7 +52,14 @@ import { canStartRun } from '../../_components/agent-actions';
 /** The tab, the open Grader and the runs' grade filter a URL names. Triggers needs `triggers:read`. */
 function viewOf(params: URLSearchParams, canReadTriggers: boolean) {
   const named = params.get('tab') ?? '';
-  const tabs = ['overview', 'runs', 'grades', ...(canReadTriggers ? ['triggers'] : [])];
+  const tabs = [
+    'overview',
+    'runs',
+    'grades',
+    ...(canReadTriggers ? ['triggers'] : []),
+    'versions',
+    'memory',
+  ];
   const tab = tabs.includes(named) ? named : 'overview';
   return {
     tab,
@@ -64,7 +74,7 @@ interface AgentDetailPageProps {
 }
 
 export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
-  const { agent, status, error, stateCounts, setGradeFilter } = useAgentDetailContext();
+  const { agent, status, error, stateCounts, setGradeFilter, applyAgent } = useAgentDetailContext();
   const router = useRouter();
   // Without an agent there is nothing to reload here: the server reads the page again.
   const [retrying, startRetry] = useTransition();
@@ -152,6 +162,12 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
     setConfigureOpen(true);
   };
 
+  // A restored version changes what the header and the Configure modal show.
+  const readAgain = async (id: string) => {
+    const { agentType } = await fetchAgentDetail(id);
+    if (agentType) applyAgent(agentType);
+  };
+
   return (
     <Stack gap="comfortable">
       {/* Provisioning banner */}
@@ -221,6 +237,8 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
           <TabsTrigger value="runs">Runs</TabsTrigger>
           <TabsTrigger value="grades">Grades</TabsTrigger>
           {canReadTriggers && <TabsTrigger value="triggers">Triggers</TabsTrigger>}
+          <TabsTrigger value="versions">Versions</TabsTrigger>
+          <TabsTrigger value="memory">Memory</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <AgentOverviewTab
@@ -248,6 +266,17 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
             slug={agent.slug}
             grader={grader}
             onGrader={(name) => show('grades', name)}
+          />
+        </TabsContent>
+        <TabsContent value="versions">
+          <AgentVersionsTab agent={agent} onRestored={() => void readAgain(agent.id)} />
+        </TabsContent>
+        <TabsContent value="memory">
+          <MemoryList
+            owner={{ agent_type_id: agent.id }}
+            slug={agent.slug}
+            noun="this agent"
+            permission="permission to change this agent"
           />
         </TabsContent>
       </Tabs>
