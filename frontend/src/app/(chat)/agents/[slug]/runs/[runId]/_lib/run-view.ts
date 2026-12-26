@@ -60,7 +60,7 @@ export interface AcpToolCall {
   meta?: {
     /** The harness's own tool name, such as `Bash` or `mcp__github__get_pull_request`. */
     toolName?: string;
-    /** Set on a call made inside a subagent. */
+    /** Set on a call made inside a subagent, or by a program of Evo's `run_code`. */
     parentId?: string;
   };
   /** The recorded result was cut; `originalBytes` is its full size. */
@@ -469,7 +469,9 @@ export function stepOf(call: AcpToolCall): Step {
         : Math.max(0, call.endedAt - call.startedAt),
     ...(kind === 'execute'
       ? { command: str(call.rawInput?.command) ?? titleObject(call.title) }
-      : {}),
+      : call.meta?.toolName === 'run_code' && str(call.rawInput?.code)
+        ? { command: str(call.rawInput?.code) }
+        : {}),
     ...(call.output !== undefined ? { output: call.output } : {}),
     ...(call.exitCode !== undefined ? { exitCode: call.exitCode } : {}),
     ...(status === 'failed' && call.output ? { errorLine: errorLineOf(call.output) } : {}),
@@ -536,8 +538,9 @@ function foldClass(step: Step): 'quiet' | 'edit' | null {
 const FOLD_MIN = { quiet: 1, edit: 3 } as const;
 
 /**
- * The timeline in time order. A subagent's calls nest under it, a read of the file the next step
- * edits is part of that edit, and a run of clean reads or clean edits folds into one line.
+ * The timeline in time order. The calls of a subagent or a program nest under it, with those of a
+ * program that a subagent ran. A read of the file the next step edits is part of that edit, and a
+ * run of clean reads or clean edits folds into one line.
  * Nothing is hoisted: a failure stays where it happened.
  */
 export function rowsOf(entries: Entry[]): Row[] {
@@ -553,6 +556,11 @@ export function rowsOf(entries: Entry[]): Row[] {
     if (parent) children.set(parent, [...(children.get(parent) ?? []), step]);
     else items.push(step);
   }
+  const below = (id: string, seen = new Set<string>()): Step[] => {
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return (children.get(id) ?? []).flatMap((step) => [step, ...below(step.id, seen)]);
+  };
   const absorbed = new Set<string>();
   items.forEach((item, i) => {
     const next = items[i + 1];
@@ -594,7 +602,7 @@ export function rowsOf(entries: Entry[]): Row[] {
       foldKind = cls;
       continue;
     }
-    rows.push({ type: 'step', step: item, children: children.get(item.id) ?? [] });
+    rows.push({ type: 'step', step: item, children: below(item.id) });
   }
   flush();
   return rows;

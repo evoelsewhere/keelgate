@@ -133,6 +133,9 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
         label: 'Subagent',
         target: oneLine(str(input.description) || str(input.prompt), 80),
       };
+    // Evo Harness: a program of the agent's. The calls it makes are recorded below it.
+    case 'run_code':
+      return { kind: 'other', label: 'Program', target: oneLine(str(input.description), 80) };
     case 'wait':
       return { kind: 'other', label: 'Waited for', target: subagents(input) || 'subagent' };
     case 'sendInput':
