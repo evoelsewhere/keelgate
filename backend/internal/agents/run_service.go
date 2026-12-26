@@ -120,12 +120,19 @@ type RunService struct {
 	chains     linkChainReader
 	tickets    ticketReader
 	stages     stagePrefixes
+	times      ticketTimeReader
 	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused
 	// checks runs commands before an agent starts; nil refuses them.
 	checks *checks
+	// configs keeps what each run started with; nil = the digest only
+	configs configStore
+	// memories are the notes runs start with; nil = none
+	memories memoryStore
+	// evals tells the runs of comparisons what they try; nil = there are none
+	evals evalRuns
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// hostFullAt is when the host last had no memory for a queued run, in Unix nanoseconds.
@@ -252,6 +259,9 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 	}
 	if at.TenantID != tenantID {
 		return nil, ErrNotFound
+	}
+	if at.TrialOf != "" {
+		return nil, fmt.Errorf("%w: only a comparison runs this agent", ErrNotFound)
 	}
 	if err = s.authz.checkRun(ctx, *at, "write"); err != nil {
 		if errors.Is(err, ErrForbidden) {
@@ -576,13 +586,15 @@ func (s *RunService) loadRunForAction(ctx context.Context, runID, action string)
 		observability.RecordFailure(span, err, errSpanGetAgentType)
 		return nil, nil, fmt.Errorf("get agent type: %w", err)
 	}
-	if action != "read" || !readsOwnRuns(ctx) || !isRunStarter(ctx, run) {
-		if err = s.authz.checkRun(ctx, *at, action); err != nil {
-			if errors.Is(err, ErrForbidden) {
-				return nil, nil, ErrNotFound
-			}
-			return nil, nil, err
+	// The runs of a trial belong to whoever may see or stop those of the agent it tries.
+	held := at
+	if at.TrialOf != "" {
+		if held, err = getAgentType(ctx, at.TrialOf); err != nil {
+			return nil, nil, fmt.Errorf("get the agent of a trial: %w", err)
 		}
+	}
+	if err = s.checkRunAction(ctx, run, *held, action); err != nil {
+		return nil, nil, err
 	}
 	// The delegated:read check runs only for a delegated run the caller did not start.
 	seeAll := false
@@ -595,6 +607,18 @@ func (s *RunService) loadRunForAction(ctx context.Context, runID, action string)
 		return nil, nil, err
 	}
 	return run, at, nil
+}
+
+// checkRunAction returns nil when the caller may do action on the run of at, and ErrNotFound for a refusal.
+func (s *RunService) checkRunAction(ctx context.Context, run *Run, at AgentType, action string) error {
+	if action == "read" && readsOwnRuns(ctx) && isRunStarter(ctx, run) {
+		return nil
+	}
+	err := s.authz.checkRun(ctx, at, action)
+	if errors.Is(err, ErrForbidden) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // loadRunToAct is loadRunForAction for a write, linking the caller's span to the run's trace.
@@ -1158,6 +1182,10 @@ func (s *RunService) messageIdleTimeout(run *Run, at *AgentType, from *StartedBy
 // delegated run from anyone but its starter, or one to a run that is starting
 // or has ended.
 func checkRunAcceptsMessage(ctx context.Context, at *AgentType, run *Run) error {
+	if at.TrialOf != "" {
+		// A word from outside would change what the trial measures.
+		return ErrRunNotAcceptingMessages
+	}
 	// Steer constraint (Decision 6): only the starter may message a delegated
 	// run — tenant admins included, because the message executes with the
 	// starter's authority under the starter's name.
@@ -1669,7 +1697,11 @@ func (s *RunService) provisionForRun(ctx context.Context, span trace.Span, runID
 			return Sandbox{}, failSpan(span, errProvisionSandbox, fmt.Errorf("record environment: %w", err))
 		}
 	}
-	sandbox, err := s.provisionPrepared(ctx, *run, *at, spec)
+	provision := s.provisionPrepared
+	if at.TrialOf != "" {
+		provision = s.provisionSealed
+	}
+	sandbox, err := provision(ctx, *run, *at, spec)
 	if err != nil {
 		return Sandbox{}, failSpan(span, errProvisionSandbox, fmt.Errorf("provision sandbox container: %w", err))
 	}

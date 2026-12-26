@@ -26,7 +26,9 @@ func registerGraderTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	addTool(srv, "graders.get",
-		"Get one Grader of an agent type by name. Returns what GET /api/v1/agent-types/{id}/graders/{name} returns.",
+		"Get one Grader of an agent type by name, with its results. Returns what GET /api/v1/agent-types/{id}/graders/{name} returns. "+
+			"configurations holds the pass rate for each of the agent's latest configurations. It is not a controlled comparison, "+
+			"since each configuration did other work, and enough_runs is false for one with few graded runs.",
 		func(ctx context.Context, a gradersGetArgs) (*sdk.CallToolResult, error) {
 			if a.AgentTypeID == "" || a.Name == "" {
 				return toolError(errors.New("agent_type_id and name are required")), nil
@@ -35,7 +37,8 @@ func registerGraderTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	forward(srv, "graders.models",
-		"List the decision models a Grader of an agent type may ask.",
+		"List the models a Grader of an agent type may ask. kind is decision for a model that answers with probabilities, and chat "+
+			"for a chat model, which states its own confidence instead.",
 		func(ctx context.Context, a gradersListArgs) (json.RawMessage, error) {
 			if err := given("agent_type_id", a.AgentTypeID); err != nil {
 				return nil, err
@@ -44,7 +47,7 @@ func registerGraderTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	forward(srv, "graders.create",
-		"Add a Grader to an agent type: questions a decision model answers about each finished run, and which answers pass.",
+		"Add a Grader to an agent type: questions a model answers about each finished run, and which answers pass.",
 		func(ctx context.Context, a createGraderArgs) (json.RawMessage, error) {
 			if err := given("agent_type_id", a.AgentTypeID, "name", a.Name); err != nil {
 				return nil, err
@@ -83,7 +86,7 @@ type replaceGraderArgs struct {
 
 type graderFields struct {
 	Description string           `json:"description" jsonschema:"what the Grader checks"`
-	Model       string           `json:"model" jsonschema:"the decision model, from graders.models"`
+	Model       string           `json:"model" jsonschema:"the decision model or chat model, from graders.models"`
 	MinPassRate *int             `json:"min_pass_rate,omitempty" jsonschema:"percent of runs that should pass"`
 	Threshold   *graderThreshold `json:"threshold,omitempty" jsonschema:"how sure the model must be, for every question"`
 	AppliesWhen string           `json:"applies_when,omitempty" jsonschema:"a yes or no question; the Grader skips runs it answers no for"`

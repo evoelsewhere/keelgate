@@ -8,9 +8,11 @@ import type {
   AgentType,
   QueuedRun,
   RunPause,
+  RunConfiguration,
   RunEventSummary,
   RunGrade,
   RunLinkChainResponse,
+  RunMemoriesResponse,
   RunSender,
   RunSource,
   RunWithAttribution,
@@ -37,6 +39,10 @@ export interface MockRun {
   grades?: RunGrade[];
   /** The body of GET /api/agents/runs/{id}/chain, or the status it fails with. */
   chain?: RunLinkChainResponse | { status: number };
+  /** The body of GET /api/agents/runs/{id}/configuration; a 404 by default. */
+  configuration?: RunConfiguration;
+  /** The body of GET /api/agents/runs/{id}/memories; none by default. */
+  memories?: RunMemoriesResponse;
   /** What the run waits for while it is queued. */
   wait?: QueuedRun;
   /** The pause of new runs, for the line on top. */
@@ -706,6 +712,10 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
         const chain = byId(url.pathname)?.chain ?? { runs: [], linked_by: null };
         return 'status' in chain ? new Response(null, { status: chain.status }) : chain;
       },
+      'GET /api/agents/runs/:id/configuration': ({ url }: MockRequest) =>
+        byId(url.pathname)?.configuration ?? new Response(null, { status: 404 }),
+      'GET /api/agents/runs/:id/memories': ({ url }: MockRequest) =>
+        byId(url.pathname)?.memories ?? { memories: [], proposal: null },
       'GET /api/agents/types/:id/graders': { graders: RUN_GRADERS },
       'GET /api/agents/types/:slug/runs': { data: earlier, next_cursor: null },
       'POST /api/agents/runs/:id/messages': {},

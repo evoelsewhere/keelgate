@@ -161,6 +161,14 @@ func (s *Service) filterVirtualModelsByPolicy(ctx context.Context, vms []Virtual
 
 // ─── ChatCompletion (non-streaming) ──────────────────────────────────────────
 
+// ChatCompletionResult is an answered chat completion. CostUSD is the call's estimated cost, nil when the model has
+// no price, and UsageID is the ID of its usage row, empty when the row could not be written.
+type ChatCompletionResult struct {
+	Completion *openai.ChatCompletion
+	UsageID    string
+	CostUSD    *float64
+}
+
 // ChatCompletion handles a non-streaming inference request end-to-end.
 // The full openai.ChatCompletionNewParams wire type is passed through to the
 // connector unchanged — tool definitions, response format, logprobs, and all
@@ -168,7 +176,7 @@ func (s *Service) filterVirtualModelsByPolicy(ctx context.Context, vms []Virtual
 func (s *Service) ChatCompletion(
 	ctx context.Context,
 	params openai.ChatCompletionNewParams,
-) (*openai.ChatCompletion, error) {
+) (*ChatCompletionResult, error) {
 	ctx, span := tracer.Start(ctx, "chat",
 		trace.WithAttributes(
 			observability.GenAIOperationNameKey.String("chat"),
@@ -287,17 +295,22 @@ func (s *Service) ChatCompletion(
 		CreatedAt:                    start.UTC(),
 	}
 
+	out := &ChatCompletionResult{Completion: resp}
+	if !rec.PriceUnknown {
+		out.CostUSD = &rec.EstimatedCostUSD
+	}
 	if writeErr := s.writeUsage(ctx, rec); writeErr != nil {
 		s.logger.Error(ctx, "failed to write inference usage record",
 			logging.Field{Key: "error", Value: writeErr.Error()},
 			logging.Field{Key: "usage_id", Value: rec.ID},
 		)
 	} else {
+		out.UsageID = rec.ID
 		s.incrementSpend(ctx, p.TenantID, p.PrincipalID, rec.EstimatedCostUSD)
 	}
 
 	span.SetStatus(codes.Ok, "")
-	return resp, nil
+	return out, nil
 }
 
 // ─── ChatCompletionStream (streaming) ────────────────────────────────────────

@@ -11,7 +11,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
-// agentConfig is the effective agent config a run starts with, in canonical form for agentConfigDigest.
+// agentConfig is the effective agent config a run starts with, in canonical form for encodeAgentConfig.
 // Fields are in key order and every list is sorted, so equal configs encode to equal bytes.
 type agentConfig struct {
 	Brief        *agentConfigBrief            `json:"brief"`
@@ -41,11 +41,11 @@ type agentConfigBrief struct {
 	Software       []string            `json:"software,omitempty"`
 }
 
-// agentConfigDigest is the sha256 hex of the config a run of at starts with.
+// encodeAgentConfig is the sha256 hex of the config a run of at starts with, and the canonical JSON that it hashes.
 // It hashes the brief's inputs and not the rendered brief, which names the run's workspace dir.
 // A nil access means the run starts without the brief. Guardrails are the ones the session request sends.
 // Skills are the marketplace:path@commit of each skill the run is delivered.
-func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string, skills []string) string {
+func encodeAgentConfig(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string, skills []string) (string, []byte) {
 	envs := append([]AgentEnvironment{}, at.Environments...)
 	slices.SortStableFunc(envs, func(a, b AgentEnvironment) int { return strings.Compare(a.EnvironmentID, b.EnvironmentID) })
 	cfg := agentConfig{
@@ -81,7 +81,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 	// Marshal cannot fail: the config holds only strings, ints, bools, slices and string-keyed maps.
 	b, _ := json.Marshal(cfg)
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]), b
 }
 
 // sortedStrings returns a sorted copy of s, never nil.

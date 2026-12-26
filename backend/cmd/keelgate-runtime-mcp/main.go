@@ -162,7 +162,7 @@ func (s *mcpServer) handleToolsList(req jsonRPCRequest) jsonRPCResponse {
 		JSONRPC: "2.0",
 		ID:      req.ID,
 		Result: map[string]any{
-			"tools": []map[string]any{
+			"tools": append([]map[string]any{
 				{
 					"name":        "list_environments",
 					"description": "Lists the environments this session can use with their slug, name, description, image and size, and marks the default and the current sandbox's environment.",
@@ -186,22 +186,26 @@ func (s *mcpServer) handleToolsList(req jsonRPCRequest) jsonRPCResponse {
 						"required":   []string{"environment"},
 					},
 				},
-			},
+			}, memoryTools...),
 		},
 	}
 }
 
 func (s *mcpServer) handleToolsCall(req jsonRPCRequest) jsonRPCResponse {
 	var params struct {
-		Name      string `json:"name"`
-		Arguments struct {
-			Environment string `json:"environment"`
-		} `json:"arguments"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	var arguments struct {
+		Environment string `json:"environment"`
 	}
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return errResponse(req.ID, -32602, "invalid params")
 	}
-	env := params.Arguments.Environment
+	if len(params.Arguments) > 0 && json.Unmarshal(params.Arguments, &arguments) != nil {
+		return errResponse(req.ID, -32602, "invalid params")
+	}
+	env := arguments.Environment
 
 	var text string
 	var err error
@@ -216,6 +220,8 @@ func (s *mcpServer) handleToolsCall(req jsonRPCRequest) jsonRPCResponse {
 		var guide string
 		guide, err = s.post("replace-environment", env)
 		text = withSoftware(fmt.Sprintf("Sandbox replaced. Bash commands now execute in the %s environment.", env), guide)
+	case toolRecall, toolRemember, toolFeedback:
+		text, err = s.memory(params.Name, params.Arguments)
 	default:
 		return errResponse(req.ID, -32601, fmt.Sprintf("unknown tool: %s", params.Name))
 	}

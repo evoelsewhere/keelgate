@@ -154,6 +154,104 @@ clock of the database, so a pause holds over a restart, counts for every process
 before goes on, and so does everything of a run at work, a new container for it included. The start and provisioning budgets
 of a run count from the end of the last pause.
 
+## What a run was started with
+
+`runs.agent_config` holds the digest of the configuration a run started with, and `agent_configs` what is behind it, stored
+once for each digest. A run from before that table has a digest alone (`kept: false`).
+
+`GET /api/v1/runs/{id}/configuration` returns it with what changed after the version before. The caller must be able to read
+the agent too, since the instructions are the agent's. `GET /api/v1/agent-types/{id}/configurations` lists the versions of an
+agent, 20 at most.
+
+`POST /api/v1/agent-types/{id}/configurations/{digest}/restore` gives the agent the instructions, the model, the effort and
+the harness of a version of its own. It is an edit with the checks of any other. It leaves scopes, connectors, hosts, skills
+and environments alone, because an earlier version may have had rights that were taken away since, and names the ones that
+differ in `not_restored`. An agent of a file or a repository is refused as for any edit.
+
+## Memories
+
+A memory is a note of at most 500 characters that later runs start with. It belongs to one agent or to one repository
+(`host/owner/name`). `memories` holds its state, `memory_versions` a row for each edit of its text, and `run_memories` which
+run got which version. Nothing is deleted.
+
+At its start a run gets the notes in use of its agent, then those of the repositories it knows from its start and whose
+contents its agent may read through a connection: 10 at most, and 5,000 characters. A run of an agent that works with a
+person's access gets none of a repository. They stand at the end of its instructions, which every harness keeps whole
+when it sums up the old messages of a long run. The block says that they are notes and give no right.
+A run whose notes cannot be read starts without them. A start tried again gives the notes of its first try.
+
+| `state` | Reaches runs |
+| --- | --- |
+| `proposed` | no. It waits for a person, 30 days at most |
+| `active` | yes, until `expires_at`: 90 days after a person last vouched for it, 180 at most |
+| `retired`, `rejected` | no |
+
+Each run has the tools `recall`, `remember` and `memory_feedback`. `remember` proposes one note for each run, and never for a
+delegated agent. The platform sets where it comes from (`trust`): `person`, `agent` for a run that somebody of the tenant or a
+schedule caused, and `outside` for any other. A run handed on by an agent takes the trust of the run before it that none
+handed on. A trust of `agent` says who caused the run and not what the run read.
+
+Only a person may write, accept or retire a note, whatever the scopes of an agent are. A note of an agent follows the right
+to read or change that agent, and a note of a repository takes `agents:memories:read` or `:write`.
+
+### The nightly tidying
+
+`memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, for six hours, and only while no
+run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked at
+them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first, so
+one that a night did not reach is among the first of the next. For each it makes one chat completion without tools:
+the notes, what runs said about them, and those errors. It reads no transcript.
+
+It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
+notes in use, which retire when a person accepts it and are not retired when somebody changed one of them meanwhile, `retire` leaves an advice on a note that a run called wrong, and `add`
+is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
+and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's grading principal,
+whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else. What it proposes has the
+trust `outside` when the model was shown an error, or a report or a proposal of a run that somebody outside caused.
+
+## Evals
+
+A case is a piece of work that tells whether an agent does it right: a first message, a command that prepares a folder, a
+command that passes with exit code 0, and questions for a model, which advise and decide nothing. A comparison runs the cases
+with the agent as it works now and with another version: other instructions, another model, effort or harness.
+
+**The folder of a case** is prepared once, in the agent's own sandbox and with its access, and the home folder of that sandbox
+is kept (`seal_key`). Each checkout in it is left with a single commit and without its remote: the history may hold the change
+that a trial is to find.
+
+**A trial** is a run of a hidden agent (`agent_types.trial_of`), which may call the models of the comparison and nothing else:
+no connector, no MCP tool, no host, also when its environment names some. It starts in a copy of the folder, with an empty
+`outbox/` for what it would have sent. It is in no list of agents or runs, takes no message, and what it causes starts no
+trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its sandbox and the
+session closes. One trial runs at a time on the install, and only while no other run waits.
+
+**The rule** (`eval_rule.go`) looks for a version that broke something:
+
+1. A case counts when the present version passes it three times of three. Results of the last seven days are used again for
+   the same version, revision of the case, skills and environments.
+2. The new version runs once, and up to two times more when it fails.
+3. When it passes at most once of three, both versions run three times more, in turn.
+4. It is `worse` when it passes at most one of those and the present one at least two.
+
+In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a version that did not change in 1 to 6% of the
+comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
+
+A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. It is looked at between
+two runs, and each run may cost that much by itself, so the last one can go over it. A model without a
+price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
+without a result.
+
+**The gate** of an agent is `off`, `warn` or `hold`. With `hold`, an edit in the console or over the API that changes how the
+agent works is refused (`untried_version`) until a comparison of exactly that version ended with `no_difference`, or a person
+gives a reason, which the event of the update keeps. A file or a repository is not held: whoever merged it decided there. A
+person may always go back to a version that the agent worked by before, so that the way back stays open. A change of its
+skills or environments alone is not held, and a verdict from before it does not count any more.
+
+Deleting an agent stops its comparison, deletes its hidden agent and takes its cases away.
+
+Only a person begins a comparison or changes a case, since a case runs commands with the agent's access. An agent that works
+with a person's access cannot be tried.
+
 ## Tickets
 
 `GET /api/v1/runs/tickets?limit=&cursor=` lists the issues and pull requests with runs the caller may read. A ticket is a
@@ -181,6 +279,33 @@ labels of an issue or a pull request in `trigger_tickets`, from the deliveries i
   source was turned off or removed. Turning a source off forgets the labels it told of.
 - A delivery that never arrived cannot be noticed. `heard_at` says when the provider last sent something.
 - A record that no run holds goes with the tenant's payload retention.
+
+### Where the time of a ticket went
+
+`GET /api/v1/runs/tickets/{id}/time` splits the time of one ticket, from the creation of its first run to the end of its
+last one, or to now while a run is open. It is computed on each read from `runs` and the `run_state` events, so nothing is
+stored for it and older runs count too. `id` is the ticket's id in the list.
+
+| Field | The time |
+| --- | --- |
+| `working_ms` | an agent worked |
+| `starting_ms` | a run had its place and was starting |
+| `queued_ms` | a run waited for its place, also after a start that failed |
+| `unknown_ms` | a run was past its start and left no event that says what it did |
+| `open_idle_ms` | a run was open without work. It does not say that a person was expected to reply |
+| `between_runs_ms` | the ticket had no run |
+
+They add up to `wall_ms`. Where runs overlap, each moment counts once, for the first line of the table that holds. Under
+`agents` each agent's own runs are summed, so agents that worked side by side can have more than `working_ms` together.
+`times_worked` is how often an agent was given work: a run and those that run it again after it failed are one time, and a
+run that never got to work is none.
+
+`flags` holds what stands out, by two fixed rules: `agent_came_back` for an agent that worked 3 times or more, and
+`mostly_between_runs` for more than an hour without a run that is also more than half of `wall_ms`.
+
+Only the runs the caller may read count, `runs` says how many, and `others_hidden` that there are others, so a time between
+runs may hold one of those. A terminated run is deleted and is not counted. A read takes the newest 200 runs, and `capped`
+says that there are older ones.
 
 ## The instance registry
 

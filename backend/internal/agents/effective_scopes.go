@@ -190,6 +190,12 @@ func (r *ScopeResolver) attachedEnvironments(ctx context.Context, at AgentType) 
 	if err != nil {
 		return nil, fmt.Errorf("resolve environments: %w", err)
 	}
+	if at.TrialOf != "" {
+		// A trial works in the environment and reaches nothing through it.
+		for i := range envs {
+			envs[i].EgressHosts, envs[i].Connectors = nil, nil
+		}
+	}
 	return envs, nil
 }
 

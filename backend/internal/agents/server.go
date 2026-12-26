@@ -40,6 +40,8 @@ type Controller struct {
 	// images, graders, services and suggestions add their routes when set.
 	images            *ConsoleImages
 	graders           *ConsoleGraders
+	memories          *MemoryService
+	evals             *EvalService
 	services          *TeamServices
 	suggestions       *SuggestionService
 	repositoryImports *RepositoryImportService
@@ -164,6 +166,9 @@ func (c *Controller) Boot(mux *api.Mux) {
 		mux.Handle("GET /api/v1/environment-suggestions/repositories", c.handleSuggestionRepositories)
 	}
 	c.bootGraderWrites(mux)
+	c.bootAgentConfigs(mux)
+	c.bootMemories(mux)
+	c.bootEvals(mux)
 	c.bootRepositoryImports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)
@@ -174,6 +179,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/runs/skill-usage", c.handleSkillUsage)
 	mux.Handle("GET /api/v1/runs/queue", c.handleRunQueue)
 	mux.Handle("GET /api/v1/runs/tickets", c.handleTickets)
+	mux.Handle("GET /api/v1/runs/tickets/{id}/time", c.handleTicketTime)
 	mux.Handle("GET /api/v1/run-outcomes", c.handleRunOutcomes)
 	mux.Handle("GET /api/v1/run-stats/{slug}", c.handleRunStats)
 	mux.Handle("GET /api/v1/runs/{id}", c.handleGetRun)
@@ -423,42 +429,50 @@ func (c *Controller) handleUpdateAgentType(w http.ResponseWriter, r *http.Reques
 
 	at, err := c.agentTypes.UpdateAgentType(withCallerBearerFrom(ctx, r), req)
 	if err != nil {
-		if declarative.WriteRefusal(ctx, w, c.logger, err) {
-			return
-		}
-		if errors.Is(err, ErrNotFound) {
-			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-			return
-		}
-		if errors.Is(err, ErrAttachmentDeleted) {
-			api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, attachmentDeletedMessage(err), nil), nil)
-			return
-		}
-		if invalidAgentTypeField(err) || errors.Is(err, ErrIdentityModeImmutable) {
-			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-			return
-		}
-		if errors.Is(err, ErrBundlesUnavailable) {
-			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "Skill bundles are unavailable right now. Try again later.", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
-			return
-		}
-		if c.writeGrantEditError(ctx, w, err) {
-			return
-		}
-		if errors.Is(err, ErrIdentityModeWriteForbidden) || errors.Is(err, ErrScopeCeiling) {
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-			return
-		}
-		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to update agent type", nil)
-		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		c.agentUpdateRefused(ctx, w, err)
 		return
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusOK, at)
+}
+
+// agentUpdateRefused answers a failed change of an agent.
+func (c *Controller) agentUpdateRefused(ctx context.Context, w http.ResponseWriter, err error) {
+	if declarative.WriteRefusal(ctx, w, c.logger, err) {
+		return
+	}
+	if errors.Is(err, ErrNotFound) {
+		apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+	if c.heldBack(ctx, w, err) {
+		return
+	}
+	if errors.Is(err, ErrAttachmentDeleted) {
+		api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, attachmentDeletedMessage(err), nil), nil)
+		return
+	}
+	if invalidAgentTypeField(err) || errors.Is(err, ErrIdentityModeImmutable) {
+		apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+	if errors.Is(err, ErrBundlesUnavailable) {
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "Skill bundles are unavailable right now. Try again later.", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
+	if c.writeGrantEditError(ctx, w, err) {
+		return
+	}
+	if errors.Is(err, ErrIdentityModeWriteForbidden) || errors.Is(err, ErrScopeCeiling) {
+		apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+	apiErr := api.InternalError(api.ErrCodeInternalError, "failed to update agent type", nil)
+	api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 }
 
 func (c *Controller) handleDeleteAgentType(w http.ResponseWriter, r *http.Request) {

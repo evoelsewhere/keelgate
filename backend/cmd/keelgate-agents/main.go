@@ -338,6 +338,16 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	defaults := agents.NewAgentDefaultsService(repo, authz, tenants)
 	controller.SetAgentDefaults(defaults)
 	runSvc.SetTickets(repo, defaults)
+	runSvc.SetConfigStore(repo)
+	atSvc.SetConfigStore(repo)
+	runSvc.SetMemories(repo)
+	runSvc.SetEvals(repo)
+	atSvc.SetGates(repo)
+	controller.SetEvals(agents.NewEvalService(repo, atSvc, runSvc, authz, logger))
+	memories := agents.NewMemoryService(repo, atSvc, authz, repo, logger)
+	memories.SetDreamStore(repo)
+	controller.SetMemories(memories)
+	runSvc.SetTicketTimes(repo)
 	controller.SetTeamServices(teamServices)
 
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
@@ -427,8 +437,10 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
 
+	atSvc.SetModelGrant(agents.SyncModelGrant(repo, grader))
+
 	// Graders written in the console. Without an inference gateway no model can be chosen.
-	consoleGraders := agents.NewConsoleGraders(atSvc, repo, grader, decisionModels(cfg.Platform.InferenceGatewayURL, logger), authz, logger)
+	consoleGraders := agents.NewConsoleGraders(atSvc, repo, grader, gradingModels(cfg.Platform.InferenceGatewayURL, logger), authz, logger)
 	controller.SetConsoleGraders(consoleGraders)
 	go consoleGraders.StartReconcile(ctx, tenants)
 
@@ -437,12 +449,14 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		runSvc.SetBudgetReader(inferenceclient.NewClient(url, logger), selfToken)
 		runSvc.SetModelFactsReader(inferenceclient.NewClient(url, logger), selfToken)
 		// Ended runs are graded as the tenant's grading principal.
-		decisions := inferenceclient.NewClientWithTimeout(url, logger, agents.GradeClientTimeout)
-		go agents.NewGradeWorker(repo, grader, decisions, agents.GradeWorkerConfig{
-			WindowTokens: cfg.Agents.Grading.WindowTokens,
+		asker := agents.NewModelAsker(inferenceclient.NewClientWithTimeout(url, logger, agents.GradeClientTimeout).WithChatTimeout(agents.GradeChatTimeout),
+			selfToken, cfg.Agents.Grading.WindowTokens)
+		go agents.NewGradeWorker(repo, grader, asker, agents.GradeWorkerConfig{
 			Concurrency:  cfg.Agents.Grading.Concurrency,
 			PollInterval: time.Duration(cfg.Agents.Grading.PollIntervalSecs) * time.Second,
 		}, logger).Start(ctx)
+		go agents.NewEvalWorker(repo, runSvc, agents.NewCaseAsker(repo, grader, asker), logger).Start(ctx)
+		go agents.NewDreamer(repo, inferenceclient.NewClient(url, logger).WithChatTimeout(agents.GradeChatTimeout), grader, logger).Start(ctx)
 	}
 
 	// Per-route, not in the global chain below: it must run after RoutePattern
@@ -509,8 +523,8 @@ func consoleRegistry(allowPrivate bool) sandboximages.Registry {
 	return sandboximages.RemoteRegistry{Transport: transport}
 }
 
-// decisionModels lists the models that can grade, or is nil without an inference gateway.
-func decisionModels(url string, logger logging.Logger) agents.DecisionModels {
+// gradingModels lists the models that can grade, or is nil without an inference gateway.
+func gradingModels(url string, logger logging.Logger) agents.GradingModels {
 	if url == "" {
 		return nil
 	}
@@ -628,6 +642,17 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "GET", RequiredScope: "agents:types:read"},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "DELETE", RequiredScope: ""},
+		// Handler-owned: the evals of an agent follow the right to that agent.
+		{PathPrefix: "/api/v1/eval-cases/", Method: "PUT", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-cases/", Method: "DELETE", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-cases/", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-trials/", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-trials/", Method: "POST", RequiredScope: ""},
+		// Handler-owned: the notes of an agent follow the right to the agent, those of a repository take agents:memories.
+		{PathPrefix: "/api/v1/memories", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/memories", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/memories/dreams", Method: "PUT", RequiredScope: "agents:memories:write"},
+		{PathPrefix: "/api/v1/memories/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/environments", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environments", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environments/", Method: "GET", RequiredScope: "agents:environments:read"},
@@ -723,6 +748,8 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:delegated:read", ResourceType: "agents", PathSegments: []string{"delegated"}, Action: "read", Description: "View the runs of delegated agents that other people started, with their messages, events and outputs"},
 		{Scope: "agents:environments:read", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "read", Description: "View and list sandbox environments and the registered sandbox images"},
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
+		{Scope: "agents:memories:read", ResourceType: "agents", PathSegments: []string{"memories"}, Action: "read", Description: "View the memories of repositories, which the runs that work on them start with"},
+		{Scope: "agents:memories:write", ResourceType: "agents", PathSegments: []string{"memories"}, Action: "write", Description: "Write, accept and retire the memories of repositories. A memory of an agent needs the right to change that agent instead"},
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
 		{Scope: "platform:integrations:write", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "write", Description: "Connect, change and disconnect integrations in the console"},
 		{Scope: "platform:mcp-servers:read", ResourceType: "platform", PathSegments: []string{"mcp-servers"}, Action: "read", Description: "View MCP servers and their settings"},

@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The changed lines of one file of a skill, as plain text. */
+/** @tier 3 · skills-scoped. The changed lines of one file of a skill, as plain text. `TextDiff`, the lines alone, also shows how an agent's instructions changed. */
 
 import { useMemo, useState } from 'react';
 import { Button, Card, Stack, Text } from '@keelgate/hades';
@@ -39,7 +39,14 @@ function Line({ line }: { line: DiffLine }) {
       data-slot={`diff-${line.kind}`}
       {...(TINT[line.kind] && { style: { background: TINT[line.kind] } })}
     >
-      <Text as="span" size="caption" mono color="subtle">
+      <Text
+        as="span"
+        size="caption"
+        mono
+        color="subtle"
+        preserveWhitespace
+        style={{ flexShrink: 0 }}
+      >
         {MARK[line.kind]}
       </Text>
       <Text
@@ -52,6 +59,27 @@ function Line({ line }: { line: DiffLine }) {
         {visible(line.text)}
       </Text>
     </Stack>
+  );
+}
+
+/** The changed lines between two texts, with a button for those past the first `SHOWN_LINES`. */
+export function TextDiff({ before, after }: { before: string; after: string }) {
+  const [all, setAll] = useState(false);
+  const lines = useMemo(() => diffLines(before, after), [before, after]);
+  const shown = all ? lines : lines.slice(0, SHOWN_LINES);
+  return (
+    <>
+      {shown.map((line, i) => (
+        <Line key={i} line={line} />
+      ))}
+      {lines.length > shown.length && (
+        <Stack direction="horizontal" paddingInline="cozy" paddingBlock="tight">
+          <Button variant="ghost" size="xs" onClick={() => setAll(true)}>
+            Show all {lines.length} lines
+          </Button>
+        </Stack>
+      )}
+    </>
   );
 }
 
@@ -82,17 +110,11 @@ export function FileDiff({
   /** Whether the new file can be run, for a change of that. */
   executable?: boolean;
 }) {
-  const [all, setAll] = useState(false);
   const { before, after, status } = change;
   // A side the status has and the answer lacks was not read.
   const known =
     (status === 'added' || before !== undefined) && (status === 'removed' || after !== undefined);
-  const lines = useMemo(
-    () => (known ? diffLines(before ?? '', after ?? '') : []),
-    [known, before, after],
-  );
   const words = wordsFor(change, executable);
-  const shown = all ? lines : lines.slice(0, SHOWN_LINES);
   return (
     <Card column divide data-slot="file-diff">
       <Stack
@@ -130,14 +152,7 @@ export function FileDiff({
             </Text>
           </Stack>
         ) : (
-          shown.map((line, i) => <Line key={i} line={line} />)
-        )}
-        {words === null && lines.length > shown.length && (
-          <Stack direction="horizontal" paddingInline="cozy" paddingBlock="tight">
-            <Button variant="ghost" size="xs" onClick={() => setAll(true)}>
-              Show all {lines.length} lines
-            </Button>
-          </Stack>
+          <TextDiff before={before ?? ''} after={after ?? ''} />
         )}
       </Stack>
     </Card>

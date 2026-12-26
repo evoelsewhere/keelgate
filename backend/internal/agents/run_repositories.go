@@ -52,14 +52,27 @@ func (s *RunService) SetRepositoryContent(r repositoryResolver, connections *Con
 		repos: &repositorySource{connections: connections, integrationsPath: integrationsPath}}
 }
 
-// runRepositories are the repositories the run knows before it starts, at most
-// maxRunRepositories: those of its own sources, then those its first message
-// tags, each with the integration the agent may read it with.
+// runRepositories are the repositories a run is started for, each with the
+// integration the agent may read it with.
 func (s *RunService) runRepositories(ctx context.Context, at AgentType, run Run, access *EffectiveAccess) []skillsclient.RepositoryRef {
-	c := s.repositories
-	if c == nil || !at.repositoryContentOn() {
+	if s.repositories == nil || !at.repositoryContentOn() {
 		return nil
 	}
+	out := s.knownRepositories(ctx, run)
+	// A delegated run may read what its delegator may, and nothing here checks
+	// that person's access to a repository. It gets public ones only, and the
+	// rest once the agent clones them through the gateway, which does check.
+	if len(out) > 0 && !at.IsDelegated() {
+		s.setIntegrations(ctx, at.TenantID, access, out)
+	}
+	return out
+}
+
+// knownRepositories are the repositories the run knows before it starts, at most
+// maxRunRepositories: those of its own sources, then those its first message
+// tags. Whether its agent may read them is not checked.
+func (s *RunService) knownRepositories(ctx context.Context, run Run) []skillsclient.RepositoryRef {
+	c := s.repositories
 	var out []skillsclient.RepositoryRef
 	add := func(address string) {
 		owner, repo, ok := c.parse(address)
@@ -77,15 +90,6 @@ func (s *RunService) runRepositories(ctx context.Context, at AgentType, run Run,
 		if m.Kind == MentionRepository {
 			add(m.URL)
 		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	// A delegated run may read what its delegator may, and nothing here checks
-	// that person's access to a repository. It gets public ones only, and the
-	// rest once the agent clones them through the gateway, which does check.
-	if !at.IsDelegated() {
-		s.setIntegrations(ctx, at.TenantID, access, out)
 	}
 	return out
 }

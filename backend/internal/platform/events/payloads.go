@@ -49,6 +49,8 @@ var enums = map[string][]string{
 		RunErrorTasksEnded, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
+	"memory_state":          {"proposed", "active", "retired", "rejected"},
+	"memory_trust":          {"person", "agent", "outside"},
 	"agent_state":           {"provisioning", "active", "deleting", "deleted"},
 	"identity_mode":         {"autonomous", "delegated"},
 	"trigger_kind":          {"webhook", "scheduled", "manual", "event"},
@@ -166,6 +168,8 @@ type AgentPayload struct {
 	EnvironmentIDs []string `json:"environment_ids" doc:"The environments the agent may run in."`
 	Connections    []string `json:"connections" doc:"The connections the agent uses."`
 	Bundles        []string `json:"bundles" doc:"The slugs of the skill bundles assigned to the agent."`
+	// UntriedReason is set on an update that a person saved past the gate of the agent.
+	UntriedReason string `json:"untried_reason,omitempty" doc:"Why a person saved a version that no comparison found as good, past the agent's gate."`
 }
 
 // EnvironmentPayload is an environment after the change, or before it for a delete.
@@ -212,6 +216,18 @@ type GraderPayload struct {
 	MinPassRate *int   `json:"min_pass_rate,omitempty" doc:"The percent of graded runs that must pass."`
 	Version     string `json:"version" doc:"The Grader version it grades with."`
 	Repository  string `json:"repository,omitempty" doc:"The repository that declares the Grader."`
+}
+
+// MemoryPayload is a memory after the change. It leaves out the text, which may quote a private repository.
+type MemoryPayload struct {
+	ID         string    `json:"id" doc:"The memory id."`
+	AgentID    string    `json:"agent_id,omitempty" doc:"The id of the agent the memory belongs to. Left out for a memory of a repository."`
+	Repository string    `json:"repository,omitempty" doc:"The repository the memory belongs to, as host/owner/name."`
+	State      string    `json:"state" doc:"Where the memory stands." enum:"memory_state"`
+	Version    int       `json:"version" doc:"The version of its text."`
+	Trust      string    `json:"trust" doc:"Where the memory comes from." enum:"memory_trust"`
+	RunID      string    `json:"run_id,omitempty" doc:"The run that proposed it."`
+	ExpiresAt  time.Time `json:"expires_at" doc:"When it stops reaching runs."`
 }
 
 // SandboxImagePayload is a sandbox image of the console after the change, or before it for a delete. It has no

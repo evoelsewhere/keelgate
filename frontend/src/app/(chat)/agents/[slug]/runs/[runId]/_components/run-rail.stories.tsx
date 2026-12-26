@@ -87,6 +87,7 @@ const GRADE_STATES = [
   { label: 'Pass', run: graded('pass') },
   { label: 'Fail', run: graded('fail') },
   { label: 'Uncertain', run: graded('uncertain') },
+  { label: 'A chat model', run: graded('stated') },
   { label: 'Capped', run: graded('capped') },
   { label: 'Not applicable', run: graded('notApplicable') },
   { label: 'Applies: uncertain', run: graded('appliesUncertain') },

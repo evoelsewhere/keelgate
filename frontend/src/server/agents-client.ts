@@ -19,6 +19,7 @@ import type {
   GraderDetail,
   QueuedRun,
   TicketPage,
+  TicketTime,
   RunGradesResponse,
   RunLinkChainResponse,
   RunsPage,
@@ -225,6 +226,14 @@ export async function fetchTickets(
   if (params.limit) query.set('limit', params.limit);
   if (params.cursor) query.set('cursor', params.cursor);
   return request<TicketPage>(`/api/v1/runs/tickets?${query.toString()}`, accessToken);
+}
+
+/** Where the time of a ticket went, over the runs the caller may read. */
+export async function fetchTicketTime(
+  accessToken: string,
+  ticketId: string,
+): Promise<TicketTime | undefined> {
+  return request<TicketTime>(`/api/v1/runs/tickets/${segment(ticketId)}/time`, accessToken);
 }
 
 /** Run stats across every agent type whose runs the caller may read, over days of `timeZone`. */

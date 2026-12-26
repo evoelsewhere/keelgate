@@ -424,8 +424,8 @@ type RoleBudget struct {
 
 // ─── Grader ───────────────────────────────────────────────────────────────────
 
-// Grader scores an Agent's runs against fixed questions that a decision model
-// answers from the recorded trace.
+// Grader scores an Agent's runs against fixed questions that a model answers
+// from the recorded trace.
 type Grader struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
@@ -440,7 +440,8 @@ type GraderSpec struct {
 	Agent string `json:"agent"`
 	// Description is one line on what the Grader checks.
 	Description string `json:"description"`
-	// Model is the decision model on the System One API.
+	// Model is a decision model on the System One API, or a chat model, which
+	// states its own confidence.
 	Model ModelRef `json:"model"`
 	// Threshold is the default band for appliesWhen and every question.
 	Threshold Threshold `json:"threshold,omitzero"`

@@ -201,3 +201,30 @@ describe('useAgentConfiguration framework', () => {
     expect(sentBodies()[0]).toMatchObject({ framework: 'codex', model_id: 'openai/gpt-5-codex' });
   });
 });
+
+describe('useAgentConfiguration held by the gate', () => {
+  it('asks for a reason and sends it, and asks anew for another version', async () => {
+    detail.updateAgentType
+      .mockReset()
+      .mockResolvedValue({ agentType: null, error: 'held', untried: '' });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setSystemPrompt('New'));
+    await act(async () => expect(await result.current.handleSave()).toBe(false));
+    expect(result.current.untried).toBe('');
+    expect(result.current.saveError).toBeNull();
+    act(() => result.current.setSystemPrompt('Newer'));
+    expect(result.current.untried).toBeNull();
+    act(() => result.current.setSystemPrompt('New'));
+
+    act(() => result.current.setUntriedReason(' Urgent '));
+    detail.updateAgentType.mockResolvedValue({ agentType: agent, error: null });
+    await act(async () => expect(await result.current.handleSave()).toBe(true));
+    const [first, second] = sentBodies();
+    expect(first).not.toHaveProperty('untried_reason');
+    expect(second?.untried_reason).toBe('Urgent');
+    expect(result.current.untried).toBeNull();
+  });
+});

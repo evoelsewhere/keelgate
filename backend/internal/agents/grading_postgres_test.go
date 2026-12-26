@@ -413,7 +413,7 @@ func TestPostgres_RecomputeFromAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	decisions := &fakeDecisions{resp: inference.SystemOneResponse{Model: "typesafe/jev-1-14", Answers: passingAnswers(), UsageID: "usage-1", CostUSD: new(0.001)}}
-	w := newGradeWorker(p.r, &fakeGradingPrincipal{}, decisions, GradeWorkerConfig{}, logging.NewLoggerWithOutput(io.Discard))
+	w := newGradeWorker(p.r, &fakeGradingPrincipal{}, newModelAsker(decisions, ownToken, 0), GradeWorkerConfig{}, logging.NewLoggerWithOutput(io.Discard))
 	drain := func() {
 		jobs, err := p.r.claimGradeJobs(ctx, 100, time.Now().Add(time.Second), gradeLease)
 		if err != nil {

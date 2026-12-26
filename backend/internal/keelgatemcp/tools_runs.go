@@ -107,6 +107,7 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 
 	registerRunEventTools(srv, base, jc)
 	registerRunReportTools(srv, b, jc)
+	registerTicketTimeTool(srv, b, jc)
 }
 
 // registerRunEventTools wires runs.events and runs.event_get.

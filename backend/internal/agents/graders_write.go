@@ -38,6 +38,13 @@ func writeWithGraderGrant(ctx context.Context, store graderGrantStore, principal
 	})
 }
 
+// SyncModelGrant sets a tenant's grading grant to the models that the platform calls for it.
+func SyncModelGrant(store *PostgresRepository, principal *GraderPrincipal) func(ctx context.Context, tenantID string) error {
+	return func(ctx context.Context, tenantID string) error {
+		return narrowGraderGrant(ctx, store, principal, tenantID)
+	}
+}
+
 // narrowGraderGrant sets the grant to the models of the tenant's Graders as they are saved. It takes the lock anew, so
 // it reads every write that widened the grant.
 func narrowGraderGrant(ctx context.Context, store graderGrantStore, principal graderGrant, tenantID string) error {

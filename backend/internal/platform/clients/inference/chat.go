@@ -61,12 +61,42 @@ func (r ChatRequest) MarshalJSON() ([]byte, error) {
 	}{r.Model, r.Messages, format, r.ReasoningEffort, r.MaxTokens})
 }
 
-// Chat asks for one chat completion with the bearer's scopes and budget, and
-// returns the text of its first choice. Errors are those of SystemOne.
+// ChatResponse is the answer to one chat completion and what it used. UsageID and
+// CostUSD come from the gateway's response headers, as those of a SystemOneResponse do.
+type ChatResponse struct {
+	// Content is the text of the first choice.
+	Content string
+	// FinishReason is why the answer ended; see FinishReasonLength.
+	FinishReason string
+	// Model is the model that answered, as its provider names it.
+	Model   string
+	Usage   Usage
+	UsageID string
+	CostUSD *float64
+}
+
+// FinishReasonLength is the finish reason of an answer cut at a token limit.
+const FinishReasonLength = "length"
+
+// WithChatTimeout returns a client whose chat completions are bounded by timeout.
+func (c *Client) WithChatTimeout(timeout time.Duration) *Client {
+	out := *c
+	out.chat = httpclient.New(tracerName, c.Logger(), timeout)
+	return &out
+}
+
+// Chat is ChatCompletion for a caller that needs only the text.
 func (c *Client) Chat(ctx context.Context, bearer string, req ChatRequest) (string, error) {
+	out, err := c.ChatCompletion(ctx, bearer, req)
+	return out.Content, err
+}
+
+// ChatCompletion asks for one chat completion with the bearer's scopes and budget.
+// An answer without a choice has no content. Errors are those of SystemOne.
+func (c *Client) ChatCompletion(ctx context.Context, bearer string, req ChatRequest) (ChatResponse, error) {
 	body, err := c.chat.EncodeJSON(req)
 	if err != nil {
-		return "", fmt.Errorf("encode chat request: %w", err)
+		return ChatResponse{}, fmt.Errorf("encode chat request: %w", err)
 	}
 	header := http.Header{}
 	header.Set("Content-Type", "application/json")
@@ -76,47 +106,55 @@ func (c *Client) Chat(ctx context.Context, bearer string, req ChatRequest) (stri
 	})
 	defer span.End()
 	if errors.Is(err, httpclient.ErrBuildRequest) {
-		return "", err
+		return ChatResponse{}, err
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrUpstreamUnavailable, err)
+		return ChatResponse{}, fmt.Errorf("%w: %w", ErrUpstreamUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	switch code := resp.StatusCode; {
 	case code == http.StatusOK:
 		var out struct {
+			Model   string `json:"model"`
 			Choices []struct {
 				Message struct {
 					Content string `json:"content"`
 				} `json:"message"`
+				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
+			Usage struct {
+				PromptTokens     int64 `json:"prompt_tokens"`
+				CompletionTokens int64 `json:"completion_tokens"`
+			} `json:"usage"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, maxChatResponse)).Decode(&out); err != nil {
-			return "", fmt.Errorf("%w: decode chat response: %w", ErrUnexpectedStatus, err)
+			return ChatResponse{}, fmt.Errorf("%w: decode chat response: %w", ErrUnexpectedStatus, err)
 		}
-		if len(out.Choices) == 0 {
-			return "", nil
+		answer := ChatResponse{Model: out.Model, Usage: Usage{InputTokens: out.Usage.PromptTokens, OutputTokens: out.Usage.CompletionTokens}}
+		answer.UsageID, answer.CostUSD = c.usageHeaders(ctx, resp)
+		if len(out.Choices) > 0 {
+			answer.Content, answer.FinishReason = out.Choices[0].Message.Content, out.Choices[0].FinishReason
 		}
-		return out.Choices[0].Message.Content, nil
+		return answer, nil
 	case code == http.StatusBadRequest || code == http.StatusUnprocessableEntity:
-		return "", c.chat.HandleErrorResponse(span, resp, ErrInvalidRequest)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrInvalidRequest)
 	case code == http.StatusNotFound:
-		return "", c.chat.HandleErrorResponse(span, resp, ErrModelNotFound)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrModelNotFound)
 	case code == http.StatusForbidden:
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxBudgetErrorBody))
 		resp.Body = io.NopCloser(bytes.NewReader(raw))
 		if errorCode(raw) == codeBudgetExceeded {
-			return "", c.chat.HandleErrorResponse(span, resp, ErrBudgetExceeded)
+			return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrBudgetExceeded)
 		}
-		return "", c.chat.HandleErrorResponse(span, resp, ErrForbidden)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrForbidden)
 	case code == http.StatusUnauthorized:
-		return "", c.chat.HandleErrorResponse(span, resp, ErrForbidden)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrForbidden)
 	case code == http.StatusTooManyRequests:
-		return "", c.chat.HandleErrorResponse(span, resp, ErrRateLimited)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrRateLimited)
 	case code >= http.StatusInternalServerError:
-		return "", c.chat.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
 	default:
-		return "", c.chat.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		return ChatResponse{}, c.chat.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 }

@@ -109,6 +109,12 @@ type AgentTypeService struct {
 	// finishing is held while interrupted deletions are finished. deletionRetries are the ones that failed.
 	finishing       sync.Mutex
 	deletionRetries deletionRetries
+	// configs reads the versions of an agent; nil = none are listed
+	configs configStore
+	// gates holds back versions that no comparison tried; nil = none is held
+	gates gateStore
+	// modelGrant sets the grant of the models that the platform calls for a tenant; nil = skip
+	modelGrant func(ctx context.Context, tenantID string) error
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -195,10 +201,11 @@ func (s *AgentTypeService) GetEffectiveAccess(ctx context.Context, id string) (*
 		}
 		return nil, err
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	// The hidden agent of a comparison is shown and changed through the agent that it tries.
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentType(ctx, *at, "read"); err != nil {
+	if err := s.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil, ErrNotFound
 		}
@@ -764,10 +771,10 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 		}
 		return nil, err
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentType(ctx, *at, "read"); err != nil {
+	if err := s.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil, ErrNotFound
 		}
@@ -951,11 +958,9 @@ func (s *AgentTypeService) updateLocked(ctx context.Context, span trace.Span, re
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
 	}
-	if err = s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+	if err = s.applyThroughGate(ctx, at, req); err != nil {
 		return nil, err
 	}
-
-	applyAgentTypeUpdates(at, req)
 	if d, ok := declaredFromContext(ctx); ok {
 		at.ResourceGeneration, at.Repository = d.generation, d.repository
 	}
@@ -1013,7 +1018,7 @@ func (s *AgentTypeService) loadAgentTypeForWrite(ctx context.Context, id string,
 		observability.RecordFailure(span, err, errSpanGetAgentType)
 		return nil, fmt.Errorf("get agent type: %w", err)
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
 	if err := s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
@@ -1114,7 +1119,7 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		observability.RecordFailure(span, err, errSpanGetAgentType)
 		return fmt.Errorf("get agent type: %w", err)
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return ErrNotFound
 	}
 	if err = s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {

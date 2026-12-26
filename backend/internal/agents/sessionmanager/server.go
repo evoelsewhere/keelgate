@@ -2,6 +2,7 @@ package sessionmanager
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -200,6 +202,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /internal/session/{runID}/provision-sandbox", c.handleProvisionSandbox)
 	mux.Handle("POST /internal/session/{runID}/replace-environment", c.handleReplaceEnvironment)
 	mux.Handle("GET /internal/session/{runID}/environments", c.handleListEnvironments)
+	mux.Handle("POST /internal/session/{runID}/memories/{action}", c.handleMemories)
 	mux.Handle("GET /internal/session/{runID}/sandbox", c.handleGetSandbox)
 }
 
@@ -791,6 +794,43 @@ func (c *Controller) handleListEnvironments(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, envs)
+}
+
+// memoryActions are what a run may do with its memories.
+var memoryActions = []string{"recall", "remember", "feedback"}
+
+// maxMemoryRequest is the bound that keelgate-agents has on these requests.
+const maxMemoryRequest = 32 << 10
+
+// handleMemories passes a request of a run's memory tools on to keelgate-agents, which knows the run by this instance's
+// identity and the id in the path. The run's token has bound the caller to that id.
+func (c *Controller) handleMemories(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	runID, action := r.PathValue("runID"), r.PathValue("action")
+	if !c.requireRunToken(w, r, runID) {
+		return
+	}
+	if !slices.Contains(memoryActions, action) {
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "no such action", nil), nil)
+		return
+	}
+	var body json.RawMessage
+	r.Body = http.MaxBytesReader(w, r.Body, maxMemoryRequest)
+	if !api.DecodeJSON(ctx, r, w, c.logger, &body) {
+		return
+	}
+	answer, err := c.registry.Memories(ctx, runID, action, body)
+	var refused *MemoryRefused
+	switch {
+	case err == nil:
+		api.JSON(ctx, w, c.logger, http.StatusOK, answer)
+	case errors.As(err, &refused):
+		api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, refused.Message, nil), nil)
+	case errors.Is(err, ErrSessionNotFound):
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "session not found", nil), nil)
+	default:
+		api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "memories are not available right now; go on without them", nil), err)
+	}
 }
 
 // writeSandboxError maps a sandbox failure to a response. failed is the message of an unexpected failure.

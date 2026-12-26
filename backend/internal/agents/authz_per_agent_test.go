@@ -119,12 +119,12 @@ func TestAgentTypeReads_PerAgentAndOwner(t *testing.T) {
 			var ids []string
 			for _, at := range got {
 				ids = append(ids, at.ID)
-				if err := a.checkAgentType(ctx, at, "read"); err != nil {
+				if err := a.checkAgentType(ctx, at); err != nil {
 					t.Errorf("checkAgentType(%s) = %v, want allowed like the list", at.ID, err)
 				}
 			}
 			for _, at := range types() {
-				if !slices.Contains(tt.wantType, at.ID) && !errors.Is(a.checkAgentType(ctx, at, "read"), ErrForbidden) {
+				if !slices.Contains(tt.wantType, at.ID) && !errors.Is(a.checkAgentType(ctx, at), ErrForbidden) {
 					t.Errorf("checkAgentType(%s) allowed, want ErrForbidden like the list", at.ID)
 				}
 			}

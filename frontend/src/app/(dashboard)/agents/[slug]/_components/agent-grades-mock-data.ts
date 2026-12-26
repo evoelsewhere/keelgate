@@ -6,6 +6,7 @@
 
 import type {
   GraderAnswerCount,
+  GraderConfiguration,
   GraderDetail,
   GraderFlaggedRun,
   GraderStatus,
@@ -209,10 +210,33 @@ const yesNo = (yes: number, no: number): GraderAnswerCount[] => [
 
 const SPEC = { model: 'typesafe/jev-1-14', threshold: { pass: 0.7, fail: 0.3 } };
 
+const configuration = (
+  digest: string,
+  first_run_at: string,
+  last_run_at: string,
+  [passed, graded]: [number, number],
+): GraderConfiguration => ({
+  digest,
+  first_run_at,
+  last_run_at,
+  graded,
+  passed,
+  rate: passed / graded,
+  enough_runs: graded >= 15,
+});
+
+/** Three configurations, the latest with few graded runs. */
+const CONFIGURATIONS: GraderConfiguration[] = [
+  configuration('9f41c27ab03e5d68', '2026-11-16T18:52:40Z', '2026-11-17T21:13:10Z', [2, 3]),
+  configuration('3be07d9912fa46c1', '2026-11-08T00:08:46Z', '2026-11-16T09:30:00Z', [15, 27]),
+  configuration('c58a6610de7b2f34', '2026-10-12T07:15:00Z', '2026-11-07T15:21:57Z', [61, 84]),
+];
+
 const DETAILS: GraderDetail[] = [
   {
     ...SUMMARIES[2]!,
     ...SPEC,
+    configurations: CONFIGURATIONS,
     applies_when: 'Did the review include a summary of the change?',
     questions: [
       {

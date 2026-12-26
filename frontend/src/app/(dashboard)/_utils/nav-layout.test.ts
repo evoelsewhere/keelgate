@@ -103,6 +103,7 @@ describe('NAV_GROUPS', () => {
         '/runs',
         '/runs/tickets',
         '/agents',
+        '/memory',
         '/triggers',
         '/triggers?tab=deliveries',
         '/environments',

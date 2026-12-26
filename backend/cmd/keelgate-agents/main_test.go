@@ -311,3 +311,22 @@ func TestAgentRoutesCoverEveryServedRoute(t *testing.T) {
 		t.Fatalf("found %d routes, the pattern no longer fits the code", served)
 	}
 }
+
+// The ingress sends a path to this service only when it is named there, and answers 404 otherwise.
+func TestAgentRoutes_AreRoutedAtTheIngress(t *testing.T) {
+	raw, err := os.ReadFile("../../../deploy/compose/haproxy/haproxy.cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routed []string
+	for line := range strings.Lines(string(raw)) {
+		if f := strings.Fields(line); len(f) > 3 && f[0] == "acl" && f[1] == "route_agents" && f[2] == "path_beg" {
+			routed = append(routed, f[3:]...)
+		}
+	}
+	for _, r := range agentRoutes() {
+		if !slices.ContainsFunc(routed, func(prefix string) bool { return strings.HasPrefix(r.PathPrefix, strings.TrimSuffix(prefix, "/")) }) {
+			t.Errorf("%s %s reaches no service from outside: add it to route_agents in haproxy.cfg", r.Method, r.PathPrefix)
+		}
+	}
+}

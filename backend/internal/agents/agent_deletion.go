@@ -113,6 +113,9 @@ func (s *AgentTypeService) deletionSteps(ctx context.Context, span trace.Span, i
 		s.cleanupCancelledRun(ctx, run)
 	}
 
+	if err = s.endEvals(ctx, span, id); err != nil {
+		return err
+	}
 	if err = s.repo.SoftDeleteAgentType(ctx, id); err != nil {
 		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
 		return fmt.Errorf("soft delete agent type: %w", err)
@@ -120,6 +123,25 @@ func (s *AgentTypeService) deletionSteps(ctx context.Context, span trace.Span, i
 	s.dropSetups(ctx, *at)
 	if s.hook != nil {
 		s.hook()
+	}
+	return nil
+}
+
+// endEvals ends the comparison of an agent that is deleted, and deletes the hidden agent that tried its versions. Nobody
+// could stop them afterwards.
+func (s *AgentTypeService) endEvals(ctx context.Context, span trace.Span, id string) error {
+	if s.gates == nil {
+		return nil
+	}
+	if err := s.gates.EndEvalsOf(ctx, id); err != nil {
+		return err
+	}
+	trial, err := s.gates.GetTrialAgent(ctx, id)
+	if err == nil {
+		err = s.deletionSteps(ctx, span, trial.ID)
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("delete the trial agent: %w", err)
 	}
 	return nil
 }

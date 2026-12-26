@@ -10,7 +10,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
-// The System One call of a Grader.
+// The questions of a Grader version and the answers to them.
 
 // appliesKey is appliesWhen's question id. A question name cannot hold an underscore, so it never collides.
 const appliesKey = "applies_when"
@@ -52,19 +52,23 @@ func (v graderVersion) gradingSpec() grading.GraderSpec {
 		Questions:   make([]grading.Question, len(v.Questions)),
 	}
 	for i, q := range v.Questions {
-		gq := grading.Question{Name: q.Name, Type: grading.QuestionType(q.Type), Accept: q.Accept, SkipOn: q.SkipOn}
-		if q.Expect != nil {
-			gq.Expect = *q.Expect
-		}
-		for _, a := range answersOf(q) {
-			gq.Options = append(gq.Options, a.Name)
-		}
-		if q.Threshold != nil {
-			gq.Threshold = new(grading.Threshold(*q.Threshold))
-		}
-		spec.Questions[i] = gq
+		spec.Questions[i] = gradingQuestion(q)
 	}
 	return spec
+}
+
+func gradingQuestion(q v1alpha1.GraderQuestion) grading.Question {
+	gq := grading.Question{Name: q.Name, Type: grading.QuestionType(q.Type), Accept: q.Accept, SkipOn: q.SkipOn}
+	if q.Expect != nil {
+		gq.Expect = *q.Expect
+	}
+	for _, a := range answersOf(q) {
+		gq.Options = append(gq.Options, a.Name)
+	}
+	if q.Threshold != nil {
+		gq.Threshold = new(grading.Threshold(*q.Threshold))
+	}
+	return gq
 }
 
 // answersOf is a choice's options or a scale's levels.
@@ -78,12 +82,12 @@ func answersOf(q v1alpha1.GraderQuestion) []v1alpha1.GraderAnswer {
 // decisionQuestions maps appliesWhen and every question to its System One question. A boolean
 // is noul, a choice is choice with each option's description, and a scale is score with its
 // level descriptions lowest first.
-func (v graderVersion) decisionQuestions() map[string]inference.Question {
-	out := make(map[string]inference.Question, len(v.Questions)+1)
-	if v.AppliesWhen != "" {
-		out[appliesKey] = inference.Question{Type: inference.QuestionTypeNoul, Instructions: v.AppliesWhen}
+func decisionQuestions(appliesWhen string, questions []v1alpha1.GraderQuestion) map[string]inference.Question {
+	out := make(map[string]inference.Question, len(questions)+1)
+	if appliesWhen != "" {
+		out[appliesKey] = inference.Question{Type: inference.QuestionTypeNoul, Instructions: appliesWhen}
 	}
-	for _, q := range v.Questions {
+	for _, q := range questions {
 		dq := inference.Question{Instructions: q.Question}
 		switch grading.QuestionType(q.Type) {
 		case grading.Boolean:
@@ -104,23 +108,35 @@ func (v graderVersion) decisionQuestions() map[string]inference.Question {
 	return out
 }
 
-// storedAnswer is the part of a System One answer its question type sets. It is what
-// grade_answers.raw holds, and a recompute reads it back as an inference.Answer.
+// statedAnswer is what a chat model said about its answer. It is empty for a decision model.
+type statedAnswer struct {
+	Confidence string `json:"stated_confidence,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// storedAnswer is the part of an answer its question type sets, with what a chat model said about
+// it. It is what grade_answers.raw holds, and a recompute reads it back as an inference.Answer.
 func storedAnswer(qType grading.QuestionType, a inference.Answer) (json.RawMessage, error) {
+	var stated statedAnswer
+	if a.StatedConfidence != "" {
+		stated = statedAnswer{Confidence: a.StatedConfidence, Reason: a.Reason}
+	}
 	var v any
 	switch qType {
 	case grading.Boolean:
 		v = struct {
 			Type string  `json:"type"`
 			Noul float64 `json:"noul"`
-		}{inference.QuestionTypeNoul, a.Noul}
+			statedAnswer
+		}{inference.QuestionTypeNoul, a.Noul, stated}
 	case grading.Choice:
 		v = struct {
 			Type          string             `json:"type"`
 			Choice        string             `json:"choice"`
 			Probabilities map[string]float64 `json:"probabilities"`
 			Confidence    float64            `json:"confidence"`
-		}{inference.QuestionTypeChoice, a.Choice, a.Probabilities, a.Confidence}
+			statedAnswer
+		}{inference.QuestionTypeChoice, a.Choice, a.Probabilities, a.Confidence, stated}
 	default:
 		v = struct {
 			Type          string             `json:"type"`
@@ -128,7 +144,8 @@ func storedAnswer(qType grading.QuestionType, a inference.Answer) (json.RawMessa
 			Legend        map[string]string  `json:"legend,omitempty"`
 			Probabilities map[string]float64 `json:"probabilities"`
 			Confidence    float64            `json:"confidence"`
-		}{inference.QuestionTypeScore, a.Score, a.Legend, a.Probabilities, a.Confidence}
+			statedAnswer
+		}{inference.QuestionTypeScore, a.Score, a.Legend, a.Probabilities, a.Confidence, stated}
 	}
 	b, err := json.Marshal(v)
 	if err != nil {

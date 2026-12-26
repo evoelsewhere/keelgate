@@ -22,7 +22,7 @@
  *   fetch(ApiRoute.session.POST(), { method: 'POST', body: JSON.stringify({ id_token }) });
  */
 
-import type { AgentInsightsPeriod } from '@keelgate/shared/api';
+import type { AgentInsightsPeriod, MemoryOwner } from '@keelgate/shared/api';
 
 // ── Base segments ─────────────────────────────────────────────────────────────
 
@@ -415,6 +415,27 @@ export const ApiRoute = {
     /** GET: the models a Grader of the agent can ask. */
     graderModels: (id: string): `${typeof API_BASE}/agents/types/${string}/grader-models` =>
       `${API_BASE}/agents/types/${id}/grader-models`,
+    /** GET: the versions the agent's runs had, the one used last first. */
+    configurations: (id: string): `${typeof API_BASE}/agents/types/${string}/configurations` =>
+      `${API_BASE}/agents/types/${encodeURIComponent(id)}/configurations`,
+    /** POST: gives the agent the instructions, model, effort and harness of one of its versions. */
+    restoreConfiguration: (
+      id: string,
+      digest: string,
+    ): `${typeof API_BASE}/agents/types/${string}/configurations/${string}/restore` =>
+      `${API_BASE}/agents/types/${encodeURIComponent(id)}/configurations/${encodeURIComponent(digest)}/restore`,
+    /** GET: the agent's cases, its latest comparisons and its gate. */
+    evals: (id: string): `${typeof API_BASE}/agents/types/${string}/evals` =>
+      `${API_BASE}/agents/types/${encodeURIComponent(id)}/evals`,
+    /** PUT: what happens to a new version that no comparison tried. */
+    evalGate: (id: string): `${typeof API_BASE}/agents/types/${string}/evals/gate` =>
+      `${API_BASE}/agents/types/${encodeURIComponent(id)}/evals/gate`,
+    /** POST: adds a case. */
+    evalCases: (id: string): `${typeof API_BASE}/agents/types/${string}/evals/cases` =>
+      `${API_BASE}/agents/types/${encodeURIComponent(id)}/evals/cases`,
+    /** POST: begins a comparison. */
+    evalTrials: (id: string): `${typeof API_BASE}/agents/types/${string}/evals/trials` =>
+      `${API_BASE}/agents/types/${encodeURIComponent(id)}/evals/trials`,
     /**
      * `/api/agents/types/drafts`
      *
@@ -614,6 +635,9 @@ export const ApiRoute = {
       if (cursor) query.set('cursor', cursor);
       return `${API_BASE}/agents/runs/tickets?${query.toString()}`;
     },
+    /** Where the time of a ticket went. */
+    ticketTime: (ticketId: string): `${typeof API_BASE}/agents/runs/tickets/${string}/time` =>
+      `${API_BASE}/agents/runs/tickets/${encodeURIComponent(ticketId)}/time`,
     /** Run stats across every agent the caller may read, for one window. */
     stats: (
       period: AgentInsightsPeriod,
@@ -643,6 +667,46 @@ export const ApiRoute = {
     /** GET: the runs of the run's link chain the caller may read, oldest first. */
     chain: (runId: string): `${typeof API_BASE}/agents/runs/${string}/chain` =>
       `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/chain`,
+    /** GET: what the run was started with; 404 when there is nothing to show. */
+    configuration: (runId: string): `${typeof API_BASE}/agents/runs/${string}/configuration` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/configuration`,
+    /** GET: the memories the run got, as it got them, and the one it proposed. */
+    memories: (runId: string): `${typeof API_BASE}/agents/runs/${string}/memories` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/memories`,
+  },
+
+  evalCases: {
+    /** PUT: changes a case. DELETE: removes it. */
+    detail: (id: string): `${typeof API_BASE}/agents/eval-cases/${string}` =>
+      `${API_BASE}/agents/eval-cases/${encodeURIComponent(id)}`,
+    /** POST: makes the folder of a case again. */
+    prepare: (id: string): `${typeof API_BASE}/agents/eval-cases/${string}/prepare` =>
+      `${API_BASE}/agents/eval-cases/${encodeURIComponent(id)}/prepare`,
+  },
+  evalTrials: {
+    /** GET: one comparison with its results. */
+    detail: (id: string): `${typeof API_BASE}/agents/eval-trials/${string}` =>
+      `${API_BASE}/agents/eval-trials/${encodeURIComponent(id)}`,
+    /** POST: ends a comparison. */
+    stop: (id: string): `${typeof API_BASE}/agents/eval-trials/${string}/stop` =>
+      `${API_BASE}/agents/eval-trials/${encodeURIComponent(id)}/stop`,
+  },
+
+  /** The memories of an agent or a repository. */
+  memories: {
+    /** GET: the memories of one owner, and whether the caller may write them. */
+    list: (owner: MemoryOwner): `${typeof API_BASE}/agents/memories?${string}` =>
+      `${API_BASE}/agents/memories?${new URLSearchParams(owner).toString()}`,
+    /** POST: adds a memory. */
+    create: (): `${typeof API_BASE}/agents/memories` => `${API_BASE}/agents/memories`,
+    /** PATCH: edits a memory or decides on it. */
+    change: (id: string): `${typeof API_BASE}/agents/memories/${string}` =>
+      `${API_BASE}/agents/memories/${encodeURIComponent(id)}`,
+    /** GET: the repositories that have memories. */
+    repositories: (): `${typeof API_BASE}/agents/memories/repositories` =>
+      `${API_BASE}/agents/memories/repositories`,
+    /** GET: the settings of the nightly tidying and its latest nights. PUT: changes the settings. */
+    dreams: (): `${typeof API_BASE}/agents/memories/dreams` => `${API_BASE}/agents/memories/dreams`,
   },
 
   /**
@@ -981,6 +1045,8 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['agentTypes']['graders']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['grader']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['graderModels']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['configurations']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['restoreConfiguration']>
   | ReturnType<(typeof ApiRoute)['sandboxServices']['list']>
   | ReturnType<(typeof ApiRoute)['sandboxServices']['check']>
   | ReturnType<(typeof ApiRoute)['sandboxServices']['detail']>
@@ -1006,4 +1072,19 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['runs']['runAgain']>
   | ReturnType<(typeof ApiRoute)['runs']['events']>
   | ReturnType<(typeof ApiRoute)['runs']['grades']>
+  | ReturnType<(typeof ApiRoute)['runs']['configuration']>
+  | ReturnType<(typeof ApiRoute)['runs']['memories']>
+  | ReturnType<(typeof ApiRoute)['memories']['list']>
+  | ReturnType<(typeof ApiRoute)['memories']['create']>
+  | ReturnType<(typeof ApiRoute)['memories']['change']>
+  | ReturnType<(typeof ApiRoute)['memories']['repositories']>
+  | ReturnType<(typeof ApiRoute)['memories']['dreams']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['evals']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['evalGate']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['evalCases']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['evalTrials']>
+  | ReturnType<(typeof ApiRoute)['evalCases']['detail']>
+  | ReturnType<(typeof ApiRoute)['evalCases']['prepare']>
+  | ReturnType<(typeof ApiRoute)['evalTrials']['detail']>
+  | ReturnType<(typeof ApiRoute)['evalTrials']['stop']>
   | string; // analyticsMe, analytics, analyticsPrincipals, analyticsPrincipalById include dynamic query strings

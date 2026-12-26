@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -165,4 +166,59 @@ func TestPostgres_ReasoningEffort(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("the session that won", "")
+}
+
+// What is behind a digest is kept once, and an agent's versions come from its own runs.
+func TestPostgres_AgentConfigVersions(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM agent_configs WHERE tenant_id=$1`, tenant) })
+	at, other := seedRunAgentType(t, r, tenant, IdentityModeAutonomous), seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	run := func(agentID, digest string, day int) {
+		t.Helper()
+		id := uuid.NewString()
+		if _, _, err := r.CreateRun(ctx, Run{ID: id, TenantID: tenant, AgentTypeID: agentID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.pool.Exec(ctx, `UPDATE runs SET agent_config = NULLIF($2, ''), created_at = $3 WHERE id = $1`, id, digest, start.AddDate(0, 0, day)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, config := range []string{`{"system_prompt":"Two."}`, `{"system_prompt":"Never stored."}`} {
+		if err := r.KeepAgentConfig(ctx, tenant, "two", []byte(config)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(at.ID, "one", 0)
+	run(at.ID, "two", 1)
+	run(at.ID, "two", 3)
+	run(at.ID, "", 4)
+	run(other.ID, "three", 2)
+
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET model_choice = 'model' WHERE agent_type_id = $1 AND agent_config = 'one'`, at.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := r.AgentConfigVersions(ctx, tenant, at.ID, 10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("versions %+v, %v, want two", got, err)
+	}
+	if v := got[0]; v.Digest != "two" || v.Runs != 2 || !v.Own || !v.FirstRunAt.Equal(start.AddDate(0, 0, 1)) || !v.LastRunAt.Equal(start.AddDate(0, 0, 3)) || v.Config == nil || v.Config.SystemPrompt != "Two." {
+		t.Errorf("latest version %+v", v)
+	}
+	if v := got[1]; v.Digest != "one" || v.Config != nil || v.Own {
+		t.Errorf("a version without content came back as %+v", v)
+	}
+	if got, err = r.AgentConfigVersions(ctx, tenant, at.ID, 1); err != nil || len(got) != 1 || got[0].Digest != "two" {
+		t.Errorf("one version: %+v, %v", got, err)
+	}
+
+	before, ranAt, found, err := r.ConfigBefore(ctx, tenant, at.ID, "two", start.AddDate(0, 0, 3))
+	if err != nil || !found || before.Digest != "one" || !ranAt.Equal(start) {
+		t.Errorf("before: %+v at %s, %t, %v", before, ranAt, found, err)
+	}
+	if _, _, found, err = r.ConfigBefore(ctx, tenant, at.ID, "one", start); err != nil || found {
+		t.Errorf("the first version has one before it: %t, %v", found, err)
+	}
 }

@@ -77,22 +77,19 @@ func NewAuthz(eval policy.Evaluator) *Authz { return &Authz{eval: eval} }
 // agent type. Returns ErrForbidden on deny; non-policy errors (bundle not
 // loaded, evaluator failure) propagate as wrapped errors.
 //
-// action matches the route→scope vocabulary registered in
-// cmd/keelgate-agents/main.go. In practice this is "read": agent-type WRITES are
-// authorized by checkAgentTypeModeWrite, whose required scope is qualified by
-// identity mode rather than slug.
-func (a *Authz) checkAgentType(ctx context.Context, at AgentType, action string) error {
-	if action == "read" {
-		if owner, err := a.ownerAllowed(ctx, at); err != nil || owner {
-			return err
-		}
+// It is the check of a read. Agent-type WRITES are authorized by
+// checkAgentTypeModeWrite, whose required scope is qualified by identity mode
+// rather than slug.
+func (a *Authz) checkAgentType(ctx context.Context, at AgentType) error {
+	if owner, err := a.ownerAllowed(ctx, at); err != nil || owner {
+		return err
 	}
 	r, err := a.eval.Check(ctx, policy.CheckInput{
 		Claims:       claimsFromContext(ctx),
 		Delegation:   policy.DelegationFromContext(ctx),
 		ResourceType: "agents",
 		PathSegments: []string{"types", at.Slug},
-		Action:       action,
+		Action:       "read",
 	})
 	if err != nil {
 		return fmt.Errorf("authz check agent type: %w", err)

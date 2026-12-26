@@ -13,7 +13,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// graderTokenTTL bounds a grading token to one grading call with margin.
+// graderTokenTTL bounds a grading token to one grading call with margin. It outlives GradeChatTimeout.
 const graderTokenTTL = 5 * time.Minute
 
 // graderInvokeScope lets the grading principal call the inference gateway at all.

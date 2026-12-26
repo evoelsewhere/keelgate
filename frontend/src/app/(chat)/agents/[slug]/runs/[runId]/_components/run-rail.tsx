@@ -2,7 +2,8 @@
 
 /**
  * @tier 3 — run-page-scoped. The run page's right rail: the people involved, the run's links,
- * the other runs of its link chain, what it runs on, the skills it started with, what it spent and its grades.
+ * the other runs of its link chain, what it runs on, the configuration, skills and memories it started
+ * with, what it spent and its grades.
  */
 
 import { useState } from 'react';
@@ -52,6 +53,8 @@ import { RunCatalog } from './run-plugins';
 import { useRunContext } from '../_context/run-context';
 import { useRunGrades } from '../_hooks/use-run-grades';
 import { RailGrades } from './run-grades';
+import { RailConfiguration } from './run-configuration';
+import { RailMemories } from './run-memories';
 import { SystemMark } from './trigger-event';
 import { useRunsQuery } from '../_hooks/use-runs-query';
 import { RunMark } from './run-mark';
@@ -651,7 +654,9 @@ export function RunRail({
       <Links run={run} chain={byId} />
       <LinkedRuns runs={chain} />
       <RunsOn run={run} />
+      <RailConfiguration runId={run.id} />
       <Skills run={run} />
+      <RailMemories runId={run.id} slug={run.agent.slug} />
       <Spend run={run} />
       <Grades run={run} />
     </Stack>

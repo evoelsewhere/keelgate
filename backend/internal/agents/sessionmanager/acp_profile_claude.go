@@ -107,6 +107,8 @@ var claudeOfflineEnv = []string{
 	"DISABLE_ERROR_REPORTING=1",
 	"DISABLE_FEEDBACK_COMMAND=1",
 	"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1",
+	// Its own notes would go into a folder that is gone with the run. Notes that last are the platform's memories.
+	"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 	"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1",
 	// Tool search returns tool_reference blocks that the gateway on Bedrock rejects with a 400 on the next call.
 	"ENABLE_TOOL_SEARCH=false",

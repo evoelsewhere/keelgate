@@ -2,6 +2,7 @@ import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
+import { refusal } from '@keelgate/server/agents-write';
 import { ApiError } from '@keelgate/server/client';
 import type { AgentType, UpdateAgentTypeRequest } from '@keelgate/shared/api';
 import { segment } from '@keelgate/server/path-segment';
@@ -65,10 +66,7 @@ export const PATCH = withAuth(
       const updated = await client.patch<AgentType>(`/api/v1/agent-types/${segment(at.id)}`, body);
       return NextResponse.json({ data: updated });
     } catch (err) {
-      if (err instanceof ApiError) {
-        return NextResponse.json({ code: err.code, message: err.message }, { status: err.status });
-      }
-      throw err;
+      return refusal(err);
     }
   },
 );

@@ -189,9 +189,13 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, placed placement) {
 	// From here the run is what matters: its model and effort stand in for the agent's. Placement above reads the
 	// saved agent, since an instance serves every run of its agent and is rolled when the agent's model changes.
-	agent := runAgent(*placed.at, run)
+	agent, err := s.triedVersion(ctx, runAgent(*placed.at, run), run)
+	if err != nil {
+		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, err, "The version to try could not be read.")
+		return
+	}
 	at, inst := &agent, placed.inst
-	if err := s.growPlaced(ctx, placed); err != nil {
+	if err = s.growPlaced(ctx, placed); err != nil {
 		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, fmt.Errorf("grow agent instance %s: %w", inst, err),
 			"The agent instance could not be resized for the run.")
 		return
@@ -201,8 +205,9 @@ func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, 
 	// An earlier attempt's digest is kept until this attempt's session is created.
 	access := s.briefAccess(ctx, *at, run.ID)
 	skills := s.resolveRunSkills(ctx, *at, run.ID, s.runRepositories(ctx, *at, run, access)...)
-	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
-	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model(), at.ReasoningEffort); err != nil {
+	digest, config := encodeAgentConfig(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
+	s.keepAgentConfig(ctx, run, digest, config)
+	if err = s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model(), at.ReasoningEffort); err != nil {
 		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, err, "The run's configuration could not be recorded.")
 		return
 	}
@@ -212,6 +217,7 @@ func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, 
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
+	req.SystemPrompt += s.startMemories(ctx, *at, run, access)
 	req.ModelFacts = s.factsOfModel(ctx, *at, run.ID)
 	req.Skills = skills.deliver
 	req.Plugins = skills.plugins

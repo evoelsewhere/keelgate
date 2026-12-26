@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { TicketPage } from '@keelgate/shared/api';
 import { buildChain, buildTickets, pageOf, withoutStages } from './tickets-mock-data';
+import { buildTime } from './ticket-time-mock-data';
 import { TicketsPage } from './tickets-page';
 
 const serve = (page: TicketPage) =>
@@ -31,6 +32,7 @@ beforeEach(() => {
     http.get('/api/agents/runs/:id/chain', () =>
       HttpResponse.json({ runs: buildChain(), linked_by: null }),
     ),
+    http.get('/api/agents/runs/tickets/:id/time', () => HttpResponse.json({ data: buildTime() })),
   );
 });
 
@@ -68,7 +70,11 @@ describe('TicketsPage', () => {
     );
     expect(within(open).getByRole('link', { name: /Pull request acme\/api#131/ })).toBeVisible();
     expect(within(open).getByText(/^Stage build, set 3h ago/)).toBeVisible();
-    const runs = await within(open).findAllByRole('listitem');
+    expect(await within(open).findByText('Worked twice in 3 runs, 1h 45m')).toBeVisible();
+    await within(open).findByRole('link', { name: 'Scoper' });
+    const runs = within(open)
+      .getAllByRole('listitem')
+      .filter((item) => within(item).queryByRole('link'));
     expect(runs.map((r) => within(r).getByRole('link').textContent)).toEqual([
       'Scoper',
       'Builder',

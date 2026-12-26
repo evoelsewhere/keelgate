@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,8 +20,8 @@ func (r *PostgresRepository) PutRunCheck(ctx context.Context, runID string, c st
 		return fmt.Errorf("encode the run's first message: %w", err)
 	}
 	if _, err = r.pool.Exec(ctx, `
-		INSERT INTO run_checks (run_id, command, timeout_seconds, state, message) VALUES ($1, $2, $3, $4, $5)`,
-		runID, c.Command, c.TimeoutSeconds, string(c.State), message); err != nil {
+		INSERT INTO run_checks (run_id, command, timeout_seconds, state, message, purpose) VALUES ($1, $2, $3, $4, $5, $6)`,
+		runID, c.Command, c.TimeoutSeconds, string(c.State), message, cmp.Or(c.Purpose, checkForWork)); err != nil {
 		return fmt.Errorf("store the run's command: %w", err)
 	}
 	return nil
@@ -29,8 +30,8 @@ func (r *PostgresRepository) PutRunCheck(ctx context.Context, runID string, c st
 func (r *PostgresRepository) RunCheck(ctx context.Context, runID string) (storedCheck, bool, error) {
 	var c storedCheck
 	var message []byte
-	err := r.pool.QueryRow(ctx, `SELECT command, timeout_seconds, state, message FROM run_checks WHERE run_id = $1`, runID).
-		Scan(&c.Command, &c.TimeoutSeconds, &c.State, &message)
+	err := r.pool.QueryRow(ctx, `SELECT command, timeout_seconds, state, message, purpose FROM run_checks WHERE run_id = $1`, runID).
+		Scan(&c.Command, &c.TimeoutSeconds, &c.State, &message, &c.Purpose)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, false, nil
 	}

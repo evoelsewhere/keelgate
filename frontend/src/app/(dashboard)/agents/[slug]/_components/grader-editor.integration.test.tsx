@@ -12,7 +12,10 @@ const detail = {
   revision: 4,
 };
 
-function serveModels(models = [{ model: 'openai/system-one', display_name: 'System One' }]) {
+const SYSTEM_ONE = { model: 'openai/system-one', display_name: 'System One', kind: 'decision' };
+const CHAT = { model: 'acme/chat-large', display_name: 'Chat Large', kind: 'chat' };
+
+function serveModels(models = [SYSTEM_ONE]) {
   server.use(http.get('/api/agents/types/at-1/grader-models', () => HttpResponse.json({ models })));
 }
 
@@ -82,6 +85,21 @@ describe('GraderEditor', () => {
       'Must be asked',
     );
     expect(screen.getByLabelText('What it checks')).toHaveAccessibleDescription('Required.');
+  });
+
+  it('groups the models by kind and says how the confidence of a chat model is read', async () => {
+    serveModels([SYSTEM_ONE, CHAT]);
+    render();
+    const chat = await screen.findByRole('option', { name: 'Chat Large' });
+    expect(chat.closest('optgroup')).toHaveAttribute(
+      'label',
+      'Chat models, which state their own confidence',
+    );
+    const model = screen.getByLabelText('Model');
+    await userEvent.selectOptions(model, 'openai/system-one');
+    expect(model).not.toHaveAccessibleDescription(/chat model/);
+    await userEvent.selectOptions(model, 'acme/chat-large');
+    expect(model).toHaveAccessibleDescription(/it states its own confidence/);
   });
 
   it('says what to do when no model can grade', async () => {

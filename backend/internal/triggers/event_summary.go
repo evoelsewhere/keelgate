@@ -265,6 +265,8 @@ var platformEventVerbs = map[string]string{
 	"grader.created":            "created Grader",
 	"grader.updated":            "updated Grader",
 	"grader.deleted":            "deleted Grader",
+	"memory.created":            "added memory",
+	"memory.updated":            "changed memory",
 	"sandbox_image.created":     "added sandbox image",
 	"sandbox_image.updated":     "updated sandbox image",
 	"sandbox_image.deleted":     "deleted sandbox image",

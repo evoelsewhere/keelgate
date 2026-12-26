@@ -113,6 +113,10 @@ type fakeDecisions struct {
 	err   error
 	calls []inference.SystemOneRequest
 	bears []string
+	// listed are the decision models of the catalog, and lists counts its reads.
+	listed  []inference.DecisionModel
+	listErr error
+	lists   int
 }
 
 func (d *fakeDecisions) SystemOne(_ context.Context, bearer string, req inference.SystemOneRequest) (inference.SystemOneResponse, error) {
@@ -120,6 +124,22 @@ func (d *fakeDecisions) SystemOne(_ context.Context, bearer string, req inferenc
 	d.bears = append(d.bears, bearer)
 	return d.resp, d.err
 }
+
+// ChatCompletion is of no use to a decision model. grading_chat_test.go asks a chat server.
+func (d *fakeDecisions) ChatCompletion(context.Context, string, inference.ChatRequest) (inference.ChatResponse, error) {
+	return inference.ChatResponse{}, inference.ErrModelNotFound
+}
+
+func (d *fakeDecisions) ModelsByCapability(context.Context, string, string) ([]inference.DecisionModel, error) {
+	d.lists++
+	return d.listed, d.listErr
+}
+
+func (d *fakeDecisions) ModelFacts(context.Context, string, string) (inference.ModelFacts, error) {
+	return inference.ModelFacts{}, inference.ErrModelNotFound
+}
+
+func ownToken(context.Context) (string, error) { return "agents-token", nil }
 
 // passingAnswers pass every question of testGraderVersion.
 func passingAnswers() map[string]inference.Answer {
@@ -136,6 +156,7 @@ type gradeFixture struct {
 	store     *fakeGradeStore
 	principal *fakeGradingPrincipal
 	decisions *fakeDecisions
+	asker     *ModelAsker
 	worker    *GradeWorker
 	job       gradeJob
 	now       time.Time
@@ -167,12 +188,14 @@ func newGradeFixture(t *testing.T) *gradeFixture {
 		principal: &fakeGradingPrincipal{},
 		decisions: &fakeDecisions{resp: inference.SystemOneResponse{
 			Model: "typesafe/jev-1-14-served", Answers: passingAnswers(), Usage: inference.Usage{InputTokens: 2400}, UsageID: "usage-1",
-		}},
+		}, listed: []inference.DecisionModel{{ID: "typesafe/jev-1-14"}}},
 		job: gradeJob{ID: "job-1", TenantID: "acme", GraderID: "grader-1", Version: "v1", RunID: "run-1", Kind: gradeJobGrade,
 			Attempts: 1, CreatedAt: now.Add(-time.Minute)},
 		now: now,
 	}
-	f.worker = newGradeWorker(f.store, f.principal, f.decisions, GradeWorkerConfig{}, logging.NewLoggerWithOutput(io.Discard))
+	f.asker = newModelAsker(f.decisions, ownToken, 0)
+	f.asker.now = func() time.Time { return f.now }
+	f.worker = newGradeWorker(f.store, f.principal, f.asker, GradeWorkerConfig{}, logging.NewLoggerWithOutput(io.Discard))
 	f.worker.now = func() time.Time { return f.now }
 	f.worker.sleep = func(context.Context, time.Duration) error { return nil }
 	return f
@@ -260,14 +283,14 @@ func TestGradeWorker_WaitsForRunEnd(t *testing.T) {
 // no bodies, the grade is too_large with no call.
 func TestGradeWorker_CapsAndTooLarge(t *testing.T) {
 	f := newGradeFixture(t)
-	f.worker.cfg.WindowTokens = 1400
+	f.asker.decisionWindow = 1400
 	f.worker.process(context.Background(), f.job)
 	if g := f.finished(t); g.StateCap == nil || *g.StateCap != 4000 {
 		t.Errorf("state cap = %v, want 4000", g.StateCap)
 	}
 
 	f = newGradeFixture(t)
-	f.worker.cfg.WindowTokens = 10
+	f.asker.decisionWindow = 10
 	f.worker.process(context.Background(), f.job)
 	g := f.finished(t)
 	if g.Status != gradeStatusTooLarge || g.StateCap == nil || *g.StateCap != 0 || g.Verdict != nil || len(f.decisions.calls) != 0 {
@@ -411,5 +434,33 @@ func TestGradeWorker_StartClaimsAndGrades(t *testing.T) {
 	}
 	cancel()
 	<-done
+	f.finished(t)
+}
+
+// The kind of a model is read once and kept for a while. A catalog that does not answer fails the
+// attempt, and a model in neither list goes to System One, which says what is wrong with it.
+func TestModelAsker_KindOfModel(t *testing.T) {
+	f := newGradeFixture(t)
+	f.worker.process(context.Background(), f.job)
+	f.worker.process(context.Background(), f.job)
+	if f.decisions.lists != 1 || len(f.decisions.calls) != 2 {
+		t.Errorf("catalog reads = %d for %d calls, want 1 for 2", f.decisions.lists, len(f.decisions.calls))
+	}
+	f.now = f.now.Add(modelKindTTL)
+	f.worker.process(context.Background(), f.job)
+	if f.decisions.lists != 2 {
+		t.Errorf("catalog reads after the TTL = %d, want 2", f.decisions.lists)
+	}
+
+	f = newGradeFixture(t)
+	f.decisions.listErr = inference.ErrUpstreamUnavailable
+	f.worker.process(context.Background(), f.job)
+	if len(f.store.retried) != 1 || len(f.decisions.calls) != 0 {
+		t.Errorf("no catalog: retried %d calls %d, want a retry with no call", len(f.store.retried), len(f.decisions.calls))
+	}
+
+	f = newGradeFixture(t)
+	f.decisions.listed = nil
+	f.worker.process(context.Background(), f.job)
 	f.finished(t)
 }

@@ -1,0 +1,217 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// memoryBoard is a tenant with an agent whose notes are written through real SQL.
+type memoryBoard struct {
+	t      *testing.T
+	r      *PostgresRepository
+	tenant string
+	agent  AgentType
+}
+
+func newMemoryBoard(t *testing.T) *memoryBoard {
+	r, tenant := testRunRepo(t)
+	t.Cleanup(func() { _, _ = r.pool.Exec(context.Background(), `DELETE FROM memories WHERE tenant_id=$1`, tenant) })
+	return &memoryBoard{t: t, r: r, tenant: tenant, agent: seedRunAgentType(t, r, tenant, IdentityModeAutonomous)}
+}
+
+func (b *memoryBoard) memory(o MemoryOwner, state MemoryState, text, runID string) Memory {
+	m := Memory{ID: newMemoryID(), TenantID: b.tenant, MemoryOwner: o, MemoryBody: MemoryBody{Text: text, Sources: []string{"a.go:1"}},
+		State: state, Trust: TrustPerson, RunID: runID, Author: "user-1", ExpiresAt: time.Now().AddDate(0, 0, 90)}
+	if runID != "" {
+		m.Trust = TrustAgent
+	}
+	return m
+}
+
+func (b *memoryBoard) add(m Memory) *Memory {
+	b.t.Helper()
+	saved, created, err := b.r.CreateMemory(context.Background(), m)
+	if err != nil || !created {
+		b.t.Fatalf("CreateMemory: created %t, %v", created, err)
+	}
+	return saved
+}
+
+func (b *memoryBoard) run() string {
+	b.t.Helper()
+	id := uuid.NewString()
+	if _, _, err := b.r.CreateRun(context.Background(), Run{ID: id, TenantID: b.tenant, AgentTypeID: b.agent.ID}); err != nil {
+		b.t.Fatal(err)
+	}
+	return id
+}
+
+func TestPostgres_MemoryLife(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	runID := b.run()
+	m := b.add(b.memory(own, MemoryProposed, "The skills tests need -p 1.", runID))
+
+	usable := func() []string {
+		t.Helper()
+		got, err := b.r.UsableMemories(ctx, b.tenant, b.agent.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids(got)
+	}
+	if got := usable(); len(got) != 0 {
+		t.Fatalf("a proposal reaches runs: %v", got)
+	}
+	accept := func(m *Memory) error { m.State, m.Text = MemoryActive, "Run the skills tests with -p 1."; return nil }
+	if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 7, "user-2", accept); !errors.Is(err, ErrMemoryChanged) {
+		t.Errorf("a change of a version nobody read: %v", err)
+	}
+	if _, err := b.r.ChangeMemory(ctx, "another-tenant", m.ID, 1, "user-2", accept); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a change from another tenant: %v", err)
+	}
+	accepted, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 1, "user-2", accept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accepted.Version != 2 || accepted.Author != "user-2" || accepted.DecidedBy != "user-2" || accepted.DecidedAt == nil || accepted.RunID != runID {
+		t.Errorf("accepted %+v", accepted)
+	}
+	if got := usable(); !slices.Equal(got, []string{m.ID}) {
+		t.Fatalf("usable %v, want the accepted one", got)
+	}
+
+	// The run keeps the version it got, and what it says counts for that version alone.
+	reader := b.run()
+	if err = b.r.GiveMemories(ctx, reader, givenAtStart, []Memory{*accepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.GiveMemories(ctx, reader, givenByRecall, []Memory{*accepted}); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.PutFeedback(ctx, reader, m.ID, FeedbackWrong, "The flag is gone.", true); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.PutFeedback(ctx, b.run(), m.ID, FeedbackWrong, "x", false); !errors.Is(err, ErrNotFound) {
+		t.Errorf("feedback on a note the run did not get: %v", err)
+	}
+	seen, _ := b.r.Memory(ctx, b.tenant, m.ID)
+	if seen.Runs != 1 || seen.Wrong != 1 || !seen.wrongOutside || !slices.Equal(seen.Wrongs, []string{"The flag is gone."}) {
+		t.Errorf("counts %d runs, %d wrong, %v", seen.Runs, seen.Wrong, seen.Wrongs)
+	}
+	edited, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 2, "user-2", func(m *Memory) error { m.Text = "Run them one at a time."; return nil })
+	if err != nil || edited.Version != 3 || edited.Wrong != 0 || edited.Runs != 1 {
+		t.Errorf("after an edit %+v, %v", edited, err)
+	}
+	given, err := b.r.GivenMemories(ctx, reader)
+	if err != nil || len(given) != 1 {
+		t.Fatalf("given %+v, %v", given, err)
+	}
+	if g := given[0]; g.Text != "Run the skills tests with -p 1." || g.Given != givenAtStart || !g.ChangedSince || g.Feedback != FeedbackWrong {
+		t.Errorf("the run shows %+v", g)
+	}
+
+	// A note past its end reaches no run, whether or not anything tidied it.
+	if _, err = b.r.pool.Exec(ctx, `UPDATE memories SET expires_at = now() - interval '1 minute' WHERE id = $1`, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := usable(); len(got) != 0 {
+		t.Errorf("an expired note reaches runs: %v", got)
+	}
+}
+
+func TestPostgres_MemoryLimits(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	runID := b.run()
+	first := b.add(b.memory(own, MemoryProposed, "Lint first.", runID))
+	if _, _, err := b.r.CreateMemory(ctx, b.memory(own, MemoryProposed, "Another.", runID)); !errors.Is(err, errRunProposed) {
+		t.Errorf("a second proposal of one run: %v", err)
+	}
+	same, created, err := b.r.CreateMemory(ctx, b.memory(own, MemoryProposed, " lint  FIRST", b.run()))
+	if err != nil || created || same.ID != first.ID {
+		t.Errorf("the same words from another run: created %t, %v", created, err)
+	}
+	// The same words may stand for a repository, which is another owner.
+	b.add(b.memory(ofShop, MemoryActive, "Lint first.", ""))
+
+	// Writers at once cannot pass the limit.
+	var wg sync.WaitGroup
+	results := make([]error, maxActiveMemories+8)
+	for i := range results {
+		wg.Go(func() {
+			_, _, results[i] = b.r.CreateMemory(ctx, b.memory(own, MemoryActive, fmt.Sprintf("Note %d", i), ""))
+		})
+	}
+	wg.Wait()
+	full := 0
+	for _, err := range results {
+		if errors.Is(err, ErrMemoryLimit) {
+			full++
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if full != 8 {
+		t.Errorf("%d refused, want 8", full)
+	}
+	if _, err = b.r.ChangeMemory(ctx, b.tenant, first.ID, 1, "user-1", func(m *Memory) error { m.State = MemoryActive; return nil }); !errors.Is(err, ErrMemoryLimit) {
+		t.Errorf("accepting one more: %v", err)
+	}
+}
+
+func TestPostgres_MemoryRepositories(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	b.add(b.memory(ofShop, MemoryActive, "One.", ""))
+	b.add(b.memory(ofShop, MemoryProposed, "Two.", b.run()))
+	old := b.add(b.memory(MemoryOwner{Repository: "github.com/acme/api"}, MemoryProposed, "Three.", b.run()))
+	if _, err := b.r.pool.Exec(ctx, `UPDATE memories SET created_at = now() - interval '31 days' WHERE id = $1`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.r.MemoryRepositories(ctx, b.tenant)
+	if want := []MemoryRepository{{"github.com/acme/api", 0, 0}, {"github.com/acme/shop", 1, 1}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+	if notes, _ := b.r.OwnerMemories(ctx, b.tenant, old.owner()); len(notes) != 0 {
+		t.Errorf("a proposal nobody read in a month is still listed: %v", ids(notes))
+	}
+	usable, err := b.r.UsableMemories(ctx, b.tenant, b.agent.ID, []string{ofShop.Repository})
+	if err != nil || len(usable) != 1 || !strings.HasPrefix(usable[0].ID, "mem-") {
+		t.Errorf("usable %v, %v", ids(usable), err)
+	}
+}
+
+func TestPostgres_CauseBefore(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	chain, start := uuid.NewString(), time.Now().UTC().Add(-time.Hour)
+	if _, err := b.r.pool.Exec(ctx, `INSERT INTO run_link_chains (id, tenant_id) VALUES ($1, $2)`, chain, b.tenant); err != nil {
+		t.Fatal(err)
+	}
+	add := func(minute int, set string) string {
+		t.Helper()
+		id := b.run()
+		if _, err := b.r.pool.Exec(ctx, `UPDATE runs SET link_chain_id = $2, created_at = $3, `+set+` WHERE id = $1`, id, chain, start.Add(time.Duration(minute)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	person := add(0, `created_by = 'user-1'`)
+	add(1, `trigger_id = 'e', trigger_kind = 'event', delivery_id = 'd1'`)
+	last := add(2, `trigger_id = 'e', trigger_kind = 'event', delivery_id = 'd2'`)
+	run, err := b.r.GetRun(ctx, last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause, found, err := b.r.CauseBefore(ctx, *run)
+	if err != nil || !found || cause.ID != person {
+		t.Errorf("cause %s, %t, %v, want the person's run %s", cause.ID, found, err, person)
+	}
+}

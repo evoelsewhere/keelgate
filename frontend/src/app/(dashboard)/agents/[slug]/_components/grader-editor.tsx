@@ -56,6 +56,12 @@ import { BandFields, GraderQuestionFields } from './grader-question';
 
 const MAX_QUESTIONS = 32;
 
+/** The groups of the model choice, in the order they are offered. */
+const MODEL_KINDS = [
+  { kind: 'decision', label: 'Decision models' },
+  { kind: 'chat', label: 'Chat models, which state their own confidence' },
+] as const satisfies { kind: GraderModel['kind']; label: string }[];
+
 type Models = { list: GraderModel[] } | { error: string } | null;
 
 /** The models the caller can name, read when the editor opens. */
@@ -96,7 +102,7 @@ function ModelField({
       <Alert variant="error">
         <Stack gap="snug" align="start">
           {models.error}
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
             Try again
           </Button>
         </Stack>
@@ -109,7 +115,7 @@ function ModelField({
         <Stack gap="tight">
           <Text size="supporting">No model can grade yet.</Text>
           <Text size="caption" color="muted">
-            Add a provider that offers a decision model in the{' '}
+            Add a provider that offers a decision model or a chat model in the{' '}
             <Anchor asChild size="sm">
               <NextLink href={`${APP_ROUTES.modelGateway.catalog}?tab=providers`}>
                 model catalog
@@ -122,20 +128,35 @@ function ModelField({
     );
   // The model a saved Grader asks stays selectable when it is not in the caller's list.
   const kept = value && !list.some((m) => m.model === value);
+  const chat = list.some((m) => m.model === value && m.kind === 'chat');
   return (
     <FormField
       label="Model"
-      hint="It answers the questions for every run, which is paid from the organization's budget."
+      hint={
+        "It answers the questions for every run, which is paid from the organization's budget." +
+        (chat
+          ? ' This is a chat model: it states its own confidence as high, medium or low, and a low one counts as uncertain.'
+          : '')
+      }
       {...(error && { error })}
     >
       <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{models ? 'Choose a model' : 'Loading models…'}</option>
         {kept && <option value={value}>{value}</option>}
-        {list.map((m) => (
-          <option key={m.model} value={m.model}>
-            {m.display_name || m.model}
-          </option>
-        ))}
+        {MODEL_KINDS.map(({ kind, label }) => {
+          const models = list.filter((m) => m.kind === kind);
+          return (
+            models.length > 0 && (
+              <optgroup key={kind} label={label}>
+                {models.map((m) => (
+                  <option key={m.model} value={m.model}>
+                    {m.display_name || m.model}
+                  </option>
+                ))}
+              </optgroup>
+            )
+          );
+        })}
       </NativeSelect>
     </FormField>
   );
@@ -310,6 +331,7 @@ export function GraderEditor({
           {draft.questions.length < MAX_QUESTIONS && (
             <Stack direction="horizontal">
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => set({ questions: [...draft.questions, newQuestion()] })}
@@ -322,7 +344,7 @@ export function GraderEditor({
 
           <Collapsible open={advanced} onOpenChange={setAdvanced}>
             <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="sm">
+              <Button type="button" variant="ghost" size="sm">
                 Advanced
                 <Icon name={advanced ? 'chevron-up' : 'chevron-down'} size="2xs" />
               </Button>
@@ -374,7 +396,13 @@ export function GraderEditor({
             <Alert variant="error">
               <Stack gap="snug" align="start">
                 {failure}
-                <Button variant="outline" size="sm" onClick={() => void load()} disabled={busy}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void load()}
+                  disabled={busy}
+                >
                   Discard my changes and load it
                 </Button>
               </Stack>
@@ -394,7 +422,7 @@ export function GraderEditor({
         </Form>
       </ModalBody>
       <ModalFooter>
-        <Button variant="ghost" size={size} onClick={requestClose} disabled={busy}>
+        <Button type="button" variant="ghost" size={size} onClick={requestClose} disabled={busy}>
           Cancel
         </Button>
         <Button type="submit" form={formId} size={size} disabled={busy}>
