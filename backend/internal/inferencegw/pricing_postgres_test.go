@@ -452,3 +452,64 @@ func TestPostgres_VersionFollowsEveryPriceWrite(t *testing.T) {
 		t.Error("the version did not move when the last price of a model was cleared and its row deleted")
 	}
 }
+
+// The clear an admin usually makes is on a row the price sync wrote, which
+// ClearOverride updates rather than deletes: the fingerprint must move for that
+// too, though the row count stays.
+func TestPostgres_VersionFollowsTheClearOfAnOverrideOnASyncedRow(t *testing.T) {
+	repo, provider := testPricingRepo(t)
+	ctx := context.Background()
+
+	synced := "synced/model"
+	if err := repo.UpsertSynced(ctx, []ModelPriceEntry{{Provider: provider, ModelID: synced, InputCostPer1M: 2, OutputCostPer1M: 8}}); err != nil {
+		t.Fatalf("sync a price: %v", err)
+	}
+	overridden := 5.0
+	if err := repo.SetOverride(ctx, provider, synced, PricingOverrideChange{Input: setTo(overridden)}); err != nil {
+		t.Fatalf("override a synced price: %v", err)
+	}
+	beforeClear, err := repo.Version(ctx)
+	if err != nil {
+		t.Fatalf("version: %v", err)
+	}
+	if err := repo.ClearOverride(ctx, provider, synced); err != nil {
+		t.Fatalf("clear the override on a synced row: %v", err)
+	}
+	afterClear, err := repo.Version(ctx)
+	if err != nil {
+		t.Fatalf("version after the clear: %v", err)
+	}
+	if afterClear == beforeClear {
+		t.Errorf("version = %q before and after an override on a synced row was cleared, though the row was updated", beforeClear)
+	}
+}
+
+// The fingerprint is the same in a session set to another time zone, so a
+// replica whose pool mixed zones would still hold still between writes.
+func TestPostgres_VersionDoesNotMoveWithTheSessionTimeZone(t *testing.T) {
+	repo, _ := testPricingRepo(t)
+	ctx := context.Background()
+
+	inOtherZone, err := pgxpool.ParseConfig(os.Getenv("KEELGATE_TEST_DB_URL"))
+	if err != nil {
+		t.Fatalf("parse the test database url: %v", err)
+	}
+	inOtherZone.ConnConfig.RuntimeParams["TimeZone"] = "Asia/Ho_Chi_Minh"
+	pool, err := pgxpool.NewWithConfig(ctx, inOtherZone)
+	if err != nil {
+		t.Fatalf("connect in another time zone: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	inUTC, err := repo.Version(ctx)
+	if err != nil {
+		t.Fatalf("version: %v", err)
+	}
+	elsewhere, err := NewPostgresPricingCatalogRepository(pool).Version(ctx)
+	if err != nil {
+		t.Fatalf("version in Asia/Ho_Chi_Minh: %v", err)
+	}
+	if elsewhere != inUTC {
+		t.Errorf("version = %q in Asia/Ho_Chi_Minh, %q in the zone of the test connection: a poll would read the difference as a change", elsewhere, inUTC)
+	}
+}

@@ -32,12 +32,12 @@ type storedPricingRepo struct {
 	rows map[string]PricingCatalogEntry
 	// writes moves on every change, as updated_at does in Postgres.
 	writes int
-	// afterWrite runs once a write is stored, for a test that drops the admin's
-	// request between the stored row and the reload that follows it.
+	// afterWrite runs once a write is stored, with mu released, for a test that
+	// drops the admin's request between the stored row and the reload after it.
 	afterWrite func()
 }
 
-// wrote calls afterWrite, which the caller read under the lock.
+// wrote calls afterWrite, which its caller read while it held mu.
 func wrote(afterWrite func()) {
 	if afterWrite != nil {
 		afterWrite()
@@ -185,8 +185,7 @@ func (w *pricedWorld) adminClearsPrice(t *testing.T, ctx context.Context, provid
 	return rec
 }
 
-// A price an admin saved counts for the next request, both in what /v1/models
-// shows and in what the request is billed (#166).
+// A price an admin saved counts for the next request's bill at once (#166).
 func TestSavedOverridePricesTheNextRequest(t *testing.T) {
 	t.Parallel()
 	w := newPricedWorld(t)
@@ -212,7 +211,7 @@ func TestSavedOverridePricesTheNextRequest(t *testing.T) {
 	}
 }
 
-// A raised or cleared price must not keep billing the old, lower one.
+// A cleared price must not keep billing the old, lower one.
 func TestClearedOverrideStopsPricingTheNextRequest(t *testing.T) {
 	t.Parallel()
 	input, output := 1.5, 6.0
