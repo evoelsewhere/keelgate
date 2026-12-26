@@ -10,8 +10,7 @@ import (
 )
 
 // pricingSource is what the price cache reads: every price row, and a
-// fingerprint of the table that changes whenever any of them does. Declared
-// here, next to the one component that calls it.
+// fingerprint of the table that changes whenever any of them does.
 type pricingSource interface {
 	LoadAll(ctx context.Context) ([]PricingCatalogEntry, error)
 	Version(ctx context.Context) (string, error)
@@ -27,9 +26,9 @@ type pricingSnapshot struct {
 	version string
 }
 
-// DefaultPricingPollInterval is how often another replica's change to a price,
-// or a price a discovery or a sync stored, is looked for. The provider
-// registry polls the provider store on the same interval.
+// DefaultPricingPollInterval is how often a change to a price, made by another
+// gateway replica or by a discovery or a sync, is looked for, as the provider
+// registry looks for a changed provider.
 const DefaultPricingPollInterval = 15 * time.Second
 
 // unreadPricingVersion is the fingerprint recorded when the table did not
@@ -43,11 +42,9 @@ const unreadPricingVersion = "unread"
 type DatabasePricingCache struct {
 	source   pricingSource
 	interval time.Duration
-	// poll is how often the fingerprint of model_pricing is read, which is what
-	// tells this replica about a price another one changed.
-	poll   time.Duration
-	logger logging.Logger
-	snap   atomic.Pointer[pricingSnapshot]
+	poll     time.Duration
+	logger   logging.Logger
+	snap     atomic.Pointer[pricingSnapshot]
 	// warned holds the provider/model pairs already logged as priced by a
 	// fallback row, so a hot route logs once rather than once per request.
 	warned sync.Map

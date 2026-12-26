@@ -25,8 +25,8 @@ var pricingEpoch = time.Unix(0, 0).UTC()
 // to move together.
 type storedPricingRepo struct {
 	mockPricingCatalogRepository
-	// mu stands in for the database's own isolation: one gateway's admin API
-	// writes while another's cache reads.
+	// mu is why this double is safe to share: one test starts a gateway
+	// against it while the admin API of another writes.
 	mu   sync.Mutex
 	rows map[string]PricingCatalogEntry
 	// writes moves on every change, as updated_at does in Postgres.
@@ -71,8 +71,7 @@ func (r *storedPricingRepo) ClearOverride(_ context.Context, provider ProviderNa
 	if !ok {
 		return ErrModelPricingNotFound
 	}
-	// As in Postgres: a row that was never synced has no price of its own once
-	// its overrides are gone, so it is deleted rather than left at zero.
+	// As ClearOverride does in Postgres: an override-only row is deleted.
 	if e.LastSyncedAt.Equal(pricingEpoch) {
 		delete(r.rows, key)
 		r.writes++
@@ -84,8 +83,8 @@ func (r *storedPricingRepo) ClearOverride(_ context.Context, provider ProviderNa
 	return nil
 }
 
-// Version is the fingerprint of the table, as Postgres computes it from the row
-// count and updated_at.
+// Version is the fingerprint the caches poll: how many rows there are and how
+// many times the table has been written.
 func (r *storedPricingRepo) Version(context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -160,9 +159,8 @@ func (w *pricedWorld) adminClearsPrice(t *testing.T, provider, modelID string) *
 	return rec
 }
 
-// The bug of #166: a model that had no price is given one, and the request
-// path — /v1/models and what a request is billed — still knows nothing about
-// it until the hourly reload.
+// A price an admin saved counts for the next request, both in what /v1/models
+// shows and in what the request is billed (#166).
 func TestSavedOverridePricesTheNextRequest(t *testing.T) {
 	t.Parallel()
 	w := newPricedWorld(t)
@@ -268,25 +266,23 @@ func TestAnotherGatewayPicksUpASavedPrice(t *testing.T) {
 	repo := newStoredPricingRepo()
 	logger := logging.NewLoggerWithOutput(io.Discard)
 
-	// The gateway the admin called.
-	here := newPricedWorldOn(t, repo, logger)
-	// Another replica of the same deployment, on the same database.
-	there := NewDatabasePricingCache(repo, time.Hour, logger)
-	if err := there.Refresh(context.Background()); err != nil {
+	writingReplica := newPricedWorldOn(t, repo, logger)
+	otherReplica := NewDatabasePricingCache(repo, time.Hour, logger)
+	if err := otherReplica.Refresh(context.Background()); err != nil {
 		t.Fatalf("seed the second cache: %v", err)
 	}
-	if _, ok := there.Price(ProviderName("compatible:x"), "gpt-4o"); ok {
+	if _, ok := otherReplica.Price(ProviderName("compatible:x"), "gpt-4o"); ok {
 		t.Fatal("the second replica knows a price nobody set")
 	}
 
-	rec := here.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
+	rec := writingReplica.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
 	}
 
-	there.reloadIfChanged(context.Background())
+	otherReplica.reloadIfChanged(context.Background())
 
-	got, ok := there.Price(ProviderName("compatible:x"), "gpt-4o")
+	got, ok := otherReplica.Price(ProviderName("compatible:x"), "gpt-4o")
 	if !ok {
 		t.Fatal("another replica still has no price a moment after the price was saved on the first")
 	}
@@ -295,28 +291,27 @@ func TestAnotherGatewayPicksUpASavedPrice(t *testing.T) {
 	}
 }
 
-// What a running gateway does, rather than what one call does: Start polls, so
-// the replica that did not serve the admin's request has the price a moment
-// later without anything calling into it.
+// Start polls, so a running replica that did not serve the admin's request has
+// the price a moment later without anything calling into it.
 func TestARunningGatewayPicksUpAPriceSavedElsewhere(t *testing.T) {
 	t.Parallel()
 	repo := newStoredPricingRepo()
 	logger := logging.NewLoggerWithOutput(io.Discard)
 
-	there := NewDatabasePricingCache(repo, time.Hour, logger)
-	there.poll = 5 * time.Millisecond
+	otherReplica := NewDatabasePricingCache(repo, time.Hour, logger)
+	otherReplica.poll = 5 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	there.Start(ctx)
+	otherReplica.Start(ctx)
 
-	here := newPricedWorldOn(t, repo, logger)
-	if rec := here.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`); rec.Code != http.StatusNoContent {
+	writingReplica := newPricedWorldOn(t, repo, logger)
+	if rec := writingReplica.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if p, ok := there.Price(ProviderName("compatible:x"), "gpt-4o"); ok && p.InputCostPerMillion == 1.5 {
+		if p, ok := otherReplica.Price(ProviderName("compatible:x"), "gpt-4o"); ok && p.InputCostPerMillion == 1.5 {
 			break
 		}
 		if time.Now().After(deadline) {

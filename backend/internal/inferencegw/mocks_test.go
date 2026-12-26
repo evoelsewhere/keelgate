@@ -231,8 +231,6 @@ type mockPricingCatalogRepository struct {
 	loadAllResult    []PricingCatalogEntry
 	loadAllErr       error
 	upsertSyncedErr  error
-	versionResult    string
-	versionErr       error
 
 	// captured args
 	lastSetProvider   ProviderName
@@ -264,7 +262,7 @@ func (m *mockPricingCatalogRepository) LoadAll(_ context.Context) ([]PricingCata
 }
 
 func (m *mockPricingCatalogRepository) Version(_ context.Context) (string, error) {
-	return m.versionResult, m.versionErr
+	return "", nil
 }
 
 // ── mockSpendCounter ──────────────────────────────────────────────────────────

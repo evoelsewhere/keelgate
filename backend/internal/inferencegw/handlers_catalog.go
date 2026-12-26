@@ -43,8 +43,8 @@ type CatalogController struct {
 	admin          providerAdmin
 	pricingCatalog PricingCatalogRepository
 	// prices is the cache requests are billed from. An override writes the row
-	// only, so without a reload here the new price counts from the next
-	// interval reload, an hour away by default (#166).
+	// only, and the admin must see the price count on the next request rather
+	// than on a later poll (#166).
 	prices   pricingRefresher
 	verifier *token.Verifier
 	eval     policy.Evaluator
@@ -73,15 +73,15 @@ func NewCatalogController(store *CatalogStore, providers providerStatuses, admin
 }
 
 // WithPrices makes a saved or cleared price override reload cache, so the price
-// counts from the next request rather than from the next interval reload.
+// counts from the next request.
 func (c *CatalogController) WithPrices(cache pricingRefresher) *CatalogController {
 	c.prices = cache
 	return c
 }
 
 // reloadPrices reloads the prices after a row changed. It only warns: the row
-// is stored already, and the interval reload still stands, so a failed reload
-// must not turn a saved price into an error.
+// is stored already, and the poll of a changed price still stands, so a failed
+// reload must not turn a saved price into an error.
 func (c *CatalogController) reloadPrices(ctx context.Context, provider ProviderName, modelID string) {
 	if c.prices == nil {
 		return
