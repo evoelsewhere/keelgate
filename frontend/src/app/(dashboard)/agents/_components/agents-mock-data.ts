@@ -562,7 +562,13 @@ export const DRAFTS: AgentTypeDraft[] = [
 
 // ── Configuration catalogues ─────────────────────────────────────────────────
 
-const model = (id: string, display: string, owner: string, family: string): ModelObject => ({
+const model = (
+  id: string,
+  display: string,
+  owner: string,
+  family: string,
+  harness = 'claude-code',
+): ModelObject => ({
   id,
   object: 'model',
   created: 1_760_000_000,
@@ -574,6 +580,7 @@ const model = (id: string, display: string, owner: string, family: string): Mode
   input_modalities: ['text', 'image'],
   output_modalities: ['text'],
   dialects: ['anthropic', 'openai'],
+  harnesses: [harness],
   capabilities: ['chat'],
 });
 
@@ -587,7 +594,7 @@ export const MODELS_CATALOGUE: ModelObject[] = [
     reasoning_efforts: ['low', 'medium', 'high', 'max'],
   },
   model('anthropic/claude-haiku-4-5', 'Claude Haiku 4.5', 'bedrock', 'anthropic'),
-  model('openai/gpt-5-codex', 'GPT-5 Codex', 'azure', 'openai'),
+  model('openai/gpt-5-codex', 'GPT-5 Codex', 'openai', 'openai', 'codex'),
 ];
 
 export const CONNECTIONS: ConnectionCatalogEntry[] = [

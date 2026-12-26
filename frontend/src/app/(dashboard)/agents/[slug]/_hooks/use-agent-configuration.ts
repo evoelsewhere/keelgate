@@ -59,6 +59,7 @@ import {
 } from '../../_lib/budgets';
 import { removesAccess } from '../../_lib/removes-access';
 import { connectorProblem } from '@keelgate/lib/connectors';
+import { FRAMEWORK_LABELS, runsOn } from '@keelgate/shared/agent-frameworks';
 
 // Debounce window for the live effective-access preview as the user edits.
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -288,7 +289,9 @@ export function useAgentConfiguration() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The section holding the value the save was refused for, when the console knows it.
-  const [saveErrorSection, setSaveErrorSection] = useState<'guardrails' | 'tools' | null>(null);
+  const [saveErrorSection, setSaveErrorSection] = useState<
+    'behaviour' | 'guardrails' | 'tools' | null
+  >(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -301,6 +304,13 @@ export function useAgentConfiguration() {
       setSaveSuccess(false);
       setSaveError(accessProblem);
       setSaveErrorSection('tools');
+      return false;
+    }
+    // A change of framework took the model away, and the agent had one.
+    if (!modelId && savedBaseline.modelId) {
+      setSaveSuccess(false);
+      setSaveError(`Choose a model for ${FRAMEWORK_LABELS[framework] ?? framework}.`);
+      setSaveErrorSection('behaviour');
       return false;
     }
     const capacityProblem = capacityError(maxConcurrentRuns);
@@ -450,6 +460,17 @@ export function useAgentConfiguration() {
     applyAgent,
   ]);
 
+  /** Takes away a model the new framework does not run on. The saved framework gets its model back. */
+  const chooseFramework = useCallback(
+    (next: AgentFramework) => {
+      setFramework(next);
+      if (next === savedBaseline.framework && !modelId) setModelId(savedBaseline.modelId);
+      const model = models.find((m) => m.id === modelId);
+      if (next !== savedBaseline.framework && model && !runsOn(model, next)) setModelId('');
+    },
+    [models, modelId, savedBaseline.framework, savedBaseline.modelId],
+  );
+
   const handleDiscard = useCallback(() => {
     setName(savedBaseline.name);
     setDescription(savedBaseline.description);
@@ -500,7 +521,7 @@ export function useAgentConfiguration() {
     description,
     setDescription,
     framework,
-    setFramework,
+    setFramework: chooseFramework,
     systemPrompt,
     setSystemPrompt,
     modelId,

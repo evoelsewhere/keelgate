@@ -76,7 +76,13 @@ const PROVIDERS: ProviderStatusWire[] = [
   },
 ];
 
-function model(id: string, name: string, dialects: string[], priced: boolean): ProviderModel {
+function model(
+  id: string,
+  name: string,
+  dialects: string[],
+  priced: boolean,
+  harnesses = ['claude-code'],
+): ProviderModel {
   return {
     provider: ANTHROPIC.name,
     model_id: id,
@@ -87,6 +93,7 @@ function model(id: string, name: string, dialects: string[], priced: boolean): P
     input_modalities: ['text'],
     output_modalities: ['text'],
     dialects,
+    harnesses,
     enabled: true,
     ...(priced && { pricing: {} as NonNullable<ProviderModel['pricing']> }),
   };
@@ -102,7 +109,12 @@ const MODELS = [
     ALL_DIALECTS,
     false,
   ),
-  model('claude-haiku-4-5', 'Claude Haiku 4.5', ['anthropic'], true),
+];
+/** What Xiaomi lists: models that chat, for Evo Harness, and one that speaks. */
+const LISTED_MODELS = [
+  model('mimo-v2.6-pro', 'mimo-v2.6-pro', ['openai', 'responses'], true, ['evo']),
+  model('mimo-v2.6-flash', 'mimo-v2.6-flash', ['openai', 'responses'], true, ['evo']),
+  model('mimo-v2.5-tts', 'mimo-v2.5-tts', ['openai', 'responses'], false, []),
 ];
 
 const BASE_ROUTES: MockRoutes = {
@@ -332,6 +344,15 @@ async function addAndSave(context: Parameters<Play>[0]) {
 const created = { 'POST /api/catalog/providers': { data: ANTHROPIC } };
 
 export const ModelsStep: Story = { decorators: page(created), play: addAndSave };
+
+/** A provider of the list: its models are for Evo Harness. */
+export const EvoModelsStep: Story = {
+  decorators: page({
+    ...created,
+    'GET /api/catalog/provider-models': { data: LISTED_MODELS },
+  }),
+  play: addAndSave,
+};
 
 export const ModelsWaiting: Story = {
   decorators: page({

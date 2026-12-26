@@ -92,6 +92,8 @@ export interface ModelObject {
   output_modalities: Modality[];
   /** Only populated for models with CapabilityChat. */
   dialects: APIDialect[];
+  /** The harnesses whose agents run on the model, by its provider. */
+  harnesses?: string[];
   /** Absent when the model has no capabilities: the gateway omits an empty list. */
   capabilities?: ModelCapability[];
   /** Effective pricing derived from the lowest-cost enabled route. Absent when no pricing data exists. */

@@ -347,7 +347,7 @@ export function OfferModelsStep({
             ) : (
               <List separator aria-label="Models">
                 {matches.map((m) => {
-                  const clis = clisFor(m.dialects ?? []);
+                  const clis = clisFor(m.harnesses ?? []);
                   return (
                     <ListItem key={m.model_id}>
                       <Checkbox
@@ -374,7 +374,7 @@ export function OfferModelsStep({
                                 ? 'Decision model'
                                 : clis.length > 0
                                   ? 'Works with'
-                                  : 'Works with no coding CLI'}
+                                  : 'Works with no harness'}
                             </Text>
                             {clis.map((cli) => (
                               <Branded key={cli.id} name={cli.id}>

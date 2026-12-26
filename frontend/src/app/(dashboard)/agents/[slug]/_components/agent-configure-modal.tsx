@@ -36,6 +36,8 @@ import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
+import { modelsForFramework } from '@keelgate/shared/agent-frameworks';
+import { NoModels } from '../../_components/motif/no-models';
 import { RunModelChoiceField } from '../../_components/run-model-choice-field';
 import { McpToolTree } from '../../_components/motif/mcp-tool-tree';
 import { GrantedSummary } from '../../_components/motif/granted-summary';
@@ -150,7 +152,7 @@ function ConfigureBody({
   const modelOptions: ModelObject[] =
     cfg.modelId && !cfg.models.some((m) => m.id === cfg.modelId)
       ? [
-          ...cfg.models,
+          ...modelsForFramework(cfg.models, cfg.framework, cfg.modelId),
           {
             id: cfg.modelId,
             object: 'model',
@@ -167,7 +169,7 @@ function ConfigureBody({
             dialects: [],
           },
         ]
-      : cfg.models;
+      : modelsForFramework(cfg.models, cfg.framework, cfg.modelId);
   const activeSection = sections.find((x) => x.id === active) ?? sections[0]!;
   const descriptions: Record<string, string> = {
     identity:
@@ -349,7 +351,7 @@ function ConfigureBody({
                     <Stack grow />
                     {!cfg.modelsError && (
                       <Text as="span" size="micro" color="subtle">
-                        {cfg.models.length} enabled by your platform
+                        {modelOptions.length} enabled for this framework
                       </Text>
                     )}
                   </Stack>
@@ -358,6 +360,9 @@ function ConfigureBody({
                       message={cfg.modelsError}
                       onRetry={() => void cfg.reloadModels()}
                     />
+                  )}
+                  {cfg.models.length > 0 && modelOptions.length === 0 && (
+                    <NoModels framework={cfg.framework} />
                   )}
                   <ModelPicker
                     models={modelOptions}

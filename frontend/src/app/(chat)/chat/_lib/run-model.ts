@@ -4,7 +4,7 @@
  */
 
 import { hasScopeCovering } from '@keelgate/lib/permissions';
-import { FRAMEWORK_DIALECTS } from '@keelgate/shared/agent-frameworks';
+import { runsOn } from '@keelgate/shared/agent-frameworks';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import type { ModelObject, ReasoningEffort, StartRunRequest } from '@keelgate/shared/api';
 
@@ -26,18 +26,18 @@ export function takesRunChoice(agent: AgentTypeRow): boolean {
   return held.size === own.length && own.every((s) => held.has(s));
 }
 
-/** The agent's own model first, then every other model the caller may use and the harness can call. */
+/** The agent's own model first, then every other model the caller may use and the harness runs on. */
 export function offeredModels(
   models: ModelObject[],
   agent: AgentTypeRow,
   scopes: string[],
 ): ModelObject[] {
   const own = models.find((m) => m.id === agent.modelId) ?? unlisted(agent.modelId);
-  const spoken = FRAMEWORK_DIALECTS[agent.frameworkKey] ?? [];
   const others = models.filter(
     (m) =>
       m.id !== agent.modelId &&
-      m.dialects?.some((d) => spoken.includes(d)) &&
+      m.dialects?.length > 0 &&
+      runsOn(m, agent.frameworkKey) &&
       (scopesFor(m.id)?.every((s) => hasScopeCovering(scopes, s)) ?? false),
   );
   return [own, ...others];
