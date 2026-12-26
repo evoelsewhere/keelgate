@@ -194,6 +194,56 @@ handed on. A trust of `agent` says who caused the run and not what the run read.
 Only a person may write, accept or retire a note, whatever the scopes of an agent are. A note of an agent follows the right
 to read or change that agent, and a note of a repository takes `agents:memories:read` or `:write`.
 
+### The nightly tidying
+
+`memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, and only while no run waits
+for its start, it takes the agents and repositories whose notes changed or were called wrong since the last night, and the
+agents of which three runs or more ended with the same error in a week. For each it makes one chat completion without tools:
+the notes, what runs said about them, and those errors. It reads no transcript.
+
+It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
+notes in use, which retire when a person accepts it, `retire` leaves an advice on a note that a run called wrong, and `add`
+is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
+and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's grading principal,
+whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else.
+
+## Evals
+
+A case is a piece of work that tells whether an agent does it right: a first message, a command that prepares a folder, a
+command that passes with exit code 0, and questions for a model, which advise and decide nothing. A comparison runs the cases
+with the agent as it works now and with another version: other instructions, another model, effort or harness.
+
+**The folder of a case** is prepared once, in the agent's own sandbox and with its access, and the home folder of that sandbox
+is kept (`seal_key`). Each checkout in it is left with a single commit and without its remote: the history may hold the change
+that a trial is to find.
+
+**A trial** is a run of a hidden agent (`agent_types.trial_of`), which may call the models of the comparison and nothing else:
+no connector, no MCP tool, no host, also when its environment names some. It starts in a copy of the folder, with an empty
+`outbox/` for what it would have sent. It is in no list of agents or runs, takes no message, and what it causes starts no
+trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its sandbox and the
+session closes. One trial runs at a time on the install, and only while no other run waits.
+
+**The rule** (`eval_rule.go`) looks for a version that broke something:
+
+1. A case counts when the present version passes it three times of three. Results of the last seven days are used again for
+   the same version, revision of the case, skills and environments.
+2. The new version runs once, and up to two times more when it fails.
+3. When it passes at most once of three, both versions run three times more, in turn.
+4. It is `worse` when it passes at most one of those and the present one at least two.
+
+In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a version that did not change in 1 to 6% of the
+comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
+
+A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. A model without a
+price costs nothing there, and then the number of runs is the bound: twelve at most for each case.
+
+**The gate** of an agent is `off`, `warn` or `hold`. With `hold`, an edit in the console or over the API that changes how the
+agent works is refused (`untried_version`) until a comparison of exactly that version ended with `no_difference`, or a person
+gives a reason. A file or a repository is not held: whoever merged it decided there.
+
+Only a person begins a comparison or changes a case, since a case runs commands with the agent's access. An agent that works
+with a person's access cannot be tried.
+
 ## Tickets
 
 `GET /api/v1/runs/tickets?limit=&cursor=` lists the issues and pull requests with runs the caller may read. A ticket is a

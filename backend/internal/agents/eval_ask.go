@@ -27,11 +27,12 @@ func NewCaseAsker(repo *PostgresRepository, tokens *GraderPrincipal, asker *Mode
 	return &CaseAsker{events: repo, tokens: tokens, asker: asker}
 }
 
-// AskAbout asks the questions about a run and scores each answer with the default thresholds.
-func (a *CaseAsker) AskAbout(ctx context.Context, tenantID, model, runID string, questions []CaseQuestion) ([]CaseAnswer, error) {
+// AskAbout asks the questions about a run and scores each answer with the default thresholds. It
+// also returns what the model cost, also with an error.
+func (a *CaseAsker) AskAbout(ctx context.Context, tenantID, model, runID string, questions []CaseQuestion) ([]CaseAnswer, float64, error) {
 	recorded, err := a.events.ListRunEvents(ctx, runID, 0)
 	if err != nil {
-		return nil, fmt.Errorf("read the run: %w", err)
+		return nil, 0, fmt.Errorf("read the run: %w", err)
 	}
 	state := make([]grading.Event, len(recorded))
 	for i, e := range recorded {
@@ -39,7 +40,7 @@ func (a *CaseAsker) AskAbout(ctx context.Context, tenantID, model, runID string,
 	}
 	snapshot, err := grading.BuildSnapshot(state)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	version := graderVersion{Threshold: defaultThreshold}
 	for i, q := range questions {
@@ -48,22 +49,26 @@ func (a *CaseAsker) AskAbout(ctx context.Context, tenantID, model, runID string,
 	reply, err := a.asker.Ask(ctx, AskRequest{Model: model, Questions: version.Questions, State: snapshot.JSON,
 		Bearer: func(ctx context.Context) (string, error) { return a.tokens.Token(ctx, tenantID) }})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	cost := 0.0
+	if reply.CostUSD != nil {
+		cost = *reply.CostUSD
 	}
 	if reply.TooLarge {
-		return nil, errors.New("the run is too long for the model")
+		return nil, cost, errors.New("the run is too long for the model")
 	}
 	_, answers, err := version.scoreInput(reply.Answers)
 	if err != nil {
-		return nil, err
+		return nil, cost, err
 	}
 	grade, err := grading.Score(version.gradingSpec(), nil, answers)
 	if err != nil {
-		return nil, err
+		return nil, cost, err
 	}
 	out := make([]CaseAnswer, len(questions))
 	for i, q := range grade.Questions {
 		out[i] = CaseAnswer{Question: questions[i].Question, Verdict: string(q.Verdict), Reason: reply.Answers[q.Question].Reason}
 	}
-	return out, nil
+	return out, cost, nil
 }

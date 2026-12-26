@@ -18,9 +18,9 @@ import (
 
 const evalPoll = 5 * time.Second
 
-// caseAsker asks a model the questions of a case about a run. It returns an answer for each question.
+// caseAsker asks a model the questions of a case about a run. It returns an answer for each question and what they cost.
 type caseAsker interface {
-	AskAbout(ctx context.Context, tenantID, model, runID string, questions []CaseQuestion) ([]CaseAnswer, error)
+	AskAbout(ctx context.Context, tenantID, model, runID string, questions []CaseQuestion) ([]CaseAnswer, float64, error)
 }
 
 // evalRunner is what the worker needs of the run service. *RunService implements it.
@@ -304,7 +304,9 @@ func (w *EvalWorker) check(ctx context.Context, t EvalTrial, c EvalCase, run Run
 		return w.finish(ctx, r, ResultError, false, "The check could not run: "+err.Error())
 	}
 	if t.GraderModel != "" && w.asker != nil && len(c.Questions) > 0 {
-		if r.Answers, err = w.asker.AskAbout(ctx, t.TenantID, t.GraderModel, run.ID, c.Questions); err != nil {
+		var cost float64
+		r.Answers, cost, err = w.asker.AskAbout(ctx, t.TenantID, t.GraderModel, run.ID, c.Questions)
+		if r.CostUSD += cost; err != nil {
 			// The answers advise. A result without them stands.
 			w.logger.Warn(ctx, "the questions of a case were not answered", logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 			r.Answers = nil
