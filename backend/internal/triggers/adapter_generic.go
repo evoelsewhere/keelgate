@@ -482,17 +482,31 @@ func (a *genericAdapter) eventIDField() string {
 // MissingDeliveryIDReason says why a delivery carries no usable event id,
 // naming the field or header the source reads it from. Empty when the source
 // names no event, so the caller gives its own reason.
+//
+// The three cases are the three DeliveryID refuses, in the same order, so that
+// the reason a source records and the refusal it records it for cannot disagree.
+// An empty body is refused whatever names the event, as it was before a source
+// could name one: it has no event type and no fields to match on.
 func (a *genericAdapter) MissingDeliveryIDReason(headers http.Header, body []byte) string {
 	field := a.eventIDField()
-	switch {
-	case field == "":
+	if field == "" {
 		return ""
-	case a.eventIDValue(headers, body) != "":
+	}
+	switch id := a.eventIDValue(headers, body); {
+	case len(body) == 0:
+		return "the delivery has an empty body, so the event id in " + field + " was not read"
+	case len(id) > maxEventIDBytes:
 		return fmt.Sprintf("the event id in %s is longer than %d bytes", field, maxEventIDBytes)
-	default:
+	case id == "":
 		return "missing event id: the delivery carries no " + field
+	default:
+		return ""
 	}
 }
+
+// EventIDField names where the source reads the id of an event, such as `field
+// "event.id"`. Empty when the source names no event.
+func (a *genericAdapter) EventIDField() string { return a.eventIDField() }
 
 // IDDistinguishesEvents reports whether the delivery id is part of what makes
 // an event, so that two events may carry one body and differ by the id. The
@@ -503,8 +517,7 @@ func (a *genericAdapter) MissingDeliveryIDReason(headers http.Header, body []byt
 // body for it to weaken: a bearer token authenticates the sender, so whoever
 // holds a captured delivery holds the token as well. An id in a header is not
 // covered by an HMAC signature, so there the ledger keeps keying on the body,
-// as it does for GitHub, and a captured, signed delivery sent again under a
-// fresh id is refused.
+// as it does for GitHub.
 func (a *genericAdapter) IDDistinguishesEvents() bool {
 	switch {
 	case a.cfg.Verification.Method == genericStandardWebhooks:
@@ -516,6 +529,21 @@ func (a *genericAdapter) IDDistinguishesEvents() bool {
 	default:
 		return a.cfg.EventID.Path != ""
 	}
+}
+
+// EventIDUnsigned reports that the source names its events by a value no
+// signature covers. That is an id in a header on an HMAC source, and it is the
+// only configuration where it is true: the signature is over the body alone, so
+// the id is a thing anyone holding a signed delivery may write.
+//
+// The body therefore stands for the event there, as it does for GitHub, whose
+// delivery id is in an unsigned header too. What differs is what a new id on a
+// body already handled means. GitHub's id is the provider's and unique per
+// delivery, so a different one is a rewritten one. Here the admin declared which
+// header names the events, and a sender that repeats an alert word for word
+// under a new id is doing what that declaration told it it could.
+func (a *genericAdapter) EventIDUnsigned() bool {
+	return a.cfg.EventID != nil && !a.IDDistinguishesEvents()
 }
 
 // bearerRepeatWindow covers a sender that tries again at once because it did
