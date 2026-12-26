@@ -70,10 +70,27 @@ const HOME: NavPlace[] = [
 ];
 
 const BUILD: NavPlace[] = [
-  single('agents', 'Agents', 'place-agents', APP_ROUTES.agents.list, {
-    requiredScope: 'agents:types:read',
-    allowNarrowerScope: true,
-  }),
+  {
+    id: 'agents',
+    label: 'Agents',
+    icon: 'place-agents',
+    pages: [
+      {
+        id: 'agents.page',
+        label: 'Agents',
+        href: APP_ROUTES.agents.list,
+        requiredScope: 'agents:types:read',
+        allowNarrowerScope: true,
+      },
+      // The memories of repositories. An agent's own are a tab of its page.
+      {
+        id: 'agents.memory',
+        label: 'Memory',
+        href: APP_ROUTES.memory.list,
+        requiredScope: 'agents:memories:read',
+      },
+    ],
+  },
   {
     id: 'triggers',
     label: 'Triggers',
