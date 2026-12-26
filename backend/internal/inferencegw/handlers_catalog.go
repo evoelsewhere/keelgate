@@ -42,9 +42,9 @@ type CatalogController struct {
 	providers      providerStatuses
 	admin          providerAdmin
 	pricingCatalog PricingCatalogRepository
-	// prices is the cache requests are billed from. An override writes the row
-	// only, and the admin must see the price count on the next request rather
-	// than on a later poll (#166).
+	// prices is the cache requests are billed from. A write to model_pricing
+	// reaches that table only, so the handlers reload the cache once the row is
+	// stored and the admin sees the price count on the next request (#166).
 	prices   pricingRefresher
 	verifier *token.Verifier
 	eval     policy.Evaluator
@@ -86,6 +86,11 @@ func (c *CatalogController) reloadPrices(ctx context.Context, provider ProviderN
 	if c.prices == nil {
 		return
 	}
+	// The row is committed, so the reload does not depend on the admin's request
+	// staying alive: a closed tab would otherwise leave this gateway billing the
+	// old price until its next poll.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), catalogReloadTimeout)
+	defer cancel()
 	if err := c.prices.Refresh(ctx); err != nil {
 		c.logger.Warn(ctx, "pricing override stored but the prices were not reloaded",
 			logging.Field{Key: "provider", Value: string(provider)},
