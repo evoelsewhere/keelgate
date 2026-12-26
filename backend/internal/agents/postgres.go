@@ -299,7 +299,7 @@ func (r *PostgresRepository) UpdateAgentType(ctx context.Context, at AgentType) 
 		if len(changed) == 0 {
 			return nil
 		}
-		return events.Publish(ctx, r.pool, agentEvent(events.AgentUpdated, *after, changed))
+		return events.Publish(ctx, r.pool, agentEvent(events.AgentUpdated, withReason(*after, at.untriedReason), changed))
 	})
 }
 

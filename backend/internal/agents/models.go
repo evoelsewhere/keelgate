@@ -272,7 +272,9 @@ type AgentType struct {
 	// budget. A creation that a restart cut off is finished with it.
 	CreationBudget *AgentBudget `json:"-"`
 	// TrialOf is the id of the agent whose versions this hidden one tries. It is in no list, and only comparisons run it.
-	TrialOf string `json:"-"`
+	TrialOf string `json:"trial_of,omitempty"`
+	// untriedReason is why a person saves this version past the gate. It goes into the event of the update and is not stored.
+	untriedReason string
 	// CanRun and CanEdit are the caller's own permissions on this agent, set per
 	// request on reads: CanRun by the run-start check, CanEdit by the mode write
 	// check. Triggers ask CanRun for a caller before binding. Absent means not

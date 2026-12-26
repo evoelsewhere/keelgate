@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
 // evalBoard is a tenant with an agent, its trial agent and a comparison over real SQL.
@@ -262,5 +264,29 @@ func TestPostgres_EvalGateAndWaits(t *testing.T) {
 	queue(b.agent.ID)
 	if waits, _ := b.r.WorkWaits(ctx); !waits {
 		t.Error("a run of the agent at work does not hold trials back")
+	}
+}
+
+// Why a person saved a version past the gate stands in the event of the update, and nowhere else.
+func TestPostgres_UntriedReasonInEvent(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	at, err := b.r.GetAgentType(ctx, b.agent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"An urgent fix.", ""} {
+		at.SystemPrompt, at.untriedReason = "Version "+want, want
+		if err = b.r.UpdateAgentType(ctx, *at); err != nil {
+			t.Fatal(err)
+		}
+		var got *string
+		if err = b.r.pool.QueryRow(ctx, `
+			SELECT envelope #>> '{data,entity,untried_reason}' FROM event_outbox
+			WHERE tenant_id = $1 AND type = 'agents.agent.updated.v1' ORDER BY position DESC LIMIT 1`, b.tenant).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if storage.Deref(got) != want {
+			t.Errorf("the event says %q, want %q", storage.Deref(got), want)
+		}
 	}
 }

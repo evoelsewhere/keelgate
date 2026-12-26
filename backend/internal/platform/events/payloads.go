@@ -168,6 +168,8 @@ type AgentPayload struct {
 	EnvironmentIDs []string `json:"environment_ids" doc:"The environments the agent may run in."`
 	Connections    []string `json:"connections" doc:"The connections the agent uses."`
 	Bundles        []string `json:"bundles" doc:"The slugs of the skill bundles assigned to the agent."`
+	// UntriedReason is set on an update that a person saved past the gate of the agent.
+	UntriedReason string `json:"untried_reason,omitempty" doc:"Why a person saved a version that no comparison found as good, past the agent's gate."`
 }
 
 // EnvironmentPayload is an environment after the change, or before it for a delete.

@@ -304,7 +304,7 @@ func (s *AgentTypeService) RestoreConfiguration(ctx context.Context, id, digest 
 	}
 	c := *versions[i].Config
 	out := &RestoredConfiguration{Digest: digest, Restored: []string{}, NotRestored: notRestored(versions, c)}
-	req := UpdateAgentTypeRequest{ID: id}
+	req := UpdateAgentTypeRequest{ID: id, restores: true}
 	if at.SystemPrompt != c.SystemPrompt {
 		req.SystemPrompt, out.Restored = &c.SystemPrompt, append(out.Restored, fieldInstructions)
 	}

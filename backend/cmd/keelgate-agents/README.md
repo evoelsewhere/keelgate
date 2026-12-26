@@ -235,11 +235,13 @@ In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a
 comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
 
 A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. A model without a
-price costs nothing there, and then the number of runs is the bound: twelve at most for each case.
+price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
+without a result.
 
 **The gate** of an agent is `off`, `warn` or `hold`. With `hold`, an edit in the console or over the API that changes how the
 agent works is refused (`untried_version`) until a comparison of exactly that version ended with `no_difference`, or a person
-gives a reason. A file or a repository is not held: whoever merged it decided there.
+gives a reason, which the event of the update keeps. A file or a repository is not held: whoever merged it decided there. A
+version that the agent worked by before is not held either, so that the way back stays open.
 
 Only a person begins a comparison or changes a case, since a case runs commands with the agent's access. An agent that works
 with a person's access cannot be tried.

@@ -102,7 +102,7 @@ function ModelField({
       <Alert variant="error">
         <Stack gap="snug" align="start">
           {models.error}
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
             Try again
           </Button>
         </Stack>
@@ -331,6 +331,7 @@ export function GraderEditor({
           {draft.questions.length < MAX_QUESTIONS && (
             <Stack direction="horizontal">
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => set({ questions: [...draft.questions, newQuestion()] })}
@@ -343,7 +344,7 @@ export function GraderEditor({
 
           <Collapsible open={advanced} onOpenChange={setAdvanced}>
             <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="sm">
+              <Button type="button" variant="ghost" size="sm">
                 Advanced
                 <Icon name={advanced ? 'chevron-up' : 'chevron-down'} size="2xs" />
               </Button>
@@ -395,7 +396,13 @@ export function GraderEditor({
             <Alert variant="error">
               <Stack gap="snug" align="start">
                 {failure}
-                <Button variant="outline" size="sm" onClick={() => void load()} disabled={busy}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void load()}
+                  disabled={busy}
+                >
                   Discard my changes and load it
                 </Button>
               </Stack>
@@ -415,7 +422,7 @@ export function GraderEditor({
         </Form>
       </ModalBody>
       <ModalFooter>
-        <Button variant="ghost" size={size} onClick={requestClose} disabled={busy}>
+        <Button type="button" variant="ghost" size={size} onClick={requestClose} disabled={busy}>
           Cancel
         </Button>
         <Button type="submit" form={formId} size={size} disabled={busy}>

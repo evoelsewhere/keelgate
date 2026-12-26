@@ -173,6 +173,14 @@ func TestRestoreConfiguration(t *testing.T) {
 		t.Errorf("scopes %v, want %v", saved.GrantScopes, want)
 	}
 
+	// The way back stays open past a gate that holds new versions.
+	svc.SetGates(fixedGate{gate: GateHold, verdict: TrialWorse})
+	if _, err = svc.RestoreConfiguration(ctx, at.ID, "d2"); err != nil {
+		t.Errorf("the gate holds the way back: %v", err)
+	}
+	if _, err = svc.RestoreConfiguration(ctx, at.ID, "d1"); err != nil {
+		t.Fatal(err)
+	}
 	again, err := svc.RestoreConfiguration(ctx, at.ID, "d1")
 	if err != nil || len(again.Restored) != 0 {
 		t.Errorf("a second restore changed %+v, %v", again, err)

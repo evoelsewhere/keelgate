@@ -68,6 +68,8 @@ func (c *Controller) heldBack(ctx context.Context, w http.ResponseWriter, err er
 	switch {
 	case errors.As(err, &held):
 		api.ErrorResponse(ctx, w, c.logger, api.ConflictError(errCodeUntriedVersion, held.Error(), map[string]any{"verdict": held.verdict}), nil)
+	case errors.Is(err, ErrInvalidEval):
+		api.ErrorResponse(ctx, w, c.logger, api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil), nil)
 	case errors.Is(err, errHeldNeedsPerson):
 		api.ErrorResponse(ctx, w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil), nil)
 	default:

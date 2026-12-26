@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -415,27 +416,30 @@ func (e *heldVersion) Error() string {
 var errHeldNeedsPerson = errors.New("only a person may save a version that the gate holds back")
 
 // checkGate holds back an edit that changes how the agent works when its gate is hold and no comparison of exactly that
-// version ended well. A file or a repository is not held: whoever merged it decided there.
-func (s *AgentTypeService) checkGate(ctx context.Context, before, after AgentType, reason string) error {
-	if _, declared := declaredFromContext(ctx); declared || s.gates == nil || versionOfAgent(before) == versionOfAgent(after) {
+// version ended well. A file or a repository is not held: whoever merged it decided there. Neither is a version that the
+// agent worked by before, which is the way back from a bad one.
+func (s *AgentTypeService) checkGate(ctx context.Context, before AgentType, after *AgentType, req UpdateAgentTypeRequest) error {
+	if _, declared := declaredFromContext(ctx); declared || s.gates == nil || req.restores || versionOfAgent(before) == versionOfAgent(*after) {
 		return nil
 	}
 	gate, err := s.gates.EvalGateOf(ctx, after.ID)
 	if err != nil || gate != GateHold {
 		return err
 	}
-	verdict, err := s.gates.VerdictOn(ctx, after.ID, versionOfAgent(after).key(after))
+	verdict, err := s.gates.VerdictOn(ctx, after.ID, versionOfAgent(*after).key(*after))
 	if err != nil || verdict == TrialNoDifference {
 		return err
 	}
-	if reason = strings.TrimSpace(reason); reason == "" {
+	reason := strings.TrimSpace(req.UntriedReason)
+	switch {
+	case reason == "":
 		return &heldVersion{verdict: verdict}
-	}
-	if !isPerson(ctx) {
+	case !isPerson(ctx):
 		return errHeldNeedsPerson
+	case utf8.RuneCountInString(reason) > maxMemoryReason:
+		return fmt.Errorf("%w: untried_reason must be %d characters or fewer", ErrInvalidEval, maxMemoryReason)
 	}
-	s.logger.Info(ctx, "a version was saved past the gate", logging.Field{Key: "agent_type_id", Value: after.ID},
-		logging.Field{Key: "principal", Value: callerSubject(ctx)}, logging.Field{Key: "verdict", Value: string(verdict)}, logging.Field{Key: "reason", Value: reason})
+	after.untriedReason = reason
 	return nil
 }
 
@@ -446,7 +450,7 @@ func (s *AgentTypeService) applyThroughGate(ctx context.Context, at *AgentType, 
 		return err
 	}
 	applyAgentTypeUpdates(at, req)
-	return s.checkGate(ctx, before, *at, req.UntriedReason)
+	return s.checkGate(ctx, before, at, req)
 }
 
 // gateStore is the part of evalStore that an edit reads.
@@ -487,3 +491,9 @@ func (s *AgentTypeService) syncModelGrant(ctx context.Context, tenantID string) 
 
 // SetGates makes edits respect the gates of agents.
 func (s *AgentTypeService) SetGates(g gateStore) { s.gates = g }
+
+// withReason is at with why it was saved past its gate.
+func withReason(at AgentType, reason string) AgentType {
+	at.untriedReason = reason
+	return at
+}
