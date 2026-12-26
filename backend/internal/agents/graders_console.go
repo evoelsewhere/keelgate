@@ -54,9 +54,9 @@ type consoleGraderStore interface {
 	graderVersionSpec(ctx context.Context, version string) ([]byte, error)
 }
 
-// DecisionModels lists the models that can grade which a bearer may use. *inference.Client implements it.
-type DecisionModels interface {
-	DecisionModels(ctx context.Context, bearer string) ([]inference.DecisionModel, error)
+// GradingModels lists the models of a capability which a bearer may use. *inference.Client implements it.
+type GradingModels interface {
+	ModelsByCapability(ctx context.Context, bearer, capability string) ([]inference.DecisionModel, error)
 }
 
 // tenantLister lists the tenants of the registry.
@@ -69,13 +69,13 @@ type ConsoleGraders struct {
 	agents    *AgentTypeService
 	store     consoleGraderStore
 	principal graderGrant
-	models    DecisionModels // nil without an inference gateway
+	models    GradingModels // nil without an inference gateway
 	authz     *Authz
 	logger    logging.Logger
 }
 
 // NewConsoleGraders returns the service of the console Graders. agents decides who may change an agent's Graders.
-func NewConsoleGraders(agents *AgentTypeService, store consoleGraderStore, principal graderGrant, models DecisionModels,
+func NewConsoleGraders(agents *AgentTypeService, store consoleGraderStore, principal graderGrant, models GradingModels,
 	authz *Authz, logger logging.Logger,
 ) *ConsoleGraders {
 	return &ConsoleGraders{agents: agents, store: store, principal: principal, models: models, authz: authz, logger: logger}
@@ -123,6 +123,8 @@ type GraderDefinition struct {
 type GraderModel struct {
 	Model       string `json:"model"`
 	DisplayName string `json:"display_name"`
+	// Kind is "decision" for a model that answers with probabilities, and "chat" for one that states its confidence.
+	Kind string `json:"kind"`
 }
 
 // GraderProblem is one rule a body breaks. Question is the question's position in the request, or null for a field of
@@ -192,31 +194,33 @@ func (s *ConsoleGraders) Models(ctx context.Context, agentTypeID string) ([]Grad
 	if _, err := s.agents.loadAgentForGraderWrite(ctx, agentTypeID); err != nil {
 		return nil, err
 	}
-	models, err := s.gradingModels(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]GraderModel, 0, len(models))
-	for _, m := range models {
-		out = append(out, GraderModel{Model: m.ID, DisplayName: m.DisplayName})
-	}
-	return out, nil
+	return s.gradingModels(ctx)
 }
 
-func (s *ConsoleGraders) gradingModels(ctx context.Context) ([]inference.DecisionModel, error) {
+// gradingModels lists the decision models and then the chat models. A model that is both is asked as a decision model.
+func (s *ConsoleGraders) gradingModels(ctx context.Context) ([]GraderModel, error) {
 	unavailable := &api.APIError{Code: errCodeModelsUnavailable, Message: "The models cannot be listed now; try again.", StatusCode: 502}
 	if s.models == nil {
 		return nil, unavailable
 	}
-	models, err := s.models.DecisionModels(ctx, callerBearerFromContext(ctx))
-	if errors.Is(err, inference.ErrModelsForbidden) {
-		return nil, api.ForbiddenError(api.ErrCodeForbidden, "choosing a model needs the inference:list scope", nil)
+	out := []GraderModel{}
+	for _, kind := range []string{inference.CapabilityDecision, inference.CapabilityChat} {
+		models, err := s.models.ModelsByCapability(ctx, callerBearerFromContext(ctx), kind)
+		if errors.Is(err, inference.ErrModelsForbidden) {
+			return nil, api.ForbiddenError(api.ErrCodeForbidden, "choosing a model needs the inference:list scope", nil)
+		}
+		if err != nil {
+			s.logger.Warn(ctx, "cannot list the models that can grade",
+				logging.Field{Key: "kind", Value: kind}, logging.Field{Key: "error", Value: err.Error()})
+			return nil, unavailable
+		}
+		for _, m := range models {
+			if !slices.ContainsFunc(out, func(listed GraderModel) bool { return listed.Model == m.ID }) {
+				out = append(out, GraderModel{Model: m.ID, DisplayName: m.DisplayName, Kind: kind})
+			}
+		}
 	}
-	if err != nil {
-		s.logger.Warn(ctx, "cannot list the decision models", logging.Field{Key: "error", Value: err.Error()})
-		return nil, unavailable
-	}
-	return models, nil
+	return out, nil
 }
 
 // checkModel refuses a model the caller may not use, and, when it is new to the Grader, one that cannot grade.
@@ -237,8 +241,8 @@ func (s *ConsoleGraders) checkModel(ctx context.Context, model v1.ModelRef, isNe
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(models, func(m inference.DecisionModel) bool { return m.ID == id }) {
-		return unprocessable(errCodeModelCannotGrade, fmt.Sprintf("%s cannot grade: choose a decision model", id), map[string]any{"field": "model"})
+	if !slices.ContainsFunc(models, func(m GraderModel) bool { return m.Model == id }) {
+		return unprocessable(errCodeModelCannotGrade, fmt.Sprintf("%s cannot grade: choose a decision model or a chat model", id), map[string]any{"field": "model"})
 	}
 	return nil
 }

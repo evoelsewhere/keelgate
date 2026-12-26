@@ -428,7 +428,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
 
 	// Graders written in the console. Without an inference gateway no model can be chosen.
-	consoleGraders := agents.NewConsoleGraders(atSvc, repo, grader, decisionModels(cfg.Platform.InferenceGatewayURL, logger), authz, logger)
+	consoleGraders := agents.NewConsoleGraders(atSvc, repo, grader, gradingModels(cfg.Platform.InferenceGatewayURL, logger), authz, logger)
 	controller.SetConsoleGraders(consoleGraders)
 	go consoleGraders.StartReconcile(ctx, tenants)
 
@@ -437,9 +437,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		runSvc.SetBudgetReader(inferenceclient.NewClient(url, logger), selfToken)
 		runSvc.SetModelFactsReader(inferenceclient.NewClient(url, logger), selfToken)
 		// Ended runs are graded as the tenant's grading principal.
-		decisions := inferenceclient.NewClientWithTimeout(url, logger, agents.GradeClientTimeout)
-		go agents.NewGradeWorker(repo, grader, decisions, agents.GradeWorkerConfig{
-			WindowTokens: cfg.Agents.Grading.WindowTokens,
+		asker := agents.NewModelAsker(inferenceclient.NewClientWithTimeout(url, logger, agents.GradeClientTimeout).WithChatTimeout(agents.GradeChatTimeout),
+			selfToken, cfg.Agents.Grading.WindowTokens)
+		go agents.NewGradeWorker(repo, grader, asker, agents.GradeWorkerConfig{
 			Concurrency:  cfg.Agents.Grading.Concurrency,
 			PollInterval: time.Duration(cfg.Agents.Grading.PollIntervalSecs) * time.Second,
 		}, logger).Start(ctx)
@@ -509,8 +509,8 @@ func consoleRegistry(allowPrivate bool) sandboximages.Registry {
 	return sandboximages.RemoteRegistry{Transport: transport}
 }
 
-// decisionModels lists the models that can grade, or is nil without an inference gateway.
-func decisionModels(url string, logger logging.Logger) agents.DecisionModels {
+// gradingModels lists the models that can grade, or is nil without an inference gateway.
+func gradingModels(url string, logger logging.Logger) agents.GradingModels {
 	if url == "" {
 		return nil
 	}

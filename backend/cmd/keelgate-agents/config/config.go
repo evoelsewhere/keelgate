@@ -202,7 +202,8 @@ type Config struct {
 		SandboxMount bool `yaml:"sandboxMount"`
 		// Grading configures the grading worker.
 		Grading struct {
-			// WindowTokens is the decision model's input window that a run's state is fitted to.
+			// WindowTokens is a decision model's input window that a run's state is fitted to. A chat model's comes from
+			// the gateway's catalog.
 			WindowTokens int `yaml:"windowTokens"`
 			// Concurrency is how many grade jobs one replica grades at once.
 			Concurrency int `yaml:"concurrency"`

@@ -13,25 +13,20 @@ import (
 // ErrModelsForbidden is a caller who may not list models.
 var ErrModelsForbidden = errors.New("not permitted to list models")
 
-// DecisionModel is a model that can answer System One questions.
+// DecisionModel is a model that can answer questions: a decision model, or a chat model when it is listed as one.
 type DecisionModel struct {
 	// ID is family/name.
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 }
 
-// The capabilities a router model can have.
+// The capabilities of a model that can answer questions.
 const (
 	CapabilityDecision = "decision"
 	CapabilityChat     = "chat"
 )
 
-// DecisionModels lists the decision models the bearer may use. The gateway applies the caller's policy.
-func (c *Client) DecisionModels(ctx context.Context, bearer string) ([]DecisionModel, error) {
-	return c.ModelsByCapability(ctx, bearer, CapabilityDecision)
-}
-
-// ModelsByCapability lists the models with a capability that the bearer may use.
+// ModelsByCapability lists the models with a capability that the bearer may use. The gateway applies the caller's policy.
 func (c *Client) ModelsByCapability(ctx context.Context, bearer, capability string) ([]DecisionModel, error) {
 	return listModels[DecisionModel](ctx, c, bearer, capability)
 }

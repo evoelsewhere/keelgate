@@ -67,11 +67,12 @@ func (g *grantFake) Ensure(_ context.Context, _ string, scopes []string) error {
 	return nil
 }
 
-type modelsFake []string
+// modelsFake lists the models of each capability.
+type modelsFake map[string][]string
 
-func (m modelsFake) DecisionModels(context.Context, string) ([]inference.DecisionModel, error) {
+func (m modelsFake) ModelsByCapability(_ context.Context, _, capability string) ([]inference.DecisionModel, error) {
 	var out []inference.DecisionModel
-	for _, id := range m {
+	for _, id := range m[capability] {
 		out = append(out, inference.DecisionModel{ID: id, DisplayName: id})
 	}
 	return out, nil
@@ -111,7 +112,10 @@ func newGraderAPI(t *testing.T) *graderAPI {
 	a := &graderAPI{t: t, store: memGraders{newFakeGraderStore()}, grant: &grantFake{}, locked: authoringOn{}}
 	authz := NewAuthz(denyModels{})
 	agentTypes := NewAgentTypeService(repo, repo, &mockRuntime{}, authz, NewPubSub(), a.locked, AgentTypeServiceConfig{}, logger)
-	a.service = NewConsoleGraders(agentTypes, a.store, a.grant, modelsFake{"typesafe/jev-1", "typesafe/jev-2", "secret/jev"}, authz, logger)
+	a.service = NewConsoleGraders(agentTypes, a.store, a.grant, modelsFake{
+		inference.CapabilityDecision: {"typesafe/jev-1", "typesafe/jev-2", "secret/jev"},
+		inference.CapabilityChat:     {"acme/chat", "typesafe/jev-2"},
+	}, authz, logger)
 	c := &Controller{logger: logger}
 	c.SetConsoleGraders(a.service)
 	a.mux = api.NewMux(t.Context(), logger)
@@ -181,7 +185,7 @@ func TestConsoleGraders_Refusals(t *testing.T) {
 		status           int
 	}{
 		{"model without the use", graderJSON("secret/jev", "q", 0), errCodeModelForbidden, 403},
-		{"model that cannot grade", graderJSON("typesafe/chat", "q", 0), errCodeModelCannotGrade, 422},
+		{"model that cannot grade", graderJSON("typesafe/embedding", "q", 0), errCodeModelCannotGrade, 422},
 		{"empty question", graderJSON("typesafe/jev-1", "", 0), errCodeInvalidGrader, 422},
 	} {
 		status, body := a.call(applierTenant, http.MethodPost, "/graders", tc.body)
@@ -216,8 +220,29 @@ func TestConsoleGraders_Refusals(t *testing.T) {
 func TestConsoleGraders_Models(t *testing.T) {
 	a := newGraderAPI(t)
 	status, body := a.call(applierTenant, http.MethodGet, "/grader-models", "")
-	if models, _ := body["models"].([]any); status != http.StatusOK || len(models) != 3 {
-		t.Errorf("models = %d %v", status, body)
+	raw, _ := json.Marshal(body["models"])
+	want := `[{"display_name":"typesafe/jev-1","kind":"decision","model":"typesafe/jev-1"},` +
+		`{"display_name":"typesafe/jev-2","kind":"decision","model":"typesafe/jev-2"},` +
+		`{"display_name":"secret/jev","kind":"decision","model":"secret/jev"},` +
+		`{"display_name":"acme/chat","kind":"chat","model":"acme/chat"}]`
+	if status != http.StatusOK || string(raw) != want {
+		t.Errorf("models = %d %s, want %s", status, raw, want)
+	}
+}
+
+// A Grader of a chat model is created, replaced and granted like one of a decision model.
+func TestConsoleGraders_ChatModel(t *testing.T) {
+	a := newGraderAPI(t)
+	status, body := a.call(applierTenant, http.MethodPost, "/graders", graderJSON("acme/chat", "Was a review posted?", 0))
+	if status != http.StatusCreated || body["model"] != "acme/chat" || !slices.Equal(a.grant.scopes, []string{"inference:acme:chat:use"}) {
+		t.Fatalf("create = %d %v, grant %v", status, body, a.grant.scopes)
+	}
+	if status, body = a.call(applierTenant, http.MethodPut, "/graders/reviews", graderJSON("typesafe/jev-1", "Was a review posted?", 1)); status != http.StatusOK {
+		t.Fatalf("replace with a decision model = %d %v", status, body)
+	}
+	status, body = a.call(applierTenant, http.MethodPut, "/graders/reviews", graderJSON("acme/chat", "Was a review posted?", 2))
+	if status != http.StatusOK || !slices.Equal(a.grant.scopes, []string{"inference:acme:chat:use"}) {
+		t.Errorf("replace with a chat model = %d %v, grant %v", status, body, a.grant.scopes)
 	}
 }
 

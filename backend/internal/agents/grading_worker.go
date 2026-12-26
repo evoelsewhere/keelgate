@@ -21,10 +21,14 @@ const (
 	gradeDecisionTimeout = 60 * time.Second
 	// GradeClientTimeout bounds a grading call. It leaves room for one gateway retry.
 	GradeClientTimeout = 130 * time.Second
-	// gradeLease holds a claimed job past one call and its token retries.
+	// gradeLease holds a claimed job past reading the model's kind, the token retries and one call: GradeClientTimeout
+	// for a decision model and GradeChatTimeout for a chat model.
 	gradeLease = 5 * time.Minute
 	// gradeMaxAttempts is how many claims a job gets before it records error.
 	gradeMaxAttempts = 6
+	// gradeMaxChatAnswers is how many when a chat model answers with nothing that can be graded. Each such answer is
+	// paid for, and a model that cannot keep to the shape will not learn it.
+	gradeMaxChatAnswers = 3
 	// gradeFirstBackoff doubles after each failed attempt.
 	gradeFirstBackoff = 5 * time.Second
 	// runEndWait is how long a first grade waits for the run's terminal run_state event.
@@ -59,15 +63,13 @@ type graderTokens interface {
 	Token(ctx context.Context, tenantID string) (string, error)
 }
 
-// decisionClient calls System One. *inference.Client implements it.
-type decisionClient interface {
-	SystemOne(ctx context.Context, bearer string, req inference.SystemOneRequest) (inference.SystemOneResponse, error)
+// modelAsker asks a model questions about a run. *ModelAsker implements it.
+type modelAsker interface {
+	Ask(ctx context.Context, req AskRequest) (AskReply, error)
 }
 
 // GradeWorkerConfig configures the grading worker.
 type GradeWorkerConfig struct {
-	// WindowTokens is the decision model's input window.
-	WindowTokens int
 	// Concurrency is how many jobs one replica grades at once.
 	Concurrency int
 	// PollInterval is how often the worker claims due jobs.
@@ -78,7 +80,7 @@ type GradeWorkerConfig struct {
 type GradeWorker struct {
 	store     gradeStore
 	principal graderTokens
-	decisions decisionClient
+	asker     modelAsker
 	cfg       GradeWorkerConfig
 	logger    logging.Logger
 	now       func() time.Time
@@ -86,19 +88,16 @@ type GradeWorker struct {
 }
 
 // NewGradeWorker builds the grading worker.
-func NewGradeWorker(store *PostgresRepository, principal *GraderPrincipal, decisions *inference.Client, cfg GradeWorkerConfig, logger logging.Logger) *GradeWorker {
-	return newGradeWorker(store, principal, decisions, cfg, logger)
+func NewGradeWorker(store *PostgresRepository, principal *GraderPrincipal, asker *ModelAsker, cfg GradeWorkerConfig, logger logging.Logger) *GradeWorker {
+	return newGradeWorker(store, principal, asker, cfg, logger)
 }
 
-func newGradeWorker(store gradeStore, principal graderTokens, decisions decisionClient, cfg GradeWorkerConfig, logger logging.Logger) *GradeWorker {
-	if cfg.WindowTokens <= 0 {
-		cfg.WindowTokens = grading.DefaultWindow
-	}
+func newGradeWorker(store gradeStore, principal graderTokens, asker modelAsker, cfg GradeWorkerConfig, logger logging.Logger) *GradeWorker {
 	cfg.Concurrency = max(cfg.Concurrency, 1)
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 2 * time.Second
 	}
-	return &GradeWorker{store: store, principal: principal, decisions: decisions, cfg: cfg, logger: logger, now: time.Now, sleep: sleepCtx}
+	return &GradeWorker{store: store, principal: principal, asker: asker, cfg: cfg, logger: logger, now: time.Now, sleep: sleepCtx}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -177,7 +176,11 @@ func (w *GradeWorker) process(ctx context.Context, job gradeJob) {
 
 // retry returns a failed job to the queue with backoff. Its last attempt records error.
 func (w *GradeWorker) retry(ctx context.Context, job gradeJob, o outcome, fields []logging.Field) error {
-	if job.Attempts < gradeMaxAttempts {
+	limit := gradeMaxAttempts
+	if errors.Is(o.err, errChatAnswer) {
+		limit = gradeMaxChatAnswers
+	}
+	if job.Attempts < limit {
 		backoff := gradeFirstBackoff << (job.Attempts - 1)
 		w.logger.Info(ctx, "grade attempt failed, retrying", append(fields,
 			logging.Field{Key: "attempt", Value: job.Attempts}, logging.Field{Key: "error", Value: o.err.Error()})...)
@@ -248,28 +251,13 @@ func (w *GradeWorker) grade(ctx context.Context, job gradeJob) outcome {
 	return w.ask(ctx, job, version, base, snap)
 }
 
-// ask fits the snapshot to the window, asks System One and scores its answers.
+// ask puts the version's questions to its model and scores the answers.
 func (w *GradeWorker) ask(ctx context.Context, job gradeJob, version graderVersion, base gradeRecord, snap grading.Snapshot) outcome {
-	req := inference.SystemOneRequest{Model: version.modelName(), Questions: version.decisionQuestions(), DecisionTimeout: gradeDecisionTimeout}
-	overhead, err := json.Marshal(req)
-	if err != nil {
-		return failed(&base, fmt.Errorf("encode grading request: %w", err))
-	}
-	// The window is net of the questions, which the call sends beside the state.
-	state, err := grading.Fit(snap.JSON, w.cfg.WindowTokens-grading.EstimateTokens(overhead))
-	if err != nil {
-		return failed(&base, err)
-	}
-	if state.Cap != grading.Uncapped {
-		base.StateCap = new(int(state.Cap))
-	}
-	if state.TooLarge {
-		r := base.withStatus(gradeStatusTooLarge)
-		return outcome{record: &r}
-	}
-	req.State = json.RawMessage(state.JSON)
-
-	resp, err := w.call(ctx, job.TenantID, req)
+	reply, err := w.asker.Ask(ctx, AskRequest{
+		Model: version.modelName(), AppliesWhen: version.AppliesWhen, Questions: version.Questions, State: snap.JSON,
+		Bearer: func(ctx context.Context) (string, error) { return w.token(ctx, job.TenantID) },
+	})
+	base.StateCap = reply.StateCap
 	if errors.Is(err, inference.ErrBudgetExceeded) {
 		// The tenant ceiling holds until its window resets, so the grade records error now.
 		r := base.withStatus(gradeStatusError)
@@ -278,11 +266,15 @@ func (w *GradeWorker) ask(ctx context.Context, job gradeJob, version graderVersi
 	if err != nil {
 		return failed(&base, err)
 	}
-	base.InputTokens = new(resp.Usage.InputTokens)
-	base.ModelServed = nonEmpty(resp.Model)
-	base.UsageID = nonEmpty(resp.UsageID)
-	base.CostUSD = resp.CostUSD
-	r, err := scored(version, base, resp.Answers)
+	if reply.TooLarge {
+		r := base.withStatus(gradeStatusTooLarge)
+		return outcome{record: &r}
+	}
+	base.InputTokens = &reply.InputTokens
+	base.ModelServed = nonEmpty(reply.ModelServed)
+	base.UsageID = nonEmpty(reply.UsageID)
+	base.CostUSD = reply.CostUSD
+	r, err := scored(version, base, reply.Answers)
 	if err != nil {
 		return failed(&base, err)
 	}
@@ -350,15 +342,6 @@ func deref(s *grading.Snapshot) grading.Snapshot {
 		return grading.Snapshot{}
 	}
 	return *s
-}
-
-// call makes the System One call as the tenant's grading principal.
-func (w *GradeWorker) call(ctx context.Context, tenantID string, req inference.SystemOneRequest) (inference.SystemOneResponse, error) {
-	tok, err := w.token(ctx, tenantID)
-	if err != nil {
-		return inference.SystemOneResponse{}, err
-	}
-	return w.decisions.SystemOne(ctx, tok, req)
 }
 
 // token mints the grading token. A mint can fail in transit for a moment, such as while
