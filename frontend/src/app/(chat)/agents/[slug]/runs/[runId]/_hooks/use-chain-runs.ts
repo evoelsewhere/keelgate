@@ -47,13 +47,14 @@ export function useChainRuns(
         if (!current) return;
         setRead((known) => {
           if (data) {
+            const runs = chainRunsOf(data.runs, runId);
             return {
               runId,
               chain: {
-                runs: chainRunsOf(data.runs, runId),
+                runs,
                 handedTo: handedOnTo(data.runs, runId),
                 linkedBy: data.linked_by,
-                total: chainTotalOf(data.total),
+                total: chainTotalOf(data.total, runs),
                 error: null,
               },
             };

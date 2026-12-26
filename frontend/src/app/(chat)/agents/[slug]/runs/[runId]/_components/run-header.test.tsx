@@ -70,15 +70,35 @@ describe('RunHeader state line', () => {
       />,
     );
     expect(screen.getByText('Code reviewer')).toBeInTheDocument();
-    expect(screen.getByText('1m 51s')).toBeInTheDocument();
+    expect(screen.getByText(/^\d\d:00, 1m 51s$/)).toBeInTheDocument();
     expect(screen.getByText('$0.04 of $5.00')).toBeInTheDocument();
     expect(screen.queryByText('Elapsed')).toBeNull();
     expect(screen.queryByText('Spend')).toBeNull();
   });
 
-  it('draws the plan bar only for a run with a plan', () => {
-    render(<RunHeader run={view({ state: 'completed' })} />);
+  it('draws the plan bar only for a run at work with a plan', () => {
+    const plan = view({
+      state: 'active',
+      entries: [
+        {
+          type: 'plan',
+          id: 'p',
+          plan: {
+            items: [
+              { text: 'a', status: 'done' },
+              { text: 'b', status: 'active' },
+            ],
+          },
+        },
+      ],
+    });
+    const { rerender } = render(<RunHeader run={view({ state: 'active' })} />);
     expect(screen.queryByRole('progressbar')).toBeNull();
+    rerender(<RunHeader run={plan} />);
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    rerender(<RunHeader run={{ ...plan, state: 'completed' }} />);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('Plan 1 of 2')).toBeInTheDocument();
   });
 });
 
@@ -102,10 +122,33 @@ describe('RunHeader branch', () => {
       label: 'branch mine',
     };
     const { container, rerender } = render(
-      <RunHeader run={view({ sources: [trigger, inherited] })} />,
+      <RunHeader onDetails={() => {}} run={view({ sources: [trigger, inherited] })} />,
     );
     expect(container.textContent).not.toContain('other');
-    rerender(<RunHeader run={view({ sources: [trigger, inherited, own] })} />);
+    rerender(<RunHeader onDetails={() => {}} run={view({ sources: [trigger, inherited, own] })} />);
     expect(container.textContent).toContain('mine');
+    // Beside the rail, which lists the links, the header leaves them out.
+    rerender(<RunHeader run={view({ sources: [trigger, inherited, own] })} />);
+    expect(container.textContent).not.toContain('mine');
+  });
+
+  it("opens the run's own pull request, never one of another run or an unsafe address", () => {
+    const pr = (over: object) => ({
+      kind: 'pull_request' as const,
+      url: 'https://github.com/o/r/pull/7',
+      label: 'PR #7',
+      ...over,
+    });
+    const { rerender } = render(<RunHeader run={view({ sources: [pr({})] })} />);
+    expect(screen.getByRole('link', { name: 'Open PR #7' })).toHaveAttribute(
+      'href',
+      'https://github.com/o/r/pull/7',
+    );
+    rerender(
+      <RunHeader
+        run={view({ sources: [pr({ origin: 'inherited' }), pr({ url: 'javascript:alert(1)' })] })}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open PR #7' })).toBeNull();
   });
 });

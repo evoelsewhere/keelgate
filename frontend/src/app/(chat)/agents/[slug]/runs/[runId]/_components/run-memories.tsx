@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @tier 3 · run-page-scoped. The run rail's Memory section: how many memories the run started with,
+ * @tier 3 · run-page-scoped. The line of the rail's set-up about memories: how many memories the run started with,
  * and a dialog with each as the run got it, what the run said about it, those it found later and the
  * one it proposed.
  */
@@ -18,6 +18,7 @@ import type { GivenMemory, Memory, RunMemoriesResponse } from '@keelgate/shared/
 import { plural } from '@keelgate/utils';
 import { useRunRead } from '../_hooks/use-run-read';
 import { RailMore } from './rail-more';
+import { SetupRow } from './setup-row';
 
 const count = (n: number) => plural(n, 'memory', 'memories');
 
@@ -126,6 +127,17 @@ function Group({ title, children }: { title: string; children: ReactNode[] }) {
   );
 }
 
+/** "2, 1 helped", or what is left to say of a run that got none. */
+function memoriesWords(data: RunMemoriesResponse | null | undefined): string {
+  const got = data?.memories ?? [];
+  if (!got.length) return '1 proposed';
+  const helped = got.filter((m) => m.feedback === 'helped').length;
+  const wrong = got.filter((m) => m.feedback === 'wrong').length;
+  return [`${got.length}`, helped > 0 && `${helped} helped`, wrong > 0 && `${wrong} wrong`]
+    .filter(Boolean)
+    .join(', ');
+}
+
 /** Nothing for a run that got no memory and proposed none. */
 export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
   const { data, reload } = useRunRead<RunMemoriesResponse>(ApiRoute.runs.memories(runId));
@@ -140,10 +152,7 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
   const [main, ...rest] = facts;
   if (!main) return null;
   return (
-    <Stack gap="cozy" role="region" aria-label="Memory">
-      <Text size="caption" color="subtle">
-        Memory
-      </Text>
+    <SetupRow label="Memories" value={memoriesWords(data)}>
       <RailMore
         label={main}
         title="Memories of this run"
@@ -178,6 +187,6 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
           </Group>
         </Stack>
       </RailMore>
-    </Stack>
+    </SetupRow>
   );
 }

@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { render as renderBare, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setViewportWidth, VIEWPORT } from '@keelgate/test-utils/viewport';
 import type { ModelObject, RunWithAttribution } from '@keelgate/shared/api';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
+import { PreferencesProvider } from '@keelgate/app/(dashboard)/_preferences/preferences-context';
+import { PREFERENCE_DEFAULTS } from '@keelgate/app/(dashboard)/_preferences/preferences.schema';
 import { handedOver } from '../_lib/hand-over';
 import { ChatPage } from './chat-page';
 
@@ -42,6 +45,12 @@ vi.mock('@keelgate/app/(dashboard)/_components/permissions-provider', () => ({
 }));
 const replace = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+
+/** The page inside the layout's preferences, which hold the width of its pane. */
+const render = (page: ReactElement) =>
+  renderBare(
+    <PreferencesProvider initialPreferences={PREFERENCE_DEFAULTS}>{page}</PreferencesProvider>,
+  );
 
 const agent = (slug: string, name: string, canRun = true) =>
   ({

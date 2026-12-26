@@ -9,10 +9,12 @@
  *   2. Wire MSW server lifecycle so every test file gets request interception
  *      without any per-file boilerplate.
  *   3. Stub `window.matchMedia`, which jsdom does not implement.
+ *   4. Forget the preferences that the last test changed, which a window keeps between pages.
  */
 import '@testing-library/jest-dom/vitest';
 import { beforeAll, afterEach, afterAll } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { forgetLatestPreferences } from '../app/(dashboard)/_preferences/preferences-context';
 import { server } from './msw/server';
 
 // jsdom does not implement `window.matchMedia`. Provide a minimal, inert stub so
@@ -45,6 +47,7 @@ beforeAll(() => {
 // in both Vitest configs means RTL's auto-cleanup listener is never registered.
 afterEach(() => {
   cleanup();
+  forgetLatestPreferences();
   server.resetHandlers();
 });
 

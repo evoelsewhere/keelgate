@@ -82,13 +82,11 @@ describe('cost of a chain', () => {
 
   it('sums what the API summed, and says when runs are hidden', () => {
     expect(chainTotalOf({ cost_usd: 12.4, runs: 6, others_hidden: false })).toEqual({
-      label: 'Total, 6 runs',
-      cost: '$12.40',
+      words: '6 runs, $12.40',
       note: null,
     });
     expect(chainTotalOf({ cost_usd: 1.5, runs: 1, others_hidden: true })).toEqual({
-      label: 'Total, 1 run',
-      cost: '$1.50',
+      words: '1 run, $1.50',
       note: 'Of the runs you may see. Others are hidden.',
     });
   });
@@ -96,5 +94,34 @@ describe('cost of a chain', () => {
   it('has no total for a run on its own or from an older server', () => {
     expect(chainTotalOf({ cost_usd: 1.5, runs: 1, others_hidden: false })).toBeNull();
     expect(chainTotalOf(undefined)).toBeNull();
+  });
+});
+
+describe('what became of a run of the chain', () => {
+  const NOW = Date.parse('2026-10-14T10:00:00Z');
+  const of = (state: RunWithAttribution['state'], over: Partial<RunWithAttribution> = {}) =>
+    chainRunsOf([run('a', '2026-10-14T08:00:00Z', { state, ...over })], 'x', NOW)[0]!;
+
+  it('says it in words, and marks a run that was cut short', () => {
+    expect(of('completed').outcome).toEqual({ words: 'Completed', tone: 'good', cut: false });
+    expect(of('failed').outcome).toMatchObject({ words: 'Failed', cut: true });
+    expect(of('budget_exhausted').outcome).toMatchObject({ words: 'Budget spent', cut: true });
+    expect(of('terminated').outcome).toMatchObject({ words: 'Stopped', cut: true });
+    expect(of('idle').outcome).toMatchObject({ words: 'Waiting', cut: false });
+  });
+
+  it('counts a run to its end, one at work to now, and one that waits to its last work', () => {
+    const minutes = (r: { spanMs: number | null }) => r.spanMs && r.spanMs / 60_000;
+    expect(minutes(of('completed', { completed_at: '2026-10-14T08:24:00Z' }))).toBe(24);
+    expect(minutes(of('active'))).toBe(120);
+    expect(minutes(of('idle', { updated_at: '2026-10-14T08:30:00Z' }))).toBe(30);
+    expect(of('pending').spanMs).toBeNull();
+  });
+
+  it('adds up what the runs took', () => {
+    const runs = [of('completed', { completed_at: '2026-10-14T09:09:00Z' }), of('active')];
+    expect(chainTotalOf({ cost_usd: 1.35, runs: 2, others_hidden: false }, runs)?.words).toBe(
+      '2 runs, 3h 09m, $1.35',
+    );
   });
 });

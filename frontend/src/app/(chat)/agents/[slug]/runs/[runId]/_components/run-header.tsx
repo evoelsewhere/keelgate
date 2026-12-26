@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * @tier 3 — run-page-scoped. The run page's header: source links and branch, the title with its
- * actions, one line with the state, agent, time and spend, and the progress through the plan.
+ * @tier 3 — run-page-scoped. The run page's header: the title with its actions, one line with the
+ * state, agent, time and spend, and the progress through the plan. Its links are in the rail, and
+ * stand here where the rail is folded away.
  */
 
 import type { ReactNode } from 'react';
@@ -25,7 +26,8 @@ import { AgentAvatar, isAgentBusy, RUN_AVATAR_STATE, RunSourceChips } from '@kee
 import { useRunLayout } from '../_lib/run-layout';
 import { waitWords } from '@keelgate/lib/run-wait';
 import type { QueuedRun } from '@keelgate/shared/api';
-import { clockOf, formatSpan, type RunView } from '../_lib/run-view';
+import { isSafeUrl } from '@keelgate/lib/safe-url';
+import { clockOf, ENDED, formatSpan, type RunView } from '../_lib/run-view';
 import { branchName, TOUCH } from '../_lib/run-styles';
 
 function planProgress(run: RunView): { done: number; total: number } | null {
@@ -44,7 +46,7 @@ function planProgress(run: RunView): { done: number; total: number } | null {
 export function stateLabel(run: RunView): {
   label: string;
   icon: IconName;
-  tone: 'accent' | 'status-error' | 'status-degraded' | 'muted';
+  tone: 'accent' | 'status-healthy' | 'status-error' | 'status-degraded' | 'muted';
 } | null {
   if (run.state === undefined) return null;
   switch (run.state) {
@@ -67,26 +69,44 @@ export function stateLabel(run: RunView): {
     case 'terminated':
       return { label: 'Stopped', icon: 'circle-check', tone: 'muted' };
     default:
-      return { label: 'Completed', icon: 'circle-check', tone: 'muted' };
+      return { label: 'Completed', icon: 'circle-check', tone: 'status-healthy' };
   }
 }
 
-/** The "…" menu a phone shows in place of the Trace button. */
-function MoreMenu({ traceUrl }: { traceUrl: string }) {
+/** The pull request the run is about, or the first it opened; never one another run in its chain holds. */
+function pullRequestOf(run: RunView): { label: string; url: string } | null {
+  const own = run.sources.filter((s) => s.origin !== 'inherited' && isSafeUrl(s.url));
+  const found =
+    own.find((s) => s.kind === 'pull_request' || s.object?.kind === 'pull_request') ??
+    own.find((s) => /^(PR #|MR !)\d+/.test(s.label));
+  return found ? { label: found.label, url: found.url } : null;
+}
+
+/** The "…" menu: what a reader needs now and then, and on a phone every link of the header. */
+function MoreMenu({ links }: { links: { label: string; icon: IconName; url: string }[] }) {
+  const phone = useRunLayout() === 'phone';
+  if (links.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="ghost" aria-label="More actions" style={TOUCH}>
+        <Button
+          size={phone ? 'icon' : 'sm'}
+          variant={phone ? 'ghost' : 'outline'}
+          aria-label="More actions"
+          {...(phone && { style: TOUCH })}
+        >
           <Icon name="more-horizontal" size="2xs" label="" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        <DropdownMenuItem asChild>
-          <Link href={traceUrl} target="_blank" rel="noopener noreferrer">
-            <Icon name="activity" size="2xs" label="" />
-            Trace
-          </Link>
-        </DropdownMenuItem>
+        {links.map((l) => (
+          <DropdownMenuItem key={l.label} asChild>
+            <Link href={l.url} target="_blank" rel="noopener noreferrer">
+              <Icon name={l.icon} size="2xs" label="" />
+              {l.label}
+            </Link>
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -96,6 +116,7 @@ export function RunHeader({
   run,
   wait,
   waitAction,
+  actions,
   folded = false,
   onSessions,
   onDetails,
@@ -105,7 +126,9 @@ export function RunHeader({
   wait?: QueuedRun | undefined;
   /** What a person can do about it. */
   waitAction?: ReactNode;
-  /** A phone reading down the thread keeps one title line. */
+  /** What a person can start from a run that is over. A phone has them under the result. */
+  actions?: ReactNode;
+  /** A phone reading down the page keeps one title line. */
   folded?: boolean;
   /** Opens the sessions drawer when the pane is folded away. */
   onSessions?: () => void;
@@ -124,12 +147,23 @@ export function RunHeader({
       : run.state === 'active' && !run.activity
         ? 'thinking'
         : RUN_AVATAR_STATE[run.state];
-  const avatar = (size: 28 | 40) => (
-    <AgentAvatar slug={run.agent.slug} size={size} state={pose} live={isAgentBusy(pose)} />
-  );
+  const pullRequest = pullRequestOf(run);
+  const ended = run.state !== undefined && ENDED.has(run.state);
   const spend = run.spend.limitUsd
     ? `$${run.spend.usd.toFixed(2)} of $${run.spend.limitUsd.toFixed(2)}`
     : `$${run.spend.usd.toFixed(2)}`;
+
+  const sessionsButton = onSessions && (
+    <Button
+      size={phone ? 'icon' : 'icon-sm'}
+      variant="ghost"
+      aria-label="Sessions"
+      onClick={onSessions}
+      {...(phone && { style: TOUCH })}
+    >
+      <Icon name="panel-left" size="2xs" label="" />
+    </Button>
+  );
 
   const source = (
     <Stack
@@ -140,17 +174,7 @@ export function RunHeader({
       overflow={phone ? 'auto' : undefined}
       style={phone ? { scrollbarWidth: 'none', whiteSpace: 'nowrap', flex: 1 } : undefined}
     >
-      {onSessions && (
-        <Button
-          size={phone ? 'icon' : 'icon-sm'}
-          variant="ghost"
-          aria-label="Sessions"
-          onClick={onSessions}
-          {...(phone && { style: TOUCH })}
-        >
-          <Icon name="panel-left" size="2xs" label="" />
-        </Button>
-      )}
+      {sessionsButton}
       <RunSourceChips sources={run.sources} max={1} />
       {/* A phone has room for the source and no more. */}
       {!phone && branch && (
@@ -191,12 +215,18 @@ export function RunHeader({
 
   const stateLine = (
     <Stack direction="horizontal" align="center" wrap style={{ columnGap: 12, rowGap: 4 }}>
-      {phone && avatar(28)}
+      {phone && (
+        <AgentAvatar slug={run.agent.slug} size={28} state={pose} live={isAgentBusy(pose)} />
+      )}
       {status && (
         <Stack direction="horizontal" align="center" gap="tight" shrink={false}>
-          {status.icon === 'loader' ? (
-            // The avatar beside it moves already.
-            <StatusDot status="pending" size="sm" />
+          {status.icon === 'loader' || run.state === 'completed' ? (
+            // On a phone the avatar beside it moves already.
+            <StatusDot
+              status={run.state === 'completed' ? 'healthy' : 'pending'}
+              size="sm"
+              pulse={!phone && !ended}
+            />
           ) : (
             <Icon
               name={status.icon}
@@ -211,15 +241,14 @@ export function RunHeader({
         </Stack>
       )}
       {!phone && <Fact>{run.agent.name}</Fact>}
-      {!phone && run.startedAt && (
-        <Fact>
-          {run.state === 'pending' ? 'since' : 'started'} {clockOf(run.startedAt)}
-        </Fact>
-      )}
-      <Fact>{formatSpan(run.durationMs)}</Fact>
+      <Fact>
+        {!phone && run.startedAt && `${clockOf(run.startedAt)}, `}
+        {formatSpan(run.durationMs)}
+      </Fact>
       <Fact>{spend}</Fact>
       {run.actingFor && <Fact>acts for {run.actingFor}</Fact>}
-      {!phone && progress && (
+      {/* A plan that was seen through says no more once the run is over. */}
+      {!phone && progress && (!ended || progress.done < progress.total) && (
         <Fact>
           Plan {progress.done} of {progress.total}
         </Fact>
@@ -244,6 +273,19 @@ export function RunHeader({
     />
   );
 
+  const openPullRequest = pullRequest
+    ? [
+        {
+          label: `Open ${pullRequest.label}`,
+          icon: 'external-link' as const,
+          url: pullRequest.url,
+        },
+      ]
+    : [];
+  const trace = run.traceUrl
+    ? [{ label: 'Trace', icon: 'activity' as const, url: run.traceUrl }]
+    : [];
+
   if (phone) {
     return (
       <Stack gap="tight" style={{ padding: '6px 16px 10px' }}>
@@ -260,47 +302,48 @@ export function RunHeader({
               <Icon name="info" size="2xs" label="" />
             </Button>
           )}
-          {run.traceUrl && <MoreMenu traceUrl={run.traceUrl} />}
+          <MoreMenu links={[...openPullRequest, ...trace]} />
         </Stack>
         {title}
         {stateLine}
         {waiting}
-        {bar}
+        {!ended && bar}
       </Stack>
     );
   }
 
   return (
-    <Stack gap="snug" style={{ padding: '22px 32px 14px' }}>
-      {source}
-      <Stack direction="horizontal" justify="between" align="center" gap="relaxed">
-        <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-          {avatar(40)}
-          {title}
+    <Stack gap="snug" style={{ padding: '20px 32px 0' }}>
+      {/* The rail holds the links; without it they stand here. */}
+      {onDetails && source}
+      <Stack direction="horizontal" justify="between" align="start" gap="relaxed">
+        <Stack direction="horizontal" align="start" gap="snug" minWidth="none">
+          {!onDetails && sessionsButton}
+          <Stack gap="snug" minWidth="none">
+            {title}
+            {stateLine}
+            {waiting}
+          </Stack>
         </Stack>
-        <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
-          {run.traceUrl && (
-            <Button size="sm" variant="ghost" asChild>
-              <Link href={run.traceUrl} target="_blank" rel="noopener noreferrer">
-                <Icon name="activity" size="2xs" label="" />
-                Trace
+        <Stack direction="horizontal" align="start" gap="snug" shrink>
+          {pullRequest && !onDetails && (
+            <Button size="sm" variant="outline" asChild>
+              <Link href={pullRequest.url} target="_blank" rel="noopener noreferrer">
+                Open {pullRequest.label}
               </Link>
             </Button>
           )}
+          {actions}
           {onDetails && (
-            <Button size="sm" variant="ghost" onClick={onDetails}>
+            <Button size="sm" variant="outline" onClick={onDetails}>
               <Icon name="info" size="2xs" label="" />
               Details
             </Button>
           )}
+          <MoreMenu links={onDetails ? [...openPullRequest, ...trace] : trace} />
         </Stack>
       </Stack>
-      {/* Under the title, past the mark. */}
-      <Stack gap="tight" style={{ paddingInlineStart: 52 }}>
-        {stateLine}
-        {waiting}
-      </Stack>
-      {bar}
+      {!ended && bar}
     </Stack>
   );
 }

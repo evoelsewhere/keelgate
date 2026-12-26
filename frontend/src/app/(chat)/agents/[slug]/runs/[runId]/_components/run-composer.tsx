@@ -227,7 +227,7 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
 
   return (
     <Stack style={{ padding: phone ? '0 12px 12px' : '0 32px 22px' }}>
-      <Stack style={{ maxWidth: READING_WIDTH, width: '100%', margin: '0 auto' }}>
+      <Stack style={{ maxWidth: READING_WIDTH, width: '100%' }}>
         <Stack ref={frameRef} overflow="hidden" style={BOX}>
           <Strip
             run={run}

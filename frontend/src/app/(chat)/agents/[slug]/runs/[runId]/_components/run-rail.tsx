@@ -1,12 +1,11 @@
 'use client';
 
 /**
- * @tier 3 — run-page-scoped. The run page's right rail: the people involved, the run's links,
- * the other runs of its link chain, what it runs on, the configuration, skills and memories it started
- * with, what it spent and its grades.
+ * @tier 3 — run-page-scoped. The run page's right rail: who started the run and took part, its links,
+ * what it cost, its set-up as lines that open, and its grades.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Anchor,
@@ -19,6 +18,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Progress,
   Stack,
   Text,
   type IconColor,
@@ -31,10 +31,10 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import {
   AgentAvatar,
   MarketplaceBadge,
+  PROVIDER_NAME,
   sourceIcon,
   sourceKey,
   sourceOrigin,
-  brandIcon,
 } from '@keelgate/components';
 import { plural as countOf } from '@keelgate/utils';
 import {
@@ -44,32 +44,32 @@ import {
   tokensLine,
   type Participant,
   type RunBundleView,
+  type RunPluginView,
   type RunSkillView,
   type RunView,
 } from '../_lib/run-view';
 import { branchName, EDGE } from '../_lib/run-styles';
 import type { ChainRun } from '../_lib/chain-runs';
+import { CutText } from './cut-text';
+import { PaneResize, usePaneWidth } from './pane-resize';
 import { RunCatalog } from './run-plugins';
 import { useRunContext } from '../_context/run-context';
 import { useRunGrades } from '../_hooks/use-run-grades';
 import { RailGrades } from './run-grades';
 import { RailConfiguration } from './run-configuration';
 import { RailMemories } from './run-memories';
+import { SetupRow } from './setup-row';
 import { SystemMark } from './trigger-event';
 import { useRunsQuery } from '../_hooks/use-runs-query';
-import { RunMark } from './run-mark';
 
-function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
+/** A part of the rail. One with nothing in it is left out by whoever draws it. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Stack direction="horizontal" justify="between" align="center">
+    <Stack gap="cozy" minWidth="none" role="region" aria-label={title}>
       <Text size="caption" color="subtle">
-        {children}
+        {title}
       </Text>
-      {aside && (
-        <Text size="caption" color="subtle" tabular>
-          {aside}
-        </Text>
-      )}
+      {children}
     </Stack>
   );
 }
@@ -87,16 +87,21 @@ function Mark({ p }: { p: Participant }) {
 
 const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '');
 
-/** People as an overlapping row of marks that opens to how each took part. */
+/** "from Slack", of a starter's "Started the run from Slack". */
+const startedHow = (p: Participant) => (p.details[0] ?? '').replace(/^Started the run ?/, '');
+
+/** Who started the run, with the marks of the others who took part. It opens to how each did. */
 function PeopleStack({ run }: { run: RunView }) {
   const ps = participantsOf(run);
   if (!ps.length) return null;
-  const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k && !p.outside).length;
+  const starter = ps.find((p) => p.details[0]?.startsWith('Started'));
+  const others = ps.filter((p) => p !== starter);
+  const count = (k: Participant['kind']) => others.filter((p) => p.kind === k && !p.outside).length;
   // Outside accounts no person is linked to are counted by provider, never as people.
-  const providers = [...new Set(ps.flatMap((p) => (p.outside ? [p.outside] : [])))];
+  const providers = [...new Set(others.flatMap((p) => (p.outside ? [p.outside] : [])))];
   const outside = providers.map((provider) =>
     plural(
-      ps.filter((p) => p.outside === provider).length,
+      others.filter((p) => p.outside === provider).length,
       `${provider} account`,
       `${provider} accounts`,
     ),
@@ -107,19 +112,20 @@ function PeopleStack({ run }: { run: RunView }) {
     plural(count('agent'), 'agent', 'agents'),
     plural(count('trigger'), 'trigger', 'triggers'),
   ].filter(Boolean);
+  // A trigger with no person behind it started the run through itself.
+  const how = starter && starter.kind !== 'trigger' && startedHow(starter);
   return (
-    <Stack gap="cozy">
-      <Label>People</Label>
+    <Part title={starter ? 'Started by' : 'People'}>
       <Popover>
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
             size="sm"
             aria-label="Who took part"
-            style={{ justifyContent: 'flex-start', paddingInline: 0, height: 'auto' }}
+            style={{ justifyContent: 'flex-start', paddingInline: 0, height: 'auto', minWidth: 0 }}
           >
-            <Stack direction="horizontal" align="center" gap="snug">
-              <Stack direction="horizontal">
+            <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+              <Stack direction="horizontal" shrink>
                 {ps.map((p, i) => (
                   <Stack
                     key={p.id}
@@ -133,13 +139,15 @@ function PeopleStack({ run }: { run: RunView }) {
                   </Stack>
                 ))}
               </Stack>
-              <Stack direction="horizontal" align="center" gap="snug" wrap>
-                {facts.map((fact) => (
-                  <Text key={fact} as="span" size="caption" color="muted">
-                    {fact}
+              <Text as="span" size="supporting" align="start" truncate>
+                {starter ? starter.name : facts.join(', ')}
+                {how && (
+                  <Text as="span" size="supporting" color="muted">
+                    {' '}
+                    {how}
                   </Text>
-                ))}
-              </Stack>
+                )}
+              </Text>
             </Stack>
           </Button>
         </PopoverTrigger>
@@ -163,10 +171,12 @@ function PeopleStack({ run }: { run: RunView }) {
           </Stack>
         </PopoverContent>
       </Popover>
-      <Text size="caption" color="subtle">
-        {ps.map((p) => p.name).join(', ')}
-      </Text>
-    </Stack>
+      {starter && facts.length > 0 && (
+        <Text size="caption" color="subtle" style={{ lineHeight: 1.4 }}>
+          {facts.join(', ')} took part: {others.map((p) => p.name).join(', ')}
+        </Text>
+      )}
+    </Part>
   );
 }
 
@@ -175,12 +185,11 @@ function PeopleStack({ run }: { run: RunView }) {
 function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
   if (!run.sources.length) return null;
   return (
-    <Stack gap="cozy">
-      <Label>Links</Label>
+    <Part title="Links">
       {run.sources.map((src) => (
         <LinkRow key={sourceKey(src)} src={src} chain={chain} />
       ))}
-    </Stack>
+    </Part>
   );
 }
 
@@ -214,6 +223,7 @@ function LinkRow({
   chain: Map<string, ChainRun>;
 }) {
   const from = src.origin === 'inherited' && src.from_run ? chain.get(src.from_run) : undefined;
+  // How the platform came by the link is for who asks. Only one from another run says so by itself.
   const origin = sourceOrigin(src, true);
   return (
     <Stack direction="horizontal" align="start" gap="snug">
@@ -222,7 +232,7 @@ function LinkRow({
         <Text size="supporting" truncate>
           {/* A source URL is recorded data; only an http(s) one becomes a link. */}
           {isSafeUrl(src.url) ? (
-            <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
+            <Anchor href={src.url} target="_blank" rel="noopener noreferrer" title={origin}>
               {branchName(src.label)}
             </Anchor>
           ) : (
@@ -234,7 +244,8 @@ function LinkRow({
             Linked from <ChainRunLink run={from} />
           </Text>
         ) : (
-          origin && (
+          origin &&
+          src.origin === 'inherited' && (
             <Text size="caption" color="subtle" truncate>
               {origin}
             </Text>
@@ -245,96 +256,133 @@ function LinkRow({
   );
 }
 
-/** How many of the chain's other runs show before "Show all". */
-const SHOWN = 5;
+// ── Set-up ───────────────────────────────────────────────────────────────────
 
-/** The chain's other runs in the order they started: the first few, then the rest on request. */
-function LinkedRuns({ runs }: { runs: ChainRun[] }) {
-  const [all, setAll] = useState(false);
-  const others = runs.filter((r) => !r.current);
-  if (!others.length) return null;
-  const shown = all ? others : others.slice(0, SHOWN);
+/** One fact of an opened line. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Stack gap="cozy">
-      <Label aside={`${runs.length} in chain`}>Linked runs</Label>
-      {shown.map((r) => (
-        <Stack key={r.id} direction="horizontal" align="center" gap="snug">
-          <RunMark running={r.running} failed={r.failed} />
-          <Text size="supporting" truncate style={{ flex: 1, minWidth: 0 }}>
-            <ChainRunLink run={r} />
-          </Text>
-          <Text size="caption" color="subtle" tabular>
-            {r.meta}
-          </Text>
-        </Stack>
-      ))}
-      {others.length > SHOWN && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setAll(!all)}
-          style={{ justifyContent: 'flex-start', paddingInline: 0, height: 'auto' }}
-        >
-          <Text size="caption" color="muted">
-            {all ? 'Show fewer' : `Show all ${others.length}`}
-          </Text>
-        </Button>
-      )}
+    <Stack direction="horizontal" align="baseline" justify="between" gap="cozy" minWidth="none">
+      <Text size="caption" color="subtle" style={{ whiteSpace: 'nowrap' }}>
+        {label}
+      </Text>
+      {children}
     </Stack>
   );
 }
 
-// ── Runs on ──────────────────────────────────────────────────────────────────
+const FactText = ({ children }: { children: string }) => (
+  <Text size="caption" align="end">
+    {children}
+  </Text>
+);
 
-/**
- * A connector's access in one line: what it can change, then the rest behind a link that opens
- * every resource and its verbs, the way the header's "+2" opens the rest of the links.
- */
-function Access({ actions }: { actions: string[] }) {
-  const by = new Map<string, Set<string>>();
-  for (const a of actions) {
-    const [res, verb] = a.split(':');
-    by.set(res, (by.get(res) ?? new Set()).add(verb));
-  }
-  const all = [...by].sort(([, a], [, b]) => Number(b.has('write')) - Number(a.has('write')));
-  const writes = all.filter(([, v]) => v.has('write')).map(([r]) => r);
-  const reads = all.length - writes.length;
+function ModelRow({ run }: { run: RunView }) {
+  if (!run.model) return null;
+  const [provider, model] = run.model.includes('/')
+    ? [run.model.slice(0, run.model.indexOf('/')), run.model.slice(run.model.indexOf('/') + 1)]
+    : ['', run.model];
   return (
-    <Text size="caption" color="muted">
-      {writes.length ? `Writes ${writes.join(', ')}` : 'Read only'}
-      {reads > 0 && (
-        <>
-          {', '}
-          <Popover>
-            <Anchor asChild size="inherit">
-              <PopoverTrigger
-                // The padding makes a one-line link a 37px target; the margin gives the space back.
-                style={{
-                  textDecoration: 'underline',
-                  textUnderlineOffset: 4,
-                  padding: '12px 4px',
-                  margin: '-12px -4px',
-                }}
-              >
-                reads {reads} more
-              </PopoverTrigger>
-            </Anchor>
-            <PopoverContent align="start">
-              <Stack gap="tight" style={{ minWidth: 200, padding: '4px 6px' }}>
-                {all.map(([res, verbs]) => (
-                  <Stack key={res} direction="horizontal" justify="between" gap="cozy">
-                    <Text size="supporting">{res}</Text>
-                    <Text size="supporting" color={verbs.has('write') ? 'foreground' : 'subtle'}>
-                      {verbs.has('write') ? 'read, write' : 'read'}
-                    </Text>
-                  </Stack>
-                ))}
-              </Stack>
-            </PopoverContent>
-          </Popover>
-        </>
-      )}
-    </Text>
+    <SetupRow label="Model" value={model}>
+      <Stack gap="snug" minWidth="none">
+        <Fact label="Name">
+          <CutText text={run.model} />
+        </Fact>
+        {provider && (
+          <Fact label="Provider">
+            <FactText>{provider}</FactText>
+          </Fact>
+        )}
+        <Fact label="Effort">
+          <FactText>{run.effort ? EFFORT_LABELS[run.effort] : "The model's default"}</FactText>
+        </Fact>
+        {run.modelChosen && (
+          <Text size="caption" color="subtle">
+            Chosen for this run
+          </Text>
+        )}
+      </Stack>
+    </SetupRow>
+  );
+}
+
+/** A long run of hex digits, such as a digest or a commit, says no more than its first seven. */
+const shortId = (id: string) => (/^[0-9a-f]{12,}$/.test(id) ? id.slice(0, 7) : id);
+
+/** An image as its own name and its version: the digest it is pinned to, or its tag. */
+export function imageParts(image: string): { name: string; version: string } {
+  const last = image.split('/').pop() ?? '';
+  const [ref = '', digest] = last.split('@sha256:');
+  const [name = '', tag = ''] = ref.split(':');
+  return { name, version: shortId(digest ?? tag) };
+}
+
+function EnvironmentRow({ run }: { run: RunView }) {
+  const sandbox = run.record?.sandbox;
+  if (!sandbox) return null;
+  const { name, version } = imageParts(sandbox.image);
+  return (
+    <SetupRow label="Environment" value={sandbox.environment}>
+      <Stack gap="snug" minWidth="none">
+        <Fact label="Image">
+          <CutText text={name} full={sandbox.image} />
+        </Fact>
+        {version && (
+          <Fact label="Version">
+            <CutText text={version} full={sandbox.image} />
+          </Fact>
+        )}
+      </Stack>
+    </SetupRow>
+  );
+}
+
+const connectionName = (connection: string) =>
+  Object.hasOwn(PROVIDER_NAME, connection)
+    ? PROVIDER_NAME[connection as keyof typeof PROVIDER_NAME]
+    : connection;
+
+/** What a connection lets the run read and change, what it can change first. */
+function accessOf(actions: string[]): { resource: string; writes: boolean }[] {
+  const by = new Map<string, boolean>();
+  for (const action of actions) {
+    const [resource = '', verb] = action.split(':');
+    by.set(resource, by.get(resource) || verb === 'write');
+  }
+  return [...by]
+    .map(([resource, writes]) => ({ resource, writes }))
+    .sort((a, b) => Number(b.writes) - Number(a.writes));
+}
+
+function AccessRow({ run }: { run: RunView }) {
+  const connectors = (run.record?.connectors ?? []).map((c) => ({
+    name: connectionName(c.connection),
+    icon: c.connection.includes('github') ? ('github' as const) : ('key' as const),
+    access: accessOf(c.actions),
+  }));
+  const [only] = connectors;
+  if (!only) return null;
+  const writes = connectors.reduce((n, c) => n + c.access.filter((a) => a.writes).length, 0);
+  const who = connectors.length === 1 ? only.name : `${connectors.length} connections`;
+  return (
+    <SetupRow label="Access" value={`${who}, ${writes ? `writes ${writes}` : 'read only'}`}>
+      {connectors.map((c) => (
+        <Stack key={c.name} gap="snug" minWidth="none">
+          <Stack direction="horizontal" align="center" gap="snug">
+            <LeadIcon name={c.icon} />
+            <Text size="supporting" truncate>
+              {c.name}
+            </Text>
+          </Stack>
+          {c.access.map((a) => (
+            <Fact key={a.resource} label={a.resource}>
+              <Text size="caption" color={a.writes ? 'foreground' : 'subtle'}>
+                {a.writes ? 'read, write' : 'read'}
+              </Text>
+            </Fact>
+          ))}
+        </Stack>
+      ))}
+    </SetupRow>
   );
 }
 
@@ -355,68 +403,6 @@ function LeadIcon({
   );
 }
 
-function RunsOn({ run }: { run: RunView }) {
-  const r = run.record;
-  const [provider, model] = run.model.includes('/') ? run.model.split('/') : ['', run.model];
-  const image = r?.sandbox?.image.split('/').pop() ?? '';
-  const [imageName, digest] = image.split('@sha256:');
-  return (
-    <Stack gap="cozy">
-      <Label>Runs on</Label>
-      {(run.harness || model || run.effort) && (
-        <Stack direction="horizontal" align="start" gap="snug">
-          <LeadIcon name={brandIcon(run.harness) ?? 'square-terminal'} color="default" />
-          <Stack grow minWidth="none" gap="none">
-            <Text size="supporting">{harnessLabel(run.harness)}</Text>
-            <Text size="caption" color="subtle" truncate>
-              {model}
-              {provider && `, ${provider}`}
-            </Text>
-            {run.effort && (
-              <Text size="caption" color="subtle">
-                {EFFORT_LABELS[run.effort]} effort
-              </Text>
-            )}
-            {run.modelChosen && (
-              <Text size="caption" color="subtle">
-                Chosen for this run
-              </Text>
-            )}
-          </Stack>
-        </Stack>
-      )}
-      {r?.sandbox && (
-        <Stack direction="horizontal" align="start" gap="snug">
-          <LeadIcon name="box" />
-          <Stack grow minWidth="none" gap="none">
-            <Text size="supporting">{imageName}</Text>
-            <Text size="caption" color="subtle" truncate>
-              {r.sandbox.environment} environment
-              {digest && (
-                <>
-                  {', '}
-                  <Text as="span" size="caption" color="subtle" mono>
-                    {digest.slice(0, 7)}
-                  </Text>
-                </>
-              )}
-            </Text>
-          </Stack>
-        </Stack>
-      )}
-      {r?.connectors.map((c) => (
-        <Stack key={c.connection} direction="horizontal" align="start" gap="snug">
-          <LeadIcon name={c.connection.includes('github') ? 'github' : 'key'} />
-          <Stack grow minWidth="none" gap="none">
-            <Text size="supporting">{c.connection}</Text>
-            <Access actions={c.actions} />
-          </Stack>
-        </Stack>
-      ))}
-    </Stack>
-  );
-}
-
 // ── Skills: the bundles the run started with ────────────────────────────────
 
 /** Distinct skills across bundles: a skill in two bundles reaches the run once. */
@@ -425,7 +411,9 @@ function skillCounts(bundles: RunBundleView[]) {
     bundles.flatMap((b) => b.skills.map((s) => [`${s.marketplace}:${s.path}`, s] as const)),
   );
   const missing = [...all.values()].filter((s) => !s.commit).length;
-  return { total: all.size, delivered: all.size - missing };
+  const used = [...all.values()].filter((s) => s.invocations).length;
+  const tracked = [...all.values()].some((s) => typeof s.invocations === 'number');
+  return { total: all.size, delivered: all.size - missing, used: tracked ? used : null };
 }
 
 /** The warning mark, in a box the width of the rail's lead icons so titles beside it align. */
@@ -536,82 +524,129 @@ function BundleGroup({ b }: { b: RunBundleView }) {
   );
 }
 
-/** "7 skills" when every skill arrived, "5 of 7 skills" when some did not. */
-export function deliveredLabel(bundles: RunBundleView[]): string {
-  const { total, delivered } = skillCounts(bundles);
-  const all = countOf(total, 'skill', 'skills');
-  return delivered === total ? all : `${delivered} of ${all}`;
+/** "57, used 3", "5 of 7" when some did not arrive, with the plugins after them. */
+export function skillsWords(bundles: RunBundleView[], plugins: RunPluginView[]): string {
+  const { total, delivered, used } = skillCounts([
+    ...bundles,
+    ...plugins.map((p) => ({ name: p.plugin.name, slug: p.plugin.name, skills: p.skills })),
+  ]);
+  return [
+    (total > 0 || !plugins.length) && (delivered < total ? `${delivered} of ${total}` : `${total}`),
+    used !== null && `used ${used}`,
+    plugins.length > 0 && countOf(plugins.length, 'plugin', 'plugins'),
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
-function Skills({ run }: { run: RunView }) {
+function SkillsRow({ run }: { run: RunView }) {
   const bundles = run.record?.bundles ?? [];
   const plugins = run.record?.plugins ?? [];
-  if (plugins.length > 0 && !run.record?.skillsUnavailable) {
+  if (!bundles.length && !plugins.length) return null;
+  const label = plugins.length ? 'Skills and plugins' : 'Skills';
+  // The run started with no skills: its bundles are listed by name, with nothing to open.
+  if (run.record?.skillsUnavailable)
     return (
-      <Stack gap="cozy">
-        <Label>Skills and plugins</Label>
+      <SetupRow label={label} value="Not loaded" warning="Not delivered">
+        <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+          Skills could not be loaded for this run
+        </Text>
+        {bundles.map((b) => (
+          <Text key={b.slug} size="supporting" truncate>
+            {b.name}
+          </Text>
+        ))}
+      </SetupRow>
+    );
+  const missing =
+    [...bundles, ...plugins].some((v) => v.skills.some((s) => !s.commit)) ||
+    plugins.some((v) => v.plugin.error);
+  const groups = bundles.map((b) => <BundleGroup key={b.slug} b={b} />);
+  return (
+    <SetupRow
+      label={label}
+      value={skillsWords(bundles, plugins)}
+      warning={missing ? 'Not all delivered' : undefined}
+    >
+      {plugins.length > 0 ? (
         <RunCatalog
           plugins={plugins}
-          bundles={bundles.map((b) => (
-            <BundleGroup key={b.slug} b={b} />
-          ))}
+          bundles={groups}
           renderSkill={(skill) => <SkillRow key={`${skill.marketplace}:${skill.path}`} s={skill} />}
         />
-      </Stack>
-    );
-  }
-  if (!bundles.length) return null;
-  // The run started with no skills: its bundles are listed by name, with nothing to open.
-  if (run.record?.skillsUnavailable) {
-    return (
-      <Stack gap="cozy">
-        <Label>Skills</Label>
-        <Stack direction="horizontal" align="start" gap="snug">
-          <NotDeliveredMark />
-          <Text size="caption" color="muted">
-            Skills could not be loaded for this run
-          </Text>
-        </Stack>
-        {bundles.map((b) => (
-          <Stack key={b.slug} direction="horizontal" align="center" gap="snug">
-            <Stack shrink style={{ width: 14 }} />
-            <Text size="supporting" truncate>
-              {b.name}
-            </Text>
-          </Stack>
-        ))}
-      </Stack>
-    );
-  }
-  return (
-    <Stack gap="cozy">
-      <Label aside={deliveredLabel(bundles)}>Skills</Label>
-      {bundles.map((b) => (
-        <BundleGroup key={b.slug} b={b} />
-      ))}
-    </Stack>
+      ) : (
+        groups
+      )}
+    </SetupRow>
   );
 }
 
-function Spend({ run }: { run: RunView }) {
+function SetUp({ run }: { run: RunView }) {
+  return (
+    <Part title="Set-up">
+      <Stack gap="none" minWidth="none">
+        <ModelRow run={run} />
+        {run.harness && <SetupRow label="Harness" value={harnessLabel(run.harness)} />}
+        <EnvironmentRow run={run} />
+        <AccessRow run={run} />
+        <SkillsRow run={run} />
+        <RailMemories runId={run.id} slug={run.agent.slug} />
+        <RailConfiguration runId={run.id} />
+      </Stack>
+    </Part>
+  );
+}
+
+// ── Cost ─────────────────────────────────────────────────────────────────────
+
+/** How much of the run's input the model read from its cache; null when it read nothing yet. */
+function cachedShare(run: RunView): number | null {
+  const r = run.record;
+  const input = r ? r.inputTokens + r.cachedTokens : 0;
+  return r && input > 0 ? Math.round((r.cacheReadTokens / input) * 100) : null;
+}
+
+function Cost({ run }: { run: RunView }) {
   const r = run.record;
   if (!r) return null;
+  const { usd, limitUsd } = run.spend;
+  const share = cachedShare(run);
   return (
-    <Stack gap="tight">
-      {/* The amount is in the header's state line; the rail keeps what it is made of. */}
-      <Label>Spend</Label>
-      <Text size="caption" color="muted" tabular>
-        {r.requests} model calls
-      </Text>
-      <Text size="caption" color="muted" tabular>
-        {tokensLine(run)}
-      </Text>
-    </Stack>
+    <Part title="Cost">
+      <Stack direction="horizontal" align="baseline" gap="snug">
+        <Text as="span" size="lead" weight="strong" tabular style={{ lineHeight: 1.2 }}>
+          ${usd.toFixed(2)}
+        </Text>
+        {limitUsd && (
+          <Text as="span" size="supporting" color="muted" tabular>
+            of ${limitUsd.toFixed(2)}
+          </Text>
+        )}
+      </Stack>
+      {limitUsd && (
+        <Progress
+          label="Spent of the run's limit"
+          value={usd}
+          max={limitUsd}
+          size="hairline"
+          variant={usd >= limitUsd ? 'error' : 'default'}
+        />
+      )}
+      <Stack gap="tight">
+        <Text size="caption" color="muted" tabular style={{ lineHeight: 1.4 }}>
+          {countOf(r.requests, 'model call', 'model calls')}
+          {share !== null && `, ${share}% of the input from cache`}
+        </Text>
+        <Text size="caption" color="subtle" tabular style={{ lineHeight: 1.4 }}>
+          {tokensLine(run)}
+        </Text>
+      </Stack>
+    </Part>
   );
 }
 
 /** The run's grades, read once it has ended. */
-function Grades({ run }: { run: RunView }) {
+export function Grades({ run }: { run: RunView }) {
   const ctx = useRunContext();
   const grades = useRunGrades(
     run.id,
@@ -622,8 +657,8 @@ function Grades({ run }: { run: RunView }) {
 }
 
 /**
- * The rail: everyone involved, links, the chain's other runs, runtime, spend and grades. As a
- * sheet it fills the panel it opens in instead of standing beside the thread.
+ * The rail: who started the run, its links, cost, set-up and grades. Beside the run a person can drag its
+ * edge; as a sheet it fills the panel it opens in.
  */
 export function RunRail({
   run,
@@ -635,30 +670,32 @@ export function RunRail({
   /** The runs of the run's link chain, the open run included. */
   chain?: ChainRun[];
 }) {
+  const width = usePaneWidth('details');
   const byId = new Map(chain.map((r) => [r.id, r]));
-  return (
+  const column = (
     <Stack
       gap="loose"
-      shrink={!sheet}
       overflowY="auto"
       style={{
-        // In a sheet the rail fills the panel's column and scrolls inside it.
-        ...(sheet ? { flex: '1 1 0', minHeight: 0 } : {}),
-        width: sheet ? '100%' : 320,
+        // As high as what it holds, up to the page's height.
+        flex: '1 1 auto',
+        minHeight: 0,
         padding: sheet ? '8px 20px 28px' : '24px 22px',
-        boxShadow: sheet ? undefined : EDGE.left,
         scrollbarWidth: 'none',
       }}
     >
       <PeopleStack run={run} />
       <Links run={run} chain={byId} />
-      <LinkedRuns runs={chain} />
-      <RunsOn run={run} />
-      <RailConfiguration runId={run.id} />
-      <Skills run={run} />
-      <RailMemories runId={run.id} slug={run.agent.slug} />
-      <Spend run={run} />
+      <Cost run={run} />
+      <SetUp run={run} />
       <Grades run={run} />
+    </Stack>
+  );
+  if (sheet) return column;
+  return (
+    <Stack gap="none" shrink position="relative" style={{ width, boxShadow: EDGE.left }}>
+      {column}
+      <PaneResize pane="details" />
     </Stack>
   );
 }

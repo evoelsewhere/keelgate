@@ -24,6 +24,14 @@ export interface SidebarPreferences {
   width: number;
 }
 
+/** How wide a person has dragged the panes beside a run, in pixels. */
+export interface RunPanesPreferences {
+  /** The runs on the left, also on the chat page. */
+  runs: number;
+  /** The run's details on the right. */
+  details: number;
+}
+
 /** The periods the dashboard's figures over time can cover. */
 export type DashboardPeriod = '24h' | '7d' | '30d' | '90d';
 export type WidgetSize = 'half' | 'full';
@@ -42,6 +50,7 @@ export interface DashboardPreferences {
 
 export interface UserPreferences {
   sidebar: SidebarPreferences;
+  runPanes: RunPanesPreferences;
   dashboard: DashboardPreferences;
   tables: {
     /** Default rows-per-page applied to all paginated tables. */
@@ -81,10 +90,25 @@ export const SIDEBAR_DEFAULTS: SidebarPreferences = {
   width: SIDEBAR_WIDTH.default,
 };
 
+/**
+ * The limits of each pane beside a run. Both at their widest leave a page of 1280 px, the narrowest
+ * that shows the two, 480 px for the run.
+ */
+export const RUN_PANE_WIDTH = {
+  runs: { min: 200, max: 360, default: 248 },
+  details: { min: 260, max: 440, default: 304 },
+};
+
+export const RUN_PANES_DEFAULTS: RunPanesPreferences = {
+  runs: RUN_PANE_WIDTH.runs.default,
+  details: RUN_PANE_WIDTH.details.default,
+};
+
 export const DASHBOARD_DEFAULTS: DashboardPreferences = { period: '7d', widgets: null };
 
 export const PREFERENCE_DEFAULTS: UserPreferences = {
   sidebar: SIDEBAR_DEFAULTS,
+  runPanes: RUN_PANES_DEFAULTS,
   dashboard: DASHBOARD_DEFAULTS,
   tables: {
     defaultPageSize: 25,
@@ -123,6 +147,7 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
 
   return {
     sidebar: mergeSidebar(stored.sidebar),
+    runPanes: mergeRunPanes(stored.runPanes),
     dashboard: mergeDashboard(stored.dashboard),
     tables: {
       defaultPageSize: isValidPageSize(tables.defaultPageSize)
@@ -177,14 +202,24 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
  */
 function mergeSidebar(raw: unknown): SidebarPreferences {
   const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const { width } = stored;
   return {
     collapsed: stored.collapsed === true,
-    // A width from another release or another hand may be out of range.
-    width:
-      typeof width === 'number' && Number.isFinite(width)
-        ? Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width)))
-        : SIDEBAR_DEFAULTS.width,
+    width: widthWithin(SIDEBAR_WIDTH, stored.width),
+  };
+}
+
+/** A stored width within its limits: one from another release or another hand may be out of range. */
+function widthWithin(limits: { min: number; max: number; default: number }, width: unknown) {
+  return typeof width === 'number' && Number.isFinite(width)
+    ? Math.round(Math.min(limits.max, Math.max(limits.min, width)))
+    : limits.default;
+}
+
+function mergeRunPanes(raw: unknown): RunPanesPreferences {
+  const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return {
+    runs: widthWithin(RUN_PANE_WIDTH.runs, stored.runs),
+    details: widthWithin(RUN_PANE_WIDTH.details, stored.details),
   };
 }
 
@@ -218,6 +253,12 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
   if (prefs.sidebar.collapsed) sidebar.collapsed = true;
   if (prefs.sidebar.width !== SIDEBAR_DEFAULTS.width) sidebar.width = prefs.sidebar.width;
   if (Object.keys(sidebar).length > 0) doc.sidebar = sidebar;
+
+  const runPanes: Record<string, unknown> = {};
+  if (prefs.runPanes.runs !== RUN_PANES_DEFAULTS.runs) runPanes.runs = prefs.runPanes.runs;
+  if (prefs.runPanes.details !== RUN_PANES_DEFAULTS.details)
+    runPanes.details = prefs.runPanes.details;
+  if (Object.keys(runPanes).length > 0) doc.runPanes = runPanes;
 
   const dashboard: Record<string, unknown> = {};
   if (prefs.dashboard.period !== DASHBOARD_DEFAULTS.period) {

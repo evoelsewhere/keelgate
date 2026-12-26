@@ -9,28 +9,41 @@ const FOOT = 80;
  * Keeps a scrolling thread at its newest entry while the reader is at its foot, whatever is added:
  * words, a result, a notice. A reader who scrolls up or opens a row stays where they are, `away` says
  * so, and `toLatest` brings them back. `scroller` holds one child, whose height is watched. `key` names
- * what is drawn: another one starts at the foot.
+ * what is drawn: another one starts at the foot, or at its top when there is nothing to follow in it.
  */
-export function useFollow(key: unknown): {
+export function useFollow(
+  key: unknown,
+  follows = true,
+): {
   scroller: RefObject<HTMLDivElement | null>;
   away: boolean;
   toLatest: () => void;
 } {
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const [away, setAway] = useState(false);
+  const [left, setLeft] = useState<{ key: unknown } | null>(null);
+  // Another view has not been left, however far from its foot the last one was.
+  const away = left !== null && left.key === key;
+  const setAway = useCallback((next: boolean) => setLeft(next ? { key } : null), [key]);
+  // Read when the key changes: a run that ends leaves its reader where they are.
+  const starts = useRef(follows);
+  useLayoutEffect(() => {
+    starts.current = follows;
+  });
 
   const toLatest = useCallback(() => {
     following.current = true;
     setAway(false);
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, []);
+  }, [setAway]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
     const content = el?.firstElementChild;
     if (!el || !content) return;
+    following.current = starts.current;
+    if (!starts.current) el.scrollTop = 0;
     let last = el.scrollTop;
     const isAtFoot = () => el.scrollHeight - el.scrollTop - el.clientHeight < FOOT;
     const onScroll = () => {
@@ -60,7 +73,7 @@ export function useFollow(key: unknown): {
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('click', onClick, { capture: true });
     };
-  }, [key]);
+  }, [key, setAway]);
 
   return { scroller, away, toLatest };
 }

@@ -16,7 +16,7 @@ vi.mock('@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_components/run-page', 
     RunPage: ({ enter, pane }: { enter?: { layout: string }; pane: (p: object) => unknown }) => (
       <>
         <Text>{`entered from ${enter?.layout ?? 'nowhere'}`}</Text>
-        {pane({ run: {}, rows: [] }) as React.ReactNode}
+        {pane({ run: {}, subagents: [] }) as React.ReactNode}
       </>
     ),
   };
