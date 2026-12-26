@@ -5,11 +5,13 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { AgentConfigurationsResponse } from '@keelgate/shared/api';
 import { AgentVersionsTab } from './agent-versions';
+import { evalsOf } from './evals-mock-data';
 import { NOT_KEPT, RESTORED, VERSIONS, versionsOf } from './agent-versions-mock-data';
 
-const serve = (answer: AgentConfigurationsResponse) => {
+const serve = (answer: AgentConfigurationsResponse, evals = evalsOf()) => {
   const reads = vi.fn();
   server.use(
+    http.get('/api/agents/types/at-1/evals', () => HttpResponse.json(evals)),
     http.get('/api/agents/types/at-1/configurations', () => {
       reads();
       return HttpResponse.json(answer);
@@ -18,10 +20,16 @@ const serve = (answer: AgentConfigurationsResponse) => {
   return reads;
 };
 
+const onEvals = vi.fn();
+
 function render(agent: { declared?: boolean; repository?: string } = {}) {
   const onRestored = vi.fn();
   renderWithProviders(
-    <AgentVersionsTab agent={{ id: 'at-1', declared: false, ...agent }} onRestored={onRestored} />,
+    <AgentVersionsTab
+      agent={{ id: 'at-1', declared: false, ...agent }}
+      onRestored={onRestored}
+      onEvals={onEvals}
+    />,
   );
   return onRestored;
 }
@@ -149,5 +157,52 @@ describe('AgentVersionsTab', () => {
     );
     render();
     expect(await screen.findByText('Versions did not load')).toBeInTheDocument();
+  });
+
+  it('offers to compare with an earlier version', async () => {
+    serve(versionsOf(VERSIONS));
+    render();
+    const buttons = await screen.findAllByRole('button', { name: /^Compare with this version/ });
+    expect(buttons).toHaveLength(3);
+    await userEvent.click(buttons[0]!);
+    expect(onEvals).toHaveBeenCalledWith({ compare: 'd4' });
+  });
+
+  it('offers none for an agent that cannot be tried', async () => {
+    serve(versionsOf(VERSIONS), evalsOf({ can_try: false }));
+    render();
+    await screen.findAllByRole('button', { name: /^Use this version again/ });
+    expect(screen.queryByRole('button', { name: /^Compare with/ })).toBeNull();
+  });
+
+  it.each([
+    ['', /No comparison tried the present version/],
+    ['worse', /found worse/],
+  ] as const)('warns of a present version whose verdict is %j', async (verdict, words) => {
+    serve(versionsOf(VERSIONS), evalsOf({ gate: 'warn', verdict }));
+    render();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open evals' }));
+    expect(onEvals).toHaveBeenCalledWith({});
+  });
+
+  it('leads to a comparison when the gate holds the version back', async () => {
+    serve(versionsOf(VERSIONS), evalsOf({ gate: 'hold' }));
+    server.use(
+      http.post('/api/agents/types/at-1/configurations/:digest/restore', () =>
+        HttpResponse.json(
+          { code: 'untried_version', message: 'held', details: { verdict: '' } },
+          { status: 409 },
+        ),
+      ),
+    );
+    render();
+    const buttons = await screen.findAllByRole('button', { name: /^Use this version again/ });
+    await userEvent.click(buttons[1]!);
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Use this version' }));
+    expect(await dialog.findByText(/takes no version before a comparison/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Compare with this version' }));
+    expect(onEvals).toHaveBeenCalledWith({ compare: 'd3' });
   });
 });

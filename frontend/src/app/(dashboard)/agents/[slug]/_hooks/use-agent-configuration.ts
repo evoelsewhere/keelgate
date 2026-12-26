@@ -23,6 +23,7 @@ import type {
   ReasoningEffort,
   RunModelChoice,
   SkillBundle,
+  TrialVerdict,
 } from '@keelgate/shared/api';
 import {
   fetchConnections,
@@ -292,6 +293,12 @@ export function useAgentConfiguration() {
   const [saveErrorSection, setSaveErrorSection] = useState<
     'behaviour' | 'guardrails' | 'tools' | null
   >(null);
+  // The version that the agent's gate held back, and what a comparison said of it, if one did. Another
+  // version is asked about anew.
+  const [held, setHeld] = useState<{ version: string; verdict: TrialVerdict } | null>(null);
+  const version = JSON.stringify([framework, systemPrompt, modelId, reasoningEffort]);
+  const untried = held?.version === version ? held.verdict : null;
+  const [untriedReason, setUntriedReason] = useState('');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -387,8 +394,12 @@ export function useAgentConfiguration() {
             budget: { limit_usd: 0, per_run_limit_usd: 0, ...agentBudgetPayload(budgets) },
           }
         : {}),
+      ...(untried !== null && untriedReason.trim() ? { untried_reason: untriedReason.trim() } : {}),
     });
     setSaving(false);
+    setHeld(result.untried === undefined ? null : { version, verdict: result.untried });
+    // The footer asks for a reason then, in place of the error.
+    if (result.untried !== undefined) return false;
     if (result.error) {
       setSaveError(result.error);
       return false;
@@ -430,6 +441,7 @@ export function useAgentConfiguration() {
       loopGuardrails,
       budgets,
     });
+    setUntriedReason('');
     setSaveSuccess(true);
     if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
     saveSuccessTimerRef.current = setTimeout(() => setSaveSuccess(false), 2000);
@@ -457,6 +469,9 @@ export function useAgentConfiguration() {
     loopGuardrails,
     budgets,
     savedBaseline,
+    version,
+    untried,
+    untriedReason,
     applyAgent,
   ]);
 
@@ -493,6 +508,8 @@ export function useAgentConfiguration() {
     setBudgets(savedBaseline.budgets);
     setSaveError(null);
     setSaveErrorSection(null);
+    setHeld(null);
+    setUntriedReason('');
   }, [savedBaseline]);
 
   // ── Delete (Danger zone section) ────────────────────────────────────────────
@@ -577,6 +594,9 @@ export function useAgentConfiguration() {
     saving,
     saveError,
     saveErrorSection,
+    untried,
+    untriedReason,
+    setUntriedReason,
     saveSuccess,
     handleSave,
     handleDiscard,

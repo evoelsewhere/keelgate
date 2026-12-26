@@ -20,6 +20,8 @@ let saving = false;
 let saveError: string | null = null;
 let saveErrorSection: string | null = null;
 let connectionsError: string | null = null;
+let untried: string | null = null;
+let untriedReason = '';
 const handleSave = vi.fn(async () => true);
 const setRunModelChoice = vi.fn();
 const setBudget = vi.fn();
@@ -60,6 +62,9 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     removesAccess: removed,
     saveError,
     saveErrorSection,
+    untried,
+    untriedReason,
+    setUntriedReason: vi.fn(),
     saving,
     handleSave,
     handleDiscard: vi.fn(),
@@ -92,6 +97,8 @@ describe('AgentConfigureModal', () => {
     saving = false;
     saveError = null;
     saveErrorSection = null;
+    untried = null;
+    untriedReason = '';
     changed = ['the instructions', 'the run budget'];
     removed = false;
     current = agent;
@@ -143,6 +150,21 @@ describe('AgentConfigureModal', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save changes' }).at(-1)!);
     await vi.waitFor(() => expect(screen.queryByText('Save your changes?')).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks for a reason when the gate holds the version back, and leads to the evals', () => {
+    untried = 'worse';
+    const { unmount } = renderModal();
+    expect(screen.getByText(/found this version worse/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Reason to save it all the same')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save all the same' })).toBeDisabled();
+    const link = screen.getByRole('link', { name: 'compare it under Evals' });
+    expect(link).toHaveAttribute('href', `/agents/${agent.slug}?tab=evals`);
+    expect(link).toHaveAttribute('target', '_blank');
+    unmount();
+    untriedReason = 'Urgent';
+    renderModal();
+    expect(screen.getByRole('button', { name: 'Save all the same' })).toBeEnabled();
   });
 
   it('closes without asking when nothing changed', () => {

@@ -55,6 +55,9 @@ import { RepositoryContentSetting } from '../../_components/repository-content';
 import { ModelsFailed } from '../../_components/motif/models-failed';
 import { CONFIG_SECTIONS } from './configuration-sections';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
+import { NewTabLink } from '@keelgate/components/links';
+import { APP_ROUTES } from '@keelgate/lib/routing/routes';
+import { UntriedReason } from './untried-version';
 import { isFactSection, ReadOnlyConfig } from './read-only-config';
 
 function SectionLabel({ title, desc }: { title: string; desc: string }) {
@@ -531,8 +534,33 @@ function ConfigureBody({
                 gap="snug"
                 grow
               >
-                <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
-                  {cfg.saveError !== null ? (
+                <Stack
+                  direction="horizontal"
+                  align="center"
+                  gap="snug"
+                  wrap
+                  minWidth="none"
+                  grow={cfg.untried !== null}
+                >
+                  {cfg.untried !== null ? (
+                    <Stack gap="snug" grow minWidth="none">
+                      <UntriedReason
+                        verdict={cfg.untried}
+                        value={cfg.untriedReason}
+                        onChange={cfg.setUntriedReason}
+                      />
+                      {/* Beside this page, so that what was typed here stays. */}
+                      <Text size="caption" color="muted">
+                        Or{' '}
+                        <Anchor asChild size="inherit">
+                          <NewTabLink href={`${APP_ROUTES.agents.detail(agent.slug)}?tab=evals`}>
+                            compare it under Evals
+                          </NewTabLink>
+                        </Anchor>{' '}
+                        first. It opens in a new tab.
+                      </Text>
+                    </Stack>
+                  ) : cfg.saveError !== null ? (
                     <>
                       <Stack role="alert" minWidth="none">
                         <Text size="caption" color="status-error">
@@ -596,9 +624,15 @@ function ConfigureBody({
                   <Button
                     size="sm"
                     onClick={() => void cfg.handleSave()}
-                    disabled={!dirty || cfg.saving}
+                    disabled={
+                      !dirty || cfg.saving || (cfg.untried !== null && !cfg.untriedReason.trim())
+                    }
                   >
-                    {cfg.saving ? 'Saving…' : 'Save changes'}
+                    {cfg.saving
+                      ? 'Saving…'
+                      : cfg.untried !== null
+                        ? 'Save all the same'
+                        : 'Save changes'}
                   </Button>
                 </Stack>
               </Stack>

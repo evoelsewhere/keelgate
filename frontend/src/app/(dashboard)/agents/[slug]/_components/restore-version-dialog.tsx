@@ -22,6 +22,7 @@ import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { writeRequest } from '@keelgate/lib/write-request';
 import type { RestoredConfiguration } from '@keelgate/shared/api';
 import { fieldList } from '../../_lib/config-changes';
+import { UNTRIED } from '../_services/evals-api';
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -54,6 +55,7 @@ export function RestoreVersionDialog({
   digest,
   used,
   onClose,
+  onCompare,
   onRestored,
 }: {
   agentTypeId: string;
@@ -61,11 +63,15 @@ export function RestoreVersionDialog({
   /** When the version was used last, such as "Dec 3, 2026". */
   used: string;
   onClose: () => void;
+  /** Opens the comparison that a held version needs first. */
+  onCompare: () => void;
   /** The agent has changed. */
   onRestored: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The agent's gate takes no version that no comparison tried, and a restore can give no reason.
+  const [held, setHeld] = useState(false);
   const [result, setResult] = useState<RestoredConfiguration | null>(null);
 
   async function restore() {
@@ -76,6 +82,7 @@ export function RestoreVersionDialog({
       ApiRoute.agentTypes.restoreConfiguration(agentTypeId, digest),
     );
     setBusy(false);
+    if (!res.ok && res.code === UNTRIED) return setHeld(true);
     if (!res.ok) return setError(declarativeRefusal(res.code) ?? res.message);
     setResult(res.data);
     onRestored();
@@ -96,6 +103,13 @@ export function RestoreVersionDialog({
             <Text size="supporting" color="muted">
               Its rights, connections, skills and environments stay as they are now.
             </Text>
+            {held && (
+              <Alert variant="warning">
+                <Text size="supporting">
+                  This agent takes no version before a comparison found no broken case in it.
+                </Text>
+              </Alert>
+            )}
             {error && <Alert variant="error">{error}</Alert>}
           </Stack>
         )}
@@ -110,9 +124,15 @@ export function RestoreVersionDialog({
             <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => void restore()} disabled={busy}>
-              {busy ? 'Working…' : 'Use this version'}
-            </Button>
+            {held ? (
+              <Button size="sm" onClick={onCompare}>
+                Compare with this version
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => void restore()} disabled={busy}>
+                {busy ? 'Working…' : 'Use this version'}
+              </Button>
+            )}
           </>
         )}
       </ModalFooter>

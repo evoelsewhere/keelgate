@@ -44,6 +44,7 @@ const version = (over: Partial<AgentConfiguration>): AgentConfiguration => ({
   runs: 14,
   model: 'anthropic/claude-sonnet-4-6',
   comparable: true,
+  first: false,
   changes: [],
   in_use: false,
   ...over,
@@ -84,6 +85,7 @@ export const VERSIONS: AgentConfiguration[] = [
     runs: 58,
     model: 'anthropic/claude-haiku-4-5',
     comparable: false,
+    first: true,
   }),
 ];
 
@@ -106,6 +108,7 @@ export const NOT_KEPT: AgentConfiguration[] = [
     runs: 58,
     model: '',
     comparable: false,
+    first: true,
   }),
 ];
 
