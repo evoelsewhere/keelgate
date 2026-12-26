@@ -138,7 +138,7 @@ func TestTrialAgent_RunsOnlyInComparisons(t *testing.T) {
 type evalBench struct {
 	evalStore
 	t       *testing.T
-	r       *rand.Rand
+	chance  func() float64 // of the next run
 	cases   []EvalCase
 	trial   EvalTrial
 	results []EvalResult
@@ -156,7 +156,7 @@ type evalBench struct {
 }
 
 func newEvalBench(t *testing.T, names ...string) *evalBench {
-	b := &evalBench{t: t, r: rand.New(rand.NewPCG(7, 7)), pass: map[evalSide]map[string]float64{sideBefore: {}, sideAfter: {}}, cost: 0.5}
+	b := &evalBench{t: t, chance: rand.New(rand.NewPCG(7, 7)).Float64, pass: map[evalSide]map[string]float64{sideBefore: {}, sideAfter: {}}, cost: 0.5}
 	b.trial = EvalTrial{ID: "trial-1", TenantID: "t-1", AgentTypeID: "at-1", BeforeKey: "old", AfterKey: "new", State: TrialQueued, LimitUSD: 1000}
 	for _, n := range names {
 		b.cases = append(b.cases, EvalCase{ID: n, Revision: 1, Folder: SealReady, CaseBody: CaseBody{Name: n, Message: "Do " + n, CheckCommand: "true"}})
@@ -244,7 +244,7 @@ func (b *evalBench) readTrialRun(_ context.Context, id string) (*Run, float64, s
 }
 func (b *evalBench) checkTrialRun(_ context.Context, runID, _ string) (caseCheck, error) {
 	r := b.results[slices.IndexFunc(b.results, func(r EvalResult) bool { return r.RunID == runID })]
-	return caseCheck{passed: b.r.Float64() < b.pass[r.Side][r.CaseID]}, nil
+	return caseCheck{passed: b.chance() < b.pass[r.Side][r.CaseID]}, nil
 }
 func (b *evalBench) endTrialRun(context.Context, Run) {}
 func (b *evalBench) stopTrialRun(context.Context, string) error {

@@ -130,10 +130,8 @@ func (b CaseBody) clean() (CaseBody, error) {
 			return b, fmt.Errorf("%w: a question must be 1 to %d characters", ErrInvalidEval, maxCaseQuestion)
 		}
 	}
-	for _, s := range []string{b.Message, b.PrepareCommand, b.CheckCommand} {
-		if knownKeys.MatchString(s) {
-			return b, fmt.Errorf("%w: it holds something that looks like a key or a token", ErrInvalidEval)
-		}
+	if slices.ContainsFunc([]string{b.Message, b.PrepareCommand, b.CheckCommand}, knownKeys.MatchString) {
+		return b, fmt.Errorf("%w: it holds something that looks like a key or a token", ErrInvalidEval)
 	}
 	return b, nil
 }
