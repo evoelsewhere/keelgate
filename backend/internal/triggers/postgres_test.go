@@ -1420,10 +1420,9 @@ func TestPostgres_NamedEventIDDedupOutlivesTheReplayWindow(t *testing.T) {
 	})
 
 	body, id := []byte(`{"id":"evt_1","data":{"title":"Disk full"}}`), "evt_1"
-	// The id is a field of the signed body, so it is part of the fingerprint.
 	claim := func(window time.Duration) string {
 		t.Helper()
-		known, err := r.ClaimReplayKey(ctx, s.ID, bodyFingerprint(append([]byte(id+"\n"), body...)), id, window)
+		known, err := r.ClaimReplayKey(ctx, s.ID, deliveryFingerprint(id, body), id, window)
 		if err != nil {
 			t.Fatal(err)
 		}

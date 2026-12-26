@@ -214,7 +214,7 @@ export function GenericSourceSetup({
         )}
       </Stack>
 
-      {takesEventId(draft.method) && (
+      {draft.method !== '' && takesEventId(draft.method) && (
         <Stack gap="snug">
           <Stack gap="tight">
             <SectionLabel>Event id location</SectionLabel>
@@ -239,9 +239,9 @@ export function GenericSourceSetup({
               maxLength={128}
             />
           )}
-          {eventIdLocationNote(draft.eventIdLocation) !== undefined && (
+          {eventIdLocationNote(draft.eventIdLocation, draft.method) !== undefined && (
             <Text size="caption" color="subtle">
-              {eventIdLocationNote(draft.eventIdLocation)}
+              {eventIdLocationNote(draft.eventIdLocation, draft.method)}
             </Text>
           )}
         </Stack>

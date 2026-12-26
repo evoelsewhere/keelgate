@@ -41,10 +41,21 @@ describe('the event id setting on a new generic source', () => {
     );
   });
 
-  it('says that a header is not covered by the signature', () => {
-    renderSetup({ ...BEARER, eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' });
+  it('says that a header is not covered by the signature, where the body is signed', () => {
+    const signed = {
+      ...EMPTY_GENERIC_DRAFT,
+      method: 'hmac_sha256' as const,
+      header: 'X-Signature',
+    };
+    renderSetup({ ...signed, eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' });
     expect(screen.getByLabelText('Event id header')).toHaveValue('X-Webhook-Id');
     expect(screen.getByText(/not covered by the signature/)).toBeInTheDocument();
+  });
+
+  it('claims no signature on a bearer source, which has none', () => {
+    renderSetup({ ...BEARER, eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' });
+    expect(screen.queryByText(/not covered by the signature/)).toBeNull();
+    expect(screen.queryByText(/covered by the signature, so use it/)).toBeNull();
   });
 
   it('is not offered for Standard Webhooks, which names each event by its signed webhook-id', () => {

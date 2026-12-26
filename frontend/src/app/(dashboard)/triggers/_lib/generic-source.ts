@@ -43,9 +43,9 @@ export const VERIFICATION_METHODS: {
   },
 ];
 
-/** Whether a source verified this way may say where the id of an event is. Standard Webhooks names each event by its signed webhook-id already. */
+/** Whether a source verified this way may say where the id of an event is. Standard Webhooks names each event by its signed webhook-id already, and nothing is offered before a method is chosen. */
 export function takesEventId(method: VerificationMethod | ''): boolean {
-  return method !== 'standard_webhooks';
+  return method !== '' && method !== 'standard_webhooks';
 }
 
 export type ActorKind = 'person' | 'bot' | 'system';
@@ -167,8 +167,7 @@ export function genericConfigFrom(draft: GenericSourceDraft): Record<string, unk
 
 /** What the event id setting says for the draft's method, under the control. */
 export function eventIdNote(method: VerificationMethod | ''): string {
-  const named =
-    'With one, a retry that arrives late is a repeat and starts no second run. ';
+  const named = 'With one, a retry that arrives late is a repeat and starts no second run. ';
   const without =
     method === 'bearer'
       ? 'Without one, the same body counts as the same event for thirty seconds only, so a sender that retries later starts a second run.'
@@ -176,8 +175,12 @@ export function eventIdNote(method: VerificationMethod | ''): string {
   return named + without;
 }
 
-/** What the chosen event id location says about where the id sits. */
-export function eventIdLocationNote(location: EventIdLocation): string | undefined {
+/** What the chosen event id location says about where the id sits. Only a signed body makes the choice matter. */
+export function eventIdLocationNote(
+  location: EventIdLocation,
+  method: VerificationMethod | '',
+): string | undefined {
+  if (method !== 'hmac_sha256') return undefined;
   switch (location) {
     case 'path':
       return 'A field of the body is covered by the signature, so use it when the sender offers one.';

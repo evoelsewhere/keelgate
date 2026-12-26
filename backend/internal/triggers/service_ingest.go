@@ -104,8 +104,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		// captured-and-replayed delivery whose id was stripped or unparseable
 		// would otherwise re-dispatch unbounded. Reject fail-closed.
 		//
-		// A source that names the id of an event says which field is missing, so
-		// the person reading the refusal knows what the sender has to send.
+		// A source that names the id of an event says which one was missing.
 		s.recordSourceRejection(ctx, src.ID, missingDeliveryIDReason(adapter, headers, body))
 		return IngestResult{}, ErrMissingDeliveryID
 	}
@@ -193,10 +192,8 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 // body stands for the event during a window. 0 means that they have one.
 type bodyNamedEvents interface{ RepeatWindow() time.Duration }
 
-// deliveryIDSigner is an adapter whose delivery id is the name of the event:
-// the signature covers it, or the source carries no signature over the body for
-// it to weaken.
-type deliveryIDSigner interface{ SignsDeliveryID() bool }
+// eventIdentifier is an adapter whose delivery id tells two events with one body apart.
+type eventIdentifier interface{ IDDistinguishesEvents() bool }
 
 // deliveryIDNamer is an adapter that can say why a delivery carries no usable
 // event id, naming the field or header it reads the id from.
@@ -225,10 +222,8 @@ func (s *Service) claimBody(ctx context.Context, sourceID string, adapter Source
 		window, named = a.RepeatWindow(), false
 		deliveryID += "." + uuid.NewString()
 	}
-	if a, ok := adapter.(deliveryIDSigner); ok && a.SignsDeliveryID() {
-		// Two events with one body are both genuine when the id is the name of
-		// each event: the sender signed it, or nothing here signs the body.
-		fingerprint = bodyFingerprint(append([]byte(deliveryID+"\n"), body...))
+	if a, ok := adapter.(eventIdentifier); ok && a.IDDistinguishesEvents() {
+		fingerprint = deliveryFingerprint(deliveryID, body)
 	}
 	known, err := s.repo.ClaimReplayKey(ctx, sourceID, fingerprint, deliveryID, window)
 	switch {
@@ -270,6 +265,13 @@ const replayWindow = 24 * time.Hour
 func bodyFingerprint(body []byte) []byte {
 	sum := sha256.Sum256(body)
 	return sum[:]
+}
+
+// deliveryFingerprint identifies a delivery by the id it arrived under and its
+// body, for a source whose delivery id tells two events with one body apart. The
+// id is a line of its own, so that no id and body pair reads as another.
+func deliveryFingerprint(deliveryID string, body []byte) []byte {
+	return bodyFingerprint(append([]byte(deliveryID+"\n"), body...))
 }
 
 // recordAccepted counts an inbound request that got through, best-effort on the

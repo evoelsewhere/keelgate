@@ -78,9 +78,10 @@ describe('genericConfigFrom', () => {
 });
 
 describe('the event id setting', () => {
-  it('is offered for bearer and HMAC, and never for Standard Webhooks', () => {
+  it('is offered for bearer and HMAC, never before a method is chosen, and never for Standard Webhooks', () => {
     expect(takesEventId('bearer')).toBe(true);
     expect(takesEventId('hmac_sha256')).toBe(true);
+    expect(takesEventId('')).toBe(false);
     expect(takesEventId('standard_webhooks')).toBe(false);
   });
 
@@ -90,10 +91,15 @@ describe('the event id setting', () => {
     expect(eventIdNote('hmac_sha256')).toMatch(/word for word starts nothing/);
   });
 
-  it('suggests a field of the body over a header, and says why', () => {
-    expect(eventIdLocationNote('path')).toMatch(/covered by the signature/);
-    expect(eventIdLocationNote('header')).toMatch(/not covered by the signature/);
-    expect(eventIdLocationNote('none')).toBeUndefined();
+  it('suggests a field of the body over a header where the body is signed', () => {
+    expect(eventIdLocationNote('path', 'hmac_sha256')).toMatch(/covered by the signature/);
+    expect(eventIdLocationNote('header', 'hmac_sha256')).toMatch(/not covered by the signature/);
+    expect(eventIdLocationNote('none', 'hmac_sha256')).toBeUndefined();
+  });
+
+  it('says nothing about a signature where there is none', () => {
+    expect(eventIdLocationNote('path', 'bearer')).toBeUndefined();
+    expect(eventIdLocationNote('header', 'bearer')).toBeUndefined();
   });
 
   it.each<[string, Partial<GenericSourceDraft>]>([
@@ -102,7 +108,10 @@ describe('the event id setting', () => {
       'The event id header cannot be a credential or signature header.',
       { eventIdLocation: 'header', eventIdKey: 'x-signature' },
     ],
-    ['Name the event id field as a dotted path, such as id or event.id.', { eventIdLocation: 'path', eventIdKey: 'event..id' }],
+    [
+      'Name the event id field as a dotted path, such as id or event.id.',
+      { eventIdLocation: 'path', eventIdKey: 'event..id' },
+    ],
     [
       'Standard Webhooks names each event by its signed webhook-id, so it takes no event id.',
       { method: 'standard_webhooks', eventIdLocation: 'path', eventIdKey: 'id' },
@@ -112,9 +121,14 @@ describe('the event id setting', () => {
   });
 
   it('accepts a field of the body and a header that is free', () => {
-    expect(genericDraftHint({ ...HMAC, eventIdLocation: 'path', eventIdKey: 'event.id' }, '')).toBeUndefined();
     expect(
-      genericDraftHint({ ...HMAC, method: 'bearer', eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' }, ''),
+      genericDraftHint({ ...HMAC, eventIdLocation: 'path', eventIdKey: 'event.id' }, ''),
+    ).toBeUndefined();
+    expect(
+      genericDraftHint(
+        { ...HMAC, method: 'bearer', eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' },
+        '',
+      ),
     ).toBeUndefined();
   });
 });

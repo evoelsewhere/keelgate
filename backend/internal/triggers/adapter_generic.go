@@ -41,9 +41,9 @@ const genericEventTypeDefault = "webhook"
 const maxGenericPrefixBytes = 32
 
 // maxEventIDBytes bounds the id a sender may give an event. The id is stored on
-// the delivery row and read back through its unique index, and Postgres refuses
-// an index entry over 2704 bytes, so a longer one is refused rather than
-// failing the insert and losing the delivery to a sender's mistake.
+// the delivery row and read back through its unique index, whose entries
+// Postgres caps at 2704 bytes, so the bound sits far below that: a longer id is
+// refused rather than failing the insert and losing the delivery.
 const maxEventIDBytes = 256
 
 // headerNamePattern is the RFC 9110 token grammar an HTTP header name follows.
@@ -358,8 +358,8 @@ func validateGenericEventID(id *genericEventID, v *genericVerification) error {
 }
 
 // validateGenericLocation checks a setting that reads one value out of a
-// delivery, from a header or from a dotted path in the body. field names the
-// config key, so the error says which setting is wrong.
+// delivery, from a header or from a dotted path in the body. field is the config
+// key it came from, so the error names the setting that is wrong.
 func validateGenericLocation(field, header, path, signatureHeader string) error {
 	reserved := append(slices.Clone(reservedEventTypeHeaders), http.CanonicalHeaderKey(signatureHeader))
 	switch {
@@ -441,13 +441,10 @@ func (a *genericAdapter) DeliveryID(headers http.Header, body []byte) string {
 		return ""
 	}
 	if a.cfg.EventID != nil {
-		id := a.eventIDValue(headers, body)
-		if len(id) > maxEventIDBytes {
-			// An id the platform cannot store is no id. Refusing it keeps the
-			// delivery out of the unique index rather than failing the insert.
-			return ""
+		if id := a.eventIDValue(headers, body); len(id) <= maxEventIDBytes {
+			return id
 		}
-		return id
+		return ""
 	}
 	if a.cfg.Verification.Method == genericStandardWebhooks {
 		return headers.Get("webhook-id")
@@ -497,27 +494,26 @@ func (a *genericAdapter) MissingDeliveryIDReason(headers http.Header, body []byt
 	}
 }
 
-// SignsDeliveryID reports whether the delivery id is the name of the event
-// rather than a guess from its bytes: the signature covers it, or the source
-// carries no signature over the body for the id to weaken.
+// IDDistinguishesEvents reports whether the delivery id is part of what makes
+// an event, so that two events may carry one body and differ by the id. The
+// replay ledger then keys on the id and the body together; otherwise on the
+// body alone, and a second event with the same bytes is a replay.
 //
-// It decides what the replay ledger keys on. A signed id, and any id on a bearer
-// source, is part of what makes the event, so two events may share a body and
-// differ only by it. An id in a header is not covered by an HMAC signature, so
-// there the ledger keeps keying on the body: a captured, signed delivery sent
-// again under a fresh id is refused, as it is for GitHub.
-func (a *genericAdapter) SignsDeliveryID() bool {
+// The id qualifies when the sender signed it, or when nothing here signs the
+// body for it to weaken: a bearer token authenticates the sender, so whoever
+// holds a captured delivery holds the token as well. An id in a header is not
+// covered by an HMAC signature, so there the ledger keeps keying on the body,
+// as it does for GitHub, and a captured, signed delivery sent again under a
+// fresh id is refused.
+func (a *genericAdapter) IDDistinguishesEvents() bool {
 	switch {
 	case a.cfg.Verification.Method == genericStandardWebhooks:
 		return true
 	case a.cfg.EventID == nil:
 		return false
 	case a.cfg.Verification.Method == genericBearer:
-		// Nothing signs the body, so there is no replay to defend against:
-		// whoever holds a captured request holds the token as well.
 		return true
 	default:
-		// HMAC: the id is covered exactly when it is a field of the signed body.
 		return a.cfg.EventID.Path != ""
 	}
 }
@@ -529,9 +525,10 @@ const bearerRepeatWindow = 30 * time.Second
 
 // RepeatWindow is how long the same body counts as the same event, or 0 when
 // the sender names its events. A signed body can be captured and sent again
-// without the secret, so there it is the window of the replay defense. A
-// source that says where the id of an event is names its events, so the window
-// is 0 however it is verified: the id, and not the body, says what is a repeat.
+// without the secret, so there it is the window of the replay defense. A source
+// that says where the id of an event is names its events, so the window is 0
+// however it is verified. What counts as a repeat then is the delivery id, held
+// for good by the unique index on the delivery row.
 func (a *genericAdapter) RepeatWindow() time.Duration {
 	if a.cfg.EventID != nil {
 		return 0

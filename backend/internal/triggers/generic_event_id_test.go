@@ -19,10 +19,13 @@ var (
 	hmacVerification   = map[string]any{"method": genericHMACSHA256, "header": "X-Signature", "prefix": "sha256="}
 )
 
-// withEventID is a generic config that names where the id of an event sits:
-// ("path", "id") for a field of the body, ("header", "X-Webhook-Id") for a header.
-func withEventID(verification map[string]any, key, value string) map[string]any {
-	return map[string]any{"verification": verification, "event_id": map[string]any{key: value}}
+// byField and byHeader are generic configs that say where the id of an event sits.
+func byField(verification map[string]any, path string) map[string]any {
+	return map[string]any{"verification": verification, "event_id": map[string]any{"path": path}}
+}
+
+func byHeader(verification map[string]any, name string) map[string]any {
+	return map[string]any{"verification": verification, "event_id": map[string]any{"header": name}}
 }
 
 // fixedClock drives the replay windows of the mock repository from a clock the
@@ -35,10 +38,10 @@ func (c *fixedClock) advance(d time.Duration) { c.at = c.at.Add(d) }
 func TestGenericEventID_ConfigValidation(t *testing.T) {
 	a := &genericAdapter{}
 	valid := map[string]map[string]any{
-		"bearer, a field":  withEventID(bearerVerification, "path", "id"),
-		"bearer, a header": withEventID(bearerVerification, "header", "X-Webhook-Id"),
-		"hmac, a field":    withEventID(hmacVerification, "path", "event.id"),
-		"hmac, a header":   withEventID(hmacVerification, "header", "X-Webhook-Id"),
+		"bearer, a field":  byField(bearerVerification, "id"),
+		"bearer, a header": byHeader(bearerVerification, "X-Webhook-Id"),
+		"hmac, a field":    byField(hmacVerification, "event.id"),
+		"hmac, a header":   byHeader(hmacVerification, "X-Webhook-Id"),
 	}
 	for name, c := range valid {
 		if err := a.ValidateConfig(c); err != nil {
@@ -48,12 +51,12 @@ func TestGenericEventID_ConfigValidation(t *testing.T) {
 	invalid := map[string]map[string]any{
 		"neither":              {"verification": bearerVerification, "event_id": map[string]any{}},
 		"both":                 {"verification": bearerVerification, "event_id": map[string]any{"path": "id", "header": "X-Id"}},
-		"bad path":             withEventID(bearerVerification, "path", "event..id"),
-		"bad header":           withEventID(bearerVerification, "header", "X Webhook Id"),
-		"authorization header": withEventID(bearerVerification, "header", "Authorization"),
-		"signature header":     withEventID(hmacVerification, "header", "x-signature"),
-		"signed id already":    withEventID(map[string]any{"method": genericStandardWebhooks}, "path", "id"),
-		"unknown nested key":   withEventID(bearerVerification, "field", "id"),
+		"bad path":             byField(bearerVerification, "event..id"),
+		"bad header":           byHeader(bearerVerification, "X Webhook Id"),
+		"authorization header": byHeader(bearerVerification, "Authorization"),
+		"signature header":     byHeader(hmacVerification, "x-signature"),
+		"signed id already":    byField(map[string]any{"method": genericStandardWebhooks}, "id"),
+		"unknown nested key":   {"verification": bearerVerification, "event_id": map[string]any{"field": "id"}},
 	}
 	for name, c := range invalid {
 		if err := a.ValidateConfig(c); !errors.Is(err, ErrValidation) {
@@ -71,9 +74,9 @@ func TestGenericEventID_ConfigValidation(t *testing.T) {
 
 func TestGenericEventID_DeliveryID(t *testing.T) {
 	body := []byte(`{"id":"evt_1","event":{"id":"nested"}}`)
-	byPath := configuredGeneric(t, withEventID(bearerVerification, "path", "id"))
-	byNested := configuredGeneric(t, withEventID(hmacVerification, "path", "event.id"))
-	byHeader := configuredGeneric(t, withEventID(bearerVerification, "header", "X-Webhook-Id"))
+	byPath := configuredGeneric(t, byField(bearerVerification, "id"))
+	byNested := configuredGeneric(t, byField(hmacVerification, "event.id"))
+	byHeader := configuredGeneric(t, byHeader(bearerVerification, "X-Webhook-Id"))
 
 	cases := map[string]struct{ got, want string }{
 		"field":           {byPath.DeliveryID(nil, body), "evt_1"},
@@ -106,7 +109,7 @@ func TestIngest_EventID_ALateRetryStartsNoSecondRun(t *testing.T) {
 		retry IngestOutcome
 		runs  int
 	}{
-		{"with the setting", withEventID(bearerVerification, "path", "id"), IngestDuplicate, 1},
+		{"with the setting", byField(bearerVerification, "id"), IngestDuplicate, 1},
 		{"without it", methodConfig(genericBearer), IngestAccepted, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -150,7 +153,7 @@ func TestIngest_EventID_RepeatIsRecordedHoweverLate(t *testing.T) {
 	svc, deps := newTestService(t)
 	clock := &fixedClock{at: time.Unix(1_800_000_000, 0)}
 	deps.repo.now = clock.now
-	src, err := createGeneric(t, deps.sources, withEventID(bearerVerification, "header", "X-Webhook-Id"), "")
+	src, err := createGeneric(t, deps.sources, byHeader(bearerVerification, "X-Webhook-Id"), "")
 	if err != nil {
 		t.Fatalf("CreateSource: %v", err)
 	}
@@ -201,7 +204,7 @@ func TestIngest_EventID_SameTextTwoIDsUnderHMAC(t *testing.T) {
 	svc, deps := newTestService(t)
 	clock := &fixedClock{at: time.Unix(1_800_000_000, 0)}
 	deps.repo.now = clock.now
-	src, err := createGeneric(t, deps.sources, withEventID(hmacVerification, "path", "id"), "")
+	src, err := createGeneric(t, deps.sources, byField(hmacVerification, "id"), "")
 	if err != nil {
 		t.Fatalf("CreateSource: %v", err)
 	}
@@ -246,7 +249,7 @@ func TestIngest_EventID_HeaderUnderHMACKeepsTheBodyDefence(t *testing.T) {
 	svc, deps := newTestService(t)
 	clock := &fixedClock{at: time.Unix(1_800_000_000, 0)}
 	deps.repo.now = clock.now
-	src, err := createGeneric(t, deps.sources, withEventID(hmacVerification, "header", "X-Webhook-Id"), "")
+	src, err := createGeneric(t, deps.sources, byHeader(hmacVerification, "X-Webhook-Id"), "")
 	if err != nil {
 		t.Fatalf("CreateSource: %v", err)
 	}
@@ -281,9 +284,9 @@ func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
 		body   string
 		want   string
 	}{
-		{"field of the body", withEventID(bearerVerification, "path", "event.id"), `{"data":{"title":"Disk full"}}`, "no field \"event.id\""},
-		{"header", withEventID(bearerVerification, "header", "X-Webhook-Id"), `{"id":"evt_1"}`, "no header \"X-Webhook-Id\""},
-		{"id too long", withEventID(bearerVerification, "path", "id"), `{"id":"` + strings.Repeat("x", maxEventIDBytes+1) + `"}`, "longer than 256 bytes"},
+		{"field of the body", byField(bearerVerification, "event.id"), `{"data":{"title":"Disk full"}}`, "no field \"event.id\""},
+		{"header", byHeader(bearerVerification, "X-Webhook-Id"), `{"id":"evt_1"}`, "no header \"X-Webhook-Id\""},
+		{"id too long", byField(bearerVerification, "id"), `{"id":"` + strings.Repeat("x", maxEventIDBytes+1) + `"}`, "longer than 256 bytes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, deps := newTestService(t)
@@ -311,10 +314,11 @@ func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
 // A declared source takes the setting, and a key beside it is refused as today.
 func TestSourceApply_GenericEventID(t *testing.T) {
 	_, deps := newTestService(t)
-	declared := withEventID(hmacVerification, "path", "id")
+	declared := byField(hmacVerification, "id")
 	if res := mustApply(t, deps.sources, genericSourceItem(t, declared, "s3cret"), declarative.OutcomeProjected); deps.repo.sources[res.ID].Config["event_id"] == nil {
 		t.Error("the declared source stored no event_id")
 	}
-	mustApply(t, deps.sources, genericSourceItem(t, withEventID(bearerVerification, "field", "id"), "token"), declarative.OutcomeInvalid)
-	mustApply(t, deps.sources, genericSourceItem(t, withEventID(map[string]any{"method": genericStandardWebhooks}, "path", "id"), "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="), declarative.OutcomeInvalid)
+	unknownKey := map[string]any{"verification": bearerVerification, "event_id": map[string]any{"field": "id"}}
+	mustApply(t, deps.sources, genericSourceItem(t, unknownKey, "token"), declarative.OutcomeInvalid)
+	mustApply(t, deps.sources, genericSourceItem(t, byField(map[string]any{"method": genericStandardWebhooks}, "id"), "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="), declarative.OutcomeInvalid)
 }
