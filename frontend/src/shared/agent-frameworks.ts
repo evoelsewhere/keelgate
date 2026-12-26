@@ -1,4 +1,4 @@
-import type { APIDialect } from './api';
+import type { ModelObject } from './api';
 
 // Supported agent harnesses. Maintained by hand; keep in step with
 // backend/internal/platform/harnesses/harnesses.go when adding a harness.
@@ -16,9 +16,20 @@ export const FRAMEWORK_LABELS: Record<string, string> = {
   evo: 'Evo Harness',
 };
 
-/** The API dialects each harness speaks to the gateway; a model with none of them cannot run its agents. */
-export const FRAMEWORK_DIALECTS: Record<string, readonly APIDialect[]> = {
-  'claude-code': ['anthropic'],
-  codex: ['responses'],
-  evo: ['anthropic', 'responses', 'openai'],
+/** What Add provider calls the choice that connects models for a harness. */
+export const FRAMEWORK_PROVIDERS: Record<string, string> = {
+  'claude-code': 'Claude',
+  codex: 'OpenAI',
+  evo: 'Evo Harness',
 };
+
+/**
+ * Whether agents of a harness run on a model. The gateway says which do, by the model's provider;
+ * one that says nothing yet leaves every model on offer.
+ */
+export const runsOn = (model: Pick<ModelObject, 'harnesses'>, framework: string): boolean =>
+  model.harnesses?.includes(framework) ?? true;
+
+/** The models agents of a harness run on, and the one that is chosen now whatever it is. */
+export const modelsForFramework = (models: ModelObject[], framework: string, chosen: string) =>
+  models.filter((m) => m.id === chosen || runsOn(m, framework));

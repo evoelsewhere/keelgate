@@ -38,17 +38,19 @@ describe('SetupTab', () => {
     );
   });
 
-  it('offers only the models that speak the tool’s API, and keeps the tool in the address', async () => {
+  it('offers only the models of the tool’s provider, and keeps the tool in the address', async () => {
     view();
     expect(models()).toEqual(['Claude Sonnet 4.6']);
     await userEvent.click(choice('Codex CLI'));
     expect(window.location.search).toBe('?tool=codex');
-    expect(models()).toEqual(['Claude Sonnet 4.6', 'GPT-5']);
+    expect(models()).toEqual(['GPT-5']);
+    await userEvent.click(choice('Evo Harness'));
+    expect(models()).toEqual(['MiMo V2.6 Pro']);
   });
 
-  it('says which API a model would need when none speaks it', () => {
+  it('says which provider to add when there is no model', () => {
     view({ models: [] });
-    expect(screen.getByText(/serves the Messages API/)).toBeInTheDocument();
+    expect(screen.getByText(/a provider added under Claude/)).toBeInTheDocument();
     expect(createButton()).not.toBeInTheDocument();
   });
 

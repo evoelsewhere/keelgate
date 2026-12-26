@@ -33,16 +33,11 @@ import { useApiHost } from '@keelgate/lib/api-host';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { brandIcon, PageHeader, ScrollRow } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
+import { FRAMEWORK_PROVIDERS } from '@keelgate/shared/agent-frameworks';
 import type { CreatePATRequest } from '@keelgate/shared/api';
 import { useFirstRequest, type FirstRequest } from '../_hooks/use-first-request';
 import { TOOL_LABELS, buildCommand, type CliSystem, type CliTool } from '../_lib/cli-setup';
-import {
-  apiNameOf,
-  keyScopes,
-  missingScopes,
-  modelsFor,
-  type SetupModel,
-} from '../_lib/setup-options';
+import { keyScopes, missingScopes, modelsFor, type SetupModel } from '../_lib/setup-options';
 import type { CreatePATResult } from '../_services/tokens-server';
 import { GATEWAY_BASE_URL_FALLBACK } from '../_utils';
 import { CreateApiKeyWizard } from './create-api-key-wizard';
@@ -246,7 +241,7 @@ export function SetupTab({ initialTool, scopes, scopeOptions, models, create }: 
         : models === null
           ? 'The models did not load. Reload the page to try again.'
           : !model
-            ? `No model works with ${TOOL_LABELS[tool]} yet. It needs a model whose provider serves the ${apiNameOf(tool)} API.`
+            ? `No model works with ${TOOL_LABELS[tool]} yet. It needs a model of a provider added under ${FRAMEWORK_PROVIDERS[tool]}.`
             : null;
 
   return (

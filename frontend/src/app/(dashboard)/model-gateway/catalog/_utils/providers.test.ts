@@ -69,14 +69,13 @@ describe('console provider rules', () => {
     expect(presetTitle(undefined)).toBe('Compatible endpoint');
   });
 
-  it('derives the coding CLIs from the dialects', () => {
-    const ids = (...dialects: string[]) => clisFor(dialects).map((cli) => cli.id);
-    expect(ids('openai', 'responses', 'anthropic')).toEqual(['claude-code', 'codex', 'evo']);
-    expect(ids('openai', 'responses')).toEqual(['codex', 'evo']);
-    expect(ids('anthropic')).toEqual(['claude-code', 'evo']);
-    expect(ids('openai')).toEqual(['evo']);
-    expect(ids()).toEqual([]);
-    for (const { id } of clisFor(['openai', 'responses', 'anthropic']))
+  it('names the harnesses of a model, each with its mark', () => {
+    expect(clisFor(['evo', 'claude-code']).map((cli) => cli.label)).toEqual([
+      'Claude Code',
+      'Evo Harness',
+    ]);
+    expect(clisFor(['later-harness'])).toEqual([]);
+    for (const { id } of clisFor(['claude-code', 'codex', 'evo']))
       expect(brandIcon(id)).toBeDefined();
   });
 

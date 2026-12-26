@@ -145,6 +145,7 @@ export const SETUP_MODELS: SetupModel[] = [
     name: 'Claude Sonnet 4.6',
     family: 'anthropic',
     dialects: ['anthropic', 'openai', 'responses'],
+    harnesses: ['claude-code'],
     efforts: ['low', 'medium', 'high', 'max'],
   },
   {
@@ -152,6 +153,15 @@ export const SETUP_MODELS: SetupModel[] = [
     name: 'GPT-5',
     family: 'openai',
     dialects: ['openai', 'responses'],
+    harnesses: ['codex'],
+    efforts: ['low', 'medium', 'high'],
+  },
+  {
+    id: 'xiaomi/mimo-v2-6-pro',
+    name: 'MiMo V2.6 Pro',
+    family: 'xiaomi',
+    dialects: ['openai', 'responses'],
+    harnesses: ['evo'],
     efforts: ['low', 'medium', 'high'],
   },
 ];

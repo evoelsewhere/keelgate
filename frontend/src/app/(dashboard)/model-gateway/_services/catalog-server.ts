@@ -70,6 +70,8 @@ export interface ProviderModel {
   input_modalities: string[];
   output_modalities: string[];
   dialects: string[];
+  /** The harnesses whose agents run on the model, by its provider. */
+  harnesses?: string[];
   enabled: boolean;
   pricing?: PricingEntryWire;
   /** The limits as they are known, in tokens, and those an admin set, which count first. */

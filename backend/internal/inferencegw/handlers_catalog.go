@@ -72,6 +72,7 @@ func NewCatalogController(store *CatalogStore, providers providerStatuses, admin
 type providerStatuses interface {
 	ProviderStatuses() []ProviderStatus
 	PriceVendor(ProviderName) ProviderName
+	HarnessesOf(ProviderModel) []string
 }
 
 func (c *CatalogController) GroupedBy() string { return "/catalog" }
@@ -181,17 +182,19 @@ type providerModelJSON struct {
 	OverrideContextWindow   int64 `json:"override_context_window,omitempty"`
 	OverrideMaxOutputTokens int64 `json:"override_max_output_tokens,omitempty"`
 
-	Provider         string            `json:"provider"`
-	ModelID          string            `json:"model_id"`
-	DisplayName      string            `json:"display_name"`
-	Family           string            `json:"family"`
-	Capabilities     []string          `json:"capabilities"`
-	Aliases          []string          `json:"aliases"`
-	InputModalities  []string          `json:"input_modalities"`
-	OutputModalities []string          `json:"output_modalities"`
-	Dialects         []string          `json:"dialects"`
-	Enabled          bool              `json:"enabled"`
-	Pricing          *pricingEntryJSON `json:"pricing,omitempty"`
+	Provider         string   `json:"provider"`
+	ModelID          string   `json:"model_id"`
+	DisplayName      string   `json:"display_name"`
+	Family           string   `json:"family"`
+	Capabilities     []string `json:"capabilities"`
+	Aliases          []string `json:"aliases"`
+	InputModalities  []string `json:"input_modalities"`
+	OutputModalities []string `json:"output_modalities"`
+	Dialects         []string `json:"dialects"`
+	// Harnesses are those whose agents run on the model; empty for none.
+	Harnesses []string          `json:"harnesses"`
+	Enabled   bool              `json:"enabled"`
+	Pricing   *pricingEntryJSON `json:"pricing,omitempty"`
 }
 
 // ─── Virtual model handlers ───────────────────────────────────────────────────
@@ -500,6 +503,10 @@ func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *h
 		for i, d := range m.Dialects {
 			dialects[i] = string(d)
 		}
+		harnessIDs := []string{}
+		if c.providers != nil {
+			harnessIDs = c.providers.HarnessesOf(m)
+		}
 		set := limits[string(m.Provider)+"/"+m.ModelID]
 		items = append(items, providerModelJSON{
 			ContextWindow: m.ContextWindow, MaxOutputTokens: m.MaxOutputTokens,
@@ -513,6 +520,7 @@ func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *h
 			InputModalities:  inputMods,
 			OutputModalities: outputMods,
 			Dialects:         dialects,
+			Harnesses:        harnessIDs,
 			Enabled:          !disabledSet[string(m.Provider)+"/"+m.ModelID],
 			Pricing:          lookupCatalogPricing(pricingIdx, m.Provider, m.ModelID),
 		})

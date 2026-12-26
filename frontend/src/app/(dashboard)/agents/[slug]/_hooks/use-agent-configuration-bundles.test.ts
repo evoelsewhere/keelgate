@@ -1,8 +1,8 @@
 /** Unit tests for the Configure save's bundle rule: `bundles` is sent only when it changed. */
 import { describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { UpdateAgentTypeRequest } from '@keelgate/shared/api';
-import { CODE_REVIEWER } from '../../_components/agents-mock-data';
+import { CODE_REVIEWER, MODELS_CATALOGUE } from '../../_components/agents-mock-data';
 import { toAgentTypeRow } from '../../_types';
 
 const agent = toAgentTypeRow({ ...CODE_REVIEWER, bundles: ['code-review-kit'] });
@@ -16,7 +16,7 @@ vi.mock('../_services/agent-detail-api', () => detail);
 vi.mock('../../_services/agents-api', () => {
   const empty = () => Promise.resolve({ data: [], error: null });
   return {
-    fetchModels: empty,
+    fetchModels: () => Promise.resolve({ data: MODELS_CATALOGUE, error: null }),
     fetchConnections: empty,
     fetchEnvironments: empty,
     fetchSkillBundles: empty,
@@ -174,5 +174,30 @@ describe('useAgentConfiguration repositories', () => {
     expect(result.current.saveError).toMatch(/^Add a repository under /);
     expect(result.current.saveErrorSection).toBe('tools');
     expect(sentBodies()).toHaveLength(0);
+  });
+});
+
+describe('useAgentConfiguration framework', () => {
+  it('asks for a model of the new framework, and gives the saved one its model back', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+    await waitFor(() => expect(result.current.models).not.toHaveLength(0));
+
+    act(() => result.current.setFramework('codex'));
+    expect(result.current.modelId).toBe('');
+    await act(() => result.current.handleSave());
+    expect(result.current.saveError).toBe('Choose a model for Codex.');
+    expect(result.current.saveErrorSection).toBe('behaviour');
+    expect(sentBodies()).toHaveLength(0);
+
+    act(() => result.current.setFramework(agent.frameworkKey as 'claude-code'));
+    expect(result.current.modelId).toBe(agent.modelId);
+
+    act(() => result.current.setFramework('codex'));
+    act(() => result.current.setModelId('openai/gpt-5-codex'));
+    await act(() => result.current.handleSave());
+    expect(sentBodies()[0]).toMatchObject({ framework: 'codex', model_id: 'openai/gpt-5-codex' });
   });
 });

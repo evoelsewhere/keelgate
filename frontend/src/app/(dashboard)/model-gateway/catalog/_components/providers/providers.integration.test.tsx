@@ -64,6 +64,7 @@ function model(id: string, overrides: Partial<ProviderModel> = {}): ProviderMode
     input_modalities: ['text'],
     output_modalities: ['text'],
     dialects: ['anthropic', 'openai', 'responses'],
+    harnesses: ['claude-code'],
     enabled: true,
     ...overrides,
   };
@@ -149,7 +150,7 @@ describe('adding a provider', () => {
       [
         model('claude-a', { pricing: {} as never }),
         model('claude-b.1'),
-        model('claude-c', { dialects: ['openai'] }),
+        model('claude-c', { harnesses: [] }),
       ],
     );
     let fail = true;
@@ -209,9 +210,11 @@ describe('adding a provider', () => {
     expect(boxes).toHaveLength(3);
     for (const box of boxes) expect(box).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Offer models' })).toBeDisabled();
-    // Each row names the CLIs that can call the model, each with its mark, and a missing price.
+    // Each row names the harness of the provider, though the gateway translates to every API.
     const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
-    expect(rows.filter((row) => row.endsWith('Works withEvo HarnessNo price'))).toHaveLength(1);
+    expect(rows.filter((row) => row.endsWith('Works with no harnessNo price'))).toHaveLength(1);
+    expect(rows.filter((row) => row.includes('Works withClaude Code'))).toHaveLength(2);
+    expect(rows.join()).not.toMatch(/Codex|Evo/);
     expect(screen.getByText(/does not count against budgets/)).toBeInTheDocument();
 
     await user.type(screen.getByRole('searchbox'), 'claude-c');

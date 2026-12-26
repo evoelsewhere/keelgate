@@ -8,9 +8,19 @@ import { FrameworkCards } from '../motif/framework-cards';
 import { ModelsFailed } from '../motif/models-failed';
 import { RunModelChoiceField } from '../run-model-choice-field';
 import { ModelPicker } from '@keelgate/components';
+import { modelsForFramework, runsOn } from '@keelgate/shared/agent-frameworks';
+import type { AgentFramework } from '@keelgate/shared/api';
+import { NoModels } from '../motif/no-models';
 
 export function StepBehaviour() {
   const { fields, setField, catalogues, reloadModels } = useAgentBuilderContext();
+  const models = modelsForFramework(catalogues.models, fields.framework, fields.modelId);
+
+  function chooseFramework(framework: AgentFramework) {
+    setField('framework', framework);
+    const model = catalogues.models.find((m) => m.id === fields.modelId);
+    if (model && !runsOn(model, framework)) setField('modelId', '');
+  }
 
   return (
     <Stack gap="relaxed">
@@ -35,7 +45,7 @@ export function StepBehaviour() {
           <Text as="span" size="caption" weight="heavy" color="muted">
             Framework
           </Text>
-          <FrameworkCards value={fields.framework} onChange={(v) => setField('framework', v)} />
+          <FrameworkCards value={fields.framework} onChange={chooseFramework} />
         </Stack>
 
         {/* ── Model ──────────────────────────────────────────────────────────── */}
@@ -47,7 +57,7 @@ export function StepBehaviour() {
             <Stack grow />
             {catalogues.status.models === 'success' && (
               <Text as="span" size="micro" color="subtle">
-                {catalogues.models.length} enabled by your platform
+                {models.length} enabled for this framework
               </Text>
             )}
           </Stack>
@@ -59,8 +69,11 @@ export function StepBehaviour() {
             />
           )}
 
+          {catalogues.status.models === 'success' && models.length === 0 && (
+            <NoModels framework={fields.framework} />
+          )}
           <ModelPicker
-            models={catalogues.models}
+            models={models}
             value={fields.modelId}
             onChange={(id) => setField('modelId', id)}
             effort={{

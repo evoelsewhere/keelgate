@@ -12,8 +12,12 @@ const agent = (over: Partial<AgentTypeRow> = {}) =>
     ...over,
   }) as AgentTypeRow;
 
-const model = (id: string, dialect = 'anthropic') =>
-  ({ id, dialects: [dialect] }) as unknown as ModelObject;
+const model = (id: string, harness = 'claude-code') =>
+  ({
+    id,
+    dialects: ['anthropic', 'openai', 'responses'],
+    harnesses: [harness],
+  }) as unknown as ModelObject;
 
 describe('takesRunChoice', () => {
   it('is true when the inference scopes are those of the agent’s model', () => {
@@ -38,7 +42,7 @@ describe('offeredModels', () => {
   const models = [
     model('anthropic/opus'),
     model('anthropic/sonnet'),
-    model('openai/gpt', 'responses'),
+    model('openai/gpt', 'codex'),
     model('anthropic/haiku'),
   ];
 
@@ -51,19 +55,19 @@ describe('offeredModels', () => {
     expect(ids).toEqual(['anthropic/sonnet', 'anthropic/opus', 'anthropic/haiku']);
   });
 
-  it('offers Evo Harness every model it has an API for', () => {
-    const ids = offeredModels(
-      [...models, model('acme/chat', 'openai'), { id: 'acme/embed', dialects: [] } as never],
-      agent({ frameworkKey: 'evo' }),
-      ['inference:invoke', 'inference:anthropic:use', 'inference:openai:use', 'inference:acme:use'],
-    ).map((m) => m.id);
-    expect(ids).toEqual([
-      'anthropic/sonnet',
-      'anthropic/opus',
-      'openai/gpt',
-      'anthropic/haiku',
-      'acme/chat',
-    ]);
+  it('offers a harness the models of its own provider, whatever APIs the gateway translates', () => {
+    const scopes = ['inference:invoke', 'inference:use'];
+    const all = [
+      ...models,
+      model('xiaomi/mimo', 'evo'),
+      { id: 'acme/embed', dialects: [] } as never,
+    ];
+    const offered = (frameworkKey: string, modelId: string) =>
+      offeredModels(all, agent({ frameworkKey, modelId }), scopes).map((m) => m.id);
+    expect(offered('evo', 'xiaomi/mimo')).toEqual(['xiaomi/mimo']);
+    expect(offered('codex', 'openai/gpt')).toEqual(['openai/gpt']);
+    // The agent's own model stays, also when it is another provider's.
+    expect(offered('evo', 'anthropic/sonnet')).toEqual(['anthropic/sonnet', 'xiaomi/mimo']);
   });
 
   it('keeps the agent’s model alone for a caller who holds no model', () => {

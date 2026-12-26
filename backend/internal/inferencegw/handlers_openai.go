@@ -212,21 +212,23 @@ type modelObjectPricing struct {
 // Both sets of clients ignore unknown fields, so a single response satisfies both dialects
 // without needing to detect which one is asking.
 type modelObject struct {
-	ID               string              `json:"id"`
-	Object           string              `json:"object"`     // always "model" (OpenAI format)
-	Type             string              `json:"type"`       // always "model" (Anthropic format)
-	Created          int64               `json:"created"`    // Unix timestamp (OpenAI format)
-	CreatedAt        string              `json:"created_at"` // RFC3339 UTC (Anthropic format)
-	OwnedBy          string              `json:"owned_by"`
-	Family           string              `json:"family,omitempty"`
-	DisplayName      string              `json:"display_name,omitempty"`
-	Status           string              `json:"status"`
-	Aliases          []string            `json:"aliases,omitempty"`
-	InputModalities  []Modality          `json:"input_modalities,omitempty"`
-	OutputModalities []Modality          `json:"output_modalities,omitempty"`
-	Dialects         []APIDialect        `json:"dialects,omitempty"`
-	Capabilities     []ModelCapability   `json:"capabilities,omitempty"`
-	Pricing          *modelObjectPricing `json:"pricing,omitempty"`
+	ID               string       `json:"id"`
+	Object           string       `json:"object"`     // always "model" (OpenAI format)
+	Type             string       `json:"type"`       // always "model" (Anthropic format)
+	Created          int64        `json:"created"`    // Unix timestamp (OpenAI format)
+	CreatedAt        string       `json:"created_at"` // RFC3339 UTC (Anthropic format)
+	OwnedBy          string       `json:"owned_by"`
+	Family           string       `json:"family,omitempty"`
+	DisplayName      string       `json:"display_name,omitempty"`
+	Status           string       `json:"status"`
+	Aliases          []string     `json:"aliases,omitempty"`
+	InputModalities  []Modality   `json:"input_modalities,omitempty"`
+	OutputModalities []Modality   `json:"output_modalities,omitempty"`
+	Dialects         []APIDialect `json:"dialects,omitempty"`
+	// Harnesses are those whose agents run on the model; empty for none.
+	Harnesses    []string            `json:"harnesses"`
+	Capabilities []ModelCapability   `json:"capabilities,omitempty"`
+	Pricing      *modelObjectPricing `json:"pricing,omitempty"`
 	// ReasoningEfforts are the efforts the model takes, lowest first. A model
 	// without the field takes none.
 	ReasoningEfforts []Effort `json:"reasoning_efforts,omitempty"`
@@ -540,8 +542,10 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 		var outputMods []Modality
 		var dialects []APIDialect
 		var caps []ModelCapability
+		harnessIDs := []string{}
 		if status == "available" {
 			inputMods, outputMods, dialects, caps = aggregateVMMetadata(vm, pmIdx)
+			harnessIDs = vmHarnesses(vm, pmIdx, c.svc.router.HarnessesOf)
 		}
 		if !matchesCapabilityFilter(caps, wantCaps) {
 			continue
@@ -563,6 +567,7 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 			InputModalities:  inputMods,
 			OutputModalities: outputMods,
 			Dialects:         dialects,
+			Harnesses:        harnessIDs,
 			Capabilities:     caps,
 			Pricing:          vmEffectivePricing(vm, c.svc.pricing.Price, disabledRoutes, c.svc.router.connectorMap()),
 			ReasoningEfforts: vmEfforts(vm, c.svc.reasoningOf, disabledRoutes, c.svc.router.connectorMap()),
