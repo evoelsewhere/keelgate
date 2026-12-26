@@ -320,6 +320,32 @@ func TestImportAppliesInOrder(t *testing.T) {
 	}
 }
 
+// The flow comes and goes with keelgate.yml, also when no item changes. A flow that is wrong leaves everything as it was.
+func TestImportKeepsTheFlow(t *testing.T) {
+	const file = "version: 1\nname: Factory\nresources: [keelgate]\n"
+	const flow = "description: Decides what to build.\nflow: {steps: [{id: decide, title: Decide, kind: decide, agents: [po], triggers: [spec]}]}\n"
+	h := newImports(t)
+	if imp := h.create(t, true); imp.Flow != nil || imp.Description != "" {
+		t.Errorf("without a flow = %+v", imp)
+	}
+	h.log = nil
+	h.push(map[string]string{"keelgate.yml": file + flow})
+	h.tick(context.Background())
+	if got := h.only(t); got.Flow == nil || got.Flow.Steps[0].ID != "decide" || got.Description != "Decides what to build." || len(h.log) != 0 {
+		t.Errorf("with a flow = %+v, wrote %v", got, h.log)
+	}
+	h.push(map[string]string{"keelgate.yml": file + strings.Replace(flow, "agents: [po]", "agents: [qa]", 1)})
+	h.tick(context.Background())
+	if got := h.only(t); got.Flow == nil || !strings.Contains(got.Error, `the agent "qa"`) || got.Commit != "sha-2" {
+		t.Errorf("with a wrong flow = %+v, want the one before and why", got)
+	}
+	h.push(map[string]string{"keelgate.yml": file})
+	h.tick(context.Background())
+	if got := h.only(t); got.Flow != nil || got.Description != "" || got.Error != "" {
+		t.Errorf("after the flow went = %+v", got)
+	}
+}
+
 func TestImportRefusals(t *testing.T) {
 	person := personContext()
 	for name, tc := range map[string]struct {

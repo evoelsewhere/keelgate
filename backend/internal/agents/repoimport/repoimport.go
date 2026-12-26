@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"sigs.k8s.io/yaml"
 
@@ -51,8 +52,12 @@ type File struct {
 	Version int `json:"version"`
 	// Name is what the import is called, "" for the name of the repository.
 	Name string `json:"name"`
+	// Description says in one sentence what the agents do together.
+	Description string `json:"description,omitempty"`
 	// Resources are the folders and files that hold the resources, from the root of the repository.
 	Resources []string `json:"resources"`
+	// Flow is how the work goes through the agents, nil when the file does not say.
+	Flow *Flow `json:"flow,omitempty"`
 }
 
 // Item is one resource of the repository.
@@ -69,7 +74,9 @@ func Key(kind, name string) string { return kind + "/" + name }
 
 // Bundle is everything a commit holds to import.
 type Bundle struct {
-	Name string
+	Name        string
+	Description string
+	Flow        *Flow
 	// Items are the environments, then the agents, then the triggers: the order to apply them in.
 	Items []Item
 	// Fingerprint changes when keelgate.yml or a file it names does.
@@ -109,7 +116,7 @@ func Read(open Open, tenant string) (*Bundle, error) {
 	if err != nil {
 		return nil, invalid("%s", err)
 	}
-	b := &Bundle{Name: file.Name, Fingerprint: fingerprint(raw, files)}
+	b := &Bundle{Name: file.Name, Description: file.Description, Flow: file.Flow, Fingerprint: fingerprint(raw, files)}
 	for _, k := range kinds {
 		for _, r := range set.OfKind(k.manifest) {
 			b.Items = append(b.Items, Item{Kind: k.declared, Resource: r, Needs: needs(r)})
@@ -122,7 +129,10 @@ func Read(open Open, tenant string) (*Bundle, error) {
 	if len(b.Items) > maxItems {
 		return nil, invalid("it holds %d items, and an import takes at most %d", len(b.Items), maxItems)
 	}
-	return b, checkReferences(b.Items)
+	if err := checkReferences(b.Items); err != nil {
+		return nil, err
+	}
+	return b, checkFlow(b.Flow, b.Items)
 }
 
 // readFile returns the content of keelgate.yml.
@@ -161,6 +171,13 @@ func parseFile(raw []byte) (File, error) {
 	f.Name = strings.TrimSpace(f.Name)
 	if len(f.Name) > maxName {
 		return File{}, invalid("%s: name has more than %d characters", FileName, maxName)
+	}
+	tidy(&f.Description)
+	if utf8.RuneCountInString(f.Description) > maxDescription {
+		return File{}, invalid("%s: description has more than %d characters", FileName, maxDescription)
+	}
+	if f.Flow != nil {
+		f.Flow.tidy()
 	}
 	if len(f.Resources) == 0 {
 		return File{}, invalid("%s lists no resources. Name the folders that hold your agents, environments and triggers", FileName)

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 )
 
@@ -51,6 +53,11 @@ func TestPostgres_RepositoryImports(t *testing.T) {
 	stale := *got
 	now := time.Now().Truncate(time.Microsecond)
 	got.Commit, got.fingerprint, got.Settled, got.CheckedAt = "abc", "f1", true, &now
+	if got.Flow != nil || got.Description != "" {
+		t.Errorf("a new import has the flow %+v", got.Flow)
+	}
+	got.Description, got.Flow = "Decides.", &repoimport.Flow{Lanes: []string{"Work"}, Steps: []repoimport.FlowStep{
+		{ID: "decide", Title: "Decide", Kind: repoimport.StepDecide, Lane: "Work", Next: []repoimport.FlowLink{{Step: "done", Note: "yes"}}, ReturnsTo: &repoimport.FlowLink{Step: "done"}}}}
 	got.Items = []ImportItem{{Kind: declarative.KindAgents, Name: "po", ID: "a1", Generation: 1 << 62, Outcome: declarative.OutcomeProjected, Ready: true}}
 	if err := s.SaveRepositoryImport(ctx, got); err != nil {
 		t.Fatal(err)
@@ -59,7 +66,8 @@ func TestPostgres_RepositoryImports(t *testing.T) {
 		t.Errorf("a write over a newer one = %v, want ErrConflict", err)
 	}
 	list, err := s.ListRepositoryImports(ctx, tenant)
-	if err != nil || len(list) != 1 || !slices.Equal(list[0].Items, got.Items) || list[0].fingerprint != "f1" || !list[0].CheckedAt.Equal(now) {
+	if err != nil || len(list) != 1 || !slices.Equal(list[0].Items, got.Items) || list[0].fingerprint != "f1" || !list[0].CheckedAt.Equal(now) ||
+		list[0].Description != "Decides." || !reflect.DeepEqual(list[0].Flow, got.Flow) {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
 
