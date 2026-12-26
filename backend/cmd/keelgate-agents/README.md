@@ -222,6 +222,33 @@ labels of an issue or a pull request in `trigger_tickets`, from the deliveries i
 - A delivery that never arrived cannot be noticed. `heard_at` says when the provider last sent something.
 - A record that no run holds goes with the tenant's payload retention.
 
+### Where the time of a ticket went
+
+`GET /api/v1/runs/tickets/{id}/time` splits the time of one ticket, from the creation of its first run to the end of its
+last one, or to now while a run is open. It is computed on each read from `runs` and the `run_state` events, so nothing is
+stored for it and older runs count too. `id` is the ticket's id in the list.
+
+| Field | The time |
+| --- | --- |
+| `working_ms` | an agent worked |
+| `starting_ms` | a run had its place and was starting |
+| `queued_ms` | a run waited for its place, also after a start that failed |
+| `unknown_ms` | a run was past its start and left no event that says what it did |
+| `open_idle_ms` | a run was open without work. It does not say that a person was expected to reply |
+| `between_runs_ms` | the ticket had no run |
+
+They add up to `wall_ms`. Where runs overlap, each moment counts once, for the first line of the table that holds. Under
+`agents` each agent's own runs are summed, so agents that worked side by side can have more than `working_ms` together.
+`times_worked` is how often an agent was given work: a run and those that run it again after it failed are one time, and a
+run that never got to work is none.
+
+`flags` holds what stands out, by two fixed rules: `agent_came_back` for an agent that worked 3 times or more, and
+`mostly_between_runs` for more than an hour without a run that is also more than half of `wall_ms`.
+
+Only the runs the caller may read count, `runs` says how many, and `others_hidden` that there are others, so a time between
+runs may hold one of those. A terminated run is deleted and is not counted. A read takes the newest 200 runs, and `capped`
+says that there are older ones.
+
 ## The instance registry
 
 Every container is a row in `runtime_instances`, written before the container starts. The enforcement proxy reads it:

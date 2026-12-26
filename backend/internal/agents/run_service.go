@@ -120,6 +120,7 @@ type RunService struct {
 	chains     linkChainReader
 	tickets    ticketReader
 	stages     stagePrefixes
+	times      ticketTimeReader
 	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent

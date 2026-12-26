@@ -11,6 +11,7 @@ import type {
   TicketStage,
 } from '@keelgate/shared/api';
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
+import { buildTime } from './ticket-time-mock-data';
 
 const agent = (slug: string, name: string): RunAgentRef => ({ id: `at-${slug}`, slug, name });
 const SCOPER = agent('scoper', 'Scoper');
@@ -217,6 +218,7 @@ export function ticketsRoutes(
       linked_by: null,
       total: { cost_usd: 12.4, runs: 5, others_hidden: false },
     },
+    'GET /api/agents/runs/tickets/:id/time': { data: buildTime({ open: true }) },
     'PUT /api/agent-defaults': ({ body }: MockRequest) => ({
       data: { repository_content: true, ...(body as object) },
     }),
