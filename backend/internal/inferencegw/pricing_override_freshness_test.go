@@ -301,8 +301,7 @@ func TestARunningGatewayPicksUpAPriceSavedElsewhere(t *testing.T) {
 
 	otherReplica := NewDatabasePricingCache(repo, time.Hour, logger)
 	otherReplica.poll = 5 * time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	otherReplica.Start(ctx)
 
 	writingReplica := newPricedWorldOn(t, repo, logger)
