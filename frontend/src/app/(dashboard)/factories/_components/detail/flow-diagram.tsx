@@ -5,7 +5,7 @@
  * the tickets where they are. The layout comes from `flow-layout`; this draws it, scales it and leads the keyboard.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Stack, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
 import {
@@ -13,10 +13,11 @@ import {
   NOTE_SIZE,
   pathOf,
   type EdgeKind,
+  type FlowInput,
   type FlowLayout,
   type PlacedNode,
 } from '../../_lib/flow-layout';
-import { edgesOfWay, layoutInput, wayOf, type FlowModel } from '../../_lib/flow-model';
+import { edgesOfWay, wayOf, type FlowModel } from '../../_lib/flow-model';
 import { FlowNodeButton, nodeLabel } from './flow-node';
 import { EDGE_COLOR, tint } from './tones';
 
@@ -35,8 +36,7 @@ export interface DrawnFlow {
 }
 
 /** The drawing for a frame of this width: stretched when it is narrower, scaled down when it is wider. */
-export function fitFlow(model: FlowModel, frame: number, zoom: Zoom): DrawnFlow {
-  const input = layoutInput(model);
+export function fitFlow(input: FlowInput, frame: number, zoom: Zoom): DrawnFlow {
   const room = Math.max(0, frame - 2 * MARGIN);
   const natural = layoutFlow(input);
   if (natural.width <= room) {
@@ -50,7 +50,8 @@ export function fitFlow(model: FlowModel, frame: number, zoom: Zoom): DrawnFlow 
 export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  useEffect(() => {
+  // Before the first paint, so that nothing stands in for the drawing for a moment.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => setWidth(el.clientWidth);
@@ -205,6 +206,10 @@ export function FlowDiagram({
       role="group"
       aria-label="Diagram of the flow"
       onKeyDown={move}
+      // A click beside the nodes closes the panel, which may stand on some of them.
+      onClick={(event) => {
+        if (selected && !(event.target as HTMLElement).closest('[data-node]')) onSelect(null);
+      }}
       style={{
         overflow: 'auto',
         // Two hairlines every 22 px, as faint as a border.

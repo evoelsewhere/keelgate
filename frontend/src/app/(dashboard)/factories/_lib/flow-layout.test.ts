@@ -217,6 +217,31 @@ describe('layoutFlow', () => {
     expect(back.filter((e) => e.joins)).toHaveLength(2);
   });
 
+  it('stands even in a wide frame: equal nodes, equal gaps, and starts in the band of their lane', () => {
+    const l = layoutFlow(FACTORY, 1362);
+    const at = (id: string) => l.nodes.find((n) => n.id === id)!;
+    expect(new Set(l.nodes.map((n) => n.w)).size).toBe(1);
+    const row = ['asked', 'build', 'build-check', 'qa', 'review'].map(at);
+    expect(new Set(row.slice(1).map((n) => n.h)).size).toBe(1);
+    const gaps = row.slice(1).map((n, i) => n.x - (row[i]!.x + row[i]!.w));
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(2);
+    expect(l.lanes).toHaveLength(3);
+    const lanes = [['assigned', 'new'], ['asked'], ['comment', 'hour']];
+    lanes.forEach((starts, i) => {
+      const lane = l.lanes[i]!;
+      expect([lane.x, lane.w]).toEqual([0, l.lanes[0]!.w]);
+      for (const s of starts.map(at)) {
+        expect(s.y).toBeGreaterThan(lane.y);
+        expect(s.y + s.h).toBeLessThan(lane.y + lane.h);
+      }
+    });
+  });
+
+  it('draws a line that goes on level from a start without a small step', () => {
+    const l = layoutFlow(FACTORY, 1362);
+    expect(l.edges.find((e) => e.id === 'comment>talk')!.points).toHaveLength(2);
+  });
+
   it('fills a wide frame, and does not tear a small flow apart', () => {
     const { width } = layoutFlow(FACTORY, 1350);
     expect(Math.abs(width - 1350)).toBeLessThan(50);

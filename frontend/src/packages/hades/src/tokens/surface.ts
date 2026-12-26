@@ -123,9 +123,12 @@ export const TOKENS: Readonly<Record<string, TokenDeclaration>> = {
   '--hades-raw-avatar-ink': raw('color', 'avatars', 'ink'),
 
   // Factory diagrams
+  '--hades-raw-flow-start': raw('color', 'flow', 'start'),
   '--hades-raw-flow-work': raw('color', 'flow', 'work'),
   '--hades-raw-flow-check': raw('color', 'flow', 'check'),
   '--hades-raw-flow-decide': raw('color', 'flow', 'decide'),
+  '--hades-raw-flow-watch': raw('color', 'flow', 'watch'),
+  '--hades-raw-flow-back': raw('color', 'flow', 'back'),
 
   // Overlay
   '--hades-raw-overlay': raw('color', 'overlays', 'overlay'),
@@ -211,9 +214,12 @@ export const SEMANTIC: Readonly<Record<string, Placement>> = {
   '--color-avatar-5': at('avatars', 'violet'),
   '--color-avatar-6': at('avatars', 'slate'),
   '--color-avatar-ink': at('avatars', 'ink'),
+  '--color-flow-start': at('flow', 'start'),
   '--color-flow-work': at('flow', 'work'),
   '--color-flow-check': at('flow', 'check'),
   '--color-flow-decide': at('flow', 'decide'),
+  '--color-flow-watch': at('flow', 'watch'),
+  '--color-flow-back': at('flow', 'back'),
 
   '--radius-sm': at('radius', 'small'),
   '--radius-md': at('radius', 'medium'),

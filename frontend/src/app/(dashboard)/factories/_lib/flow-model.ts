@@ -10,6 +10,8 @@ import type {
   FlowStepKind,
   RepositoryImport,
 } from '@keelgate/shared/api';
+import type { IconName } from '@keelgate/hades';
+import { PROVIDERS } from '../../triggers/_lib/providers';
 import { runTargets, type TriggerRow } from '../../triggers/_types';
 import type { FlowInput, LayoutEdge } from './flow-layout';
 import { triggerHint } from './trigger-words';
@@ -30,6 +32,12 @@ export interface FlowTrigger {
   trigger: TriggerRow | null;
 }
 
+/** Where a trigger comes from: a platform with its logo, or the clock. */
+export interface FlowOrigin {
+  name: string;
+  icon: IconName;
+}
+
 export interface FlowNode {
   id: string;
   kind: NodeKind;
@@ -43,6 +51,8 @@ export interface FlowNode {
   triggers: FlowTrigger[];
   /** Every trigger that starts it is turned off. */
   off: boolean;
+  /** Of a start whose triggers all come from one place that is known. */
+  origin?: FlowOrigin;
 }
 
 export interface FlowModel {
@@ -58,6 +68,8 @@ export interface FactoryParts {
   /** Null while they are read, or when the viewer may not read them. */
   agents: AgentType[] | null;
   triggers: TriggerRow[] | null;
+  /** The provider of each trigger source by its id. */
+  providers?: ReadonlyMap<string, string>;
 }
 
 /** More agents than this at a step are counted and not named. */
@@ -253,19 +265,39 @@ function observedFlow(
   return { lanes: [''], nodes: [...starts, ...steps], edges, observed: true };
 }
 
+function originOf(trigger: TriggerRow | null, providers: FactoryParts['providers']) {
+  if (trigger?.kind === 'scheduled') return { name: 'Schedule', icon: 'clock' } as const;
+  if (trigger?.kind !== 'webhook') return null;
+  const provider = PROVIDERS.find((p) => p.id === providers?.get(trigger.sourceId));
+  return provider?.icon ? { name: provider.name, icon: provider.icon } : null;
+}
+
+/** Adds where a start comes from, when that is one place for all of its triggers. */
+function withOrigin(node: FlowNode, providers: FactoryParts['providers']): FlowNode {
+  if (!isStart(node)) return node;
+  const [first, ...rest] = node.triggers.map((t) => originOf(t.trigger, providers));
+  const one = first && rest.every((o) => o?.name === first.name);
+  return one ? { ...node, origin: first } : node;
+}
+
 export function flowModel(
   factory: RepositoryImport,
   parts: FactoryParts,
   activity: FactoryActivity | null,
 ): FlowModel {
-  return factory.flow ? declaredFlow(factory, parts) : observedFlow(factory, parts, activity);
+  const model = factory.flow
+    ? declaredFlow(factory, parts)
+    : observedFlow(factory, parts, activity);
+  return { ...model, nodes: model.nodes.map((n) => withOrigin(n, parts.providers)) };
 }
 
 export function layoutInput({ lanes, nodes, edges }: FlowModel): FlowInput {
+  // Only what the drawing depends on, so that it stays the same while the figures of a trigger change.
+  const drawn = ({ id, title, lines, lane }: FlowNode) => ({ id, title, lines, lane });
   return {
     lanes,
-    starts: nodes.filter(isStart),
-    steps: nodes.filter((n) => !isStart(n)),
+    starts: nodes.filter(isStart).map(drawn),
+    steps: nodes.filter((n) => !isStart(n)).map(drawn),
     edges,
   };
 }

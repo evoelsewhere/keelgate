@@ -1,11 +1,11 @@
 'use client';
 
 /**
- * @tier 3: factories-scoped. The Flow tab: the diagram with its legend and tools, the chosen step beside it (in a sheet
- * where there is no room), and the tickets under it. A phone gets the steps as a list.
+ * @tier 3: factories-scoped. The Flow tab: the diagram with its legend and tools, the tickets under it, and the chosen step in
+ * a modal. A phone gets the steps as a list, and the chosen one in a sheet.
  */
 
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BottomSheet,
   Button,
@@ -15,17 +15,18 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Icon,
+  Modal,
+  ModalBody,
+  ModalHeader,
   SectionHeading,
-  SidePanel,
-  SidePanelBody,
-  SidePanelHeader,
   Skeleton,
   Stack,
   Text,
 } from '@keelgate/hades';
 import { useIsWide } from '@keelgate/components';
 import type { FactoryActivity, FactoryTicket } from '@keelgate/shared/api';
-import { wayOf, type FlowModel, type NodeKind } from '../../_lib/flow-model';
+import type { FlowInput } from '../../_lib/flow-layout';
+import { layoutInput, wayOf, type FlowModel, type NodeKind } from '../../_lib/flow-model';
 import { ticketName } from '../../_lib/factory-words';
 import { FlowDiagram, fitFlow, useWidth, ZOOM, type Zoom } from './flow-diagram';
 import { FlowList, FlowText } from './flow-list';
@@ -34,9 +35,6 @@ import { StepPanel } from './step-panel';
 import { TicketList } from './ticket-list';
 import { KIND_LOOK } from './tones';
 
-/** From this width of the page the chosen step stands beside the diagram. */
-const BESIDE = 1120;
-const PANEL_WIDTH = 276;
 /** Tickets under the diagram. The rest are on their own tab. */
 const FIRST_TICKETS = 6;
 
@@ -200,8 +198,7 @@ export function FlowTab({
   const [inSheet, setInSheet] = useState(selectedInAddress);
   const selected = wide ? selectedInAddress : inSheet;
   const onSelect = wide ? selectInAddress : setInSheet;
-  const [root, room] = useWidth();
-  const beside = wide && room >= BESIDE;
+  const root = useRef<HTMLDivElement>(null);
   const [frame, width] = useWidth();
   const [zoom, setZoom] = useState<Zoom>('fit');
   const tickets = useMemo(() => activity?.tickets ?? [], [activity]);
@@ -216,32 +213,23 @@ export function FlowTab({
     return map;
   }, [tickets]);
 
+  // The page reads the factory again and again. Only what changes the drawing draws it again.
+  const shape = JSON.stringify(layoutInput(model));
   const drawn = useMemo(
-    () => (wide && width > 0 ? fitFlow(model, width, zoom) : null),
-    [model, wide, width, zoom],
+    () => (wide && width > 0 ? fitFlow(JSON.parse(shape) as FlowInput, width, zoom) : null),
+    [shape, wide, width, zoom],
   );
 
-  // The panel makes the frame narrower, so what was chosen may be out of sight.
+  // What was chosen in the panel or in the address may be out of sight.
   const sized = drawn !== null;
   useEffect(() => {
     if (!selected || !sized) return;
-    root.current
-      ?.querySelector(`[data-node="${CSS.escape(selected)}"]`)
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    root.current?.querySelector(`[data-node="${CSS.escape(selected)}"]`)?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   }, [root, selected, sized, width]);
-
-  const close = () => {
-    const last = selected;
-    onSelect(null);
-    if (last) {
-      root.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(last)}"]`)?.focus();
-    }
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !beside || !node || event.defaultPrevented) return;
-    event.preventDefault();
-    close();
-  };
 
   const panel = node && (
     <StepPanel
@@ -249,15 +237,15 @@ export function FlowTab({
       node={node}
       activity={activity}
       tickets={atWork.get(node.id) ?? []}
-      onSelect={(id) => (id === null ? close() : onSelect(id))}
-      heading={beside ? 'closable' : wide ? 'none' : 'plain'}
+      onSelect={onSelect}
+      sheet={!wide}
     />
   );
   const legend = <Legend model={model} working={atWork.size > 0} />;
   const follow = <FollowMenu tickets={tickets} followed={followed} onFollow={onFollow} />;
 
   return (
-    <Stack ref={root} gap="comfortable" onKeyDown={onKeyDown}>
+    <Stack ref={root} gap="comfortable">
       <Stack direction="horizontal" gap="comfortable" align="start" minWidth="none">
         <Stack grow minWidth="none" gap="comfortable">
           <Card>
@@ -340,26 +328,19 @@ export function FlowTab({
             )}
           </Stack>
         </Stack>
-
-        {beside && panel && (
-          <Stack
-            shrink
-            role="region"
-            aria-label={`Step ${node.title}`}
-            paddingTop="tight"
-            style={{ width: PANEL_WIDTH }}
-          >
-            {panel}
-          </Stack>
-        )}
       </Stack>
 
       {/* Until the page is measured nobody knows which of the two it is. */}
-      {!beside && wide && room > 0 && (
-        <SidePanel open={node !== null} onClose={() => onSelect(null)} width={360}>
-          <SidePanelHeader title={node?.title ?? 'Step'} />
-          <SidePanelBody>{panel}</SidePanelBody>
-        </SidePanel>
+      {wide && width > 0 && node && (
+        <Modal open onClose={() => onSelect(null)} size="xl">
+          <ModalHeader
+            title={node.title}
+            titleAccessory={
+              <KindChip kind={node.kind} {...(node.origin && { origin: node.origin })} />
+            }
+          />
+          <ModalBody>{panel}</ModalBody>
+        </Modal>
       )}
       {!wide && (
         <BottomSheet

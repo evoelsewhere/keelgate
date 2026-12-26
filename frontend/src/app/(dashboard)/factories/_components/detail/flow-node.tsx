@@ -5,31 +5,43 @@
 import { Button, Icon, Stack, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
 import { LINE_SIZE, NODE_INSET, TITLE_SIZE, type PlacedNode } from '../../_lib/flow-layout';
-import { followers, isStart, type FlowModel, type FlowNode } from '../../_lib/flow-model';
+import { followers, type FlowModel, type FlowNode } from '../../_lib/flow-model';
 import { ticketName, ticketRef } from '../../_lib/factory-words';
-import { KIND_LOOK, tint } from './tones';
+import { byTheme, fillOf, KIND_LOOK, tint } from './tones';
 
 /** As long as a badge stays readable at the corner of a node. */
 const REF_MAX = 12;
 
-/** The square with the icon of a kind. */
-export function KindChip({ kind, size = 24 }: { kind: FlowNode['kind']; size?: number }) {
+/** The square with the icon of a kind, or with the logo of the platform that a trigger comes from. */
+export function KindChip({
+  kind,
+  origin,
+  size = 24,
+}: {
+  kind: FlowNode['kind'];
+  origin?: FlowNode['origin'];
+  size?: number;
+}) {
   const look = KIND_LOOK[kind];
+  const logo = origin && origin.icon !== 'clock';
+  const color = logo ? 'var(--color-foreground)' : look.color;
   return (
     <Stack
       aria-hidden
       align="center"
       justify="center"
       shrink
+      {...(origin && { 'data-origin': origin.icon })}
       style={{
         width: size,
         height: size,
         borderRadius: 7,
-        color: look.color,
-        background: tint(look.color, 16),
+        // A pale square would look grey on a light ground, so it is filled there.
+        color: byTheme('var(--color-background)', color),
+        background: byTheme(color, tint(color, 16)),
       }}
     >
-      <Icon name={look.icon} size={size < 20 ? 'xs' : '2xs'} label="" />
+      <Icon name={origin?.icon ?? look.icon} size={size < 20 || logo ? 'xs' : '2xs'} label="" />
     </Stack>
   );
 }
@@ -77,6 +89,7 @@ export function nodeLabel(model: FlowModel, node: FlowNode, tickets: FactoryTick
   );
   return [
     `${node.title}: ${KIND_LOOK[node.kind].label.toLowerCase()}`,
+    node.origin && `from ${node.origin.name}`,
     node.agents.map((a) => a.label).join(' and '),
     node.off && 'turned off',
     tickets.length > 0 && `at work on ${tickets.map(ticketName).join(', ')}`,
@@ -122,7 +135,7 @@ export function FlowNodeButton({
         height: placed.h,
         borderRadius: 10,
         border: `${selected ? 2 : 1}px ${quiet ? 'dashed' : 'solid'} ${tint(color, selected ? 100 : 58)}`,
-        background: tint(color, isStart(node) ? 9 : 11, 'var(--color-background)'),
+        background: fillOf(color),
         ...(selected && { outline: `3px solid ${tint(color, 28)}`, outlineOffset: 2 }),
         opacity: dimmed ? 0.35 : 1,
         transition: 'opacity 150ms',
@@ -136,7 +149,7 @@ export function FlowNodeButton({
         minWidth="none"
         style={{ width: '100%', paddingLeft: 10 - (selected ? 1 : 0) }}
       >
-        <KindChip kind={node.kind} />
+        <KindChip kind={node.kind} {...(node.origin && { origin: node.origin })} />
         <Stack
           gap="none"
           align="start"

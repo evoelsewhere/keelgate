@@ -35,6 +35,7 @@ import {
   DESK_WITHOUT_FLOW,
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
+  SOURCES,
 } from '../factories-mock-data';
 
 function serve(
@@ -46,6 +47,7 @@ function serve(
     http.get('/api/agents/repository-imports/:id', () => HttpResponse.json(factory)),
     http.get('/api/agents/repository-imports/:id/activity', () => HttpResponse.json(activity)),
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
+    http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
   );
 }
@@ -83,7 +85,7 @@ describe('FactoryPage', () => {
         /^Build check: checks\. Build verifier and Risk reviewer\. at work on PR #168, PR #164\. then QA, back to Build \(fails, twice at most\)/,
       ),
     ).toBeInTheDocument();
-    expect(await node(/^New issue: trigger\. turned off/)).toBeInTheDocument();
+    expect(await node(/^New issue: trigger\. from GitHub\. turned off/)).toBeInTheDocument();
     const text = within(screen.getByRole('region', { name: 'The flow as text' }));
     expect(text.getAllByRole('listitem')).toHaveLength(15);
     expect(screen.getByText('$41.20 in 7 days')).toBeInTheDocument();
@@ -117,7 +119,7 @@ describe('FactoryPage', () => {
 
     await userEvent.click(await node(/^Build check:/));
     expect(query().get('step')).toBe('build-check');
-    const panel = within(screen.getByRole('region', { name: 'Step Build check' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Build check' }));
     expect(panel.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
       'A pull request gets the label stage:build-checkdesk-build-checkdesk-build-check-risk',
     );
@@ -131,6 +133,7 @@ describe('FactoryPage', () => {
     await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
     expect(query().get('step')).toBe('build');
 
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getByRole('button', { name: /^Follow PR .168 in the diagram/ }));
     expect(query().get('ticket')).toBe('ticket-168');
     expect(
@@ -139,6 +142,40 @@ describe('FactoryPage', () => {
     expect(document.querySelectorAll('[data-way]')).toHaveLength(5);
     await userEvent.click(screen.getByRole('button', { name: /PR #168.*Stop following/ }));
     expect(query().get('ticket')).toBeNull();
+  });
+
+  it('opens a chosen step in a modal, and moves nothing in the diagram', async () => {
+    serve(DESK);
+    open(DESK);
+    const review = await node(/^Review: decides/);
+    const places = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-node]')].map((n) =>
+        ['left', 'top', 'width', 'height'].map((side) => n.style.getPropertyValue(side)).join(),
+      );
+    const before = places();
+    await userEvent.click(review);
+    const modal = screen.getByRole('dialog', { name: 'Review' });
+    expect(places()).toEqual(before);
+    await userEvent.click(within(modal).getByRole('button', { name: /close/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(query().get('step')).toBeNull();
+    expect(places()).toEqual(before);
+  });
+
+  it('shows the logo of the platform that a trigger comes from', async () => {
+    serve(DESK);
+    open(DESK);
+    const icon = (n: HTMLElement) => n.querySelector('[data-origin]')?.getAttribute('data-origin');
+    expect(icon(await node(/^Assigned: trigger\. from GitHub/))).toBe('github');
+    expect(icon(await node(/^Every hour: trigger\. from Schedule/))).toBe('clock');
+    expect(icon(await node(/^Build: works/))).toBeUndefined();
+  });
+
+  it('draws the diagram when the sources of the triggers cannot be read', async () => {
+    serve(DESK);
+    server.use(http.get('/api/trigger-sources', () => new HttpResponse(null, { status: 503 })));
+    open(DESK);
+    expect((await node(/^Assigned: trigger/)).querySelector('[data-origin]')).toBeNull();
   });
 
   it('leads the keyboard through the steps, opens one and closes it with Escape', async () => {
@@ -151,9 +188,9 @@ describe('FactoryPage', () => {
     expect(check).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}{ArrowLeft}{Enter}');
     expect(check).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('region', { name: 'Step Build check' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Build check' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: 'Step Build check' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Build check' })).not.toBeInTheDocument();
     expect(check).toHaveFocus();
     await userEvent.keyboard('{ArrowUp}');
     expect(await node(/^Spec check:/)).toHaveFocus();
@@ -323,7 +360,7 @@ describe('FactoryPage', () => {
     serve(DESK, { ...NO_ACTIVITY(DESK), others_hidden: true });
     server.use(http.get('/api/triggers', () => HttpResponse.json({}, { status: 403 })));
     open(DESK, '?step=build', ['agents:types:read']);
-    const panel = within(await screen.findByRole('region', { name: 'Step Build' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Build' }));
     expect(panel.getByText('You may not see what these wait for')).toBeInTheDocument();
     expect(panel.getByText(/Others are hidden/)).toBeInTheDocument();
     for (const name of ['Sync now', 'Pause', 'Turn on']) {

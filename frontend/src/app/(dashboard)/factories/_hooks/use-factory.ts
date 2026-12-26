@@ -8,7 +8,7 @@ import type { AgentType, FactoryActivity, RepositoryImport } from '@keelgate/sha
 import type { WriteResult } from '@keelgate/lib/write-request';
 import { useHasScope } from '../../_components/permissions-provider';
 import { fetchRead } from '../../agents/_services/agents-api';
-import { listTriggers } from '../../triggers/_services/triggers-api';
+import { listSources, listTriggers } from '../../triggers/_services/triggers-api';
 import { toTriggerRow, type TriggerRow } from '../../triggers/_types';
 import { readActivity, readImport } from '../_services/factories-api';
 
@@ -24,6 +24,10 @@ interface Read<T> {
 
 const NOTHING = { data: null, error: null, status: 0 };
 
+/** The known object when the new one says the same, so that the page has nothing to draw again. */
+const unlessSame = <T>(known: T | null, next: T): T =>
+  known !== null && JSON.stringify(known) === JSON.stringify(next) ? known : next;
+
 /** Reads now and then again while the page can be seen. What was read stays beside the error of a later read. */
 function useRepeated<T>(read: () => Promise<WriteResult<T>>, every: number) {
   const [state, setState] = useState<Read<T>>(NOTHING);
@@ -37,7 +41,7 @@ function useRepeated<T>(read: () => Promise<WriteResult<T>>, every: number) {
       if (latest !== mine) return;
       setState((known) =>
         res.ok
-          ? { data: res.data, error: null, status: 0 }
+          ? { data: unlessSame(known.data, res.data), error: null, status: 0 }
           : { data: known.data, error: res.message, status: res.status },
       );
     };
@@ -72,14 +76,35 @@ export function useFactoryActivity(id: string, every = ACTIVITY_MS) {
 export function useFactoryTriggers(version?: string) {
   const allowed = useHasScope('triggers:read');
   const [triggers, setTriggers] = useState<TriggerRow[] | null>(null);
+  const [answered, setAnswered] = useState(false);
   const refresh = useCallback(() => {
     if (!allowed) return;
     void listTriggers({ window: '7d' }).then((res) => {
       if (res.error === null) setTriggers(res.triggers.map(toTriggerRow));
+      setAnswered(true);
     });
   }, [allowed]);
   useEffect(refresh, [refresh, version]);
-  return { triggers, refresh };
+  return { triggers, answered: answered || !allowed, refresh };
+}
+
+const NO_PROVIDERS: ReadonlyMap<string, string> = new Map();
+
+/** The provider of each trigger source, null until they are read. Empty when they cannot be: they only bring the logos. */
+function useProviders(version?: string) {
+  const allowed = useHasScope('triggers:read');
+  const [providers, setProviders] = useState<ReadonlyMap<string, string> | null>(null);
+  useEffect(() => {
+    if (!allowed) return;
+    let open = true;
+    void listSources().then(({ sources }) => {
+      if (open) setProviders(new Map(sources.map((s) => [s.id, s.provider])));
+    });
+    return () => {
+      open = false;
+    };
+  }, [allowed, version]);
+  return allowed ? providers : NO_PROVIDERS;
 }
 
 export function useFactory(id: string) {
@@ -90,18 +115,32 @@ export function useFactory(id: string) {
   const activity = useFactoryActivity(id);
   // A sync may bring agents and triggers, and changes the time it was applied.
   const applied = factory.data?.applied_at;
-  const { triggers, refresh: refreshTriggers } = useFactoryTriggers(applied);
+  const { triggers, answered, refresh: refreshTriggers } = useFactoryTriggers(applied);
+  const providers = useProviders(applied);
 
   const [agents, setAgents] = useState<AgentType[] | null>(null);
+  const [agentsAnswered, setAgentsAnswered] = useState(false);
   useEffect(() => {
     let open = true;
     void fetchRead<{ data: AgentType[] }>(ApiRoute.agentTypes.list()).then(({ data }) => {
-      if (open && data) setAgents(data.data);
+      if (!open) return;
+      if (data) setAgents(data.data);
+      setAgentsAnswered(true);
     });
     return () => {
       open = false;
     };
   }, [applied]);
 
-  return { factory, activity, agents, triggers, refreshTriggers };
+  // Without the names and states of its parts the diagram would show something else for a moment.
+  const partsAnswered = answered && agentsAnswered && providers !== null;
+  return {
+    factory,
+    activity,
+    agents,
+    triggers,
+    providers: providers ?? NO_PROVIDERS,
+    partsAnswered,
+    refreshTriggers,
+  };
 }

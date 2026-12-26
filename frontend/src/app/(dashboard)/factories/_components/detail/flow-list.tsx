@@ -7,11 +7,12 @@
 
 import { Button, Icon, List, ListItem, Stack, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
-import { STARTS_TITLE } from '../../_lib/flow-layout';
 import { followers, isStart, type FlowModel, type FlowNode } from '../../_lib/flow-model';
 import { ticketName } from '../../_lib/factory-words';
 import { KindChip, nodeLabel } from './flow-node';
 import { EDGE_COLOR } from './tones';
+
+const STARTS_TITLE = 'What starts it';
 
 /** The starts, then the steps of each lane, with the name of each group. */
 function groupsOf({ lanes, nodes }: FlowModel): { title: string; nodes: FlowNode[] }[] {
@@ -52,7 +53,7 @@ function StepRow({
         paddingInline="comfortable"
         paddingBlock="cozy"
       >
-        <KindChip kind={node.kind} size={28} />
+        <KindChip kind={node.kind} size={28} {...(node.origin && { origin: node.origin })} />
         <Stack gap="tight" grow minWidth="none" align="start">
           <Text as="span" size="supporting" mono weight="emphasis" align="start">
             {node.title}

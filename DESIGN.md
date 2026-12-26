@@ -16,49 +16,49 @@ The atmosphere is one of quiet confidence: the kind of UI that a developer trust
 
 ### Core Interface Colors
 
-| Role | Value | CSS Source | Usage |
-|------|-------|------------|-------|
-| Background (primary) | `rgb(250, 250, 250)` / `#FAFAFA` | body `backgroundColor` | Page canvas, surface base |
-| Background (elevated) | `rgb(255, 255, 255)` / `#FFFFFF` | card/link surfaces | Cards, modals, elevated panels |
-| Background (recessed) | `rgb(242, 242, 242)` / `#F2F2F2` | switch control surface | Toggle tracks, input backgrounds |
-| Text (primary) | `rgb(23, 23, 23)` / `#171717` | body `color` | Headings, primary content |
-| Text (secondary) | `rgb(77, 77, 77)` / `#4D4D4D` | button `color` | Navigation items, secondary labels |
-| Text (muted) | `rgb(143, 143, 143)` / `#8F8F8F` | grayLine surface | Decorative lines, disabled states |
-| Interactive accent | `rgb(0, 114, 245)` / `#0072F5` | link `color`, focus ring | Links, focus rings, active states |
-| Focus ring (alt) | `rgb(0, 95, 204)` / `#005FCC` | input focus `outline` | Native input focus indicators |
+| Role                  | Value                            | CSS Source               | Usage                              |
+| --------------------- | -------------------------------- | ------------------------ | ---------------------------------- |
+| Background (primary)  | `rgb(250, 250, 250)` / `#FAFAFA` | body `backgroundColor`   | Page canvas, surface base          |
+| Background (elevated) | `rgb(255, 255, 255)` / `#FFFFFF` | card/link surfaces       | Cards, modals, elevated panels     |
+| Background (recessed) | `rgb(242, 242, 242)` / `#F2F2F2` | switch control surface   | Toggle tracks, input backgrounds   |
+| Text (primary)        | `rgb(23, 23, 23)` / `#171717`    | body `color`             | Headings, primary content          |
+| Text (secondary)      | `rgb(77, 77, 77)` / `#4D4D4D`    | button `color`           | Navigation items, secondary labels |
+| Text (muted)          | `rgb(143, 143, 143)` / `#8F8F8F` | grayLine surface         | Decorative lines, disabled states  |
+| Interactive accent    | `rgb(0, 114, 245)` / `#0072F5`   | link `color`, focus ring | Links, focus rings, active states  |
+| Focus ring (alt)      | `rgb(0, 95, 204)` / `#005FCC`    | input focus `outline`    | Native input focus indicators      |
 
 ### Status & Category Indicators
 
 These colors appear exclusively as small indicator dots (`div.size-2.5`, approximately 10px) and never as large fills:
 
-| Color | Value | Hex |
-|-------|-------|-----|
-| Blue | `rgb(0, 98, 209)` | `#0062D1` |
-| Cyan | `rgb(82, 174, 255)` | `#52AEFF` |
-| Teal (light) | `rgb(69, 222, 197)` | `#45DEC5` |
-| Teal (dark) | `rgb(6, 122, 110)` | `#067A6E` |
-| Green (dark) | `rgb(57, 142, 74)` | `#398E4A` |
-| Green (medium) | `rgb(69, 165, 87)` | `#45A557` |
-| Green (light) | `rgb(108, 218, 117)` | `#6CDA75` |
-| Orange | `rgb(255, 153, 10)` | `#FF990A` |
-| Red | `rgb(229, 72, 77)` | `#E5484D` |
-| Pink | `rgb(234, 62, 131)` | `#EA3E83` |
-| Purple (dark) | `rgb(120, 32, 188)` | `#7820BC` |
+| Color          | Value                | Hex       |
+| -------------- | -------------------- | --------- |
+| Blue           | `rgb(0, 98, 209)`    | `#0062D1` |
+| Cyan           | `rgb(82, 174, 255)`  | `#52AEFF` |
+| Teal (light)   | `rgb(69, 222, 197)`  | `#45DEC5` |
+| Teal (dark)    | `rgb(6, 122, 110)`   | `#067A6E` |
+| Green (dark)   | `rgb(57, 142, 74)`   | `#398E4A` |
+| Green (medium) | `rgb(69, 165, 87)`   | `#45A557` |
+| Green (light)  | `rgb(108, 218, 117)` | `#6CDA75` |
+| Orange         | `rgb(255, 153, 10)`  | `#FF990A` |
+| Red            | `rgb(229, 72, 77)`   | `#E5484D` |
+| Pink           | `rgb(234, 62, 131)`  | `#EA3E83` |
+| Purple (dark)  | `rgb(120, 32, 188)`  | `#7820BC` |
 | Purple (light) | `rgb(191, 137, 236)` | `#BF89EC` |
 
 ### Design Token Mapping (CSS Custom Properties)
 
-| Token | Value | Role |
-|-------|-------|------|
-| `--ds-shadow-background-border` | `0 0 0 1px var(--ds-background-200)` | Surface-aware border layer |
-| `--ds-shadow-border-base` | `0 0 0 1px #00000014` | Universal border simulation |
-| `--ds-shadow-border` | `var(--ds-shadow-border-base), var(--ds-shadow-background-border)` | Combined default border |
-| `--ds-focus-ring` | `0 0 0 2px var(--ds-background-100), 0 0 0 4px var(--ds-focus-color)` | Double-ring focus pattern |
-| `--ds-overlay-backdrop-color` | `var(--ds-background-200)` | Modal/overlay backdrop |
-| `--ds-overlay-backdrop-opacity` | `.8` | Backdrop transparency |
-| `--geist-text-gradient` | `linear-gradient(180deg, #000c 0%, #000 100%)` | Text gradient effect (marketing) |
-| `--header-border-bottom` | `0 1px 0 0 #0000001a` | Header separator shadow |
-| `--header-import-flow-background` | `#fafafacc` | Semi-transparent overlay |
+| Token                             | Value                                                                 | Role                             |
+| --------------------------------- | --------------------------------------------------------------------- | -------------------------------- |
+| `--ds-shadow-background-border`   | `0 0 0 1px var(--ds-background-200)`                                  | Surface-aware border layer       |
+| `--ds-shadow-border-base`         | `0 0 0 1px #00000014`                                                 | Universal border simulation      |
+| `--ds-shadow-border`              | `var(--ds-shadow-border-base), var(--ds-shadow-background-border)`    | Combined default border          |
+| `--ds-focus-ring`                 | `0 0 0 2px var(--ds-background-100), 0 0 0 4px var(--ds-focus-color)` | Double-ring focus pattern        |
+| `--ds-overlay-backdrop-color`     | `var(--ds-background-200)`                                            | Modal/overlay backdrop           |
+| `--ds-overlay-backdrop-opacity`   | `.8`                                                                  | Backdrop transparency            |
+| `--geist-text-gradient`           | `linear-gradient(180deg, #000c 0%, #000 100%)`                        | Text gradient effect (marketing) |
+| `--header-border-bottom`          | `0 1px 0 0 #0000001a`                                                 | Header separator shadow          |
+| `--header-import-flow-background` | `#fafafacc`                                                           | Semi-transparent overlay         |
 
 ### Agent Avatars
 
@@ -73,10 +73,11 @@ Agents are the one deliberate exception to the achromatic rule. Each agent is dr
 
 The diagram of a factory is the second exception to the achromatic rule. A step's colour says what kind of step it is, so that a person sees at a glance where work is done, where it is checked and where somebody decides.
 
-- **Three colours, used nowhere else.** `--color-flow-work` (teal), `--color-flow-check` (periwinkle) and `--color-flow-decide` (orchid, also for the step of a person). A trigger uses `--color-status-degraded`, a return `--color-status-error`, and a watcher `--color-muted`.
+- **Colours of its own, used nowhere else.** `--color-flow-start` (amber, a trigger), `--color-flow-work` (teal), `--color-flow-check` (periwinkle), `--color-flow-decide` (orchid, also for the step of a person), `--color-flow-watch` (slate) and `--color-flow-back` (coral, a return). They are deeper and more vivid in the light theme, where a pale tint of a quiet colour looks grey.
 - **Kind, never status.** Whether something is at work is said by a badge in the accent with the ticket's number.
 - **Never colour alone.** Each kind has its icon, the legend shows both, and a return is also dashed.
-- **Lines, not fills.** A node is a tint of its colour with a thin border. Lines run straight with rounded corners on a faint grid. Names are in the mono font.
+- **Even and still.** Nodes are equally wide, and equally high in a row. The gaps between the columns are even. A lane is a band with its triggers at the left edge. Choosing a step opens a modal and moves nothing in the diagram.
+- **Lines, not fills.** A node is a tint of its colour with a thin border. Its icon stands on a tint in the dark theme and on the full colour in the light one. Lines run straight with rounded corners on a faint grid. Names are in the mono font.
 
 ### Color Philosophy
 
@@ -106,30 +107,30 @@ Both fonts enable OpenType ligatures via `font-feature-settings: "liga"`.
 
 ### Type Hierarchy
 
-| Element | Size | Weight | Line Height | Letter Spacing | Role |
-|---------|------|--------|-------------|----------------|------|
-| `h1` | 48px | 600 | 48px (1.0) | **-2.28px** | Hero headlines |
-| `h3` | 32px | 600 | 40px (1.25) | **-1.28px** | Section titles |
-| `h2` | 14px | 500 | 20px (1.43) | -0.28px | Subsection labels |
-| `h5` | 14px | 400 | 20px (1.43) | normal | Tertiary headings |
-| `body` | 16px | 400 | normal | normal | Base reading text |
-| `a` | 16px | 400 | normal | normal | Inline links |
-| `button` | 14px | 400 | 14px (1.0) | normal | Button labels |
-| `label` | 14px | 400 | 20px (1.43) | normal | Form labels |
-| `p` | 12px | 400 | 16px (1.33) | normal | Small body text, captions |
-| `code` | 13px | 500 | 20px (1.54) | normal | Code snippets (Geist Mono) |
-| `pre` | 13px | 500 | 20px (1.54) | normal | Code blocks |
-| `input` | 13.3px | 400 | normal | normal | Form inputs |
+| Element  | Size   | Weight | Line Height | Letter Spacing | Role                       |
+| -------- | ------ | ------ | ----------- | -------------- | -------------------------- |
+| `h1`     | 48px   | 600    | 48px (1.0)  | **-2.28px**    | Hero headlines             |
+| `h3`     | 32px   | 600    | 40px (1.25) | **-1.28px**    | Section titles             |
+| `h2`     | 14px   | 500    | 20px (1.43) | -0.28px        | Subsection labels          |
+| `h5`     | 14px   | 400    | 20px (1.43) | normal         | Tertiary headings          |
+| `body`   | 16px   | 400    | normal      | normal         | Base reading text          |
+| `a`      | 16px   | 400    | normal      | normal         | Inline links               |
+| `button` | 14px   | 400    | 14px (1.0)  | normal         | Button labels              |
+| `label`  | 14px   | 400    | 20px (1.43) | normal         | Form labels                |
+| `p`      | 12px   | 400    | 16px (1.33) | normal         | Small body text, captions  |
+| `code`   | 13px   | 500    | 20px (1.54) | normal         | Code snippets (Geist Mono) |
+| `pre`    | 13px   | 500    | 20px (1.54) | normal         | Code blocks                |
+| `input`  | 13.3px | 400    | normal      | normal         | Form inputs                |
 
 ### Weight Philosophy: The Three-Weight Rule
 
 Vercel uses exactly **three font weights** and deliberately excludes bold (700):
 
-| Weight | Name | Usage |
-|--------|------|-------|
-| **400** | Regular | Body text, links, buttons, labels, form elements |
-| **500** | Medium | Code blocks, subsection headings (`h2`), UI emphasis |
-| **600** | Semibold | Display headings only (`h1`, `h3`) |
+| Weight  | Name     | Usage                                                |
+| ------- | -------- | ---------------------------------------------------- |
+| **400** | Regular  | Body text, links, buttons, labels, form elements     |
+| **500** | Medium   | Code blocks, subsection headings (`h2`), UI emphasis |
+| **600** | Semibold | Display headings only (`h1`, `h3`)                   |
 
 There is no weight 700 anywhere in the system. This constraint is philosophical: Vercel considers semibold sufficient for emphasis, and true bold too heavy for a minimalist interface. Emphasis is communicated through size and spacing, not weight.
 
@@ -145,14 +146,14 @@ This tightening creates a sense of density and precision at display sizes, reinf
 
 ### Form Typography Tokens
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--geist-form-large-font` | 1rem (16px) | Large form inputs |
-| `--geist-form-large-line-height` | 1.5rem (24px) | Large form line height |
-| `--geist-form-font` | .875rem (14px) | Default form inputs |
-| `--geist-form-line-height` | 1.25rem (20px) | Default form line height |
-| `--geist-form-small-font` | .875rem (14px) | Small form inputs |
-| `--geist-form-small-line-height` | .875rem (14px) | Small form line height |
+| Token                            | Value          | Usage                    |
+| -------------------------------- | -------------- | ------------------------ |
+| `--geist-form-large-font`        | 1rem (16px)    | Large form inputs        |
+| `--geist-form-large-line-height` | 1.5rem (24px)  | Large form line height   |
+| `--geist-form-font`              | .875rem (14px) | Default form inputs      |
+| `--geist-form-line-height`       | 1.25rem (20px) | Default form line height |
+| `--geist-form-small-font`        | .875rem (14px) | Small form inputs        |
+| `--geist-form-small-line-height` | .875rem (14px) | Small form line height   |
 
 ---
 
@@ -164,31 +165,32 @@ Vercel buttons follow a **ghost-first** pattern: the default state is fully tran
 
 #### Navigation Buttons (Products, Resources, Solutions)
 
-| State | Background | Text Color | Box Shadow | Outline |
-|-------|-----------|------------|------------|---------|
-| **Default** | `transparent` | `rgb(77, 77, 77)` | none | none |
-| **Hover** | `rgb(235, 235, 235)` | `rgb(23, 23, 23)` | none | none |
-| **Focus** | `~transparent` | `rgb(23, 23, 23)` | `#FFF 0 0 0 2px, #0072F5 0 0 0 4px` | none |
+| State       | Background           | Text Color        | Box Shadow                          | Outline |
+| ----------- | -------------------- | ----------------- | ----------------------------------- | ------- |
+| **Default** | `transparent`        | `rgb(77, 77, 77)` | none                                | none    |
+| **Hover**   | `rgb(235, 235, 235)` | `rgb(23, 23, 23)` | none                                | none    |
+| **Focus**   | `~transparent`       | `rgb(23, 23, 23)` | `#FFF 0 0 0 2px, #0072F5 0 0 0 4px` | none    |
 
 Key observations:
+
 - **Hover** fills with a subtle gray (`#EBEBEB`) and promotes text from secondary to primary color
 - **Focus** applies the signature **double-ring pattern**: a 2px white inner ring creates separation from the element, then a 4px blue outer ring provides the visible indicator
 - No `transform`, `opacity`, or `transition` changes: interactions are purely color-based
 
 #### Links
 
-| Variant | Default Color | Focus Behavior |
-|---------|--------------|----------------|
-| Standard link | `rgb(23, 23, 23)` | `outline: rgb(0, 114, 245) auto 2px` |
-| Navigation link | `rgb(77, 77, 77)` | `outline: rgb(0, 114, 245) auto 2px` |
+| Variant         | Default Color      | Focus Behavior                       |
+| --------------- | ------------------ | ------------------------------------ |
+| Standard link   | `rgb(23, 23, 23)`  | `outline: rgb(0, 114, 245) auto 2px` |
+| Navigation link | `rgb(77, 77, 77)`  | `outline: rgb(0, 114, 245) auto 2px` |
 | Skip-to-content | `rgb(0, 114, 245)` | `opacity: 0 -> 1`, double-ring focus |
 
 #### Form Inputs
 
-| State | Background | Box Shadow | Outline |
-|-------|-----------|------------|---------|
-| **Default** | `transparent` | none | none |
-| **Focus** | `transparent` | none | `rgb(0, 95, 204) auto 1px` |
+| State       | Background    | Box Shadow | Outline                    |
+| ----------- | ------------- | ---------- | -------------------------- |
+| **Default** | `transparent` | none       | none                       |
+| **Focus**   | `transparent` | none       | `rgb(0, 95, 204) auto 1px` |
 
 Note the focus blue for inputs (`#005FCC`) differs slightly from the button focus blue (`#0072F5`): a darker shade for the thinner 1px outline ensures equivalent visual weight.
 
@@ -205,22 +207,22 @@ This creates a 2px white buffer between the element and the blue focus ring, ens
 
 ### Border Radius Scale
 
-| Value | Usage |
-|-------|-------|
-| `6px` | Default component radius (`--geist-radius`) |
-| `8px` | Marketing components (`--geist-marketing-radius`) |
-| `12px` | Cards, elevated panels |
-| `12px 12px 0px 0px` | Top-anchored panels (drawers, sheets) |
-| `50%` / `100%` | Avatars, circular indicators |
-| `9999px` / `64px` / `100px` | Pill shapes (tags, badges, full-round buttons) |
+| Value                       | Usage                                             |
+| --------------------------- | ------------------------------------------------- |
+| `6px`                       | Default component radius (`--geist-radius`)       |
+| `8px`                       | Marketing components (`--geist-marketing-radius`) |
+| `12px`                      | Cards, elevated panels                            |
+| `12px 12px 0px 0px`         | Top-anchored panels (drawers, sheets)             |
+| `50%` / `100%`              | Avatars, circular indicators                      |
+| `9999px` / `64px` / `100px` | Pill shapes (tags, badges, full-round buttons)    |
 
 ### Form Size Tokens
 
-| Size | Height Token | Value |
-|------|-------------|-------|
-| Small | `--geist-form-small-height` | `var(--geist-space-small)` = 32px |
-| Default | `--geist-form-height` | `var(--geist-space-medium)` = 40px |
-| Large | `--geist-form-large-height` | `var(--geist-space-large)` = 48px |
+| Size    | Height Token                | Value                              |
+| ------- | --------------------------- | ---------------------------------- |
+| Small   | `--geist-form-small-height` | `var(--geist-space-small)` = 32px  |
+| Default | `--geist-form-height`       | `var(--geist-space-medium)` = 40px |
+| Large   | `--geist-form-large-height` | `var(--geist-space-large)` = 48px  |
 
 ---
 
@@ -230,34 +232,34 @@ This creates a 2px white buffer between the element and the blue focus ring, ens
 
 Vercel's spacing system uses a **4px base unit** with multiplier naming:
 
-| Token | Value | Multiplier |
-|-------|-------|-----------|
-| `--geist-space` | 4px | 1x |
-| `--geist-space-2x` | 8px | 2x |
-| `--geist-space-3x` | 12px | 3x |
-| `--geist-space-4x` | 16px | 4x |
-| `--geist-space-6x` | 24px | 6x |
-| `--geist-space-8x` | 32px | 8x |
-| `--geist-space-10x` | 40px | 10x |
-| `--geist-space-16x` | 64px | 16x |
-| `--geist-space-24x` | 96px | 24x |
-| `--geist-space-32x` | 128px | 32x |
-| `--geist-space-48x` | 192px | 48x |
-| `--geist-space-64x` | 256px | 64x |
+| Token               | Value | Multiplier |
+| ------------------- | ----- | ---------- |
+| `--geist-space`     | 4px   | 1x         |
+| `--geist-space-2x`  | 8px   | 2x         |
+| `--geist-space-3x`  | 12px  | 3x         |
+| `--geist-space-4x`  | 16px  | 4x         |
+| `--geist-space-6x`  | 24px  | 6x         |
+| `--geist-space-8x`  | 32px  | 8x         |
+| `--geist-space-10x` | 40px  | 10x        |
+| `--geist-space-16x` | 64px  | 16x        |
+| `--geist-space-24x` | 96px  | 24x        |
+| `--geist-space-32x` | 128px | 32x        |
+| `--geist-space-48x` | 192px | 48x        |
+| `--geist-space-64x` | 256px | 64x        |
 
 Note the scale is not linear: it jumps from 10x to 16x, skipping 12x and 14x. The usable range spans from 4px to 256px (a 64:1 ratio).
 
 ### Semantic Spacing Aliases
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--geist-space-small` | 32px | Small component height, compact sections |
-| `--geist-space-medium` | 40px | Default component height |
-| `--geist-space-large` | 48px | Large component height, generous sections |
-| `--geist-space-gap` | 24px | Default gap between elements |
-| `--geist-space-gap-half` | 12px | Tight gap |
-| `--geist-space-gap-quarter` | 8px | Minimal gap |
-| `--geist-gap-double` | 48px | Double-width gap |
+| Token                       | Value | Usage                                     |
+| --------------------------- | ----- | ----------------------------------------- |
+| `--geist-space-small`       | 32px  | Small component height, compact sections  |
+| `--geist-space-medium`      | 40px  | Default component height                  |
+| `--geist-space-large`       | 48px  | Large component height, generous sections |
+| `--geist-space-gap`         | 24px  | Default gap between elements              |
+| `--geist-space-gap-half`    | 12px  | Tight gap                                 |
+| `--geist-space-gap-quarter` | 8px   | Minimal gap                               |
+| `--geist-gap-double`        | 48px  | Double-width gap                          |
 
 ### Negative Space Tokens
 
@@ -265,24 +267,24 @@ Every spacing value has a corresponding negative token (e.g., `--geist-space-4x-
 
 ### Page Layout
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--geist-page-width` | 1200px | Standard content width |
-| `--ds-page-width` | 1400px | Design system / wider content |
-| `--geist-page-margin` | 24px (= `--geist-space-gap`) | Horizontal page padding |
-| `--geist-page-width-with-margin` | `calc(1200px + 48px)` | Full width including margins |
-| `--header-height` | 48px | Fixed header height |
-| `--header-sub-menu-height` | 46px | Sub-navigation bar |
-| `--banner-min-height` | 64px | Announcement banner |
+| Token                            | Value                        | Usage                         |
+| -------------------------------- | ---------------------------- | ----------------------------- |
+| `--geist-page-width`             | 1200px                       | Standard content width        |
+| `--ds-page-width`                | 1400px                       | Design system / wider content |
+| `--geist-page-margin`            | 24px (= `--geist-space-gap`) | Horizontal page padding       |
+| `--geist-page-width-with-margin` | `calc(1200px + 48px)`        | Full width including margins  |
+| `--header-height`                | 48px                         | Fixed header height           |
+| `--header-sub-menu-height`       | 46px                         | Sub-navigation bar            |
+| `--banner-min-height`            | 64px                         | Announcement banner           |
 
 ### Observed Element Spacing
 
-| Element | Padding | Gap |
-|---------|---------|-----|
-| `main` | `0 16px` | none |
-| `header` | `0 24px` | 32px |
-| `footer` | `40px 24px` | none |
-| `section` | `0` | none |
+| Element   | Padding     | Gap  |
+| --------- | ----------- | ---- |
+| `main`    | `0 16px`    | none |
+| `header`  | `0 24px`    | 32px |
+| `footer`  | `40px 24px` | none |
+| `section` | `0`         | none |
 
 ---
 
@@ -305,16 +307,16 @@ This `0px 0px 0px 1px` shadow (zero offset, zero blur, 1px spread) creates a vis
 
 ### Shadow Elevation Scale
 
-| Level | Token | Value | Usage |
-|-------|-------|-------|-------|
-| **Border only** | `--ds-shadow-border` | `0 0 0 1px #00000014, 0 0 0 1px var(--ds-background-200)` | Default card/container boundary |
-| **Small** | `--ds-shadow-border-small` | Border + `0px 2px 2px #0000000a` | Slightly raised elements |
-| **Medium** | `--ds-shadow-border-medium` | Border + `0px 2px 2px #0000000a, 0px 8px 8px -8px #0000000a` | Cards, dropdowns |
-| **Large** | `--ds-shadow-border-large` | Border + `0px 2px 2px #0000000a, 0px 8px 16px -4px #0000000a` | Popovers, floating panels |
-| **Tooltip** | `--ds-shadow-tooltip` | Border + `0px 1px 1px #00000005, 0px 4px 8px #0000000a` | Tooltip containers |
-| **Menu** | `--ds-shadow-menu` | Border + `0px 1px 1px #00000005, 0px 4px 8px -4px #0000000a, 0px 16px 24px -8px #0000000f` | Dropdown menus |
-| **Modal** | `--ds-shadow-modal` | Border + `0px 1px 1px #00000005, 0px 8px 16px -4px #0000000a, 0px 24px 32px -8px #0000000f` | Modal dialogs |
-| **Fullscreen** | `--ds-shadow-fullscreen` | Same as modal | Fullscreen overlays |
+| Level           | Token                       | Value                                                                                       | Usage                           |
+| --------------- | --------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------- |
+| **Border only** | `--ds-shadow-border`        | `0 0 0 1px #00000014, 0 0 0 1px var(--ds-background-200)`                                   | Default card/container boundary |
+| **Small**       | `--ds-shadow-border-small`  | Border + `0px 2px 2px #0000000a`                                                            | Slightly raised elements        |
+| **Medium**      | `--ds-shadow-border-medium` | Border + `0px 2px 2px #0000000a, 0px 8px 8px -8px #0000000a`                                | Cards, dropdowns                |
+| **Large**       | `--ds-shadow-border-large`  | Border + `0px 2px 2px #0000000a, 0px 8px 16px -4px #0000000a`                               | Popovers, floating panels       |
+| **Tooltip**     | `--ds-shadow-tooltip`       | Border + `0px 1px 1px #00000005, 0px 4px 8px #0000000a`                                     | Tooltip containers              |
+| **Menu**        | `--ds-shadow-menu`          | Border + `0px 1px 1px #00000005, 0px 4px 8px -4px #0000000a, 0px 16px 24px -8px #0000000f`  | Dropdown menus                  |
+| **Modal**       | `--ds-shadow-modal`         | Border + `0px 1px 1px #00000005, 0px 8px 16px -4px #0000000a, 0px 24px 32px -8px #0000000f` | Modal dialogs                   |
+| **Fullscreen**  | `--ds-shadow-fullscreen`    | Same as modal                                                                               | Fullscreen overlays             |
 
 ### Shadow Composition Pattern
 
@@ -326,24 +328,24 @@ Every elevated shadow composes three layers:
 
 ### Observed Shadow Values (From Live Elements)
 
-| Shadow | Semantic Role |
-|--------|--------------|
-| `rgb(235, 235, 235) 0px 0px 0px 1px` | Light border ring (hover state, `#EBEBEB`) |
-| `rgba(0, 0, 0, 0.08) 0px 0px 0px 1px` | Standard border simulation |
-| `rgba(0, 0, 0, 0.04) 0px 2px 2px 0px` | Micro-elevation (subtle lift) |
-| `rgb(255, 255, 255) 0px 0px 0px 2px, rgb(0, 114, 245) 0px 0px 0px 4px` | Focus double-ring |
-| Complex 3-layer composite | Card with border + small shadow + background ring |
-| Complex 5-layer composite | Menu/tooltip with border + multi-depth + background ring |
-| Complex 6-layer composite | Elevated card with null resets + border + medium depth |
+| Shadow                                                                 | Semantic Role                                            |
+| ---------------------------------------------------------------------- | -------------------------------------------------------- |
+| `rgb(235, 235, 235) 0px 0px 0px 1px`                                   | Light border ring (hover state, `#EBEBEB`)               |
+| `rgba(0, 0, 0, 0.08) 0px 0px 0px 1px`                                  | Standard border simulation                               |
+| `rgba(0, 0, 0, 0.04) 0px 2px 2px 0px`                                  | Micro-elevation (subtle lift)                            |
+| `rgb(255, 255, 255) 0px 0px 0px 2px, rgb(0, 114, 245) 0px 0px 0px 4px` | Focus double-ring                                        |
+| Complex 3-layer composite                                              | Card with border + small shadow + background ring        |
+| Complex 5-layer composite                                              | Menu/tooltip with border + multi-depth + background ring |
+| Complex 6-layer composite                                              | Elevated card with null resets + border + medium depth   |
 
 ### Motion Tokens
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--ds-motion-timing-swift` | `cubic-bezier(.175, .885, .32, 1.1)` | Snappy overshoot easing |
-| `--ds-motion-overlay-scale` | `.96` | Overlay entrance scale |
-| `--ds-motion-overlay-duration` | `.3s` | Overlay animation duration |
-| `--ds-motion-popover-duration` | `.2s` | Popover animation (faster) |
+| Token                          | Value                                | Usage                      |
+| ------------------------------ | ------------------------------------ | -------------------------- |
+| `--ds-motion-timing-swift`     | `cubic-bezier(.175, .885, .32, 1.1)` | Snappy overshoot easing    |
+| `--ds-motion-overlay-scale`    | `.96`                                | Overlay entrance scale     |
+| `--ds-motion-overlay-duration` | `.3s`                                | Overlay animation duration |
+| `--ds-motion-popover-duration` | `.2s`                                | Popover animation (faster) |
 
 The "swift" timing function overshoots slightly (ending value 1.1), creating a subtle bounce that makes overlays feel alive without being playful.
 
@@ -381,19 +383,19 @@ Both themes are expressed as Hades raw tokens in
 [`frontend/src/packages/hades/src/tokens/tokens.css`](frontend/src/packages/hades/src/tokens/tokens.css);
 components read the semantic tokens, never the raw values.
 
-| Role | Light | Dark | Semantic token |
-|------|-------|------|----------------|
-| Canvas (behind the console's sheet) | `#F1F2F5` | `#090A0D` | `--color-canvas` |
-| Background | `#F9FAFC` | `#090A0D` | `--color-background` |
-| Surface (cards, popovers) | `#FFFFFF` | `#0F1115` | `--color-surface` |
-| Foreground | `#15171B` | `#EBEDF1` | `--color-foreground` |
-| Muted text | `#494D55` | `#9DA1AA` | `--color-muted` |
-| Subtle text | `#62666E` | `#9DA1AA` | `--color-subtle` |
-| Border of a field or panel | `#8B8F98` | `#3A3D45` | `--color-border` |
-| Outline of a radio, checkbox or step | `#8B8F98` | `#797D86` | `--color-control` |
-| Hairline | `#0F1A3A17` | `#DFE6FF1A` | `--color-border-subtle` |
-| Accent | `#2161F0` | `#6497FF` | `--color-accent` |
-| Accent hover | `#114DD4` | `#88B0FF` | `--color-accent-hover` |
+| Role                                 | Light       | Dark        | Semantic token          |
+| ------------------------------------ | ----------- | ----------- | ----------------------- |
+| Canvas (behind the console's sheet)  | `#F1F2F5`   | `#090A0D`   | `--color-canvas`        |
+| Background                           | `#F9FAFC`   | `#090A0D`   | `--color-background`    |
+| Surface (cards, popovers)            | `#FFFFFF`   | `#0F1115`   | `--color-surface`       |
+| Foreground                           | `#15171B`   | `#EBEDF1`   | `--color-foreground`    |
+| Muted text                           | `#494D55`   | `#9DA1AA`   | `--color-muted`         |
+| Subtle text                          | `#62666E`   | `#9DA1AA`   | `--color-subtle`        |
+| Border of a field or panel           | `#8B8F98`   | `#3A3D45`   | `--color-border`        |
+| Outline of a radio, checkbox or step | `#8B8F98`   | `#797D86`   | `--color-control`       |
+| Hairline                             | `#0F1A3A17` | `#DFE6FF1A` | `--color-border-subtle` |
+| Accent                               | `#2161F0`   | `#6497FF`   | `--color-accent`        |
+| Accent hover                         | `#114DD4`   | `#88B0FF`   | `--color-accent-hover`  |
 
 The portal's greys carry a faint cool tint (OKLCH hue 266, chroma at most 0.014) at the lightness of the reference's neutral greys, so they sit with the accent and contrast is unchanged. The accent is a clear blue (hue 263) that reads at 4.5:1 or more as text on every surface of its theme. Where the reference above gives a neutral grey or `#0072F5`, the tokens below win; the logo and the marks in diagrams keep `#0072F5`. Fonts are Geist Sans and Geist Mono, loaded in `frontend/src/app/layout.tsx`.
 
@@ -424,14 +426,14 @@ How every portal page is built, so that the same job looks the same everywhere. 
 
 ### Parts
 
-| Job | Part | Rules |
-|-----|------|-------|
-| Page header | `PageHeader` | The page's only `h1`, one sentence of description, a longer explanation behind "About", one primary action. On a phone the primary action comes first and grows. A detail page adds the record's mark, status and identity facts. |
-| Summary figures | `MetricStrip` | One quiet fill with no lines, at most six figures, two columns on a phone. A figure may filter the list below it. No icon, bar or ring. |
-| Single choice | `SegmentedControl` | Wrap it in `ScrollRow` when it may not fit. `ViewToggle` is the two-view form. |
-| List toolbar | `DataTable` / `RecordList` | Search, filters, columns, view, in that order. An action that creates a record is in the page header, not here. |
-| Rows on a narrow screen | `RecordList`, `RecordCardList`, `RecordCard` | One card of divided rows. Each has a name, a status or the figure that matters, and at most three further facts. |
-| Details | `FactList` | Label and value pairs; `stacked` for long values. |
+| Job                     | Part                                         | Rules                                                                                                                                                                                                                             |
+| ----------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page header             | `PageHeader`                                 | The page's only `h1`, one sentence of description, a longer explanation behind "About", one primary action. On a phone the primary action comes first and grows. A detail page adds the record's mark, status and identity facts. |
+| Summary figures         | `MetricStrip`                                | One quiet fill with no lines, at most six figures, two columns on a phone. A figure may filter the list below it. No icon, bar or ring.                                                                                           |
+| Single choice           | `SegmentedControl`                           | Wrap it in `ScrollRow` when it may not fit. `ViewToggle` is the two-view form.                                                                                                                                                    |
+| List toolbar            | `DataTable` / `RecordList`                   | Search, filters, columns, view, in that order. An action that creates a record is in the page header, not here.                                                                                                                   |
+| Rows on a narrow screen | `RecordList`, `RecordCardList`, `RecordCard` | One card of divided rows. Each has a name, a status or the figure that matters, and at most three further facts.                                                                                                                  |
+| Details                 | `FactList`                                   | Label and value pairs; `stacked` for long values.                                                                                                                                                                                 |
 
 ### States
 
@@ -459,53 +461,54 @@ Vercel uses an unusually granular set of **45 breakpoints**, far exceeding the t
 
 #### Mobile (< 600px): 13 breakpoints
 
-| px | Likely Target |
-|----|--------------|
-| 370, 374, 375 | iPhone SE / iPhone 12 mini |
-| 383, 384 | Pixel 5 / narrow Androids |
-| 400, 401 | Wide phone threshold |
-| 427 | iPhone 14 Pro Max |
-| 440, 450 | Phablet territory |
-| 470, 480 | Large phone / small tablet boundary |
-| 500 | Max mobile width |
+| px            | Likely Target                       |
+| ------------- | ----------------------------------- |
+| 370, 374, 375 | iPhone SE / iPhone 12 mini          |
+| 383, 384      | Pixel 5 / narrow Androids           |
+| 400, 401      | Wide phone threshold                |
+| 427           | iPhone 14 Pro Max                   |
+| 440, 450      | Phablet territory                   |
+| 470, 480      | Large phone / small tablet boundary |
+| 500           | Max mobile width                    |
 
 #### Tablet (600-960px): 10 breakpoints
 
-| px | Likely Target |
-|----|--------------|
-| 600, 601 | Small tablet threshold |
-| 610, 640 | Portrait tablet |
-| 650, 660, 670 | Mid-tablet adjustments |
-| 750 | Large portrait tablet |
-| 768, 769 | iPad portrait (classic breakpoint) |
-| 800 | Landscape phone / small landscape tablet |
+| px            | Likely Target                            |
+| ------------- | ---------------------------------------- |
+| 600, 601      | Small tablet threshold                   |
+| 610, 640      | Portrait tablet                          |
+| 650, 660, 670 | Mid-tablet adjustments                   |
+| 750           | Large portrait tablet                    |
+| 768, 769      | iPad portrait (classic breakpoint)       |
+| 800           | Landscape phone / small landscape tablet |
 
 #### Desktop Small (960-1200px): 12 breakpoints
 
-| px | Likely Target |
-|----|--------------|
-| 960, 961 | Tablet landscape / small desktop |
-| 992 | Bootstrap-legacy desktop |
-| 1000, 1020 | Narrow desktop |
-| 1024 | iPad landscape (classic) |
-| 1036, 1050 | Sidebar-adjusted content |
-| 1080, 1100 | Common laptop resolution |
-| 1108, 1120 | Content width transitions |
-| 1150, 1151 | Pre-max-width threshold |
+| px         | Likely Target                    |
+| ---------- | -------------------------------- |
+| 960, 961   | Tablet landscape / small desktop |
+| 992        | Bootstrap-legacy desktop         |
+| 1000, 1020 | Narrow desktop                   |
+| 1024       | iPad landscape (classic)         |
+| 1036, 1050 | Sidebar-adjusted content         |
+| 1080, 1100 | Common laptop resolution         |
+| 1108, 1120 | Content width transitions        |
+| 1150, 1151 | Pre-max-width threshold          |
 
 #### Desktop Large (1200px+): 10 breakpoints
 
-| px | Likely Target |
-|----|--------------|
-| 1200 | `--geist-page-width`: standard content max |
-| 1240, 1248, 1250 | Content-with-margin region |
-| 1400 | `--ds-page-width`: wide content max |
-| 1600 | Large desktop / external monitor |
-| 2300 | Ultrawide / 4K displays |
+| px               | Likely Target                              |
+| ---------------- | ------------------------------------------ |
+| 1200             | `--geist-page-width`: standard content max |
+| 1240, 1248, 1250 | Content-with-margin region                 |
+| 1400             | `--ds-page-width`: wide content max        |
+| 1600             | Large desktop / external monitor           |
+| 2300             | Ultrawide / 4K displays                    |
 
 ### Responsive Philosophy
 
 The clustering of breakpoints around certain ranges reveals Vercel's approach:
+
 - **13 breakpoints below 600px**: mobile is not one target, it is thirteen. Each component adapts independently.
 - **Dense clustering at 1020-1150px**: the critical laptop range gets per-component tuning where sidebar presence/absence creates many intermediate states.
 - **Single jump from 1600 to 2300**: large screens get minimal special treatment; content is capped at `--ds-page-width: 1400px`.
