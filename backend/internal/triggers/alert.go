@@ -68,6 +68,20 @@ func readAlert(aa alertAdapter, doc any) (integrations.Alert, error) {
 	return a, checkAlert(a)
 }
 
+// unreadableReason says why an alert source's payload holds no alert, nil when it
+// does and for any other source. No trigger hears such a payload, so its
+// delivery has to say it.
+func unreadableReason(adapter SourceAdapter, body []byte) *string {
+	aa, ok := adapter.(alertAdapter)
+	if !ok {
+		return nil
+	}
+	if _, err := readAlert(aa, decodeBody(body)); err != nil {
+		return new(err.Error())
+	}
+	return nil
+}
+
 // withAlert returns the payload with the alert document under alert, over what
 // the tool may have sent there. All else it sent stays readable. A payload that
 // holds no alert is returned as it is.

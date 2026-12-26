@@ -140,12 +140,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		Payload:            capturePayload(body),
 		PayloadBytes:       len(body),
 		Sender:             deliverySender(*src, adapter, eventType, body),
-	}
-	if aa, ok := adapter.(alertAdapter); ok {
-		// No trigger hears a payload that is no alert, so its row says why.
-		if _, err := readAlert(aa, decodeBody(body)); err != nil {
-			delivery.Reason = new(err.Error())
-		}
+		Reason:             unreadableReason(adapter, body),
 	}
 
 	// Detached from the request context so that a client that hangs up cannot
