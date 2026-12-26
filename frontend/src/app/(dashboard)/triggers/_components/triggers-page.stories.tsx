@@ -16,6 +16,7 @@ import {
   MANY_TRIGGERS,
   ROUTED_TRIGGER,
   SOURCES,
+  SOURCES_WITH_ALERTS,
   TENANT_STATS,
   TRIGGERS,
   modelCatalog,
@@ -402,6 +403,30 @@ async function openGenericMethod(canvasElement: HTMLElement, method: RegExp) {
   await userEvent.click(await body.findByRole('radio', { name: method }));
   return body;
 }
+
+/** Alert tools listed apart from the other sources, for a trigger on one that exists. */
+export const WizardAlertSources: Story = {
+  decorators: frame,
+  args: { sources: SOURCES_WITH_ALERTS },
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /datadog-prod/ }));
+  },
+};
+
+/** A new source for a monitoring tool that sends the alert document itself. */
+export const WizardAlertWebhook: Story = {
+  decorators: frame,
+  args: { sources: SOURCES_WITH_ALERTS },
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /New source/ }));
+    await userEvent.click(await body.findByRole('radio', { name: /Alert webhook/ }));
+    await userEvent.click(await body.findByRole('radio', { name: /Bearer token/ }));
+  },
+};
 
 /** A sender that signs a timestamp with the body, as Grafana does. */
 export const WizardGenericSourceTimestamp: Story = {

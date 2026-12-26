@@ -1,0 +1,31 @@
+{
+  "events": {
+    "alert.firing": { "$ref": "#/definitions/notification" },
+    "alert.acknowledged": { "$ref": "#/definitions/notification" },
+    "alert.resolved": { "$ref": "#/definitions/notification" }
+  },
+  "definitions": {
+    "notification": {
+      "type": "object",
+      "properties": {
+        "alert": {
+          "type": "object",
+          "description": "The alert, in the same fields for every tool",
+          "properties": {
+            "status": {"type": "string", "enum": ["firing", "acknowledged", "resolved"], "description": "Where the alert stands"},
+            "key": {"type": "string", "description": "The same for every message about one alert"},
+            "severity": {"type": "string", "enum": ["critical", "high", "medium", "low", "info"], "description": "How bad it is; empty when the tool does not say it in a word keelgate knows"},
+            "severity_word": {"type": "string", "description": "The severity in the word of the tool"},
+            "title": {"type": "string", "description": "What is wrong, in one line"},
+            "text": {"type": "string", "description": "What the tool says about it"},
+            "resource": {"type": "string", "description": "The service, host or monitor it is about"},
+            "url": {"type": "string", "description": "The alert in its tool"},
+            "started_at": {"type": "string", "description": "When it began"},
+            "count": {"type": "integer", "description": "How many alerts the message holds, when the tool groups them"},
+            "tool": {"type": "string", "description": "The tool that sent it, such as alertmanager"}
+          }
+        }
+      }
+    }
+  }
+}

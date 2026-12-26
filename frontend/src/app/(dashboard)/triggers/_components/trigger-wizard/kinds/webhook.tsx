@@ -25,7 +25,7 @@ import {
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { useIntegrationSummaries } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { SourceCategory } from '../../../_types';
+import type { ListeningCategory, SourceCategory } from '../../../_types';
 import {
   describeMatchCondition,
   matchConditionFrom,
@@ -54,6 +54,7 @@ import {
   PROVIDERS,
   providerName,
   SENDER_ID_EXAMPLE,
+  WEBHOOK_GROUPS,
 } from '../../../_lib/providers';
 import {
   defaultEventType,
@@ -64,6 +65,8 @@ import {
   pastesSecret,
   VERIFICATION_METHODS,
 } from '../../../_lib/generic-source';
+import { ALERT_PROVIDER, alertDraftOf, takesVerification } from '../../../_lib/alert-source';
+import { listeningCategoryOf } from '../../../_types';
 import { GenericSourceSetup } from './generic-source-setup';
 import { DeleteSource } from './delete-source';
 import { NEW_SOURCE } from '../types';
@@ -101,7 +104,11 @@ interface SourceKindCopy {
 const GENERIC_PROMPT_PLACEHOLDER =
   'Handle the {{ meta.event_type }} delivery from {{ meta.source }}.';
 
-const COPY: Record<SourceCategory, SourceKindCopy> = {
+// Every alert tool fills these fields, so one prompt serves them all.
+const ALERT_PROMPT_PLACEHOLDER =
+  'Look into {{ alert.title }} on {{ alert.resource }}, severity {{ alert.severity }}. The alert: {{ alert.url }}';
+
+const COPY: Record<ListeningCategory, SourceKindCopy> = {
   webhook: {
     namePlaceholder: 'triage-alerts',
     nameHint: 'Shown in the triggers list and on every delivery.',
@@ -132,9 +139,30 @@ function catalogProvider(state: WizardState, sources: { id: string; provider: st
   return sources.find((s) => s.id === state.sourceChoice)?.provider ?? '';
 }
 
-/** The sources a kind lists: those of its category. */
-function ownSources(context: WizardContext, category: SourceCategory) {
-  return context.sources.filter((s) => s.category === category);
+/** The sources a kind lists: chat sources for a chat command, alert tools and all others for a webhook. */
+function ownSources(context: WizardContext, category: ListeningCategory) {
+  return context.sources.filter((s) => listeningCategoryOf(s.category) === category);
+}
+
+/**
+ * Items under the title of their group. One group alone needs no title, and a
+ * chat source has none.
+ */
+function groupByCategory<T extends { category?: SourceCategory }>(
+  items: readonly T[],
+): { title?: string; items: T[] }[] {
+  const groups = WEBHOOK_GROUPS.map(({ category, title }) => ({
+    title,
+    items: items.filter((i) => i.category === category),
+  })).filter((g) => g.items.length > 0);
+  return groups.length > 1 ? groups : items.length > 0 ? [{ items: [...items] }] : [];
+}
+
+/** The settings a new source is created from, without those its provider does not take. */
+function setupDraftOf(state: WizardState) {
+  return state.newSourceProvider === ALERT_PROVIDER
+    ? alertDraftOf(state.newSourceGeneric)
+    : state.newSourceGeneric;
 }
 
 /**
@@ -155,7 +183,7 @@ function startingEventType(
   return source === undefined ? '' : (fixedEventType(source.provider, source.config) ?? '');
 }
 
-function categoryOf(definition: TriggerKindDefinition): SourceCategory {
+function categoryOf(definition: TriggerKindDefinition): ListeningCategory {
   return definition.sourceCategory ?? 'webhook';
 }
 
@@ -186,6 +214,10 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
   const fields = schemaCatalog(catalog.fields);
   // A generic source has no schema: event types and field paths are typed.
   const schemaless = category === 'webhook' && catalog.schemaless;
+  const alertSource =
+    (state.sourceChoice === NEW_SOURCE
+      ? PROVIDERS.find((p) => p.id === state.newSourceProvider)?.category
+      : chosen?.category) === 'alert';
   const chooseSource = (sourceChoice: string) =>
     patch({
       sourceChoice,
@@ -234,29 +266,42 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
           onValueChange={chooseSource}
           aria-label={copy.sourceLabel}
         >
-          <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
-            {sources.map((s) => (
-              <RadioCard
-                key={s.id}
-                value={s.id}
-                selected={state.sourceChoice === s.id}
-                onSelect={chooseSource}
-                icon={PROVIDERS.find((p) => p.id === s.provider)?.icon ?? definition.icon}
-                title={s.name}
-                description={sourceDescription(s, integrations)}
-              />
+          <Stack gap="cozy">
+            {groupByCategory(sources).map(({ title, items }) => (
+              <Stack key={title ?? 'all'} gap="snug">
+                {title !== undefined && (
+                  <Text size="caption" color="subtle">
+                    {title}
+                  </Text>
+                )}
+                <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+                  {items.map((s) => (
+                    <RadioCard
+                      key={s.id}
+                      value={s.id}
+                      selected={state.sourceChoice === s.id}
+                      onSelect={chooseSource}
+                      icon={PROVIDERS.find((p) => p.id === s.provider)?.icon ?? definition.icon}
+                      title={s.name}
+                      description={sourceDescription(s, integrations)}
+                    />
+                  ))}
+                </Grid>
+              </Stack>
             ))}
             {createsSources && (
-              <RadioCard
-                value={NEW_SOURCE}
-                selected={state.sourceChoice === NEW_SOURCE}
-                onSelect={chooseSource}
-                icon="plus"
-                title="New source"
-                description="Register a new origin that posts to this endpoint."
-              />
+              <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+                <RadioCard
+                  value={NEW_SOURCE}
+                  selected={state.sourceChoice === NEW_SOURCE}
+                  onSelect={chooseSource}
+                  icon="plus"
+                  title="New source"
+                  description="Register a new origin that posts to this endpoint."
+                />
+              </Grid>
             )}
-          </Grid>
+          </Stack>
         </RadioGroup>
         {createsSources
           ? !sources.some((s) => s.provider === 'github') && (
@@ -316,30 +361,43 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
               onValueChange={chooseProvider}
               aria-label="Provider"
             >
-              <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
-                {NEW_SOURCE_PROVIDERS.map((p) => (
-                  <RadioCard
-                    key={p.id}
-                    value={p.id}
-                    selected={state.newSourceProvider === p.id}
-                    onSelect={chooseProvider}
-                    icon={p.icon}
-                    title={p.name}
-                    description={p.description}
-                  />
+              <Stack gap="cozy">
+                {groupByCategory(NEW_SOURCE_PROVIDERS).map(({ title, items }) => (
+                  <Stack key={title ?? 'all'} gap="snug">
+                    {title !== undefined && (
+                      <Text size="caption" color="subtle">
+                        {title}
+                      </Text>
+                    )}
+                    <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+                      {items.map((p) => (
+                        <RadioCard
+                          key={p.id}
+                          value={p.id}
+                          selected={state.newSourceProvider === p.id}
+                          onSelect={chooseProvider}
+                          icon={p.icon}
+                          title={p.name}
+                          description={p.description}
+                        />
+                      ))}
+                    </Grid>
+                  </Stack>
                 ))}
-              </Grid>
+              </Stack>
             </RadioGroup>
           </Stack>
-          {state.newSourceProvider === GENERIC_PROVIDER && (
+          {takesVerification(state.newSourceProvider) && (
             <GenericSourceSetup
+              alert={state.newSourceProvider === ALERT_PROVIDER}
               draft={state.newSourceGeneric}
               onChange={(next) =>
                 patch({
                   newSourceGeneric: next,
-                  ...(next.eventLocation !== state.newSourceGeneric.eventLocation && {
-                    eventType: defaultEventType(next.eventLocation),
-                  }),
+                  ...(state.newSourceProvider === GENERIC_PROVIDER &&
+                    next.eventLocation !== state.newSourceGeneric.eventLocation && {
+                      eventType: defaultEventType(next.eventLocation),
+                    }),
                 })
               }
               secret={state.newSourceSecret}
@@ -405,22 +463,28 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
               ? `Fields on ${eventName} ${copy.arrivals}.`
               : 'Choose an event to see its fields.'
         }
-        placeholder={schemaless ? GENERIC_PROMPT_PLACEHOLDER : copy.promptPlaceholder}
+        placeholder={
+          alertSource
+            ? ALERT_PROMPT_PLACEHOLDER
+            : schemaless
+              ? GENERIC_PROMPT_PLACEHOLDER
+              : copy.promptPlaceholder
+        }
       />
       {!state.sendsMessage && <DataBlockPreview template={state.promptTemplate} />}
     </Stack>
   );
 }
 
-function validateSource(category: SourceCategory) {
+function validateSource(category: ListeningCategory) {
   return (state: WizardState) =>
     validateNamedPromptStep(state, (s) => {
       if (s.sourceChoice === NEW_SOURCE) {
         if (!s.newSourceName.trim())
           return { valid: false, hint: 'Name the source you are creating.' };
         if (!s.newSourceProvider) return { valid: false, hint: 'Choose a provider.' };
-        if (s.newSourceProvider === GENERIC_PROVIDER) {
-          const hint = genericDraftHint(s.newSourceGeneric, s.newSourceSecret);
+        if (takesVerification(s.newSourceProvider)) {
+          const hint = genericDraftHint(setupDraftOf(s), s.newSourceSecret);
           if (hint !== undefined) return { valid: false, hint };
         }
       } else if (!s.sourceChoice) {
@@ -533,7 +597,7 @@ function WebhookDoneContent({ state, context, endpoint, secret }: DoneContentPro
   if (!endpoint) return null;
   const pasted =
     state.sourceChoice === NEW_SOURCE &&
-    state.newSourceProvider === GENERIC_PROVIDER &&
+    takesVerification(state.newSourceProvider) &&
     pastesSecret(state.newSourceGeneric);
   return (
     <Stack
@@ -593,7 +657,7 @@ function WebhookDoneContent({ state, context, endpoint, secret }: DoneContentPro
 
 /** The source step, review rows and draft both kinds share; they differ in their category. */
 function sourceKind(
-  category: SourceCategory,
+  category: ListeningCategory,
 ): Pick<
   TriggerKindDefinition,
   'apiKind' | 'sourceCategory' | 'steps' | 'summarize' | 'draftPatch'
@@ -627,7 +691,7 @@ function sourceKind(
           ? { key: 'Event', value: chatEventLabel(state.eventType) }
           : { key: 'Event', value: state.eventType, mono: true },
       ];
-      if (state.sourceChoice === NEW_SOURCE && state.newSourceProvider === GENERIC_PROVIDER) {
+      if (state.sourceChoice === NEW_SOURCE && takesVerification(state.newSourceProvider)) {
         const generic = state.newSourceGeneric;
         const method = VERIFICATION_METHODS.find((m) => m.value === generic.method);
         rows.push({
@@ -664,8 +728,8 @@ function sourceKind(
             : {
                 newName: state.newSourceName.trim(),
                 provider: state.newSourceProvider,
-                ...(state.newSourceProvider === GENERIC_PROVIDER && {
-                  config: genericConfigFrom(state.newSourceGeneric),
+                ...(takesVerification(state.newSourceProvider) && {
+                  config: genericConfigFrom(setupDraftOf(state)),
                   ...(pastesSecret(state.newSourceGeneric) && {
                     signingSecret: state.newSourceSecret.trim(),
                   }),

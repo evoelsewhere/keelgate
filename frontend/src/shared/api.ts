@@ -2073,9 +2073,9 @@ export interface WebhookSource {
   id: string;
   tenant_id: string;
   name: string;
-  /** Source adapter id: alertmanager, generic, or github, slack, plane, gitlab and atlassian for an Integration's source. */
+  /** Source adapter id: alertmanager, alert, generic, or github, slack, plane, gitlab and atlassian for an Integration's source. */
   provider: string;
-  /** Read-only, set from the provider's adapter: `chat` for a chat platform, else `webhook`. */
+  /** Read-only, set from the provider's adapter: `chat` for a chat platform, `alert` for a monitoring tool, else `webhook`. */
   category?: SourceCategory;
   config?: Record<string, unknown>;
   enabled: boolean;
@@ -2194,8 +2194,8 @@ export interface SchedulePreviewResponse {
   timezone: string;
 }
 
-/** What kind of source a provider's adapter makes. Mirrors Go: triggers.CategoryChat, CategoryWebhook. */
-export type SourceCategory = 'chat' | 'webhook';
+/** What kind of source a provider's adapter makes. Mirrors Go: triggers.CategoryChat, CategoryAlert, CategoryWebhook. */
+export type SourceCategory = 'chat' | 'alert' | 'webhook';
 
 /**
  * Who may fire a webhook or chat command trigger. A sender passes when its id

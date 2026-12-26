@@ -7,7 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 )
 
 type alertmanagerAdapter struct{}
@@ -97,6 +101,47 @@ func (a *alertmanagerAdapter) EventType(_ http.Header, body []byte) string {
 	default:
 		return ""
 	}
+}
+
+// Alert reads the notification as one alert: the group, which keeps its key while
+// it fires and resolves. What the alerts of the group do not share is left out,
+// so that the severity or the text of one is not taken for that of all.
+func (a *alertmanagerAdapter) Alert(doc any) (integrations.Alert, error) {
+	common := func(keys ...string) string {
+		for _, key := range keys {
+			if v := resolvePath(doc, key); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	alerts, _ := resolveNode(doc, "alerts").([]any)
+	left, _ := strconv.Atoi(resolvePath(doc, "truncatedAlerts"))
+	return integrations.Alert{
+		Status:    resolvePath(doc, "status"),
+		Key:       resolvePath(doc, "groupKey"),
+		Severity:  common("commonLabels.severity"),
+		Title:     common("commonAnnotations.summary", "commonLabels.alertname", "alerts.0.labels.alertname", "groupKey"),
+		Text:      common("commonAnnotations.description", "commonAnnotations.message"),
+		Resource:  common("commonLabels.service", "commonLabels.instance", "commonLabels.job"),
+		URL:       common("alerts.0.generatorURL", "externalURL"),
+		StartedAt: firstStart(alerts),
+		Count:     len(alerts) + left,
+		Tool:      ProviderAlertmanager,
+	}, nil
+}
+
+// firstStart is the earliest start of the alerts, as the tool wrote it.
+func firstStart(alerts []any) string {
+	var first time.Time
+	var written string
+	for _, alert := range alerts {
+		at := resolvePath(alert, "startsAt")
+		if t, err := time.Parse(time.RFC3339, at); err == nil && (written == "" || t.Before(first)) {
+			first, written = t, at
+		}
+	}
+	return written
 }
 
 //go:embed schemas/alertmanager.json

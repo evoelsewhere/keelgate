@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import {
   Button,
+  CodeBlock,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -26,6 +27,7 @@ import {
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { AttributionFields } from '../../attribution-fields';
+import { ALERT_DOCUMENT_EXAMPLE } from '../../../_lib/alert-source';
 import {
   attributionFrom,
   attributionHint,
@@ -50,6 +52,8 @@ interface GenericSourceSetupProps {
   /** The pasted secret, held apart from the draft so it never reaches review rows. */
   secret: string;
   onSecretChange: (secret: string) => void;
+  /** An alert source: the document says the event type and what the run page shows. */
+  alert?: boolean;
 }
 
 const EVENT_LOCATIONS: { value: EventTypeLocation; label: string }[] = [
@@ -70,6 +74,7 @@ export function GenericSourceSetup({
   onChange,
   secret,
   onSecretChange,
+  alert = false,
 }: GenericSourceSetupProps) {
   const { productName } = useBrand();
   const set = (next: Partial<GenericSourceDraft>) => onChange({ ...draft, ...next });
@@ -302,31 +307,50 @@ export function GenericSourceSetup({
         </Text>
       )}
 
-      <Stack gap="snug">
-        <Stack gap="tight">
-          <SectionLabel>Event type location</SectionLabel>
-          <Text size="caption" color="subtle">
-            Where the sender puts the event type. Without one, every delivery has the event type{' '}
-            {GENERIC_EVENT_TYPE}.
-          </Text>
+      {alert && (
+        <Stack gap="snug">
+          <Stack gap="tight">
+            <SectionLabel>What the tool sends</SectionLabel>
+            <Text size="caption" color="subtle">
+              Set this as the payload of the webhook in your tool, with its own variables as the
+              values. status is firing, acknowledged or resolved. status, key and title are
+              required. A severity such as critical, warning or P2 is understood; another word is
+              kept and leaves the severity empty.
+            </Text>
+          </Stack>
+          <CodeBlock text={ALERT_DOCUMENT_EXAMPLE} language="json" density="compact" wrap />
         </Stack>
-        <SegmentedControl
-          aria-label="Event type location"
-          value={draft.eventLocation}
-          onChange={(v) => set({ eventLocation: v as EventTypeLocation, eventKey: '' })}
-          options={EVENT_LOCATIONS}
-        />
-        {draft.eventLocation !== 'none' && (
-          <Input
-            mono
-            aria-label={draft.eventLocation === 'header' ? 'Event type header' : 'Event type field'}
-            value={draft.eventKey}
-            onChange={(e) => set({ eventKey: e.target.value })}
-            placeholder={draft.eventLocation === 'header' ? 'X-Event-Key' : 'type'}
-            maxLength={128}
+      )}
+
+      {!alert && (
+        <Stack gap="snug">
+          <Stack gap="tight">
+            <SectionLabel>Event type location</SectionLabel>
+            <Text size="caption" color="subtle">
+              Where the sender puts the event type. Without one, every delivery has the event type{' '}
+              {GENERIC_EVENT_TYPE}.
+            </Text>
+          </Stack>
+          <SegmentedControl
+            aria-label="Event type location"
+            value={draft.eventLocation}
+            onChange={(v) => set({ eventLocation: v as EventTypeLocation, eventKey: '' })}
+            options={EVENT_LOCATIONS}
           />
-        )}
-      </Stack>
+          {draft.eventLocation !== 'none' && (
+            <Input
+              mono
+              aria-label={
+                draft.eventLocation === 'header' ? 'Event type header' : 'Event type field'
+              }
+              value={draft.eventKey}
+              onChange={(e) => set({ eventKey: e.target.value })}
+              placeholder={draft.eventLocation === 'header' ? 'X-Event-Key' : 'type'}
+              maxLength={128}
+            />
+          )}
+        </Stack>
+      )}
 
       {draft.method !== '' && takesEventId(draft.method) && (
         <Stack gap="snug">
@@ -366,27 +390,29 @@ export function GenericSourceSetup({
         </Stack>
       )}
 
-      <Collapsible open={attributionOpen} onOpenChange={setAttributionOpen}>
-        <Stack gap="snug">
-          <Stack direction="horizontal">
-            <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="xs">
-                <Icon name={attributionOpen ? 'chevron-down' : 'chevron-right'} size="2xs" />
-                Attribution (optional)
-              </Button>
-            </CollapsibleTrigger>
+      {!alert && (
+        <Collapsible open={attributionOpen} onOpenChange={setAttributionOpen}>
+          <Stack gap="snug">
+            <Stack direction="horizontal">
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="xs">
+                  <Icon name={attributionOpen ? 'chevron-down' : 'chevron-right'} size="2xs" />
+                  Attribution (optional)
+                </Button>
+              </CollapsibleTrigger>
+            </Stack>
+            <Text size="caption" color="subtle">
+              Links and an event summary on each run this source starts or joins.
+            </Text>
+            <CollapsibleContent>
+              <AttributionFields
+                value={draft.attribution}
+                onChange={(attribution) => set({ attribution })}
+              />
+            </CollapsibleContent>
           </Stack>
-          <Text size="caption" color="subtle">
-            Links and an event summary on each run this source starts or joins.
-          </Text>
-          <CollapsibleContent>
-            <AttributionFields
-              value={draft.attribution}
-              onChange={(attribution) => set({ attribution })}
-            />
-          </CollapsibleContent>
-        </Stack>
-      </Collapsible>
+        </Collapsible>
+      )}
     </Stack>
   );
 }

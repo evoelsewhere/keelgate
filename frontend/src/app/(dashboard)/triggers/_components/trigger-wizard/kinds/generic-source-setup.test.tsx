@@ -114,3 +114,21 @@ describe('the fields of the chosen verification method', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ signsTimestamp: true }));
   });
 });
+
+describe('the setup of an alert source', () => {
+  it('shows the document to send, and neither event type nor attribution', () => {
+    render(
+      <GenericSourceSetup
+        alert
+        draft={{ ...EMPTY_GENERIC_DRAFT, method: 'bearer' }}
+        onChange={() => {}}
+        secret=""
+        onSecretChange={() => {}}
+      />,
+    );
+    expect(screen.getByText('What the tool sends')).toBeInTheDocument();
+    expect(eventIdGroup()).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Event type location' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Attribution/ })).toBeNull();
+  });
+});

@@ -133,6 +133,40 @@ type ChatAdapter interface {
 	ChatEvent(eventType string, doc any) (event map[string]any, ok bool)
 }
 
+// The states of an alert.
+const (
+	AlertFiring       = "firing"
+	AlertAcknowledged = "acknowledged"
+	AlertResolved     = "resolved"
+)
+
+// Alert is one message of a monitoring tool. A trigger reads it under alert.,
+// in the same fields for every tool, beside the payload of the tool.
+type Alert struct {
+	// Status is AlertFiring, AlertAcknowledged or AlertResolved.
+	Status string
+	// Key is the same for every message about one alert.
+	Key string
+	// Severity is the word of the tool. It is empty when the tool says none.
+	Severity  string
+	Title     string
+	Text      string
+	Resource  string
+	URL       string
+	StartedAt string
+	// Count is how many alerts the message holds, 0 when the tool does not group them.
+	Count int
+	// Tool names the tool, such as "alertmanager".
+	Tool string
+}
+
+// AlertAdapter is implemented by adapters of monitoring tools.
+type AlertAdapter interface {
+	// Alert reads the alert from a decoded payload. An error says why the
+	// payload is none, in words for the owner of the source.
+	Alert(doc any) (Alert, error)
+}
+
 // IssuedSecret is implemented by adapters whose provider issues the signing
 // secret. Their sources take the secret from the admin at create and rotate.
 type IssuedSecret interface {

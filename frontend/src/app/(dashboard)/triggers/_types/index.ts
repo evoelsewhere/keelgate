@@ -98,6 +98,14 @@ export function confidencePresetOf(threshold: number): TriggerRoutingConfidence 
  */
 export type ConsoleKind = TriggerKind | 'chat';
 
+/** What a trigger on a source is made with: the chat command kind, or the webhook kind, which alert sources share. */
+export type ListeningCategory = 'chat' | 'webhook';
+
+/** The kind of trigger that listens on sources of a category. */
+export function listeningCategoryOf(category: SourceCategory): ListeningCategory {
+  return category === 'chat' ? 'chat' : 'webhook';
+}
+
 /**
  * A trigger's console kind: `chat` for a webhook trigger whose source is a
  * chat source, else its stored kind.

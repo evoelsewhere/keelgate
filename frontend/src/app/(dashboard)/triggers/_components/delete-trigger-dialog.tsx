@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { Checkbox, ConfirmDialog, Stack, Text } from '@keelgate/hades';
 import { listTriggers } from '../_services/triggers-api';
-import { GENERIC_PROVIDER } from '../_lib/generic-source';
+import { takesVerification } from '../_lib/alert-source';
 import type { SourceRow, TriggerRow } from '../_types';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 
@@ -47,7 +47,8 @@ function Dialog({
   const removable =
     canWrite &&
     !locked &&
-    source?.provider === GENERIC_PROVIDER &&
+    source !== undefined &&
+    takesVerification(source.provider) &&
     !source.declared &&
     !source.integration;
   const [unused, setUnused] = useState(false);

@@ -5,12 +5,13 @@ import { chatKind, webhookKind } from './webhook';
 import { initialState } from '../wizard-state';
 import { NEW_SOURCE } from '../types';
 import { EMPTY_GENERIC_DRAFT } from '../../../_lib/generic-source';
+import { ALERT_DOCUMENT_EXAMPLE } from '../../../_lib/alert-source';
 import type { TriggerWizardSource, WizardContext } from '../types';
 
 const CONTEXT: WizardContext = {
   agents: [{ id: 'at-1', slug: 'coder', name: 'Coder' }],
   sources: [
-    { id: 'src-1', name: 'prod-alertmanager', provider: 'alertmanager', category: 'webhook' },
+    { id: 'src-1', name: 'prod-alertmanager', provider: 'alertmanager', category: 'alert' },
   ],
   ingestHost: 'local.keelgate.evoelsewhere.asia:8443',
 };
@@ -328,5 +329,53 @@ describe('webhook validation and draft', () => {
     expect(
       webhookKind.summarize({ ...generic, newSourceGeneric: EMPTY_GENERIC_DRAFT }, CONTEXT),
     ).not.toEqual(expect.arrayContaining([expect.objectContaining({ key: 'Event id' })]));
+  });
+});
+
+describe('an alert source', () => {
+  const alertState = {
+    ...initialState(webhookKind, CONTEXT.sources),
+    name: 'answer-alerts',
+    sourceChoice: NEW_SOURCE,
+    newSourceName: 'datadog-prod',
+    newSourceProvider: 'alert',
+    eventType: 'alert.firing',
+    promptTemplate: 'Look into {{ alert.title }}.',
+    // Left over from a generic source that was set up first.
+    newSourceGeneric: {
+      ...EMPTY_GENERIC_DRAFT,
+      method: 'bearer' as const,
+      eventLocation: 'path' as const,
+      eventKey: '',
+      attribution: { ...EMPTY_GENERIC_DRAFT.attribution, links: [{ label: '', url: '' }] },
+    },
+  };
+
+  it('starts the webhook kind on an alert source', () => {
+    expect(initialState(webhookKind, CONTEXT.sources).sourceChoice).toBe('src-1');
+    expect(initialState(chatKind, CONTEXT.sources).sourceChoice).toBe('');
+  });
+
+  it('is created with its verification alone, whatever a generic draft left behind', () => {
+    expect(webhookKind.steps[0]!.validate(alertState, CONTEXT).valid).toBe(true);
+    expect(webhookKind.draftPatch(alertState)).toMatchObject({
+      source: {
+        newName: 'datadog-prod',
+        provider: 'alert',
+        config: { verification: { method: 'bearer' } },
+      },
+      eventType: 'alert.firing',
+    });
+    expect(webhookKind.draftPatch(alertState).source).not.toHaveProperty('config.event_type');
+    expect(webhookKind.draftPatch(alertState).source).not.toHaveProperty('config.attribution');
+  });
+
+  it('shows a document that holds what the API requires', () => {
+    const { alert } = JSON.parse(ALERT_DOCUMENT_EXAMPLE) as { alert: Record<string, string> };
+    expect(alert).toMatchObject({
+      status: 'firing',
+      key: expect.any(String),
+      title: expect.any(String),
+    });
   });
 });

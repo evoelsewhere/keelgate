@@ -24,6 +24,7 @@ import type { GenericSourceDraft } from '../../_lib/generic-source';
 import type {
   ConsoleKind,
   Senders,
+  ListeningCategory,
   SourceCategory,
   TriggerCoalesce,
   TriggerRoutingRow,
@@ -419,8 +420,8 @@ export interface TriggerKindDefinition {
    * command kind gets everything a webhook trigger gets.
    */
   apiKind: TriggerKind;
-  /** Set when the kind's triggers listen on sources: only sources of this category are listed. */
-  sourceCategory?: SourceCategory;
+  /** Set when the kind's triggers listen on sources: only the sources it takes are listed. */
+  sourceCategory?: ListeningCategory;
   icon: IconName;
   title: string;
   description: BrandedCopy;

@@ -148,7 +148,7 @@ func (s *Service) previewWebhookFields(ctx context.Context, t Trigger, d *Delive
 	if err != nil {
 		return nil, err
 	}
-	doc, readable := chatDocument(adapter, d.EventType, decodeBody(d.Payload))
+	doc, readable := triggerDocument(adapter, d.EventType, decodeBody(d.Payload))
 	if !readable {
 		return nil, fmt.Errorf("%w: this delivery's message cannot be read", ErrValidation)
 	}

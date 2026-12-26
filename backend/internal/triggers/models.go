@@ -37,6 +37,7 @@ const (
 	ProviderGitHub       = "github"
 	ProviderAlertmanager = "alertmanager"
 	ProviderSlack        = "slack"
+	ProviderAlert        = "alert"
 	ProviderGeneric      = "generic"
 	ProviderPlane        = "plane"
 	ProviderGitLab       = "gitlab"
@@ -290,7 +291,7 @@ type WebhookSource struct {
 	TenantID string `json:"tenant_id"`
 	Name     string `json:"name"`
 	Provider string `json:"provider"`
-	// Category is "chat" or "webhook", set from the provider's adapter on reads; never stored.
+	// Category is "chat", "alert" or "webhook", set from the provider's adapter on reads; never stored.
 	Category    string         `json:"category,omitempty"`
 	PrincipalID string         `json:"-"`
 	GrantID     *string        `json:"-"`

@@ -445,7 +445,7 @@ func TestEventTypes_CategoryAndSenders(t *testing.T) {
 		wantRoles    []string // nil means no senders
 	}{
 		{provider: ProviderGitHub, wantCategory: CategoryWebhook, wantRoles: []string{"OWNER", "MEMBER", "COLLABORATOR"}},
-		{provider: ProviderAlertmanager, wantCategory: CategoryWebhook, wantDeclared: []string{"alert.firing", "alert.resolved"}},
+		{provider: ProviderAlertmanager, wantCategory: CategoryAlert, wantDeclared: []string{"alert.firing", "alert.resolved"}},
 		{provider: providerCap, wantCategory: CategoryChat, wantDeclared: []string{"direct_message", "mention"}, wantRoles: []string{}},
 	}
 	_, deps := newCapService(t)
