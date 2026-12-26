@@ -525,6 +525,7 @@ var writeTools = map[string]struct {
 
 // toolsWithoutBody write through a route that reads no body.
 var toolsWithoutBody = []string{
+	"agents.versions.restore",
 	"agents.sandbox_services.check", // of a saved service: POST /sandbox-services/{name}/check
 	"catalogs.sources.check",
 	"models.providers.refresh",

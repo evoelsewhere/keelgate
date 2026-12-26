@@ -46,6 +46,12 @@ type agentConfigBrief struct {
 // A nil access means the run starts without the brief. Guardrails are the ones the session request sends.
 // Skills are the marketplace:path@commit of each skill the run is delivered.
 func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string, skills []string) string {
+	digest, _ := encodeAgentConfig(at, access, guardrails, sandboxMount, product, skills)
+	return digest
+}
+
+// encodeAgentConfig is agentConfigDigest with the canonical JSON that it hashes.
+func encodeAgentConfig(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string, skills []string) (string, []byte) {
 	envs := append([]AgentEnvironment{}, at.Environments...)
 	slices.SortStableFunc(envs, func(a, b AgentEnvironment) int { return strings.Compare(a.EnvironmentID, b.EnvironmentID) })
 	cfg := agentConfig{
@@ -81,7 +87,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 	// Marshal cannot fail: the config holds only strings, ints, bools, slices and string-keyed maps.
 	b, _ := json.Marshal(cfg)
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]), b
 }
 
 // sortedStrings returns a sorted copy of s, never nil.

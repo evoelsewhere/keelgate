@@ -154,6 +154,20 @@ clock of the database, so a pause holds over a restart, counts for every process
 before goes on, and so does everything of a run at work, a new container for it included. The start and provisioning budgets
 of a run count from the end of the last pause.
 
+## What a run was started with
+
+`runs.agent_config` holds the digest of the configuration a run started with, and `agent_configs` what is behind it, stored
+once for each digest. A run from before that table has a digest alone (`kept: false`).
+
+`GET /api/v1/runs/{id}/configuration` returns it with what changed after the version before. The caller must be able to read
+the agent too, since the instructions are the agent's. `GET /api/v1/agent-types/{id}/configurations` lists the versions of an
+agent, 20 at most.
+
+`POST /api/v1/agent-types/{id}/configurations/{digest}/restore` gives the agent the instructions, the model, the effort and
+the harness of a version of its own. It is an edit with the checks of any other. It leaves scopes, connectors, hosts, skills
+and environments alone, because an earlier version may have had rights that were taken away since, and names the ones that
+differ in `not_restored`. An agent of a file or a repository is refused as for any edit.
+
 ## Tickets
 
 `GET /api/v1/runs/tickets?limit=&cursor=` lists the issues and pull requests with runs the caller may read. A ticket is a

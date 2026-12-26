@@ -109,6 +109,8 @@ type AgentTypeService struct {
 	// finishing is held while interrupted deletions are finished. deletionRetries are the ones that failed.
 	finishing       sync.Mutex
 	deletionRetries deletionRetries
+	// configs reads the versions of an agent; nil = none are listed
+	configs configStore
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances

@@ -201,7 +201,8 @@ func (s *RunService) startPlaced(ctx context.Context, span trace.Span, run Run, 
 	// An earlier attempt's digest is kept until this attempt's session is created.
 	access := s.briefAccess(ctx, *at, run.ID)
 	skills := s.resolveRunSkills(ctx, *at, run.ID, s.runRepositories(ctx, *at, run, access)...)
-	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
+	digest, config := encodeAgentConfig(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
+	s.keepAgentConfig(ctx, run, digest, config)
 	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model(), at.ReasoningEffort); err != nil {
 		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, err, "The run's configuration could not be recorded.")
 		return
