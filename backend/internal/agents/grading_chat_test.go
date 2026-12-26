@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,9 +96,7 @@ func chatContent(set map[string]string) string {
 		"organization": `{"reason":"The repository is in it.","answer":"core","confidence":"medium"}`,
 		"rounds":       `{"reason":"It asked once.","answer":"one","confidence":"high"}`,
 	}
-	for k, v := range set {
-		entries[k] = v
-	}
+	maps.Copy(entries, set)
 	var parts []string
 	for k, v := range entries {
 		if v != "" {
