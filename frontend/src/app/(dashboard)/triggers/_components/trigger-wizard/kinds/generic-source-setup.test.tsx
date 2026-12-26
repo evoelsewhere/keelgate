@@ -22,7 +22,7 @@ describe('the event id setting on a new generic source', () => {
     renderSetup(BEARER);
     expect(eventIdGroup()).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Event type location' })).toBeInTheDocument();
-    expect(screen.getByText(/starts no second run/)).toBeInTheDocument();
+    expect(screen.getByText(/a repeat of the first, not a second event/)).toBeInTheDocument();
   });
 
   it('names the field of the body before the header', () => {
@@ -50,6 +50,18 @@ describe('the event id setting on a new generic source', () => {
     renderSetup({ ...signed, eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' });
     expect(screen.getByLabelText('Event id header')).toHaveValue('X-Webhook-Id');
     expect(screen.getByText(/not covered by the signature/)).toBeInTheDocument();
+    expect(screen.getByText(/the body still stands for the event here/)).toBeInTheDocument();
+  });
+
+  it('says that the id must be unique for the life of the source, wherever it sits', () => {
+    renderSetup({ ...BEARER, eventIdLocation: 'path', eventIdKey: 'id' });
+    expect(screen.getByText(/an id of its own, for the life of this source/)).toBeInTheDocument();
+    expect(screen.getByText(/a repeat of the event that first carried it/)).toBeInTheDocument();
+  });
+
+  it('says nothing about reusing an id while the setting is off', () => {
+    renderSetup(BEARER);
+    expect(screen.queryByText(/for the life of this source/)).toBeNull();
   });
 
   it('claims no signature on a bearer source, which has none', () => {

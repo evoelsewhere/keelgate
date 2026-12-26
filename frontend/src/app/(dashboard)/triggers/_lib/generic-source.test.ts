@@ -7,6 +7,7 @@ import {
   EMPTY_GENERIC_DRAFT,
   eventIdLocationNote,
   eventIdNote,
+  eventIdReuseNote,
   fixedEventType,
   genericConfigFrom,
   genericDraftHint,
@@ -86,7 +87,7 @@ describe('the event id setting', () => {
   });
 
   it('says what an id buys, and what its absence costs under each method', () => {
-    expect(eventIdNote('bearer')).toMatch(/starts no second run/);
+    expect(eventIdNote('bearer')).toMatch(/a repeat of the first, not a second event/);
     expect(eventIdNote('bearer')).toMatch(/thirty seconds/);
     expect(eventIdNote('hmac_sha256')).toMatch(/word for word starts nothing/);
   });
@@ -95,6 +96,19 @@ describe('the event id setting', () => {
     expect(eventIdLocationNote('path', 'hmac_sha256')).toMatch(/covered by the signature/);
     expect(eventIdLocationNote('header', 'hmac_sha256')).toMatch(/not covered by the signature/);
     expect(eventIdLocationNote('none', 'hmac_sha256')).toBeUndefined();
+  });
+
+  it('says what a header costs under HMAC, where the signature is over the body alone', () => {
+    expect(eventIdLocationNote('header', 'hmac_sha256')).toMatch(
+      /counts as the same event for a day/,
+    );
+    expect(eventIdLocationNote('path', 'hmac_sha256')).toMatch(/under two ids is two events/);
+  });
+
+  it('says that an id names one event for the life of the source, once one is chosen', () => {
+    expect(eventIdReuseNote('path')).toMatch(/an id of its own, for the life of this source/);
+    expect(eventIdReuseNote('header')).toMatch(/a repeat of the event that first carried it/);
+    expect(eventIdReuseNote('none')).toBeUndefined();
   });
 
   it('says nothing about a signature where there is none', () => {

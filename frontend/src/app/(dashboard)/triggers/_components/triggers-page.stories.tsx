@@ -393,7 +393,7 @@ export const WizardGenericSource: Story = {
   },
 };
 
-/** A new generic webhook source whose events are named by a field of the body, so a late retry starts no second run. */
+/** A new generic webhook source whose events are named by a field of the body, so a late retry is a repeat. */
 export const WizardGenericSourceEventId: Story = {
   decorators: frame,
   play: async ({ canvasElement }) => {

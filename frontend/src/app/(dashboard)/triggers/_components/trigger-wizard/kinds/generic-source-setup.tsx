@@ -31,6 +31,7 @@ import {
   attributionHint,
   eventIdLocationNote,
   eventIdNote,
+  eventIdReuseNote,
   GENERIC_EVENT_TYPE,
   takesEventId,
   takesPastedSecret,
@@ -238,6 +239,11 @@ export function GenericSourceSetup({
               placeholder={draft.eventIdLocation === 'header' ? 'X-Webhook-Id' : 'id'}
               maxLength={128}
             />
+          )}
+          {eventIdReuseNote(draft.eventIdLocation) !== undefined && (
+            <Text size="caption" color="subtle">
+              {eventIdReuseNote(draft.eventIdLocation)}
+            </Text>
           )}
           {eventIdLocationNote(draft.eventIdLocation, draft.method) !== undefined && (
             <Text size="caption" color="subtle">

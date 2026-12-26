@@ -167,12 +167,19 @@ export function genericConfigFrom(draft: GenericSourceDraft): Record<string, unk
 
 /** What the event id setting says for the draft's method, under the control. */
 export function eventIdNote(method: VerificationMethod | ''): string {
-  const named = 'With one, a retry that arrives late is a repeat and starts no second run. ';
+  const named =
+    'With one, a retry that arrives late is a repeat of the first, not a second event. ';
   const without =
     method === 'bearer'
       ? 'Without one, the same body counts as the same event for thirty seconds only, so a sender that retries later starts a second run.'
       : 'Without one, the same body counts as the same event for a day, so an alert that comes back word for word starts nothing.';
   return named + without;
+}
+
+/** What has to stay true of the field the admin points the setting at. Nothing is said while it is off. */
+export function eventIdReuseNote(location: EventIdLocation): string | undefined {
+  if (location === 'none') return undefined;
+  return 'Give every event an id of its own, for the life of this source. An id already used is recorded as a repeat of the event that first carried it, whatever the payload says.';
 }
 
 /** What the chosen event id location says about where the id sits. Only a signed body makes the choice matter. */
@@ -183,9 +190,9 @@ export function eventIdLocationNote(
   if (method !== 'hmac_sha256') return undefined;
   switch (location) {
     case 'path':
-      return 'A field of the body is covered by the signature, so use it when the sender offers one.';
+      return 'A field of the body is covered by the signature, so the same text under two ids is two events. Use it when the sender offers one.';
     case 'header':
-      return 'A header is not covered by the signature, so prefer a field of the body when the sender offers one.';
+      return 'A header is not covered by the signature, so the body still stands for the event here: the same text under a new id counts as the same event for a day, as it does without this setting. Prefer a field of the body.';
     case 'none':
       return undefined;
   }
