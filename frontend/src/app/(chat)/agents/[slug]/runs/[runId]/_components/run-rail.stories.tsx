@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Grid, Heading, Stack, TooltipProvider } from '@keelgate/hades';
 import type { RunSender, RunSkills } from '@keelgate/shared/api';
 import {
@@ -215,9 +215,20 @@ const SKILL_STATES = [
   },
 ];
 
-/** The Skills section: bundles collapsed, a bundle with a skill not delivered open on its own. */
+/** Opens the set-up's line about skills in every rail. */
+const openSkills = async (canvasElement: HTMLElement, count: number) => {
+  const canvas = within(canvasElement);
+  await waitFor(async () =>
+    expect(await canvas.findAllByRole('button', { name: /^Skills/ })).toHaveLength(count),
+  );
+  for (const line of canvas.getAllByRole('button', { name: /^Skills/ }))
+    await userEvent.click(line);
+};
+
+/** The skills opened: bundles collapsed, a bundle with a skill not delivered open on its own. */
 export const Skills: StoryObj = {
   decorators: runStory(SKILL_STATES.map((s) => s.run)),
+  play: ({ canvasElement }) => openSkills(canvasElement, SKILL_STATES.length),
   render: () => (
     <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
       <Grid
@@ -268,6 +279,7 @@ export const SkillsAndPlugins: StoryObj = (() => {
     ),
     play: async ({ canvasElement }) => {
       const canvas = within(canvasElement);
+      await openSkills(canvasElement, 1);
       await userEvent.click(await canvas.findByRole('button', { name: /acme\/web/ }));
       (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
       canvas.getByText('Skills and plugins').scrollIntoView({ block: 'start' });
@@ -404,6 +416,7 @@ export const SkillUsage: StoryObj = {
     </Stack>
   ),
   play: async ({ canvasElement }) => {
+    await openSkills(canvasElement, usageExamples.length);
     for (const { label } of usageExamples) {
       const section = within(canvasElement).getByRole('heading', { name: label }).parentElement!;
       const button = await within(section).findByRole('button', { name: /Code review kit/ });

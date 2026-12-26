@@ -18,6 +18,8 @@ import type {
   RunWithAttribution,
 } from '@keelgate/shared/api';
 import { StaticPermissionsProvider } from '@keelgate/app/(dashboard)/_components/permissions-provider';
+import { PreferencesProvider } from '@keelgate/app/(dashboard)/_preferences/preferences-context';
+import { PREFERENCE_DEFAULTS } from '@keelgate/app/(dashboard)/_preferences/preferences.schema';
 import { mockApi, type MockRequest } from '@keelgate/storybook/mock-api';
 import { mockEventSource, type MockStreamEvent } from '@keelgate/storybook/mock-event-source';
 import { RUN_GRADERS, RUN_GRADES } from './run-grades-mock-data';
@@ -289,7 +291,11 @@ export const failedRun = (): MockRun => ({
   },
   events: [
     ...OPENING,
-    t(111, 'run_error', { error: 'The model did not answer after 5 attempts.' }),
+    t(111, 'run_error', {
+      code: 'model_unavailable',
+      message: 'The model did not answer after 5 attempts.',
+      ended: true,
+    }),
     t(112, 'run_state', { state: 'failed' }),
   ],
 });
@@ -590,6 +596,8 @@ const chainRun = (
   agent_name: name,
   state,
   created_at: new Date(Date.parse(START) - minutesBefore * 60_000).toISOString(),
+  started_at: new Date(Date.parse(START) - minutesBefore * 60_000).toISOString(),
+  updated_at: new Date(Date.parse(START) - minutesBefore * 60_000 + (i + 3) * 47_000).toISOString(),
   summary: 'Upgrade constellation-template to Go 1.27',
   link_chain_id: 'chain-con-355',
   usage: {
@@ -673,13 +681,17 @@ const EARLIER: RunWithAttribution[] = [
   created_at: created,
 }));
 
-/**
- * The decorators a run page story needs: a session that may change budgets, and the BFF and the
- * event stream answering for each of `runs` by its id.
- */
+/** The person's preferences, which hold the widths of the panes. */
+export const withPreferences: Decorator = (Story) => (
+  <PreferencesProvider initialPreferences={PREFERENCE_DEFAULTS}>
+    <Story />
+  </PreferencesProvider>
+);
+
 /** The run page when the run's own read answers `read`, or never answers. */
 export function unreadRunStory(read: (() => Response) | 'never'): Decorator[] {
   return [
+    withPreferences,
     mockApi({
       'GET /api/agents/runs/:id': read === 'never' ? () => new Promise(() => {}) : read,
     }),
@@ -687,15 +699,21 @@ export function unreadRunStory(read: (() => Response) | 'never'): Decorator[] {
   ];
 }
 
+/**
+ * The decorators a run page story needs: a session that may change budgets, and the BFF and the
+ * event stream answering for each of `runs` by its id.
+ */
 export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIER): Decorator[] {
   const byId = (path: string) => runs.find((r) => path.includes(r.body.data.id)) ?? runs[0];
   return [
+    withPreferences,
     (Story) => (
       <StaticPermissionsProvider scopes={['platform:budgets:write', 'agents:runs:write']}>
         <Story />
       </StaticPermissionsProvider>
     ),
     mockApi({
+      'PUT /api/preferences': {},
       'GET /api/run-pause': { data: runs.find((r) => r.pause)?.pause ?? { paused: false } },
       'GET /api/agents/runs/queue': () => ({ data: runs.flatMap((r) => r.wait ?? []) }),
       'POST /api/agents/runs/:id/front': ({ url }: MockRequest) => {

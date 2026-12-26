@@ -71,22 +71,23 @@ export const Page: Story = {
   render: () => <RunShell slug="code-reviewer" runId={FULL.body.data.id} />,
 };
 
-/** Opens the run's details, which a narrow page keeps behind a button, then presses `name`. */
+/** Opens the run's details, which a narrow page keeps behind a button, then `line` of its set-up, and presses `name`. */
 const press =
-  (name: string | RegExp): NonNullable<Story['play']> =>
+  (line: RegExp, name: string | RegExp): NonNullable<Story['play']> =>
   async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await body.findAllByRole('button');
     const details = body.queryByRole('button', { name: /details/i });
     if (details) await userEvent.click(details);
+    await userEvent.click(await body.findByRole('button', { name: line }));
     await userEvent.click(await body.findByRole('button', { name }));
   };
 
 /** The memories as the run got them, those it found later, and the one it proposed. */
-export const Memories: Story = { ...Page, play: press(/^Started with/) };
+export const Memories: Story = { ...Page, play: press(/^Memories/, /^Started with/) };
 
 /** What is different from the version before. */
-export const Changes: Story = { ...Page, play: press('Show what changed') };
+export const Changes: Story = { ...Page, play: press(/^Version/, 'Show what changed') };
 
 /** "Save as case": the form with the run's first message, for the person to edit. */
 export const SaveAsCase: Story = {
