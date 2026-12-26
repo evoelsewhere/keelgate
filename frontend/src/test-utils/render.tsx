@@ -8,10 +8,7 @@
 import React from 'react';
 import { render, type RenderOptions, type RenderResult } from '@testing-library/react';
 import { TooltipProvider } from '@keelgate/hades';
-import {
-  forgetLatestPreferences,
-  PreferencesProvider,
-} from '../app/(dashboard)/_preferences/preferences-context';
+import { PreferencesProvider } from '../app/(dashboard)/_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../app/(dashboard)/_preferences/preferences.schema';
 import { StaticPermissionsProvider } from '../app/(dashboard)/_components/permissions-provider';
 
@@ -35,7 +32,6 @@ export function renderWithProviders(
   ui: React.ReactElement,
   options?: Omit<RenderOptions, 'wrapper'> & { scopes?: string[]; apiAuthoring?: boolean },
 ): RenderResult {
-  forgetLatestPreferences();
   const { scopes = ALL_TEST_SCOPES, apiAuthoring = true, ...rest } = options ?? {};
   function Providers({ children }: { children: React.ReactNode }): React.JSX.Element {
     return (

@@ -5,11 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Button } from '@keelgate/hades';
 import { server } from '@keelgate/test-utils';
-import {
-  forgetLatestPreferences,
-  PreferencesProvider,
-  usePreferences,
-} from './preferences-context';
+import { PreferencesProvider, usePreferences } from './preferences-context';
 import { PREFERENCE_DEFAULTS } from './preferences.schema';
 
 function Width() {
@@ -17,7 +13,10 @@ function Width() {
   return (
     <Button
       onClick={() =>
-        updatePreferences((p) => ({ ...p, runPanes: { ...p.runPanes, runs: p.runPanes.runs + 40 } }))
+        updatePreferences((p) => ({
+          ...p,
+          runPanes: { ...p.runPanes, runs: p.runPanes.runs + 40 },
+        }))
       }
     >
       {preferences.runPanes.runs}
@@ -33,7 +32,6 @@ const page = (
 
 describe('PreferencesProvider', () => {
   beforeEach(() => {
-    forgetLatestPreferences();
     server.use(http.put('/api/preferences', () => HttpResponse.json({})));
   });
 
