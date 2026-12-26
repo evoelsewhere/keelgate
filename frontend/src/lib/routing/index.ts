@@ -8,6 +8,7 @@ export {
   type IntegrationsTab,
   PROFILE_LINK,
   PUBLIC_PATHS,
+  SELF_CHECKED_SESSION_PATHS,
   TRIGGER_LINK,
   isSafeRedirectPath,
 } from './routes';

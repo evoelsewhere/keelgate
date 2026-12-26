@@ -1,9 +1,9 @@
 /**
- * The inline token refresh in the proxy re-seals the session cookie. iron-session
- * is mocked to hand back the stored session and capture the re-sealed one; MSW
- * answers the identity service's refresh.
+ * The proxy: the inline token refresh that re-seals the session cookie, what it does without a
+ * session, and the paths that check the session themselves. iron-session is mocked to hand back
+ * the stored session and capture the re-sealed one; MSW answers the identity service's refresh.
  */
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import type { IronSession } from 'iron-session';
 import { NextRequest } from 'next/server';
@@ -28,6 +28,11 @@ beforeAll(() => {
 
 afterAll(() => {
   vi.unstubAllEnvs();
+});
+
+// A test that never reads the session must not leave its queued answer to the next one.
+beforeEach(() => {
+  vi.mocked(getIronSession).mockReset();
 });
 
 describe('proxy token refresh', () => {
@@ -82,11 +87,6 @@ describe('proxy token refresh', () => {
   });
 });
 
-/**
- * The consent page, the decision it posts and the return of an account link check the session
- * themselves, so the proxy neither redirects nor answers 401 on them. It still renews the access
- * token there: a person who is signed in stays signed in while an OAuth request waits.
- */
 describe('proxy on a path that checks the session itself', () => {
   const CONSENT_PAGE =
     '/mcp/authorize?response_type=code&client_id=cli&redirect_uri=http%3A%2F%2F127.0.0.1%3A9876%2Fcallback&code_challenge=c&code_challenge_method=S256&state=abc';
@@ -96,19 +96,11 @@ describe('proxy on a path that checks the session itself', () => {
     '/api/integration-links/callback?code=c1&state=s1',
   ];
 
-  beforeEach(() => {
-    vi.mocked(getIronSession).mockReset();
-  });
-  // A test that never reads the session must not leave its queued answer to the next one.
-  afterEach(() => {
-    vi.mocked(getIronSession).mockReset();
-  });
-
-  /** A stored session whose access token has `left` seconds to go, and the cookie re-sealed from it. */
-  function signedIn(left: number, refreshToken: string) {
+  /** A stored session whose access token has `secondsLeft` to go, and the cookie re-sealed from it. */
+  function signedIn(secondsLeft: number, refreshToken: string) {
     const stored = {
       ...createSessionPayload({ refreshToken }),
-      expiresAt: Math.floor(Date.now() / 1000) + left,
+      expiresAt: Math.floor(Date.now() / 1000) + secondsLeft,
       save: vi.fn(),
       destroy: vi.fn(),
     };
@@ -121,8 +113,8 @@ describe('proxy on a path that checks the session itself', () => {
     return { stored, resealed };
   }
 
-  /** Answers the identity service's renewal, and counts how often it was asked. */
-  function identityAnswers(status: number) {
+  /** Answers the identity service's renewal with `status`, and returns how often it was asked. */
+  function renewalsAsked(status: number) {
     let asked = 0;
     server.use(
       http.post('http://test-keelgate-api/identity/session', () => {
@@ -138,7 +130,7 @@ describe('proxy on a path that checks the session itself', () => {
   const run = (path: string) =>
     proxy(new NextRequest(`https://local.keelgate.evoelsewhere.asia${path}`));
 
-  /** The request reached the page or the route: the proxy neither redirected nor refused it. */
+  /** The request reached the page or the route: no redirect, no 401. */
   function passedOn(res: Response) {
     expect(res.headers.get('location')).toBeNull();
     expect(res.status).toBe(200);
@@ -146,7 +138,7 @@ describe('proxy on a path that checks the session itself', () => {
 
   it.each(OWN_SESSION_PATHS)('renews the access token with a minute left on %s', async (path) => {
     const { resealed } = signedIn(60, `renew-soon-${path}`);
-    const asked = identityAnswers(200);
+    const asked = renewalsAsked(200);
 
     const res = await run(path);
 
@@ -157,7 +149,7 @@ describe('proxy on a path that checks the session itself', () => {
 
   it.each(OWN_SESSION_PATHS)('renews an access token that has run out on %s', async (path) => {
     const { stored, resealed } = signedIn(-60, `renew-expired-${path}`);
-    const asked = identityAnswers(200);
+    const asked = renewalsAsked(200);
 
     const res = await run(path);
 
@@ -180,7 +172,7 @@ describe('proxy on a path that checks the session itself', () => {
     'passes the request on and clears the session when the renewal is refused, on %s',
     async (path) => {
       const { stored } = signedIn(-60, `renew-refused-${path}`);
-      const asked = identityAnswers(401);
+      const asked = renewalsAsked(401);
 
       const res = await run(path);
 
