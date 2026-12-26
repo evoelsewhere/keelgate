@@ -20,7 +20,7 @@ The [documentation](https://docs.keelgate.evoelsewhere.asia) is written against 
 
 Get keelgate running with `make setup`, then `make up`. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the services fit together.
 
-Small fixes don't need any discussion first. Reference or open the issue, and include tests. For a new feature or a bigger change, talk it through with us in an issue before you write code. A spec on the issue comes first, as [the factory](factory/README.md) describes.
+Small fixes don't need any discussion first. Reference or open the issue, and include tests. For a new feature or a bigger change, talk it through with us in an issue before you write code. A spec on the issue comes first, as [the factory](https://github.com/evoelsewhere/keelgate-factory) describes.
 
 Issues labelled [good first issue](https://github.com/evoelsewhere/keelgate/issues?q=state%3Aopen%20label%3A%22good%20first%20issue%22) are a good place to start. If one isn't assigned yet, leave a comment and we'll hand it to you.
 

@@ -18,7 +18,7 @@ The architecture overview is in [ARCHITECTURE.md](ARCHITECTURE.md), and the bina
 
 ## Development Workflow
 
-Work starts from a GitHub issue and goes through the [factory](factory/README.md): a spec is written on the issue, checked and approved there, then built in one pull request that names the issue, checked, used and reviewed. A label shows the stage, and a person merges. People can take any of these steps themselves. **An approved spec before significant implementation is a hard rule**: the spec holds the problem, the options and the reason for the choice. Small fixes need none.
+Work starts from a GitHub issue and goes through the [factory](https://github.com/evoelsewhere/keelgate-factory): a spec is written on the issue, checked and approved there, then built in one pull request that names the issue, checked, used and reviewed. A label shows the stage, and a person merges. People can take any of these steps themselves. **An approved spec before significant implementation is a hard rule**: the spec holds the problem, the options and the reason for the choice. Small fixes need none.
 
 How to work inside a step is [keelstack](.claude/rules/keelstack.md), the skills in `.claude/skills`.
 

@@ -90,7 +90,7 @@ ${label(684, 392, "what is allowed", 108)}
 `;
 }
 
-// The stages, agents and limits of factory/flow.json.
+// The stages, agents and limits of flow.json in github.com/evoelsewhere/keelgate-factory.
 function factory(c) {
   const H = 572;
   const { text, node, zone, arrow, label, head } = shapes(c);
