@@ -121,6 +121,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /usage", c.handleListUsage)
 	mux.Handle("GET /analytics/me", c.handleAnalyticsMe)
 	mux.Handle("GET /analytics", c.handleAnalytics)
+	mux.Handle("GET /analytics/model-health", c.handleModelHealth)
 	mux.Handle("GET /analytics/principals", c.handleAnalyticsPrincipals)
 	mux.Handle("GET /analytics/principals/{id}", c.handleAnalyticsPrincipalByID)
 	mux.Handle("GET /analytics/started-by", c.handleAnalyticsStartedBy)

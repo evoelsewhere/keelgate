@@ -20,6 +20,14 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/analytics", q)
 		})
 
+	forward(srv, "analytics.health",
+		"Read how the model calls of the tenant went over a period: calls, failed calls, 95% latency and cache hit rate over "+
+			"time and one period earlier, the models with the most failed calls of the last 24 hours, and the failed calls by "+
+			"status. A figure is null when there was no call to take it from.",
+		func(ctx context.Context, a periodArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/analytics/model-health", newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values())
+		})
+
 	forward(srv, "analytics.me",
 		"Read the caller's own model usage and cost: totals, a series over time and cost by model.",
 		func(ctx context.Context, a usageWindowArgs) (json.RawMessage, error) {
