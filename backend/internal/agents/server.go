@@ -174,6 +174,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/runs/skill-usage", c.handleSkillUsage)
 	mux.Handle("GET /api/v1/runs/queue", c.handleRunQueue)
 	mux.Handle("GET /api/v1/runs/tickets", c.handleTickets)
+	mux.Handle("GET /api/v1/runs/tickets/{id}/time", c.handleTicketTime)
 	mux.Handle("GET /api/v1/run-outcomes", c.handleRunOutcomes)
 	mux.Handle("GET /api/v1/run-stats/{slug}", c.handleRunStats)
 	mux.Handle("GET /api/v1/runs/{id}", c.handleGetRun)

@@ -338,6 +338,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	defaults := agents.NewAgentDefaultsService(repo, authz, tenants)
 	controller.SetAgentDefaults(defaults)
 	runSvc.SetTickets(repo, defaults)
+	runSvc.SetTicketTimes(repo)
 	controller.SetTeamServices(teamServices)
 
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
