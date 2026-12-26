@@ -393,6 +393,24 @@ export const WizardGenericSource: Story = {
   },
 };
 
+/** A new generic webhook source whose events are named by a field of the body, so a late retry starts no second run. */
+export const WizardGenericSourceEventId: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByText('New source'));
+    await userEvent.click(await body.findByText('Generic webhook'));
+    await userEvent.click(await body.findByText('Bearer token'));
+    await userEvent.click(
+      within(await body.findByRole('group', { name: 'Event id location' })).getByRole('button', {
+        name: 'Payload field',
+      }),
+    );
+    await userEvent.type(await body.findByLabelText('Event id field'), 'event.id');
+  },
+};
+
 /** A new generic webhook source with its optional attribution open and one link set. */
 export const WizardGenericSourceAttribution: Story = {
   decorators: frame,

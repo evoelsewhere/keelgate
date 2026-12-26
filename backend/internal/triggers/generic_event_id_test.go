@@ -76,14 +76,16 @@ func TestGenericEventID_DeliveryID(t *testing.T) {
 	byHeader := configuredGeneric(t, withEventID(bearerVerification, "header", "X-Webhook-Id"))
 
 	cases := map[string]struct{ got, want string }{
-		"field":          {byPath.DeliveryID(nil, body), "evt_1"},
-		"nested field":   {byNested.DeliveryID(nil, body), "nested"},
-		"header":         {byHeader.DeliveryID(http.Header{"X-Webhook-Id": {" msg_1 "}}, body), "msg_1"},
-		"header missing": {byHeader.DeliveryID(http.Header{}, body), ""},
-		"field missing":  {byPath.DeliveryID(nil, []byte(`{"event":{}}`)), ""},
-		"body not JSON":  {byPath.DeliveryID(nil, []byte(`id=evt_1`)), ""},
-		"empty body":     {byPath.DeliveryID(nil, nil), ""},
-		"id with a NUL":  {byPath.DeliveryID(nil, []byte(`{"id":"a\u0000b"}`)), "ab"},
+		"field":           {byPath.DeliveryID(nil, body), "evt_1"},
+		"nested field":    {byNested.DeliveryID(nil, body), "nested"},
+		"header":          {byHeader.DeliveryID(http.Header{"X-Webhook-Id": {" msg_1 "}}, body), "msg_1"},
+		"header missing":  {byHeader.DeliveryID(http.Header{}, body), ""},
+		"field missing":   {byPath.DeliveryID(nil, []byte(`{"event":{}}`)), ""},
+		"body not JSON":   {byPath.DeliveryID(nil, []byte(`id=evt_1`)), ""},
+		"empty body":      {byPath.DeliveryID(nil, nil), ""},
+		"id with a NUL":   {byPath.DeliveryID(nil, []byte(`{"id":"a\u0000b"}`)), "ab"},
+		"id too long":     {byPath.DeliveryID(nil, []byte(`{"id":"`+strings.Repeat("x", maxEventIDBytes+1)+`"}`)), ""},
+		"id at the bound": {byPath.DeliveryID(nil, []byte(`{"id":"`+strings.Repeat("x", maxEventIDBytes)+`"}`)), strings.Repeat("x", maxEventIDBytes)},
 	}
 	for name, c := range cases {
 		if c.got != c.want {
@@ -270,7 +272,8 @@ func TestIngest_EventID_HeaderUnderHMACKeepsTheBodyDefence(t *testing.T) {
 }
 
 // An event without the field is refused, and the source counts it with a reason
-// that names the field.
+// that names the field. An id longer than the platform stores is refused the
+// same way, and says so.
 func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -278,8 +281,9 @@ func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
 		body   string
 		want   string
 	}{
-		{"field of the body", withEventID(bearerVerification, "path", "event.id"), `{"data":{"title":"Disk full"}}`, "event.id"},
-		{"header", withEventID(bearerVerification, "header", "X-Webhook-Id"), `{"id":"evt_1"}`, "X-Webhook-Id"},
+		{"field of the body", withEventID(bearerVerification, "path", "event.id"), `{"data":{"title":"Disk full"}}`, "no field \"event.id\""},
+		{"header", withEventID(bearerVerification, "header", "X-Webhook-Id"), `{"id":"evt_1"}`, "no header \"X-Webhook-Id\""},
+		{"id too long", withEventID(bearerVerification, "path", "id"), `{"id":"` + strings.Repeat("x", maxEventIDBytes+1) + `"}`, "longer than 256 bytes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, deps := newTestService(t)

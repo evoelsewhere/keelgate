@@ -1408,6 +1408,48 @@ func TestPostgres_ClaimReplayKey(t *testing.T) {
 	}
 }
 
+// A source that says where the id of an event is puts that id on the delivery
+// row, and the unique index on (source_id, provider_delivery_id) has no window:
+// a sender that retries a day later, past the replay window, is still a repeat.
+func TestPostgres_NamedEventIDDedupOutlivesTheReplayWindow(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSource(t, r, tenant)
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `DELETE FROM trigger_delivery_replay_keys WHERE source_id = $1`, s.ID)
+	})
+
+	body, id := []byte(`{"id":"evt_1","data":{"title":"Disk full"}}`), "evt_1"
+	// The id is a field of the signed body, so it is part of the fingerprint.
+	claim := func(window time.Duration) string {
+		t.Helper()
+		known, err := r.ClaimReplayKey(ctx, s.ID, bodyFingerprint(append([]byte(id+"\n"), body...)), id, window)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return known
+	}
+	original := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, ProviderDeliveryID: claim(replayWindow), EventType: "webhook", Status: StatusVerified}
+	if inserted, err := r.InsertDelivery(ctx, original); err != nil || !inserted {
+		t.Fatalf("first insert: inserted=%v err=%v", inserted, err)
+	}
+
+	// A day later the replay key has expired and is claimed afresh, under the
+	// same id, which is what the unique index then recognises.
+	known := claim(0)
+	if known != id {
+		t.Fatalf("past the window the body is known as %q, want %q", known, id)
+	}
+	stored, err := r.GetDeliveryByProviderID(ctx, s.ID, known)
+	if err != nil || stored.ID != original.ID {
+		t.Fatalf("GetDeliveryByProviderID = %v, %v; want the delivery already stored", stored, err)
+	}
+	repeat := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, ProviderDeliveryID: known, Status: StatusVerified}
+	if inserted, _ := r.InsertDelivery(ctx, repeat); inserted {
+		t.Error("a delivery with a known event id must be deduped however late it comes")
+	}
+}
+
 // The date moves when the secret does, and only then: an ordinary enable/disable
 // must not invalidate every replay of an older payload.
 func TestPostgres_SecretRotatedAtTracksTheSecret(t *testing.T) {

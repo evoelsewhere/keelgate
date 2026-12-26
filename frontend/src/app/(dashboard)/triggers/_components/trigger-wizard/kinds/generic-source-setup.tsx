@@ -3,8 +3,8 @@
 /**
  * @tier 3 · triggers-scoped. A new generic webhook source's settings on the
  * source step: how deliveries are verified, where the secret comes from,
- * where the event type sits, and the optional attribution. The source is
- * created with the trigger.
+ * where the event type and the event id sit, and the optional attribution. The
+ * source is created with the trigger.
  */
 
 import { useState } from 'react';
@@ -29,9 +29,13 @@ import { AttributionFields } from '../../attribution-fields';
 import {
   attributionFrom,
   attributionHint,
+  eventIdLocationNote,
+  eventIdNote,
   GENERIC_EVENT_TYPE,
+  takesEventId,
   takesPastedSecret,
   VERIFICATION_METHODS,
+  type EventIdLocation,
   type EventTypeLocation,
   type GenericSourceDraft,
   type SecretChoice,
@@ -53,6 +57,13 @@ const EVENT_LOCATIONS: { value: EventTypeLocation; label: string }[] = [
   { value: 'path', label: 'Payload field' },
 ];
 
+// The field of the body comes first: it is the one a signature covers.
+const EVENT_ID_LOCATIONS: { value: EventIdLocation; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'path', label: 'Payload field' },
+  { value: 'header', label: 'Header' },
+];
+
 export function GenericSourceSetup({
   draft,
   onChange,
@@ -66,23 +77,25 @@ export function GenericSourceSetup({
     Object.keys(attributionFrom(draft.attribution)).length > 0 ||
       attributionHint(draft.attribution) !== undefined,
   );
+  // Standard Webhooks names each event by its signed webhook-id, so a leftover
+  // event id would be refused by the API.
+  const chooseMethod = (v: string) => {
+    const method = v as VerificationMethod;
+    set(takesEventId(method) ? { method } : { method, eventIdLocation: 'none', eventIdKey: '' });
+  };
 
   return (
     <Stack gap="cozy">
       <Stack gap="snug">
         <SectionLabel>Verification</SectionLabel>
-        <RadioGroup
-          value={draft.method}
-          onValueChange={(v) => set({ method: v as VerificationMethod })}
-          aria-label="Verification"
-        >
+        <RadioGroup value={draft.method} onValueChange={chooseMethod} aria-label="Verification">
           <Grid cols={{ base: 1, sm: 2, md: 3 }} gap="cozy">
             {VERIFICATION_METHODS.map((m) => (
               <RadioCard
                 key={m.value}
                 value={m.value}
                 selected={draft.method === m.value}
-                onSelect={(v) => set({ method: v as VerificationMethod })}
+                onSelect={chooseMethod}
                 title={m.title}
                 description={m.description}
               />
@@ -200,6 +213,39 @@ export function GenericSourceSetup({
           />
         )}
       </Stack>
+
+      {takesEventId(draft.method) && (
+        <Stack gap="snug">
+          <Stack gap="tight">
+            <SectionLabel>Event id location</SectionLabel>
+            <Text size="caption" color="subtle">
+              Where the sender puts the id that names each event, such as id or X-Webhook-Id.{' '}
+              {eventIdNote(draft.method)}
+            </Text>
+          </Stack>
+          <SegmentedControl
+            aria-label="Event id location"
+            value={draft.eventIdLocation}
+            onChange={(v) => set({ eventIdLocation: v as EventIdLocation, eventIdKey: '' })}
+            options={EVENT_ID_LOCATIONS}
+          />
+          {draft.eventIdLocation !== 'none' && (
+            <Input
+              mono
+              aria-label={draft.eventIdLocation === 'header' ? 'Event id header' : 'Event id field'}
+              value={draft.eventIdKey}
+              onChange={(e) => set({ eventIdKey: e.target.value })}
+              placeholder={draft.eventIdLocation === 'header' ? 'X-Webhook-Id' : 'id'}
+              maxLength={128}
+            />
+          )}
+          {eventIdLocationNote(draft.eventIdLocation) !== undefined && (
+            <Text size="caption" color="subtle">
+              {eventIdLocationNote(draft.eventIdLocation)}
+            </Text>
+          )}
+        </Stack>
+      )}
 
       <Collapsible open={attributionOpen} onOpenChange={setAttributionOpen}>
         <Stack gap="snug">

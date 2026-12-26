@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { GenericSourceSetup } from './generic-source-setup';
+import { EMPTY_GENERIC_DRAFT, type GenericSourceDraft } from '../../../_lib/generic-source';
+
+/** The setup with a draft, reporting every change into the returned spy. */
+function renderSetup(draft: GenericSourceDraft) {
+  const onChange = vi.fn();
+  render(
+    <GenericSourceSetup draft={draft} onChange={onChange} secret="" onSecretChange={() => {}} />,
+  );
+  return onChange;
+}
+
+const BEARER: GenericSourceDraft = { ...EMPTY_GENERIC_DRAFT, method: 'bearer' };
+const eventIdGroup = () => screen.getByRole('group', { name: 'Event id location' });
+
+describe('the event id setting on a new generic source', () => {
+  it('asks where the id of an event sits, beside the event type, and says why it matters', () => {
+    renderSetup(BEARER);
+    expect(eventIdGroup()).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Event type location' })).toBeInTheDocument();
+    expect(screen.getByText(/starts no second run/)).toBeInTheDocument();
+  });
+
+  it('names the field of the body before the header', () => {
+    renderSetup(BEARER);
+    const options = within(eventIdGroup())
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(options).toEqual(['None', 'Payload field', 'Header']);
+  });
+
+  it('takes a field of the body', async () => {
+    const onChange = renderSetup(BEARER);
+    await userEvent.click(within(eventIdGroup()).getByRole('button', { name: 'Payload field' }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ eventIdLocation: 'path', eventIdKey: '' }),
+    );
+  });
+
+  it('says that a header is not covered by the signature', () => {
+    renderSetup({ ...BEARER, eventIdLocation: 'header', eventIdKey: 'X-Webhook-Id' });
+    expect(screen.getByLabelText('Event id header')).toHaveValue('X-Webhook-Id');
+    expect(screen.getByText(/not covered by the signature/)).toBeInTheDocument();
+  });
+
+  it('is not offered for Standard Webhooks, which names each event by its signed webhook-id', () => {
+    renderSetup({ ...EMPTY_GENERIC_DRAFT, method: 'standard_webhooks' });
+    expect(screen.queryByRole('group', { name: 'Event id location' })).toBeNull();
+  });
+
+  it('clears a chosen event id when the method becomes Standard Webhooks', async () => {
+    const onChange = renderSetup({ ...BEARER, eventIdLocation: 'path', eventIdKey: 'id' });
+    await userEvent.click(screen.getByRole('radio', { name: /Standard Webhooks/ }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'standard_webhooks',
+        eventIdLocation: 'none',
+        eventIdKey: '',
+      }),
+    );
+  });
+});

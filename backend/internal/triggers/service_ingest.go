@@ -103,7 +103,10 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		// unsigned header; Alertmanager derives it from body content), so a
 		// captured-and-replayed delivery whose id was stripped or unparseable
 		// would otherwise re-dispatch unbounded. Reject fail-closed.
-		s.recordSourceRejection(ctx, src.ID, "missing provider delivery id")
+		//
+		// A source that names the id of an event says which field is missing, so
+		// the person reading the refusal knows what the sender has to send.
+		s.recordSourceRejection(ctx, src.ID, missingDeliveryIDReason(adapter, headers, body))
 		return IngestResult{}, ErrMissingDeliveryID
 	}
 	// Replay defense that does not depend on the delivery id being honest. The id
@@ -190,8 +193,28 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 // body stands for the event during a window. 0 means that they have one.
 type bodyNamedEvents interface{ RepeatWindow() time.Duration }
 
-// deliveryIDSigner is an adapter that can cover the delivery id by the signature.
+// deliveryIDSigner is an adapter whose delivery id is the name of the event:
+// the signature covers it, or the source carries no signature over the body for
+// it to weaken.
 type deliveryIDSigner interface{ SignsDeliveryID() bool }
+
+// deliveryIDNamer is an adapter that can say why a delivery carries no usable
+// event id, naming the field or header it reads the id from.
+type deliveryIDNamer interface {
+	MissingDeliveryIDReason(headers http.Header, body []byte) string
+}
+
+// missingDeliveryIDReason is the reason a source records for a delivery with no
+// id. It names the field the source was configured to read the id from, when it
+// names one, because that is what the sender has to send.
+func missingDeliveryIDReason(adapter SourceAdapter, headers http.Header, body []byte) string {
+	if a, ok := adapter.(deliveryIDNamer); ok {
+		if reason := a.MissingDeliveryIDReason(headers, body); reason != "" {
+			return reason
+		}
+	}
+	return "missing provider delivery id"
+}
 
 // claimBody records the body for the replay defense and returns the id the
 // delivery is known by. Where the body stands for the event, a repeat within
@@ -203,7 +226,8 @@ func (s *Service) claimBody(ctx context.Context, sourceID string, adapter Source
 		deliveryID += "." + uuid.NewString()
 	}
 	if a, ok := adapter.(deliveryIDSigner); ok && a.SignsDeliveryID() {
-		// Two events with one body are both genuine when the sender signed their ids.
+		// Two events with one body are both genuine when the id is the name of
+		// each event: the sender signed it, or nothing here signs the body.
 		fingerprint = bodyFingerprint(append([]byte(deliveryID+"\n"), body...))
 	}
 	known, err := s.repo.ClaimReplayKey(ctx, sourceID, fingerprint, deliveryID, window)

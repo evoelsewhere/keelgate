@@ -40,6 +40,12 @@ const genericEventTypeDefault = "webhook"
 // maxGenericPrefixBytes bounds the signature prefix an hmac_sha256 source strips.
 const maxGenericPrefixBytes = 32
 
+// maxEventIDBytes bounds the id a sender may give an event. The id is stored on
+// the delivery row and read back through its unique index, and Postgres refuses
+// an index entry over 2704 bytes, so a longer one is refused rather than
+// failing the insert and losing the delivery to a sender's mistake.
+const maxEventIDBytes = 256
+
 // headerNamePattern is the RFC 9110 token grammar an HTTP header name follows.
 var headerNamePattern = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
@@ -47,6 +53,7 @@ var headerNamePattern = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 type genericConfig struct {
 	Verification *genericVerification `json:"verification"`
 	EventType    *genericEventType    `json:"event_type"`
+	EventID      *genericEventID      `json:"event_id"`
 	Attribution  *genericAttribution  `json:"attribution"`
 }
 
@@ -83,6 +90,15 @@ type genericVerification struct {
 }
 
 type genericEventType struct {
+	Header string `json:"header"`
+	Path   string `json:"path"`
+}
+
+// genericEventID is where the sender puts the id that names an event: a field
+// of the body, such as `id` or `event.id`, or a header, such as `X-Webhook-Id`.
+// With it, a delivery whose id was already handled is a repeat however late it
+// comes, and another id is another event.
+type genericEventID struct {
 	Header string `json:"header"`
 	Path   string `json:"path"`
 }
@@ -143,6 +159,9 @@ func parseGenericConfig(config map[string]any) (genericConfig, error) {
 	if err := validateGenericEventType(cfg.EventType, cfg.Verification.Header); err != nil {
 		return cfg, err
 	}
+	if err := validateGenericEventID(cfg.EventID, cfg.Verification); err != nil {
+		return cfg, err
+	}
 	if err := validateGenericAttribution(cfg.Attribution); err != nil {
 		return cfg, err
 	}
@@ -153,9 +172,10 @@ func parseGenericConfig(config map[string]any) (genericConfig, error) {
 // decoder matches keys without case, and the stored config must read as it runs.
 // An object with no entry, such as attribution.verbs, takes any key.
 var genericKeys = map[string][]string{
-	"":                   {"verification", "event_type", "attribution"},
+	"":                   {"verification", "event_type", "event_id", "attribution"},
 	"verification":       {"method", "header", "prefix", "encoding"},
 	"event_type":         {"header", "path"},
+	"event_id":           {"header", "path"},
 	"attribution":        {"links", "actor", "object", "verbs"},
 	"attribution.links":  {"label", "url"},
 	"attribution.actor":  {"name", "kind", "url"},
@@ -320,16 +340,37 @@ func validateGenericEventType(e *genericEventType, signatureHeader string) error
 	if e == nil {
 		return nil
 	}
+	return validateGenericLocation("event_type", e.Header, e.Path, signatureHeader)
+}
+
+// validateGenericEventID checks where a source says the id of an event sits.
+// Standard Webhooks already names each event by its signed webhook-id, so an
+// event_id beside it could only weaken that: an unsigned header would let a
+// captured delivery come back under an id of the sender's choosing.
+func validateGenericEventID(id *genericEventID, v *genericVerification) error {
+	if id == nil {
+		return nil
+	}
+	if v.Method == genericStandardWebhooks {
+		return fmt.Errorf("%w: config.event_id does not apply to %s, which already names each event by its signed webhook-id", ErrValidation, genericStandardWebhooks)
+	}
+	return validateGenericLocation("event_id", id.Header, id.Path, v.Header)
+}
+
+// validateGenericLocation checks a setting that reads one value out of a
+// delivery, from a header or from a dotted path in the body. field names the
+// config key, so the error says which setting is wrong.
+func validateGenericLocation(field, header, path, signatureHeader string) error {
 	reserved := append(slices.Clone(reservedEventTypeHeaders), http.CanonicalHeaderKey(signatureHeader))
 	switch {
-	case e.Header != "" && slices.Contains(reserved, http.CanonicalHeaderKey(e.Header)):
-		return fmt.Errorf("%w: config.event_type.header must not name a credential or signature header", ErrValidation)
-	case (e.Header == "") == (e.Path == ""):
-		return fmt.Errorf("%w: config.event_type needs exactly one of header or path", ErrValidation)
-	case e.Header != "" && !headerNamePattern.MatchString(e.Header):
-		return fmt.Errorf("%w: config.event_type.header must be an HTTP header name", ErrValidation)
-	case e.Path != "" && !fieldKeyPattern.MatchString(e.Path):
-		return fmt.Errorf("%w: config.event_type.path must be a dotted field path", ErrValidation)
+	case header != "" && slices.Contains(reserved, http.CanonicalHeaderKey(header)):
+		return fmt.Errorf("%w: config.%s.header must not name a credential or signature header", ErrValidation, field)
+	case (header == "") == (path == ""):
+		return fmt.Errorf("%w: config.%s needs exactly one of header or path", ErrValidation, field)
+	case header != "" && !headerNamePattern.MatchString(header):
+		return fmt.Errorf("%w: config.%s.header must be an HTTP header name", ErrValidation, field)
+	case path != "" && !fieldKeyPattern.MatchString(path):
+		return fmt.Errorf("%w: config.%s.path must be a dotted field path", ErrValidation, field)
 	}
 	return nil
 }
@@ -391,22 +432,94 @@ func (a *genericAdapter) verifyStandardWebhooks(secret string, headers http.Head
 	return integrations.VerifyStandardWebhooks(secret, headers, body, now())
 }
 
-// DeliveryID is the webhook-id under Standard Webhooks, which signs it, else the
-// hex SHA-256 of the body. An empty body has no id and is refused.
+// DeliveryID is what the event is known by: the configured event_id when the
+// source has one, else the signed webhook-id under Standard Webhooks, else the
+// hex SHA-256 of the body. An empty body has no id, and neither has an event
+// that does not carry a usable one; both are refused.
 func (a *genericAdapter) DeliveryID(headers http.Header, body []byte) string {
 	if len(body) == 0 {
 		return ""
 	}
-	if a.SignsDeliveryID() {
+	if a.cfg.EventID != nil {
+		id := a.eventIDValue(headers, body)
+		if len(id) > maxEventIDBytes {
+			// An id the platform cannot store is no id. Refusing it keeps the
+			// delivery out of the unique index rather than failing the insert.
+			return ""
+		}
+		return id
+	}
+	if a.cfg.Verification.Method == genericStandardWebhooks {
 		return headers.Get("webhook-id")
 	}
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:])
 }
 
-// SignsDeliveryID reports whether the signature covers the delivery id.
+// eventIDValue reads the configured id out of a delivery, trimmed and cleaned.
+// Empty when the delivery does not carry it.
+func (a *genericAdapter) eventIDValue(headers http.Header, body []byte) string {
+	switch {
+	case a.cfg.EventID == nil:
+		return ""
+	case a.cfg.EventID.Header != "":
+		return cleanText(strings.TrimSpace(headers.Get(a.cfg.EventID.Header)))
+	default:
+		return cleanText(strings.TrimSpace(resolvePath(decodeBody(body), a.cfg.EventID.Path)))
+	}
+}
+
+// eventIDField names where the source reads the id of an event, for a refusal
+// that has to say what was missing. Empty when the source names no event.
+func (a *genericAdapter) eventIDField() string {
+	switch {
+	case a.cfg.EventID == nil:
+		return ""
+	case a.cfg.EventID.Header != "":
+		return fmt.Sprintf("header %q", a.cfg.EventID.Header)
+	default:
+		return fmt.Sprintf("field %q", a.cfg.EventID.Path)
+	}
+}
+
+// MissingDeliveryIDReason says why a delivery carries no usable event id,
+// naming the field or header the source reads it from. Empty when the source
+// names no event, so the caller gives its own reason.
+func (a *genericAdapter) MissingDeliveryIDReason(headers http.Header, body []byte) string {
+	field := a.eventIDField()
+	switch {
+	case field == "":
+		return ""
+	case a.eventIDValue(headers, body) != "":
+		return fmt.Sprintf("the event id in %s is longer than %d bytes", field, maxEventIDBytes)
+	default:
+		return "missing event id: the delivery carries no " + field
+	}
+}
+
+// SignsDeliveryID reports whether the delivery id is the name of the event
+// rather than a guess from its bytes: the signature covers it, or the source
+// carries no signature over the body for the id to weaken.
+//
+// It decides what the replay ledger keys on. A signed id, and any id on a bearer
+// source, is part of what makes the event, so two events may share a body and
+// differ only by it. An id in a header is not covered by an HMAC signature, so
+// there the ledger keeps keying on the body: a captured, signed delivery sent
+// again under a fresh id is refused, as it is for GitHub.
 func (a *genericAdapter) SignsDeliveryID() bool {
-	return a.cfg.Verification.Method == genericStandardWebhooks
+	switch {
+	case a.cfg.Verification.Method == genericStandardWebhooks:
+		return true
+	case a.cfg.EventID == nil:
+		return false
+	case a.cfg.Verification.Method == genericBearer:
+		// Nothing signs the body, so there is no replay to defend against:
+		// whoever holds a captured request holds the token as well.
+		return true
+	default:
+		// HMAC: the id is covered exactly when it is a field of the signed body.
+		return a.cfg.EventID.Path != ""
+	}
 }
 
 // bearerRepeatWindow covers a sender that tries again at once because it did
@@ -416,8 +529,13 @@ const bearerRepeatWindow = 30 * time.Second
 
 // RepeatWindow is how long the same body counts as the same event, or 0 when
 // the sender names its events. A signed body can be captured and sent again
-// without the secret, so there it is the window of the replay defense.
+// without the secret, so there it is the window of the replay defense. A
+// source that says where the id of an event is names its events, so the window
+// is 0 however it is verified: the id, and not the body, says what is a repeat.
 func (a *genericAdapter) RepeatWindow() time.Duration {
+	if a.cfg.EventID != nil {
+		return 0
+	}
 	switch a.cfg.Verification.Method {
 	case genericStandardWebhooks:
 		return 0
