@@ -6,6 +6,7 @@
  * fields come from the event type's schema via the API.
  */
 
+import { pathSegment } from '../../_lib/field-path';
 import { deriveFieldKey } from './wizard-state';
 import { parseTemplate, type TemplateCatalogEntry } from '@keelgate/hades';
 import type { TriggerField } from '@keelgate/shared/api';
@@ -129,13 +130,13 @@ export function eventTypeCatalog(declared: string[], observed: string[]): Templa
 /** The segment a pattern field leaves for the author to name. */
 export const PATTERN_SLOT = '<name>';
 
-/** A name that completes a pattern field: one path segment. */
-const PATTERN_NAME = /^[A-Za-z0-9_]+$/;
-
-/** Completes `commonLabels.<name>` into `commonLabels.severity`; empty when the name is not a segment. */
+/**
+ * Completes `commonLabels.<name>` into `commonLabels.severity`. A name with a dot
+ * or another sign is put in quotes; empty when no path can name it.
+ */
 export function completePattern(pattern: string, name: string): string {
-  const trimmed = name.trim();
-  return PATTERN_NAME.test(trimmed) ? pattern.replace(PATTERN_SLOT, trimmed) : '';
+  const segment = pathSegment(name.trim());
+  return segment === undefined ? '' : pattern.replace(PATTERN_SLOT, () => segment);
 }
 
 /** Tells the agent what the data block is. Matches the backend's renderer. */

@@ -12,9 +12,9 @@ import type {
 import { resolveBrowserZone, timezoneOptions } from './cron';
 import { LIMITS } from '../../_types';
 import { idleTimeoutOf, triggerIdleTimeoutError } from '../idle-timeout';
-import { firstUnknownChatField, placeholderKeys } from '../../_lib/chat';
+import { firstUnknownChatField } from '../../_lib/chat';
 import { EMPTY_GENERIC_DRAFT, fixedEventType } from '../../_lib/generic-source';
-import { FIELD_PATH } from '../../_lib/field-path';
+import { FIELD_PATH, placeholderKeys } from '../../_lib/field-path';
 import type {
   Senders,
   TargetPatch,
@@ -221,7 +221,7 @@ export function validateFilters(filters: FilterRow[]): StepValidation {
   if (malformed)
     return {
       valid: false,
-      hint: `${malformed.field.trim()} is not a field path. Use dotted names, such as data.issue.title.`,
+      hint: `${malformed.field.trim()} is not a field path. Use dotted names, such as data.issue.title, and quotes around a name that holds a dot: data."incident.status".`,
     };
   return VALID;
 }

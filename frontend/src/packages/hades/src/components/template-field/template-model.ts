@@ -27,16 +27,25 @@ import { CARET_ANCHOR, editableText, type DomPosition } from '../editable-text/e
 export type { DomPosition };
 
 /**
- * The token grammar this editor recognises: a dotted path of word characters
- * inside double braces, optionally padded (`{{ pr.title }}` and `{{pr.title}}`
- * are the same token).
+ * One dotted path. A segment is a bare name of letters, digits, underscores
+ * and dashes, or any other key in quotes, as in `data."incident.status"`. A
+ * quoted key holds no quote, backslash, brace or control character.
+ */
+const SEGMENT = '(?:[A-Za-z0-9_-]+|"[^"\\\\{}\\u0000-\\u001f\\u007f]+")';
+export const PATH_PATTERN_SOURCE = `${SEGMENT}(?:\\.${SEGMENT})*`;
+
+/**
+ * The token grammar this editor recognises: a dotted path inside double braces,
+ * optionally padded (`{{ pr.title }}` and `{{pr.title}}` are the same token).
+ * A malformed path of word characters and dots, such as `a..b`, is a token too,
+ * so that a consumer can point at it.
  *
  * Exported because a consumer's own renderer has to agree with this grammar
  * for a template written here to mean the same thing when it is rendered. Match
  * against this source rather than restating the pattern, and the two cannot
  * drift.
  */
-export const TOKEN_PATTERN_SOURCE = '\\{\\{\\s*([a-zA-Z0-9_.]+)\\s*\\}\\}';
+export const TOKEN_PATTERN_SOURCE = `\\{\\{\\s*([a-zA-Z0-9_.]+|${PATH_PATTERN_SOURCE})\\s*\\}\\}`;
 
 /** A fresh global regex. Never share one: `lastIndex` is mutable state. */
 function tokenRegex(): RegExp {

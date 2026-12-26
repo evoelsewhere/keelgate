@@ -1,0 +1,63 @@
+{
+  "document": {
+    "detail-type": "CodeBuild Build State Change",
+    "detail": { "project-name": "checkout", "build-status": "FAILED" },
+    "data": { "incident.status": "triage", "plain": "p", "two words": "w", "ünïcode": "u" },
+    "labels": { "app.kubernetes.io/name": "web", "app": { "kubernetes": { "io/name": "not this one" } } },
+    "items": [{ "x-id": 7 }],
+    "status": "firing"
+  },
+  "valid": [
+    { "path": "status", "value": "firing" },
+    { "path": "detail-type", "value": "CodeBuild Build State Change" },
+    { "path": "detail.project-name", "value": "checkout" },
+    { "path": "items.0.x-id", "value": "7" },
+    { "path": "data.\"incident.status\"", "value": "triage" },
+    { "path": "data.\"plain\"", "value": "p" },
+    { "path": "data.\"two words\"", "value": "w" },
+    { "path": "data.\"ünïcode\"", "value": "u" },
+    { "path": "labels.\"app.kubernetes.io/name\"", "value": "web" },
+    { "path": "\"detail\".\"project-name\"", "value": "checkout" },
+    { "path": "data.incident.status", "value": "" },
+    { "path": "missing-key", "value": "" }
+  ],
+  "invalid": [
+    "",
+    ".",
+    ".status",
+    "status.",
+    "a..b",
+    "a b",
+    "reactions.+1",
+    "labels.app/name",
+    "ünïcode",
+    "\"\"",
+    "data.\"\"",
+    "data.\"open",
+    "data.open\"",
+    "data.\"a\"b",
+    "data.a\"b\"",
+    "data.\"a\\\"b\"",
+    "data.\"{{ x }}\"",
+    "data.\"a\nb\"",
+    "data.'incident.status'",
+    "data[\"incident.status\"]"
+  ],
+  "keys": [
+    { "key": "severity", "segment": "severity" },
+    { "key": "detail-type", "segment": "detail-type" },
+    { "key": "incident.status", "segment": "\"incident.status\"" },
+    { "key": "+1", "segment": "\"+1\"" },
+    { "key": "app.kubernetes.io/name", "segment": "\"app.kubernetes.io/name\"" },
+    { "key": "", "segment": null },
+    { "key": "a\"b", "segment": null },
+    { "key": "a\\b", "segment": null },
+    { "key": "{{x}}", "segment": null }
+  ],
+  "templates": [
+    { "text": "{{ detail.project-name }} is {{ data.\"incident.status\" }}", "keys": ["detail.project-name", "data.\"incident.status\""] },
+    { "text": "{{detail-type}}{{ status }}", "keys": ["detail-type", "status"] },
+    { "text": "{{ a..b }}", "keys": ["a..b"] },
+    { "text": "{{ .Values.web-app }} {{ a | b }} {{ data.\"open }} {{ \"\" }}", "keys": [] }
+  ]
+}

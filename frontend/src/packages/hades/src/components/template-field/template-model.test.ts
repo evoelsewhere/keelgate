@@ -52,10 +52,18 @@ describe('parseTemplate / serialize', () => {
   });
 
   it('ignores malformed placeholders', () => {
-    expect(parseTemplate('{{ not-a-token }}')).toEqual([
-      { kind: 'text', text: '{{ not-a-token }}' },
+    expect(parseTemplate('{{ not a token }}')).toEqual([
+      { kind: 'text', text: '{{ not a token }}' },
     ]);
     expect(parseTemplate('{{ unclosed')).toEqual([{ kind: 'text', text: '{{ unclosed' }]);
+  });
+
+  it('reads a name with a dash, and one in quotes', () => {
+    expect(parseTemplate('{{ detail.project-name }}{{data."incident.status"}}')).toEqual([
+      { kind: 'token', token: 'detail.project-name' },
+      { kind: 'token', token: 'data."incident.status"' },
+    ]);
+    expect(parseTemplate('{{ data."open }}')).toEqual([{ kind: 'text', text: '{{ data."open }}' }]);
   });
 
   it('round-trips canonical templates', () => {

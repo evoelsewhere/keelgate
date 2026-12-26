@@ -179,7 +179,8 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"kind picks what fires it; omitted, it is webhook. "+
 			"webhook: fires when source_id delivers an event of event_type matching match_condition; source_id, name and "+
 			"event_type are required. Call triggers.sources.list for source ids and triggers.providers.fields for the field "+
-			"paths an event carries. "+
+			"paths an event carries. A path names keys joined by dots; a key that holds a dot, a space or another sign than "+
+			"a letter, digit, underscore or dash stands in quotes, e.g. data.\"incident.status\". "+
 			"On a chat source (category chat) event_type is mention or direct_message, and the prompt, filters and coalesce key "+
 			"read only the chat fields (e.g. {{ text }}, {{ user.id }}, {{ conversation.id }}, {{ thread.id }}) and the meta fields. "+
 			"A webhook trigger can set coalesce so a burst of events about one subject starts one run: key is a template like "+

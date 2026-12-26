@@ -47,12 +47,8 @@ import { SenderRestrictionEditor } from '../../sender-restriction-editor';
 import { useSourceCatalog } from '../../use-source-catalog';
 import { IntegrationNote, sourceDescription } from '../../integration-source';
 import { endpointFor } from '../../../_lib/endpoints';
-import {
-  chatConversationKey,
-  chatEventLabel,
-  firstUnknownChatField,
-  placeholderKeys,
-} from '../../../_lib/chat';
+import { chatConversationKey, chatEventLabel, firstUnknownChatField } from '../../../_lib/chat';
+import { placeholderKeys } from '../../../_lib/field-path';
 import {
   NEW_SOURCE_PROVIDERS,
   PROVIDERS,

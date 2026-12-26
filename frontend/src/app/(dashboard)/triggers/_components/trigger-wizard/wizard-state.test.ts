@@ -367,7 +367,7 @@ describe('validateFilters', () => {
   it('blocks a typed field that is not a dotted path', () => {
     expect(validateFilters([{ field: 'data..state', values: 'open' }])).toEqual({
       valid: false,
-      hint: 'data..state is not a field path. Use dotted names, such as data.issue.title.',
+      hint: 'data..state is not a field path. Use dotted names, such as data.issue.title, and quotes around a name that holds a dot: data."incident.status".',
     });
     expect(validateFilters([{ field: 'data.issue_2.state', values: 'open' }]).valid).toBe(true);
   });

@@ -279,6 +279,7 @@ export {
   serialize,
   renderPreview,
   exampleMap,
+  PATH_PATTERN_SOURCE,
   TOKEN_PATTERN_SOURCE,
 } from './components/template-field';
 export type {

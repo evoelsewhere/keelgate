@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -58,9 +57,6 @@ var metaFields = []Field{
 
 // senderFieldPaths are the meta fields of the delivery's sender. They are filled after a delivery matches.
 var senderFieldPaths = []string{metaSenderName, metaSenderUserName, metaSenderMatch}
-
-// segmentPattern is what one path segment may contain; the template grammar allows nothing else.
-var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 type schemaNode = map[string]any
 
@@ -196,10 +192,11 @@ func (b *catalogBuilder) walkVariants(node schemaNode, path, stack []string) err
 
 func (b *catalogBuilder) walkProperties(props schemaNode, path, stack []string) error {
 	for name, prop := range props {
-		if !segmentPattern.MatchString(name) {
+		segment, ok := integrations.PathSegment(name)
+		if !ok {
 			continue
 		}
-		child := append(slices.Clone(path), name)
+		child := append(slices.Clone(path), segment)
 		if err := b.record(prop, child, stack); err != nil {
 			return err
 		}
