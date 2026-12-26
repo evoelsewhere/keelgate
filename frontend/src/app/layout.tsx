@@ -54,7 +54,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { brand } = await getPageTheme();
   return {
     title: brand.productName,
-    description: 'Control plane for autonomous AI agents.',
+    description: 'Run your own agent factory.',
     ...themeIcons(brand),
   };
 }
