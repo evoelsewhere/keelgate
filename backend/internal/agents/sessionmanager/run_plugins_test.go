@@ -276,6 +276,63 @@ func TestEvoToolLimits(t *testing.T) {
 	}
 }
 
+// The limits hold too where the frontmatter is not strict YAML, as in the many descriptions with a ": " in them, and
+// however the names are listed.
+func TestFrontmatterList(t *testing.T) {
+	const loose = "description: Reviews. Examples: <example>Context: new code</example>\n"
+	for _, tc := range []struct {
+		front string
+		want  []string
+	}{
+		{"tools: Read, Grep\n", []string{"Read", "Grep"}},
+		{"tools: [Read, Grep]\n", []string{"Read", "Grep"}},
+		{"tools: Read Bash(git log:*)\n", []string{"Read", "Bash(git log:*)"}},
+		{"tools: Read, Bash(git log, git diff)\n", []string{"Read", "Bash(git log, git diff)"}},
+		{loose + "tools: Read, Grep\nmodel: opus\n", []string{"Read", "Grep"}},
+		{loose + "tools: Read Grep\n", []string{"Read", "Grep"}},
+		{loose + "tools: [\"Read\", 'Grep'] # only these\n", []string{"Read", "Grep"}},
+		{loose + "tools:\n  - Read\n  - Grep\nmodel: opus\n", []string{"Read", "Grep"}},
+		{loose + "tools:\n- Read\n- Grep\n", []string{"Read", "Grep"}},
+		{loose + "tools: Read, Bash(echo: x)\n", []string{"Read", "Bash(echo: x)"}},
+		{loose + "tools: [Read, Bash(echo: \"x)]\n", []string{"Read", "Bash(echo: \"x)"}},
+		{loose + "  tools: Read\n", nil},
+		{loose + "tools:\n", nil},
+		{loose, nil},
+		{"", nil},
+	} {
+		if got := frontmatterList(tc.front, "tools"); !slices.Equal(got, tc.want) {
+			t.Errorf("%q = %q, want %q", tc.front, got, tc.want)
+		}
+	}
+}
+
+// What a run is given of an agent whose description is not strict YAML.
+func TestWritePlugins_LimitsOfALooseAgent(t *testing.T) {
+	for harness, want := range map[string][]string{
+		harnesses.Evo:        {`tools: ["read"]` + "\n"},
+		harnesses.ClaudeCode: {`tools: "Read"` + "\n", `disallowedTools: "Bash"` + "\n"},
+	} {
+		blobs := &fakeBlobs{}
+		plugin := SessionPlugin{Source: "s", Name: "ops", Files: skill(blobs, "x", map[string]string{
+			"agents/rev.md": "---\nname: rev\ndescription: Reviews. Examples: <example>Context: new code</example>\ntools: Read\ndisallowedTools: Bash\n---\nREVIEW\n",
+		}).Files}
+		plugin.Components = []skillsclient.Component{
+			{Kind: skillsclient.KindAgent, Name: "rev", File: "agents/rev.md", Description: "Reviews", Agent: &skillsclient.AgentPart{Format: "claude", Tools: []string{"Read"}}},
+		}
+		workDir, _ := writeTestPlugins(t, harness, []SessionPlugin{plugin}, nil, blobs)
+		file := filepath.Join(runfs.ConfigDir(workDir), "evo/agents/ops-rev.md")
+		if harness == harnesses.ClaudeCode {
+			file = filepath.Join(runfs.SkillsDir(workDir), "plugins/ops/agents/rev.md")
+		}
+		got := readFile(t, file)
+		for _, line := range want {
+			if !strings.Contains(got, line) {
+				t.Errorf("%s: the agent has no line %q:\n%s", harness, line, got)
+			}
+		}
+	}
+}
+
 // A repository's parts lie in the tools' own folders, run nothing and keep its name.
 func TestWritePlugins_Repository(t *testing.T) {
 	blobs := &fakeBlobs{}

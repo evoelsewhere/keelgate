@@ -1,5 +1,6 @@
 /** Words and rules of console providers. No request is made here. */
 import type { StatusDotProps } from '@keelgate/hades';
+import { AGENT_FRAMEWORKS, FRAMEWORK_DIALECTS } from '@keelgate/shared/agent-frameworks';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { providerLabel, providerTitle, providerTypeTitle } from './catalog-constants';
 
@@ -168,13 +169,11 @@ function resultSentence({ result, model_count, status_code }: TestResult): strin
 
 // ── Offering models ───────────────────────────────────────────────────────────
 
-/** The coding CLIs that can call a model, from the APIs it can be called with. */
-export function clisFor(dialects: readonly string[]): string[] {
-  const clis: string[] = [];
-  if (dialects.includes('anthropic')) clis.push('Claude Code');
-  if (dialects.includes('responses')) clis.push('Codex');
-  if (dialects.includes('openai')) clis.push('Evo Harness');
-  return clis;
+/** The harnesses whose agents can run on a model, from the APIs it can be called with. */
+export function clisFor(dialects: readonly string[]) {
+  return AGENT_FRAMEWORKS.filter(({ id }) =>
+    FRAMEWORK_DIALECTS[id]?.some((dialect) => dialects.includes(dialect)),
+  );
 }
 
 /** Provider types that serve the models of many vendors. */
