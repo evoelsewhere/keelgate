@@ -4,7 +4,7 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { Button, Code, Icon, SectionLabel, Stack, Text } from '@keelgate/hades';
+import { Code, Grid, SectionLabel, Stack, Text } from '@keelgate/hades';
 import { useNow } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtUsd } from '@keelgate/utils';
@@ -185,42 +185,24 @@ export interface StepPanelProps {
   activity: FactoryActivity | null;
   /** The tickets in work here. */
   tickets: FactoryTicket[];
-  onSelect: (id: string | null) => void;
-  /**
-   * How it names the step: with its own way to close beside the diagram, plain in a sheet that brings one, and not at all
-   * under a header that has the name.
-   */
-  heading: 'closable' | 'plain' | 'none';
+  onSelect: (id: string) => void;
+  /** In a sheet on a phone, which names the step itself. The modal has a header for that, and room for two columns. */
+  sheet: boolean;
 }
 
-export function StepPanel({ model, node, activity, tickets, onSelect, heading }: StepPanelProps) {
+export function StepPanel({ model, node, activity, tickets, onSelect, sheet }: StepPanelProps) {
   const now = useNow();
+  const starts = node.triggers.length > 0 || node.agents.length > 0;
   const words = [KIND_LOOK[node.kind].label, node.off && 'turned off'].filter(Boolean).join(', ');
   return (
     <Stack gap="relaxed" minWidth="none">
       <Stack gap="tight">
-        {heading !== 'none' && (
-          <Stack
-            direction="horizontal"
-            justify="between"
-            align="start"
-            gap="snug"
-            // The sheet's own button to close stands over its corner.
-            {...(heading === 'plain' && { style: { paddingRight: 48 } })}
-          >
+        {sheet && (
+          // The sheet's own button to close stands over its corner.
+          <Stack style={{ paddingRight: 48 }}>
             <Text size="lead" weight="heavy" style={{ overflowWrap: 'anywhere' }}>
               {node.title}
             </Text>
-            {heading === 'closable' && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Close the step"
-                onClick={() => onSelect(null)}
-              >
-                <Icon name="close" size="xs" />
-              </Button>
-            )}
           </Stack>
         )}
         <Text size="caption" color="subtle">
@@ -237,33 +219,41 @@ export function StepPanel({ model, node, activity, tickets, onSelect, heading }:
           </Text>
         )}
       </Stack>
-      {node.triggers.length > 0 && <Starts node={node} />}
-      {node.agents.length > 0 && <Agents node={node} />}
-      <Then model={model} node={node} onSelect={onSelect} />
-      {tickets.length > 0 && (
-        <Part title="In work here">
-          <Stack gap="snug">
-            {tickets.map((t) => {
-              const place = placeWords(t, model, now);
-              return (
-                <Line
-                  key={t.id}
-                  label={
-                    <Link href={APP_ROUTES.agents.run(t.run.agent.slug, t.run.id)}>
-                      {ticketName(t)}
-                    </Link>
-                  }
-                >
-                  {place.waits ? `waits for a reply, ${place.since}` : place.since}
-                </Line>
-              );
-            })}
+      <Grid cols={sheet || !starts ? 1 : 2} gap="relaxed">
+        {starts && (
+          <Stack gap="relaxed" minWidth="none">
+            {node.triggers.length > 0 && <Starts node={node} />}
+            {node.agents.length > 0 && <Agents node={node} />}
           </Stack>
-        </Part>
-      )}
-      {activity && !isStart(node) && node.kind !== 'person' && (
-        <Figures node={node} activity={activity} />
-      )}
+        )}
+        <Stack gap="relaxed" minWidth="none">
+          <Then model={model} node={node} onSelect={onSelect} />
+          {tickets.length > 0 && (
+            <Part title="In work here">
+              <Stack gap="snug">
+                {tickets.map((t) => {
+                  const place = placeWords(t, model, now);
+                  return (
+                    <Line
+                      key={t.id}
+                      label={
+                        <Link href={APP_ROUTES.agents.run(t.run.agent.slug, t.run.id)}>
+                          {ticketName(t)}
+                        </Link>
+                      }
+                    >
+                      {place.waits ? `waits for a reply, ${place.since}` : place.since}
+                    </Line>
+                  );
+                })}
+              </Stack>
+            </Part>
+          )}
+          {activity && !isStart(node) && node.kind !== 'person' && (
+            <Figures node={node} activity={activity} />
+          )}
+        </Stack>
+      </Grid>
     </Stack>
   );
 }

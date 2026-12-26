@@ -105,7 +105,6 @@ export function FlowNodeButton({
   label,
   tickets,
   selected,
-  covered,
   dimmed,
   onSelect,
 }: {
@@ -114,8 +113,6 @@ export function FlowNodeButton({
   label: string;
   tickets: FactoryTicket[];
   selected: boolean;
-  /** How much of the frame a panel covers at the right, when the drawing scrolls. */
-  covered: number;
   /** Another ticket's way is shown, and it did not come here. */
   dimmed: boolean;
   onSelect: () => void;
@@ -136,7 +133,6 @@ export function FlowNodeButton({
         top: placed.y,
         width: placed.w,
         height: placed.h,
-        scrollMarginRight: covered,
         borderRadius: 10,
         border: `${selected ? 2 : 1}px ${quiet ? 'dashed' : 'solid'} ${tint(color, selected ? 100 : 58)}`,
         background: fillOf(color),

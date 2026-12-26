@@ -119,7 +119,7 @@ describe('FactoryPage', () => {
 
     await userEvent.click(await node(/^Build check:/));
     expect(query().get('step')).toBe('build-check');
-    const panel = within(screen.getByRole('region', { name: 'Step Build check' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Build check' }));
     expect(panel.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
       'A pull request gets the label stage:build-checkdesk-build-checkdesk-build-check-risk',
     );
@@ -133,6 +133,7 @@ describe('FactoryPage', () => {
     await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
     expect(query().get('step')).toBe('build');
 
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getByRole('button', { name: /^Follow PR .168 in the diagram/ }));
     expect(query().get('ticket')).toBe('ticket-168');
     expect(
@@ -143,28 +144,22 @@ describe('FactoryPage', () => {
     expect(query().get('ticket')).toBeNull();
   });
 
-  it('lays nothing out again when a step is chosen, and slides it out from under its panel', async () => {
+  it('opens a chosen step in a modal, and moves nothing in the diagram', async () => {
     serve(DESK);
     open(DESK);
     const review = await node(/^Review: decides/);
     const places = () =>
-      [...document.querySelectorAll<HTMLElement>('[data-node]')].map((n) => n.style.cssText);
-    const before = places().map((s) => /left: [^;]+; top: [^;]+; width: [^;]+/.exec(s)?.[0]);
-    const slide = () => /translateX\((-?[\d.]+)px\)/.exec(document.body.innerHTML)?.[1];
-    expect(Number(slide())).toBe(0);
+      [...document.querySelectorAll<HTMLElement>('[data-node]')].map((n) =>
+        ['left', 'top', 'width', 'height'].map((side) => n.style.getPropertyValue(side)).join(),
+      );
+    const before = places();
     await userEvent.click(review);
-    expect(screen.getByRole('region', { name: 'Step Review' })).toBeInTheDocument();
-    expect(places().map((s) => /left: [^;]+; top: [^;]+; width: [^;]+/.exec(s)?.[0])).toEqual(
-      before,
-    );
-    expect(Number(slide())).toBeLessThan(0);
-    // What the panel covers is reached again by a click beside the steps.
-    await userEvent.click(screen.getByRole('group', { name: 'Diagram of the flow' }));
-    expect(screen.queryByRole('region', { name: 'Step Review' })).not.toBeInTheDocument();
-    expect(Number(slide())).toBe(0);
-    await userEvent.click(review);
-    await userEvent.click(await node(/^Build: works/));
-    expect(Number(slide())).toBe(0);
+    const modal = screen.getByRole('dialog', { name: 'Review' });
+    expect(places()).toEqual(before);
+    await userEvent.click(within(modal).getByRole('button', { name: /close/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(query().get('step')).toBeNull();
+    expect(places()).toEqual(before);
   });
 
   it('shows the logo of the platform that a trigger comes from', async () => {
@@ -193,9 +188,9 @@ describe('FactoryPage', () => {
     expect(check).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}{ArrowLeft}{Enter}');
     expect(check).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('region', { name: 'Step Build check' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Build check' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: 'Step Build check' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Build check' })).not.toBeInTheDocument();
     expect(check).toHaveFocus();
     await userEvent.keyboard('{ArrowUp}');
     expect(await node(/^Spec check:/)).toHaveFocus();
@@ -365,7 +360,7 @@ describe('FactoryPage', () => {
     serve(DESK, { ...NO_ACTIVITY(DESK), others_hidden: true });
     server.use(http.get('/api/triggers', () => HttpResponse.json({}, { status: 403 })));
     open(DESK, '?step=build', ['agents:types:read']);
-    const panel = within(await screen.findByRole('region', { name: 'Step Build' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Build' }));
     expect(panel.getByText('You may not see what these wait for')).toBeInTheDocument();
     expect(panel.getByText(/Others are hidden/)).toBeInTheDocument();
     for (const name of ['Sync now', 'Pause', 'Turn on']) {

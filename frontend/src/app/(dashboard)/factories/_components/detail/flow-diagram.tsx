@@ -64,22 +64,6 @@ export function useWidth() {
   return [ref, width] as const;
 }
 
-/**
- * How far the drawing moves to the left so that a node does not stand under the panel at the right of the frame. A
- * drawing wider than its frame scrolls instead.
- */
-export function shiftFor(
-  { layout, scale }: DrawnFlow,
-  node: PlacedNode | undefined,
-  frame: number,
-  covered: number,
-): number {
-  const width = layout.width * scale + 2 * MARGIN;
-  if (!node || covered === 0 || width > frame) return 0;
-  const right = (frame - width) / 2 + MARGIN + (node.x + node.w) * scale;
-  return Math.max(0, right + MARGIN - (frame - covered));
-}
-
 type Direction = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
 /** The nearest node in a direction. What stands off to the side counts as further away. */
@@ -185,9 +169,6 @@ function Lines({
 export interface FlowDiagramProps {
   model: FlowModel;
   drawn: DrawnFlow;
-  /** The width of the frame, and how much of it a panel at the right covers. */
-  frame: number;
-  covered: number;
   /** The tickets in work at each step. */
   atWork: ReadonlyMap<string, FactoryTicket[]>;
   selected: string | null;
@@ -197,25 +178,19 @@ export interface FlowDiagramProps {
 
 export function FlowDiagram({
   model,
-  drawn,
-  frame,
-  covered,
+  drawn: { layout, scale },
   atWork,
   selected,
   onSelect,
   followed,
 }: FlowDiagramProps) {
-  const { layout, scale } = drawn;
   const canvas = useRef<HTMLDivElement>(null);
-  const [focused, setFocused] = useState<string | null>(null);
   const way = useMemo(() => {
     if (!followed) return null;
     const steps = wayOf(followed);
     return { steps: new Set(steps), edges: edgesOfWay(model, steps) };
   }, [model, followed]);
   const placed = new Map(layout.nodes.map((n) => [n.id, n]));
-  const shift = shiftFor(drawn, placed.get(focused ?? selected ?? ''), frame, covered);
-  const scrolls = layout.width * scale + 2 * MARGIN > frame;
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const from = (event.target as HTMLElement).dataset['node'];
@@ -235,8 +210,6 @@ export function FlowDiagram({
       onClick={(event) => {
         if (selected && !(event.target as HTMLElement).closest('[data-node]')) onSelect(null);
       }}
-      onFocus={(event) => setFocused((event.target as HTMLElement).dataset['node'] ?? null)}
-      onBlur={() => setFocused(null)}
       style={{
         overflow: 'auto',
         // Two hairlines every 22 px, as faint as a border.
@@ -252,10 +225,6 @@ export function FlowDiagram({
           width: layout.width * scale + 2 * MARGIN,
           height: layout.height * scale + 2 * MARGIN,
           marginInline: 'auto',
-          transform: `translateX(${-shift}px)`,
-          transition: 'transform 220ms ease',
-          // Room to scroll the last column out from under the panel.
-          ...(scrolls && covered > 0 && { boxSizing: 'content-box', paddingRight: covered }),
         }}
       >
         <Stack
@@ -353,7 +322,6 @@ export function FlowDiagram({
                 label={nodeLabel(model, node, tickets)}
                 tickets={tickets}
                 selected={selected === node.id}
-                covered={scrolls ? covered : 0}
                 dimmed={way !== null && !way.steps.has(node.id)}
                 onSelect={() => onSelect(selected === node.id ? null : node.id)}
               />
