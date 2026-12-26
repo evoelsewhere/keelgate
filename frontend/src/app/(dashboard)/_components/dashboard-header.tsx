@@ -37,7 +37,7 @@ function Whereabouts() {
   const { place, page, exact } = active;
 
   if (!exact) {
-    // The first page of a place carries the place's name, as `Catalogs`; the others their own.
+    // The first page of a place carries the place's name, as `Agents`; the others their own.
     const up = page.id === place.pages[0]?.id ? place : page;
     const name = detailName(pathname);
     return (

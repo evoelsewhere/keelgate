@@ -7,6 +7,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { usePreferences } from '../_preferences/preferences-context';
+import { SIDEBAR_DEFAULTS } from '../_preferences/preferences.schema';
 import { LG_QUERY, MD_QUERY, useMediaQuery } from './use-media-query';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -26,6 +27,9 @@ interface SidebarStateContextValue {
   collapsed: boolean;
   /** Folds or unfolds the sidebar; below `lg`, where it cannot unfold, opens the drawer. */
   toggleCollapsed: () => void;
+  /** The full sidebar's width in pixels (a saved preference). */
+  width: number;
+  setWidth: (width: number) => void;
   /** The viewport is wide enough for the fixed sidebar (from `md`). */
   hasFixedSidebar: boolean;
 }
@@ -40,6 +44,8 @@ const SidebarStateContext = createContext<SidebarStateContextValue>({
   mode: 'full',
   collapsed: false,
   toggleCollapsed: () => {},
+  width: SIDEBAR_DEFAULTS.width,
+  setWidth: () => {},
   hasFixedSidebar: true,
 });
 
@@ -47,7 +53,7 @@ const SidebarStateContext = createContext<SidebarStateContextValue>({
 
 export function SidebarStateProvider({ children }: { children: ReactNode }) {
   const { preferences, updatePreferences } = usePreferences();
-  const collapsed = preferences.sidebar.collapsed;
+  const { collapsed, width } = preferences.sidebar;
 
   const [isOpen, setIsOpen] = useState(false);
 
@@ -73,6 +79,12 @@ export function SidebarStateProvider({ children }: { children: ReactNode }) {
     }));
   }, [wide, updatePreferences]);
 
+  const setWidth = useCallback(
+    (next: number) =>
+      updatePreferences((prev) => ({ ...prev, sidebar: { ...prev.sidebar, width: next } })),
+    [updatePreferences],
+  );
+
   // The drawer is a modal Radix Dialog that locks body scroll and traps focus while open; the
   // `lg:hidden` classes only hide it visually. Without this, opening the drawer on a phone and
   // then widening to desktop (rotate, resize, responsive devtools) would leave the desktop layout
@@ -92,9 +104,22 @@ export function SidebarStateProvider({ children }: { children: ReactNode }) {
       mode,
       collapsed,
       toggleCollapsed,
+      width,
+      setWidth,
       hasFixedSidebar,
     }),
-    [isOpen, open, close, toggle, mode, collapsed, toggleCollapsed, hasFixedSidebar],
+    [
+      isOpen,
+      open,
+      close,
+      toggle,
+      mode,
+      collapsed,
+      toggleCollapsed,
+      width,
+      setWidth,
+      hasFixedSidebar,
+    ],
   );
 
   return <SidebarStateContext.Provider value={value}>{children}</SidebarStateContext.Provider>;

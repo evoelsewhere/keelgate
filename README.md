@@ -128,14 +128,14 @@ One host with Docker Engine or rootless Podman is enough. Bring a host name for 
 
 ## keelgate builds keelgate
 
-This repository is laid out as a factory of agents that run on keelgate. A label on a GitHub issue starts the first one, and each verdict sets the label that starts the next. Agents write the spec, build it, check it and use it. A person merges.
+A factory of agents that run on keelgate develops this repository. A label on a GitHub issue starts the first one, and each verdict sets the label that starts the next. Agents write the spec, build it, check it and use it. A person merges.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/factory-dark.svg">
   <img src=".github/assets/factory-light.svg" alt="The factory. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check returns the ticket, twice at most. A person merges, and answers when an agent asks. A watcher restarts stuck tickets, a coordinator carries out comments, and a project board shows the stage." width="100%">
 </picture>
 
-[The factory](factory/README.md) describes the stages, the rules and how to turn it on.
+[keelgate-factory](https://github.com/evoelsewhere/keelgate-factory) holds the agents, and describes the stages, the rules and how to turn it on.
 
 ## Contribute
 

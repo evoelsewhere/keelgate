@@ -5,11 +5,10 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { CreateBundleRequest } from '@keelgate/shared/api';
-import { toBrowse } from '../_types';
 import { BUNDLE_FIXTURES, bundleSkills } from './bundle-story-fixtures';
 import { BundleWizard } from './bundle-wizard';
 import { PLUGIN_SUMMARIES } from './plugin-story-fixtures';
-import { MARKETPLACE_FIXTURES, skillsPage } from './skills-story-fixtures';
+import { MARKETPLACE_FIXTURES, answerSkills, skillsPage } from './skills-story-fixtures';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -34,7 +33,7 @@ beforeEach(() => {
     http.get('/api/skills/plugins', () => HttpResponse.json({ data: [] })),
     http.get('/api/skills', ({ request }) =>
       HttpResponse.json({
-        data: skillsPage(toBrowse(Object.fromEntries(new URL(request.url).searchParams))),
+        data: answerSkills(new URL(request.url).searchParams),
       }),
     ),
   );
@@ -136,7 +135,7 @@ describe('BundleWizard', () => {
   it.each(['empty', 'partial'])(
     'retries the %s catalog after a Marketplace failure',
     async (state) => {
-      const data = skillsPage(toBrowse({}));
+      const data = skillsPage({ search: '', page: 1 });
       server.use(
         http.get(
           '/api/skills',

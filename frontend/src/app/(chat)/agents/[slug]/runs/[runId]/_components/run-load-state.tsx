@@ -8,6 +8,7 @@
 import Link from 'next/link';
 import { Button, EmptyState, Skeleton, Stack } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { usePaneWidth } from './pane-resize';
 import type { RunLayout } from '../_lib/run-layout';
 import { EDGE, READING_WIDTH } from '../_lib/run-styles';
 
@@ -55,6 +56,8 @@ const lines = (n: number) =>
 /** A header, three thread rows and, where the page has them, the side panes. */
 export function RunLoading({ layout }: { layout: RunLayout }) {
   const phone = layout === 'phone';
+  const runs = usePaneWidth('runs');
+  const details = usePaneWidth('details');
   return (
     <Stack
       direction="horizontal"
@@ -65,7 +68,7 @@ export function RunLoading({ layout }: { layout: RunLayout }) {
       aria-label="Loading run"
     >
       {layout === 'wide' && (
-        <Stack gap="snug" padding="comfortable" shrink={false} style={{ width: 264 }}>
+        <Stack gap="snug" padding="comfortable" shrink style={{ width: runs }}>
           {lines(5)}
         </Stack>
       )}
@@ -76,7 +79,6 @@ export function RunLoading({ layout }: { layout: RunLayout }) {
           gap="cozy"
           style={{ padding: phone ? '16px' : '22px 32px 14px', boxShadow: EDGE.bottom }}
         >
-          <Skeleton shape="circle" size="lg" />
           <Stack gap="snug" grow>
             <Skeleton shape="line" width="half" size="lg" />
             <Skeleton shape="line" width="quarter" size="sm" />
@@ -87,7 +89,6 @@ export function RunLoading({ layout }: { layout: RunLayout }) {
           style={{
             width: '100%',
             maxWidth: READING_WIDTH,
-            margin: '0 auto',
             padding: phone ? '20px 16px' : '28px 32px',
           }}
         >
@@ -97,7 +98,7 @@ export function RunLoading({ layout }: { layout: RunLayout }) {
         </Stack>
       </Stack>
       {(layout === 'wide' || layout === 'laptop') && (
-        <Stack gap="snug" padding="comfortable" shrink={false} style={{ width: 280 }}>
+        <Stack gap="snug" padding="comfortable" shrink style={{ width: details }}>
           {lines(6)}
         </Stack>
       )}

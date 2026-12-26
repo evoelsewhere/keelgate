@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -29,13 +30,16 @@ const (
 	trailerReserve = 64
 )
 
-// skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process.
+// skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process. A file that another
+// checkout holds in the same place with the same content, as a worktree does, is not listed again.
 type skillAnnouncer struct {
 	dir string
 	// home is the sandbox's home, which may hold checkouts too.
 	home      string
 	mu        sync.Mutex
 	announced map[string]bool
+	// listed is where a file was listed, by its place in the repository and its content.
+	listed map[partContent]repositoryPart
 	// held is an announcement that waits for the start of the next command's output.
 	held string
 }
@@ -92,6 +96,7 @@ func (a *skillAnnouncer) announce(output int) string {
 	forceFirst := !hold || a.held == ""
 	var b strings.Builder
 	header, read, more := "", 0, []repositoryPart(nil)
+	var same sameParts
 	for i, part := range parts {
 		if a.announced[part.key()] {
 			continue
@@ -100,6 +105,12 @@ func (a *skillAnnouncer) announce(output int) string {
 			break
 		}
 		read++
+		content := contentOf(part)
+		if first := a.listedBefore(part, content); first != nil {
+			a.announced[part.key()] = true
+			same.count(part, *first)
+			continue
+		}
 		entry, ok := partLine(part)
 		if !ok {
 			a.announced[part.key()] = true
@@ -115,15 +126,96 @@ func (a *skillAnnouncer) announce(output int) string {
 			break
 		}
 		header = title
-		a.announced[part.key()] = true
+		a.list(part, content)
 		b.WriteString(entry)
 	}
-	if n, word := a.unannounced(more); n > 0 && b.Len() > 0 {
-		fmt.Fprintf(&b, "- and %d more %s, listed after the next command\n", n, word)
+	if b.Len() > 0 {
+		b.WriteString(a.moreLine(more))
 	}
+	b.WriteString(same.text(budget - b.Len()))
 	if hold {
 		a.held += b.String()
 		return ""
+	}
+	return b.String()
+}
+
+// partContent names a file by its place in its repository and by what it says.
+type partContent struct {
+	kind partKind
+	path string
+	sum  [sha256.Size]byte
+}
+
+// contentOf returns nil for a part that is no readable file, or too long to compare.
+func contentOf(p repositoryPart) *partContent {
+	rel, err := filepath.Rel(p.root, p.path)
+	if err != nil || p.kind == kindUnused {
+		return nil
+	}
+	data, ok := readRegular(p.path)
+	if !ok || len(data) == maxSkillFileBytes {
+		return nil
+	}
+	return &partContent{kind: p.kind, path: rel, sum: sha256.Sum256(data)}
+}
+
+// listedBefore returns the part of another checkout that is the same file, while it is still there to be read. The caller
+// holds a.mu.
+func (a *skillAnnouncer) listedBefore(p repositoryPart, content *partContent) *repositoryPart {
+	if content == nil {
+		return nil
+	}
+	first, ok := a.listed[*content]
+	if !ok || first.root == p.root {
+		return nil
+	}
+	if now := contentOf(first); now == nil || *now != *content {
+		return nil
+	}
+	return &first
+}
+
+// list notes that a part is listed. The caller holds a.mu.
+func (a *skillAnnouncer) list(p repositoryPart, content *partContent) {
+	a.announced[p.key()] = true
+	if content == nil {
+		return
+	}
+	if a.listed == nil {
+		a.listed = map[partContent]repositoryPart{}
+	}
+	a.listed[*content] = p
+}
+
+// sameParts counts what a checkout has in common with one that was listed before.
+type sameParts []struct {
+	repo, first string
+	n           int
+}
+
+func (s *sameParts) count(p, first repositoryPart) {
+	for i := range *s {
+		if (*s)[i].repo == p.repo && (*s)[i].first == first.repo {
+			(*s)[i].n++
+			return
+		}
+	}
+	*s = append(*s, struct {
+		repo, first string
+		n           int
+	}{p.repo, first.repo, 1})
+}
+
+// text says in room bytes at most what is not listed again. It is good to know and no more, so a line that does not fit is
+// left out.
+func (s sameParts) text(room int) string {
+	var b strings.Builder
+	for _, x := range s {
+		line := fmt.Sprintf("\n%s has %d of the files listed for %s, unchanged. They are not listed again.\n", x.repo, x.n, x.first)
+		if !strings.ContainsFunc(x.repo+x.first, unicode.IsControl) && b.Len()+len(line) <= room {
+			b.WriteString(line)
+		}
 	}
 	return b.String()
 }
@@ -165,6 +257,15 @@ func skillLine(path string) (string, bool) {
 	return fmt.Sprintf("- %s: %s (file: %s)\n", name, description, path), true
 }
 
+// moreLine says how many parts wait for the next command, "" for none. The caller holds a.mu.
+func (a *skillAnnouncer) moreLine(parts []repositoryPart) string {
+	n, word := a.unannounced(parts)
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("- and %d more %s, listed after the next command\n", n, word)
+}
+
 // unannounced counts the parts not announced yet, and says what they are. The caller holds a.mu.
 func (a *skillAnnouncer) unannounced(parts []repositoryPart) (int, string) {
 	n, word := 0, "skills"
@@ -182,17 +283,8 @@ func (a *skillAnnouncer) unannounced(parts []repositoryPart) (int, string) {
 // readSkillFrontmatter reads name and description from a SKILL.md's YAML frontmatter.
 // It reports false for a file without both.
 func readSkillFrontmatter(path string) (name, description string, ok bool) {
-	// O_NONBLOCK keeps a FIFO from blocking the open, and only a regular file is read.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return "", "", false
-	}
-	defer func() { _ = f.Close() }()
-	if fi, statErr := f.Stat(); statErr != nil || !fi.Mode().IsRegular() {
-		return "", "", false
-	}
-	head, err := io.ReadAll(io.LimitReader(f, maxSkillFileBytes))
-	if err != nil {
+	head, ok := readRegular(path)
+	if !ok {
 		return "", "", false
 	}
 	block, ok := frontmatterBlock(string(head))
@@ -210,6 +302,21 @@ func readSkillFrontmatter(path string) (name, description string, ok bool) {
 	}
 	name, description = oneLine(fm.Name), oneLine(fm.Description)
 	return name, description, name != "" && description != ""
+}
+
+// readRegular reads the start of a file, maxSkillFileBytes at most. It reports false for what is no regular file.
+func readRegular(path string) ([]byte, bool) {
+	// O_NONBLOCK keeps a FIFO from blocking the open.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	if fi, statErr := f.Stat(); statErr != nil || !fi.Mode().IsRegular() {
+		return nil, false
+	}
+	head, err := io.ReadAll(io.LimitReader(f, maxSkillFileBytes))
+	return head, err == nil
 }
 
 // frontmatterBlock returns the text between an opening "---" line and the next "---" line.

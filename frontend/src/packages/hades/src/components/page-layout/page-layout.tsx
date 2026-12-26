@@ -1,5 +1,9 @@
 import * as React from 'react';
 import { cn } from '../../utils';
+import { ResizeHandle } from '../resize-handle';
+
+/** How narrow and how wide a person can drag the sidebar, and its width before anyone did. */
+const SIDEBAR_WIDTH = { min: 200, max: 420, default: 240 };
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -39,6 +43,17 @@ export interface PageLayoutProps {
    * is right on the first paint.
    */
   sidebarCollapsed?: boolean;
+  /**
+   * The full sidebar's width in pixels, from `lg`. Set from stored state too. With
+   * `onSidebarWidthChange` a person can drag its edge.
+   */
+  sidebarWidth?: number;
+  /** The limits of a drag, and the width a double click brings back. */
+  sidebarWidthLimits?: { min: number; max: number; default: number };
+  /** Called with the width to keep once a person has changed it. */
+  onSidebarWidthChange?: (width: number) => void;
+  /** Called when a person drags the edge so far in that the sidebar should fold. */
+  onSidebarFold?: () => void;
   /** Main scrollable content. */
   children: React.ReactNode;
   className?: string;
@@ -90,10 +105,17 @@ const PageLayout = ({
   header,
   mobileDrawer,
   sidebarCollapsed = false,
+  sidebarWidth,
+  sidebarWidthLimits = SIDEBAR_WIDTH,
+  onSidebarWidthChange,
+  onSidebarFold,
   children,
   className,
 }: PageLayoutProps) => {
   const [scrolled, setScrolled] = React.useState(false);
+  // The width under the pointer. The caller hears of it once the drag ends.
+  const [dragged, setDragged] = React.useState<number | null>(null);
+  const width = dragged ?? sidebarWidth;
   return (
     <div
       data-slot="page-layout"
@@ -106,12 +128,23 @@ const PageLayout = ({
         <aside
           data-slot="page-layout-sidebar"
           data-collapsed={sidebarCollapsed || undefined}
+          style={
+            width === undefined
+              ? undefined
+              : ({ '--sidebar-width': `${width}px` } as React.CSSProperties)
+          }
           className={cn(
             // The block padding is the sheet's margin, so the logo and the header share a line.
-            'h-full shrink-0 flex-col md:py-2',
+            'relative h-full shrink-0 flex-col md:py-2',
             // A rail from md; full width from lg unless folded.
-            'w-60 md:w-14 transition-[width] duration-200 motion-reduce:transition-none',
-            sidebarCollapsed ? 'lg:w-14' : 'lg:w-60',
+            'w-60 md:w-14',
+            // The edge stays under the pointer.
+            dragged === null && 'transition-[width] duration-200 motion-reduce:transition-none',
+            sidebarCollapsed
+              ? 'lg:w-14'
+              : width === undefined
+                ? 'lg:w-60'
+                : 'lg:w-(--sidebar-width)',
             // Hide the fixed sidebar on mobile; the drawer takes over below md
             mobileDrawer ? 'hidden md:flex' : 'flex',
           )}
@@ -124,6 +157,27 @@ const PageLayout = ({
             {sidebar}
           </div>
           {sidebarFooter && <footer className="shrink-0">{sidebarFooter}</footer>}
+          {onSidebarWidthChange && !sidebarCollapsed && (
+            <ResizeHandle
+              label="Sidebar width"
+              className="hidden lg:block"
+              value={width ?? sidebarWidthLimits.default}
+              min={sidebarWidthLimits.min}
+              max={sidebarWidthLimits.max}
+              defaultValue={sidebarWidthLimits.default}
+              onChange={setDragged}
+              onCommit={(next) => {
+                setDragged(null);
+                onSidebarWidthChange(next);
+              }}
+              {...(onSidebarFold && {
+                onCollapse: () => {
+                  setDragged(null);
+                  onSidebarFold();
+                },
+              })}
+            />
+          )}
         </aside>
       )}
       <div

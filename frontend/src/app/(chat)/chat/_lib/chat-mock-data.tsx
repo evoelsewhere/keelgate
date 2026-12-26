@@ -8,7 +8,10 @@ import type { AgentType, RunSource, RunWithAttribution } from '@keelgate/shared/
 import { PermissionsProvider } from '@keelgate/app/(dashboard)/_components/permissions-provider';
 import { mockApi, type MockRoutes } from '@keelgate/storybook/mock-api';
 import { mockEventSource, type MockStreamEvent } from '@keelgate/storybook/mock-event-source';
-import type { MockRun } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-page-mock-data';
+import {
+  withPreferences,
+  type MockRun,
+} from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-page-mock-data';
 
 /** The viewer, who sends the first message of each run they start here. */
 const VIEWER = { id: 'user-sam', type: 'USER', name: 'Sam Lee' };
@@ -340,12 +343,14 @@ export function chatStory({
   routes?: MockRoutes;
 } = {}): Decorator[] {
   return [
+    withPreferences,
     (Story) => (
       <PermissionsProvider>
         <Story />
       </PermissionsProvider>
     ),
     mockApi({
+      'PUT /api/preferences': {},
       'GET /api/auth/session': {
         user: { sub: VIEWER.id, email: 'sam@example.com', name: viewerName },
         // A person who may use every model.

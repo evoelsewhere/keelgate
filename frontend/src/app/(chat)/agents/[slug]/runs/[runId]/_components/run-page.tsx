@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * @tier 3 — run-page-scoped. The run page as a three-pane workspace: sessions on the left, the run
- * read as a document in the middle, and the run's facts in a rail on the right. Panes fold into a
- * drawer and a sheet as the page narrows.
+ * @tier 3 — run-page-scoped. The run page as a three-pane workspace: runs on the left, the run in the
+ * middle as its result, its activity and its changes, and its facts in a rail on the right. Panes fold
+ * into a drawer and a sheet as the page narrows.
  */
 
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -15,6 +15,11 @@ import {
   SidePanelAccessibleTitle,
   SidePanelHeader,
   Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
   TooltipProvider,
 } from '@keelgate/hades';
 import { useHasScope } from '@keelgate/app/(dashboard)/_components/permissions-provider';
@@ -23,30 +28,77 @@ import { useRunContext } from '../_context/run-context';
 import { useFollow } from '../_hooks/use-follow';
 import { useNow } from '../_hooks/use-now';
 import { useChainRuns } from '../_hooks/use-chain-runs';
-import { HandedOn } from './handed-on';
+import { useRunPlace, type RunTab } from '../_hooks/use-run-place';
+import { changedFiles, countsOf } from '../_lib/run-activity';
 import { nextFolded, RunLayoutContext, useOwnLayout, type RunLayout } from '../_lib/run-layout';
 import { earlierRunsOf, toRunView } from '../_lib/to-run-view';
-import { elapsedMs, ENDED, rowsOf, type Row, type RunView } from '../_lib/run-view';
-import { EDGE, READING_WIDTH } from '../_lib/run-styles';
+import { elapsedMs, ENDED, subagentsOf, type RunView, type Step } from '../_lib/run-view';
+import { EDGE, LIST_WIDTH } from '../_lib/run-styles';
 import { ConnectionBanner } from './connection-banner';
-import { RunRail } from './run-rail';
+import { RunActions } from './run-actions';
+import { RunActivity } from './run-activity';
+import { RunChanges } from './run-changes';
+import { Grades, RunRail } from './run-rail';
 import { RunLoadFailure, RunLoading } from './run-load-state';
-import { RunHeader } from './run-header';
+import { RunHeader, stateLabel } from './run-header';
 import { MoveToFront } from './move-to-front';
-import { RunThread } from './run-thread';
+import { RunResult } from './run-result';
 import { Composer } from './run-composer';
 import { RerunOf } from './run-again';
-import { EndLine } from './run-end-line';
 import { SaveCase } from './run-save-case';
 import { SessionsPane } from './sessions-pane';
 
 /** What a page that hosts the run draws in the left pane instead of the run's sessions. */
-type RunPaneSlot = (p: { run: RunView; rows: Row[]; drawer?: boolean }) => ReactNode;
+type RunPaneSlot = (p: { run: RunView; subagents: Step[]; drawer?: boolean }) => ReactNode;
 
 /** A composer handed over by another page: where it stood and that page's layout. */
 export interface RunPageEnter {
   from: DOMRect;
   layout: RunLayout;
+}
+
+/** At the foot of what an ended run did: how it ended, and the way to its result. */
+function Ended({ run, onResult }: { run: RunView; onResult: () => void }) {
+  const status = stateLabel(run);
+  if (!status) return null;
+  return (
+    <Stack
+      direction="horizontal"
+      align="center"
+      gap="snug"
+      style={{ marginTop: 12, padding: '12px 8px 0', boxShadow: EDGE.top }}
+    >
+      <Icon
+        name={status.icon}
+        size="2xs"
+        color={status.tone === 'muted' ? 'subtle' : status.tone}
+        label=""
+      />
+      <Text size="supporting" weight="emphasis">
+        {status.label}
+      </Text>
+      <Button variant="ghost" size="xs" onClick={onResult}>
+        See the result
+      </Button>
+    </Stack>
+  );
+}
+
+/** A tab's name with how many it holds. */
+function Tab({ value, label, count }: { value: RunTab; label: string; count?: number }) {
+  return (
+    <TabsTrigger value={value}>
+      {label}
+      {count !== undefined && (
+        <>
+          {' '}
+          <Text as="span" size="supporting" color="subtle" tabular style={{ lineHeight: 1 }}>
+            {count}
+          </Text>
+        </>
+      )}
+    </TabsTrigger>
+  );
 }
 
 /** The run page, fed by the run context. `height` is the page's; a framed preview passes its device's. */
@@ -68,7 +120,9 @@ export function RunPage({
   // The view and its rows rebuild when the run changes, not on the clock's tick or with each word
   // the agent writes: those are the thread's own.
   const base = useMemo(() => toRunView(ctx), [ctx]);
-  const rows = useMemo(() => rowsOf(base.entries), [base.entries]);
+  const subagents = useMemo(() => subagentsOf(base.entries), [base.entries]);
+  const files = useMemo(() => changedFiles(base.entries), [base.entries]);
+  const calls = useMemo(() => countsOf(base.entries).all, [base.entries]);
   const earlier = useMemo(() => earlierRunsOf(ctx.earlierRuns), [ctx.earlierRuns]);
   const chain = useChainRuns(base.id, ctx.run?.link_chain_id, Boolean(ctx.run?.started_by));
   const { queue, reload } = useRunQueue(base.state === 'pending' ? [base.id] : []);
@@ -100,7 +154,26 @@ export function RunPage({
     return () => observer.disconnect();
   }, [composing, drawn]);
 
-  const { scroller: threadRef, away, toLatest } = useFollow(drawn);
+  // A run opens on what the reader comes for: what a run at work does, and what any other came to. A
+  // conversation on the chat page goes on where it stands. That holds while the page is open, so that
+  // a run that ends does not take its activity from under the reader.
+  const { place, go, leave } = useRunPlace();
+  const [opened, setOpened] = useState<{ id: string; atWork: boolean; tab: RunTab } | null>(null);
+  if (drawn && base.state !== undefined && opened?.id !== base.id) {
+    const over = !live || (base.state === 'idle' && !pane);
+    setOpened({ id: base.id, atWork: live && !over, tab: over ? 'result' : 'activity' });
+  }
+  const usual = opened?.tab ?? 'activity';
+  // Changes is there once the run has edits. A link to it waits for them.
+  const tab = place.tab === 'changes' && files.length === 0 ? usual : (place.tab ?? usual);
+  const onTab = (next: string) => go({ tab: next as RunTab, show: place.show });
+  const onFilter = (show: typeof place.show) => go({ tab: 'activity', show });
+
+  const {
+    scroller: threadRef,
+    away,
+    toLatest,
+  } = useFollow(drawn && tab, tab === 'activity' && live);
   const [folded, setFolded] = useState(false);
   useLayoutEffect(() => {
     const el = threadRef.current;
@@ -112,17 +185,23 @@ export function RunPage({
 
   const sessions = (drawer?: boolean) =>
     pane ? (
-      pane({ run, rows, drawer })
+      pane({ run, subagents, drawer })
     ) : (
       <SessionsPane
         run={run}
-        rows={rows}
+        subagents={subagents}
         earlier={earlier}
         earlierError={ctx.earlierRunsError}
         chain={chain}
         drawer={drawer}
       />
     );
+
+  const phone = layout === 'phone';
+  const may = { run: !!ctx.agentType?.can_run, again: !!ctx.canSteer };
+  const actions = <RunActions run={run} may={may} />;
+  const side = phone ? 16 : 32;
+  const rerunOf = ctx.run?.rerun_of && <RerunOf slug={run.agent.slug} runId={ctx.run.rerun_of} />;
 
   return (
     <RunLayoutContext.Provider value={layout}>
@@ -147,85 +226,118 @@ export function RunPage({
           ) : (
             <>
               {sessionsPane && sessions()}
-              <Stack grow minWidth="none" gap="none" overflow="hidden" style={{ height }}>
-                <Stack style={{ boxShadow: EDGE.bottom }}>
-                  <RunHeader
-                    run={run}
-                    wait={wait}
-                    waitAction={wait && <MoveToFront wait={wait} onMoved={reload} />}
-                    folded={layout === 'phone' && folded}
-                    onSessions={sessionsPane ? undefined : () => setSheet('sessions')}
-                    onDetails={railPane ? undefined : () => setSheet('details')}
-                  />
-                </Stack>
-                <ConnectionBanner />
-                {/* The thread scrolls the full height; a live composer floats over its foot. */}
-                <Stack gap="none" position="relative" style={{ flex: '1 1 0', minHeight: 0 }}>
-                  <Stack
-                    ref={threadRef}
-                    overflowY="auto"
-                    style={{
-                      flex: '1 1 0',
-                      minHeight: 0,
-                      scrollbarWidth: 'none',
-                      padding: layout === 'phone' ? '20px 16px 0' : '28px 32px 0',
-                    }}
-                  >
-                    {/* One child, whose height is all that the reader can scroll through. */}
-                    <Stack gap="none" shrink>
-                      <Stack
-                        gap="relaxed"
-                        style={{ maxWidth: READING_WIDTH, width: '100%', margin: '0 auto' }}
-                      >
-                        {ctx.run?.rerun_of && (
-                          <RerunOf slug={run.agent.slug} runId={ctx.run.rerun_of} />
+              <Tabs value={tab} onValueChange={onTab} asChild>
+                <Stack grow minWidth="none" gap="none" overflow="hidden" style={{ height }}>
+                  <Stack gap="none" minWidth="none" style={{ boxShadow: EDGE.bottom }}>
+                    <RunHeader
+                      run={run}
+                      wait={wait}
+                      waitAction={wait && <MoveToFront wait={wait} onMoved={reload} />}
+                      actions={actions}
+                      folded={phone && folded}
+                      onSessions={sessionsPane ? undefined : () => setSheet('sessions')}
+                      onDetails={railPane ? undefined : () => setSheet('details')}
+                    />
+                    <Stack
+                      minWidth="none"
+                      paddingTop={phone ? undefined : 'snug'}
+                      style={{ paddingInline: side - 16 }}
+                    >
+                      <TabsList aria-label="Parts of the run">
+                        <Tab value="result" label="Result" />
+                        <Tab value="activity" label="Activity" count={calls} />
+                        {files.length > 0 && (
+                          <Tab value="changes" label="Changes" count={files.length} />
                         )}
-                        <RunThread agentSlug={run.agent.slug} />
-                        <HandedOn runs={chain.handedTo} />
-                      </Stack>
-                      {/* Room to scroll the last entry above the composer. Safari drops a scroller's bottom padding. */}
-                      <Stack shrink style={{ height: composing ? composerHeight : 28 }} />
+                      </TabsList>
                     </Stack>
                   </Stack>
-                  {away && live && (
+                  <ConnectionBanner />
+                  {/* The open tab scrolls the full height; a live composer floats over its foot. */}
+                  <Stack gap="none" position="relative" style={{ flex: '1 1 0', minHeight: 0 }}>
                     <Stack
-                      position="absolute"
-                      align="center"
-                      style={{ left: 0, right: 0, bottom: composerHeight - 20, zIndex: 1 }}
+                      ref={threadRef}
+                      overflowY="auto"
+                      style={{ flex: '1 1 0', minHeight: 0, paddingInline: side }}
                     >
-                      <Button variant="secondary" size="xs" shape="pill" onClick={toLatest}>
-                        <Icon name="arrow-down" size="2xs" label="" />
-                        Latest
-                      </Button>
+                      {/* One child, whose height is all that the reader can scroll through. */}
+                      <Stack gap="none" shrink>
+                        <Stack gap="none" minWidth="none" style={{ maxWidth: LIST_WIDTH }}>
+                          <TabsContent value="result">
+                            <Stack gap="relaxed" paddingTop="snug">
+                              {rerunOf}
+                              <RunResult
+                                run={run}
+                                files={files}
+                                handedTo={chain.handedTo}
+                                canRaiseBudget={canRaiseBudget}
+                                may={may}
+                                onActivity={(show) => leave({ tab: 'activity', show })}
+                                onFile={(file) => leave({ tab: 'changes', file: file ?? null })}
+                                grades={railPane ? undefined : <Grades run={run} />}
+                                actions={
+                                  !live && (
+                                    <Stack direction="horizontal" align="center" gap="snug" wrap>
+                                      {phone && actions}
+                                      <SaveCase />
+                                    </Stack>
+                                  )
+                                }
+                              />
+                            </Stack>
+                          </TabsContent>
+                          <TabsContent value="activity">
+                            <Stack gap="snug">
+                              {rerunOf}
+                              <RunActivity
+                                filter={place.show}
+                                onFilter={onFilter}
+                                unfolded={opened?.atWork ?? true}
+                              />
+                              {!live && (
+                                <Ended run={run} onResult={() => leave({ tab: 'result' })} />
+                              )}
+                            </Stack>
+                          </TabsContent>
+                          <TabsContent value="changes">
+                            <RunChanges files={files} at={place.file} />
+                          </TabsContent>
+                        </Stack>
+                        {/* Room to scroll the last entry above the composer. Safari drops a scroller's bottom padding. */}
+                        <Stack shrink style={{ height: composing ? composerHeight : 28 }} />
+                      </Stack>
                     </Stack>
-                  )}
-                  {composing && (
-                    <Stack
-                      ref={composerRef}
-                      position="absolute"
-                      style={{
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        paddingTop: 32,
-                        background:
-                          'linear-gradient(to top, var(--color-background) 60%, transparent)',
-                      }}
-                    >
-                      <Composer run={run} enterFrom={enter?.from} />
-                    </Stack>
-                  )}
+                    {away && live && tab === 'activity' && (
+                      <Stack
+                        position="absolute"
+                        align="center"
+                        style={{ left: 0, right: 0, bottom: composerHeight - 20, zIndex: 1 }}
+                      >
+                        <Button variant="secondary" size="xs" shape="pill" onClick={toLatest}>
+                          <Icon name="arrow-down" size="2xs" label="" />
+                          Latest
+                        </Button>
+                      </Stack>
+                    )}
+                    {composing && (
+                      <Stack
+                        ref={composerRef}
+                        position="absolute"
+                        style={{
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          paddingTop: 32,
+                          background:
+                            'linear-gradient(to top, var(--color-background) 60%, transparent)',
+                        }}
+                      >
+                        <Composer run={run} enterFrom={enter?.from} />
+                      </Stack>
+                    )}
+                  </Stack>
                 </Stack>
-                {!composing && (
-                  <EndLine
-                    run={run}
-                    canRaiseBudget={canRaiseBudget}
-                    canRun={!!ctx.agentType?.can_run}
-                    canRunAgain={!!ctx.canSteer}
-                    saveCase={<SaveCase />}
-                  />
-                )}
-              </Stack>
+              </Tabs>
               {railPane && <RunRail run={run} chain={chain.runs} />}
               <SidePanel
                 side="left"
@@ -236,7 +348,7 @@ export function RunPage({
                 <SidePanelAccessibleTitle>Sessions</SidePanelAccessibleTitle>
                 {sessions(true)}
               </SidePanel>
-              {layout === 'phone' ? (
+              {phone ? (
                 <BottomSheet
                   open={sheet === 'details'}
                   onOpenChange={(open) => !open && setSheet(null)}

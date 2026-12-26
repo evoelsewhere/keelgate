@@ -1,8 +1,8 @@
 import { Skeleton, Stack } from '@keelgate/hades';
-import { SkillsResultsSkeleton } from './_components/skills-results-skeleton';
+import { LibrarySkeleton } from './_components/library-skeleton';
 
-/** Stands in for the overview while the server loads the Marketplaces and the first page. */
-export default function SkillsLoading() {
+/** Stands in for the library while the server loads its first page. */
+export default function CatalogsLoading() {
   return (
     <Stack gap="comfortable">
       <Stack gap="tight">
@@ -10,7 +10,7 @@ export default function SkillsLoading() {
         <Skeleton shape="line" width="half" size="xs" />
       </Stack>
       <Skeleton shape="block" width="full" size="md" />
-      <SkillsResultsSkeleton />
+      <LibrarySkeleton />
     </Stack>
   );
 }

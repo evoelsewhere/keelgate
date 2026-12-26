@@ -83,13 +83,15 @@ export type StepKind =
   | 'sandbox'
   | 'other';
 
-interface DiffLine {
+export interface DiffLine {
   kind: 'add' | 'del' | 'ctx';
   text: string;
 }
 
-interface FileDiff {
+export interface FileDiff {
   path: string;
+  /** What became of the file, when the harness says so. */
+  change?: 'add' | 'delete';
   added: number;
   removed: number;
   /** Null when the harness recorded the change without its text. */
@@ -251,6 +253,8 @@ interface RunRecord {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  /** Of the cached tokens, those read. */
+  cacheReadTokens: number;
   sandbox?: { image: string; environment: string };
   connectors: { connection: string; actions: string[] }[];
   /** The bundles the run started with, in the agent's order. */
@@ -456,6 +460,7 @@ export function stepOf(call: AcpToolCall): Step {
       added: 0,
       removed: 0,
       lines: null,
+      ...(c.kind === 'update' ? {} : { change: c.kind }),
     }));
   return {
     id: call.id,
@@ -493,154 +498,21 @@ export function stepOf(call: AcpToolCall): Step {
   };
 }
 
-// ── Timeline rows ────────────────────────────────────────────────────────────
-
-/** What a reader skims past: reads, searches and thoughts, unless they failed. */
-const QUIET: ReadonlySet<StepKind> = new Set(['read', 'search', 'think']);
-
-export type Row =
-  | { type: 'entry'; entry: Exclude<Entry, { type: 'call' }> }
-  | { type: 'step'; step: Step; children: Step[] }
-  /** One line that opens to its steps. A read or search joins it while it still runs. */
-  | { type: 'quiet'; id: string; steps: Step[] }
-  /** What the agent is thinking now. */
-  | { type: 'thinking'; step: Step };
-
-/** Whether two rows draw the same, so that the first can stay: steps and entries keep their identity. */
-export function isSameRow(a: Row, b: Row): boolean {
-  const same = (x: Step[], y: Step[]) => x.length === y.length && x.every((s, i) => s === y[i]);
-  if (a.type === 'entry') return b.type === 'entry' && a.entry === b.entry;
-  if (a.type === 'step')
-    return b.type === 'step' && a.step === b.step && same(a.children, b.children);
-  if (a.type === 'quiet') return b.type === 'quiet' && a.id === b.id && same(a.steps, b.steps);
-  return b.type === 'thinking' && a.step === b.step;
-}
-
 /** The step of a call, made once: entries of calls that did not change are the same objects. */
 const steps = new WeakMap<AcpToolCall, Step>();
-function knownStepOf(call: AcpToolCall): Step {
+export function knownStepOf(call: AcpToolCall): Step {
   const known = steps.get(call) ?? stepOf(call);
   steps.set(call, known);
   return known;
 }
 
-/** Which fold a step can join: reads and searches that did not fail, or clean edits. */
-function foldClass(step: Step): 'quiet' | 'edit' | null {
-  if (QUIET.has(step.kind) && (step.status === 'done' || step.status === 'running')) return 'quiet';
-  if (step.kind === 'edit' && step.status === 'done') return 'edit';
-  return null;
-}
-
-/**
- * Fewest steps in a row that fold: one read, so that its row does not change when the next one
- * comes, or three edits (fewer edits read better whole).
- */
-const FOLD_MIN = { quiet: 1, edit: 3 } as const;
-
-/**
- * The timeline in time order. The calls of a subagent or a program nest under it, with those of a
- * program that a subagent ran. A read of the file the next step edits is part of that edit, and a
- * run of clean reads or clean edits folds into one line.
- * Nothing is hoisted: a failure stays where it happened.
- */
-export function rowsOf(entries: Entry[]): Row[] {
-  const children = new Map<string, Step[]>();
-  const items: (Step | Exclude<Entry, { type: 'call' }>)[] = [];
-  for (const e of entries) {
-    if (e.type !== 'call') {
-      items.push(e);
-      continue;
-    }
+/** The run's subagents, in the order they started. */
+export const subagentsOf = (entries: Entry[]): Step[] =>
+  entries.flatMap((e) => {
+    if (e.type !== 'call' || e.call.meta?.parentId) return [];
     const step = knownStepOf(e.call);
-    const parent = e.call.meta?.parentId;
-    if (parent) children.set(parent, [...(children.get(parent) ?? []), step]);
-    else items.push(step);
-  }
-  const below = (id: string, seen = new Set<string>()): Step[] => {
-    if (seen.has(id)) return [];
-    seen.add(id);
-    return (children.get(id) ?? []).flatMap((step) => [step, ...below(step.id, seen)]);
-  };
-  const absorbed = new Set<string>();
-  items.forEach((item, i) => {
-    const next = items[i + 1];
-    if ('kind' in item && next && 'kind' in next && item.kind === 'read' && item.status === 'done')
-      if (next.kind === 'edit' && next.target === item.target) absorbed.add(item.id);
+    return step.kind === 'subagent' ? [step] : [];
   });
-  const rows: Row[] = [];
-  let fold: Step[] = [];
-  let foldKind: 'quiet' | 'edit' | null = null;
-  const flush = () => {
-    const head = fold[0];
-    if (head && foldKind && fold.length >= FOLD_MIN[foldKind])
-      rows.push({ type: 'quiet', id: `q-${head.id}`, steps: fold });
-    else for (const step of fold) rows.push({ type: 'step', step, children: [] });
-    fold = [];
-    foldKind = null;
-  };
-  for (const item of items) {
-    if (!('kind' in item)) {
-      flush();
-      rows.push({ type: 'entry', entry: item });
-      continue;
-    }
-    if (absorbed.has(item.id)) continue;
-    if (item.kind === 'think' && item.status === 'running') {
-      flush();
-      rows.push({ type: 'thinking', step: item });
-      continue;
-    }
-    const cls = foldClass(item);
-    if (cls && (cls === foldKind || fold.length === 0)) {
-      fold.push(item);
-      foldKind = cls;
-      continue;
-    }
-    flush();
-    if (cls) {
-      fold.push(item);
-      foldKind = cls;
-      continue;
-    }
-    rows.push({ type: 'step', step: item, children: below(item.id) });
-  }
-  flush();
-  return rows;
-}
-
-/** One quiet step in words: "Read geo/route.go", "Thought for 6s". */
-function quietStep(step: Step): string {
-  if (step.kind !== 'think') return `${step.verb} ${step.target}`.trim();
-  const ms = step.durationMs ?? 0;
-  return ms >= 1000 ? `${step.verb} for ${formatSpan(ms)}` : step.verb;
-}
-
-/** What a folded line stands for: "Read 3 files, searched 2 times", with what runs now at its end. */
-export function quietSummary(all: Step[]): string {
-  const running = all.filter((s) => s.status === 'running');
-  const steps = all.filter((s) => s.status !== 'running');
-  const count = (k: StepKind) => steps.filter((s) => s.kind === k).length;
-  const parts: string[] = [];
-  const reads = count('read');
-  const searches = count('search');
-  const thoughts = count('think');
-  const edits = count('edit');
-  if (steps.length === 1) parts.push(quietStep(steps[0]!));
-  else {
-    if (edits) parts.push(`edited ${edits} ${edits === 1 ? 'file' : 'files'}`);
-    if (reads) parts.push(`read ${reads} ${reads === 1 ? 'file' : 'files'}`);
-    if (searches) parts.push(`searched ${searches} ${searches === 1 ? 'time' : 'times'}`);
-    if (thoughts) parts.push(`thought ${thoughts === 1 ? 'once' : `${thoughts} times`}`);
-  }
-  if (running.length === 1) parts.push(quietStep(running[0]!));
-  else if (running.length > 1) parts.push(`${running.length} more running`);
-  return parts
-    .map((part, i) => {
-      const first = part.charAt(0);
-      return (i === 0 ? first.toUpperCase() : first.toLowerCase()) + part.slice(1);
-    })
-    .join(', ');
-}
 
 // ── People ───────────────────────────────────────────────────────────────────
 
@@ -776,8 +648,13 @@ export function elapsedMs(run: RunView, now: number): number {
   return Number.isNaN(start) ? 0 : Math.max(0, end - start);
 }
 
-/** "1.2K", or the number itself under a thousand. */
-export const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
+/** "1.2K", "4.3M", or the number itself under a thousand. */
+export const compact = (n: number) =>
+  n >= 999_950
+    ? `${(n / 1_000_000).toFixed(1)}M`
+    : n >= 1000
+      ? `${(n / 1000).toFixed(1)}K`
+      : String(n);
 
 /** The run's token use, as the rail and the end line both show it. */
 export function tokensLine(run: RunView): string {
@@ -804,6 +681,10 @@ export function formatSpan(ms: number): string {
   if (hours >= 48) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
+
+/** "24m", "1h 09m", "48s": to the minute from one minute on, for a list that is read at a glance. */
+export const formatMinutes = (ms: number): string =>
+  ms < 60_000 ? formatSpan(ms) : formatSpan(Math.floor(ms / 60_000) * 60_000).replace(/ 00s$/, '');
 
 /** A local wall-clock time as "09:14". */
 export function clockOf(iso: string): string {

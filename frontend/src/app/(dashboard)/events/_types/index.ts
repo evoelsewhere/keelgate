@@ -42,7 +42,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   },
   {
     value: 'catalogs',
-    label: 'Catalogs',
+    label: 'Skills & plugins',
     categories: ['skills.bundle', 'skills.plugin', 'skills.source'],
   },
   {

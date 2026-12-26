@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { renderWithProviders } from '@keelgate/test-utils';
 import { RunLoadFailure, RunLoading } from './run-load-state';
 
 const failure = (status: number | null, onRetry = vi.fn()) =>
@@ -36,7 +37,7 @@ describe('RunLoadFailure', () => {
 
 describe('RunLoading', () => {
   it('says that the run is loading and draws nothing that reads as data', () => {
-    const { container } = render(<RunLoading layout="wide" />);
+    const { container } = renderWithProviders(<RunLoading layout="wide" />);
     expect(screen.getByRole('status', { name: 'Loading run' })).toBeInTheDocument();
     expect(container.textContent).toBe('');
   });

@@ -25,8 +25,8 @@ export function ChatRun({
     <RunPage
       height={height}
       enter={enter}
-      pane={({ run, rows, drawer }) => (
-        <HistoryPane own={own} open={{ run, rows }} drawer={drawer} />
+      pane={({ run, subagents, drawer }) => (
+        <HistoryPane own={own} open={{ run, subagents }} drawer={drawer} />
       )}
     />
   );

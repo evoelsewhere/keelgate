@@ -20,6 +20,16 @@ export type PageSize = 10 | 25 | 50 | 100;
 export interface SidebarPreferences {
   /** The sidebar is folded to its icon rail on wide screens. */
   collapsed: boolean;
+  /** The full sidebar's width in pixels, as the person dragged it. */
+  width: number;
+}
+
+/** How wide a person has dragged the panes beside a run, in pixels. */
+export interface RunPanesPreferences {
+  /** The runs on the left, also on the chat page. */
+  runs: number;
+  /** The run's details on the right. */
+  details: number;
 }
 
 /** The periods the dashboard's figures over time can cover. */
@@ -40,6 +50,7 @@ export interface DashboardPreferences {
 
 export interface UserPreferences {
   sidebar: SidebarPreferences;
+  runPanes: RunPanesPreferences;
   dashboard: DashboardPreferences;
   tables: {
     /** Default rows-per-page applied to all paginated tables. */
@@ -60,7 +71,7 @@ export interface UserPreferences {
     favouriteModels: string[];
   };
   skills: {
-    /** `marketplace:path` keys of the skills the user has favourited on the /skills page. */
+    /** `marketplace:path` keys of the skills the user has favourited in the library. */
     favouriteSkills: string[];
   };
   setup: {
@@ -71,12 +82,33 @@ export interface UserPreferences {
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
 
-export const SIDEBAR_DEFAULTS: SidebarPreferences = { collapsed: false };
+/** How narrow and how wide the sidebar can be dragged, in pixels. */
+export const SIDEBAR_WIDTH = { min: 200, max: 420, default: 240 };
+
+export const SIDEBAR_DEFAULTS: SidebarPreferences = {
+  collapsed: false,
+  width: SIDEBAR_WIDTH.default,
+};
+
+/**
+ * The limits of each pane beside a run. Both at their widest leave a page of 1280 px, the narrowest
+ * that shows the two, 480 px for the run.
+ */
+export const RUN_PANE_WIDTH = {
+  runs: { min: 200, max: 360, default: 248 },
+  details: { min: 260, max: 440, default: 304 },
+};
+
+export const RUN_PANES_DEFAULTS: RunPanesPreferences = {
+  runs: RUN_PANE_WIDTH.runs.default,
+  details: RUN_PANE_WIDTH.details.default,
+};
 
 export const DASHBOARD_DEFAULTS: DashboardPreferences = { period: '7d', widgets: null };
 
 export const PREFERENCE_DEFAULTS: UserPreferences = {
   sidebar: SIDEBAR_DEFAULTS,
+  runPanes: RUN_PANES_DEFAULTS,
   dashboard: DASHBOARD_DEFAULTS,
   tables: {
     defaultPageSize: 25,
@@ -115,6 +147,7 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
 
   return {
     sidebar: mergeSidebar(stored.sidebar),
+    runPanes: mergeRunPanes(stored.runPanes),
     dashboard: mergeDashboard(stored.dashboard),
     tables: {
       defaultPageSize: isValidPageSize(tables.defaultPageSize)
@@ -169,7 +202,25 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
  */
 function mergeSidebar(raw: unknown): SidebarPreferences {
   const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  return { collapsed: stored.collapsed === true };
+  return {
+    collapsed: stored.collapsed === true,
+    width: widthWithin(SIDEBAR_WIDTH, stored.width),
+  };
+}
+
+/** A stored width within its limits: one from another release or another hand may be out of range. */
+function widthWithin(limits: { min: number; max: number; default: number }, width: unknown) {
+  return typeof width === 'number' && Number.isFinite(width)
+    ? Math.round(Math.min(limits.max, Math.max(limits.min, width)))
+    : limits.default;
+}
+
+function mergeRunPanes(raw: unknown): RunPanesPreferences {
+  const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return {
+    runs: widthWithin(RUN_PANE_WIDTH.runs, stored.runs),
+    details: widthWithin(RUN_PANE_WIDTH.details, stored.details),
+  };
 }
 
 /** Reads the stored dashboard section, dropping what is not the right shape. */
@@ -198,7 +249,16 @@ function mergeDashboard(raw: unknown): DashboardPreferences {
 export function serializeSparse(prefs: UserPreferences): Record<string, unknown> {
   const doc: Record<string, unknown> = {};
 
-  if (prefs.sidebar.collapsed) doc.sidebar = { collapsed: true };
+  const sidebar: Record<string, unknown> = {};
+  if (prefs.sidebar.collapsed) sidebar.collapsed = true;
+  if (prefs.sidebar.width !== SIDEBAR_DEFAULTS.width) sidebar.width = prefs.sidebar.width;
+  if (Object.keys(sidebar).length > 0) doc.sidebar = sidebar;
+
+  const runPanes: Record<string, unknown> = {};
+  if (prefs.runPanes.runs !== RUN_PANES_DEFAULTS.runs) runPanes.runs = prefs.runPanes.runs;
+  if (prefs.runPanes.details !== RUN_PANES_DEFAULTS.details)
+    runPanes.details = prefs.runPanes.details;
+  if (Object.keys(runPanes).length > 0) doc.runPanes = runPanes;
 
   const dashboard: Record<string, unknown> = {};
   if (prefs.dashboard.period !== DASHBOARD_DEFAULTS.period) {

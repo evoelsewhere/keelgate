@@ -522,7 +522,7 @@ func (t *acpTranslator) endTurn(stop acp.StopReason, rpcErr *acp.RequestError) {
 		case rpcErr != nil:
 			msg = fmt.Sprintf("agent error %d: %s", rpcErr.Code, rpcErr.Message)
 		}
-		t.emit(EventTypeRunError, RunErrorPayload{Code: code, Message: msg})
+		t.emit(EventTypeRunError, RunErrorPayload{Code: code, Message: msg, CutOff: v.CutOff})
 	default:
 		t.emit(EventTypeMessageComplete, MessageCompletePayload{Text: t.text.String(), Thinking: t.thinking.String()})
 		t.text.Reset()

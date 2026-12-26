@@ -77,6 +77,15 @@ describe('the pages of a place', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
+  it('leaves a page out that another page leads to, on that page too', () => {
+    const { unmount } = renderAt('/catalogs', ['skills:read']);
+    expect(labels('Skills & plugins')).toEqual(['Library', 'Bundles']);
+    unmount();
+    renderAt('/catalogs/sources', ['skills:read']);
+    expect(labels('Skills & plugins')).toEqual(['Library', 'Bundles']);
+    expect(document.querySelector('[aria-current]')).toBeNull();
+  });
+
   it('says nothing where the heading of the page says it', () => {
     renderAt('/dashboard');
     expect(screen.queryByText('Dashboard')).toBeNull();
@@ -108,11 +117,12 @@ describe('a page beneath another', () => {
     [APP_ROUTES.catalogs.bundle('review kit'), 'Bundles', '/catalogs?tab=bundles', 'review kit'],
     [
       APP_ROUTES.catalogs.skill('team', 'skills/react-expert'),
-      'Catalogs',
+      'Skills & plugins',
       '/catalogs',
       'react-expert',
     ],
-    [APP_ROUTES.catalogs.draft('d-1'), 'Catalogs', '/catalogs', 'Preview'],
+    [APP_ROUTES.catalogs.draft('d-1'), 'Skills & plugins', '/catalogs', 'Preview'],
+    [APP_ROUTES.catalogs.source('acme'), 'Sources', '/catalogs/sources', 'acme'],
     [APP_ROUTES.integrations.githubCreated, 'Integrations', '/integrations', 'Connect GitHub'],
   ])('leads from %s back to %s', (address, up, href, name) => {
     renderAt(address);

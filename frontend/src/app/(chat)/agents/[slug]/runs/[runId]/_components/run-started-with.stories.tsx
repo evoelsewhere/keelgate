@@ -8,7 +8,7 @@ import {
   SKILLS_CHANGE,
 } from '@keelgate/app/(dashboard)/agents/[slug]/_components/agent-versions-mock-data';
 import { RUN_MEMORIES } from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
-import ChatLayout from '../../../../../layout';
+import { ChatFrame } from '../../../../../_components/chat-frame';
 import { RunProvider, useRunContext } from '../_context/run-context';
 import { doneRun, runStory, type MockRun } from '../_lib/run-page-mock-data';
 import { toRunView } from '../_lib/to-run-view';
@@ -62,31 +62,32 @@ const FULL = startedWith('3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44', {
 export const Page: Story = {
   decorators: [
     (Story) => (
-      <ChatLayout>
+      <ChatFrame>
         <Story />
-      </ChatLayout>
+      </ChatFrame>
     ),
     ...runStory([FULL]),
   ],
   render: () => <RunShell slug="code-reviewer" runId={FULL.body.data.id} />,
 };
 
-/** Opens the run's details, which a narrow page keeps behind a button, then presses `name`. */
+/** Opens the run's details, which a narrow page keeps behind a button, then `line` of its set-up, and presses `name`. */
 const press =
-  (name: string | RegExp): NonNullable<Story['play']> =>
+  (line: RegExp, name: string | RegExp): NonNullable<Story['play']> =>
   async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await body.findAllByRole('button');
     const details = body.queryByRole('button', { name: /details/i });
     if (details) await userEvent.click(details);
+    await userEvent.click(await body.findByRole('button', { name: line }));
     await userEvent.click(await body.findByRole('button', { name }));
   };
 
 /** The memories as the run got them, those it found later, and the one it proposed. */
-export const Memories: Story = { ...Page, play: press(/^Started with/) };
+export const Memories: Story = { ...Page, play: press(/^Memories/, /^Started with/) };
 
 /** What is different from the version before. */
-export const Changes: Story = { ...Page, play: press('Show what changed') };
+export const Changes: Story = { ...Page, play: press(/^Version/, 'Show what changed') };
 
 /** "Save as case": the form with the run's first message, for the person to edit. */
 export const SaveAsCase: Story = {

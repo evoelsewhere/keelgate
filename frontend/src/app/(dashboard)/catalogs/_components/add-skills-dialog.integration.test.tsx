@@ -1,4 +1,4 @@
-/** The Add to catalogs dialog and the Catalogs page's way into it, against a mocked BFF. */
+/** The dialog that adds skills and plugins and the ways into it, against a mocked BFF. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -8,8 +8,9 @@ import type { SkillDraft } from '@keelgate/shared/api';
 import { uploadFiles } from '../_services/sources-api';
 import { SKILLS_WRITE_SCOPE } from '../_types';
 import { AddSkillsDialog } from './add-skills-dialog';
-import { SkillsShell } from './skills-shell';
-import { storyOverview } from './skills-story-fixtures';
+import { CatalogsShell } from './catalogs-shell';
+import { storyLibrary } from './library-story-fixtures';
+import { SourcesPage } from './sources-page';
 import { GITHUB_INTEGRATION, SOURCE_LIST } from './source-story-fixtures';
 
 // jsdom's FormData does not pass through the test's fetch, so the form is tested in sources-api.
@@ -120,49 +121,56 @@ describe('AddSkillsDialog', () => {
   });
 });
 
-describe('the Skills page', () => {
-  const page = (scopes: string[], apiAuthoring = true, tab = '') => {
-    window.history.replaceState(null, '', `/catalogs${tab}`);
+describe('the ways into the dialog', () => {
+  const page = (scopes: string[], apiAuthoring = true, query = '') => {
+    window.history.replaceState(null, '', `/catalogs${query}`);
     renderWithProviders(
-      <SkillsShell
-        initialOverview={storyOverview()}
-        initialError={null}
+      <CatalogsShell
+        library={storyLibrary()}
+        sources={SOURCE_LIST}
+        sourcesError={null}
+        marketplaces={[]}
         initialBundles={[]}
         initialBundlesError={null}
       />,
       { scopes, apiAuthoring },
     );
   };
-  const addButton = () => screen.queryByRole('button', { name: 'Add to catalogs' });
+  const addButton = () => screen.queryByRole('button', { name: 'Add' });
 
   it.each([
     ['skills:write', [...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE], true, true],
     ['no skills:write', ALL_TEST_SCOPES, true, false],
     ['a tenant changed in files only', [...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE], false, false],
-  ])('offers Add to catalogs with %s: %#', (_, scopes, apiAuthoring, offered) => {
+  ])('offers Add with %s: %#', (_, scopes, apiAuthoring, offered) => {
     page(scopes, apiAuthoring);
 
     if (offered) expect(addButton()).toBeVisible();
     else expect(addButton()).not.toBeInTheDocument();
   });
 
-  it('opens the dialog on the address that `add` names', async () => {
-    page([...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE], true, '?add=acme%2Fmarket');
+  it('opens the dialog on the address that `add` names, and keeps the filters when it closes', async () => {
+    page([...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE], true, '?type=skills&add=acme%2Fmarket');
 
     expect(screen.getByPlaceholderText('owner/repo')).toHaveValue('acme/market');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(window.location.search).toBe('');
+    expect(window.location.search).toBe('?type=skills');
   });
 
-  it('lists the sources on their tab', async () => {
-    server.use(http.get('/api/skills/sources', () => HttpResponse.json({ data: SOURCE_LIST })));
-    page(ALL_TEST_SCOPES, true, '?tab=sources');
+  it('opens from the list of sources, which has a way back to the library', async () => {
+    window.history.replaceState(null, '', '/catalogs/sources');
+    renderWithProviders(<SourcesPage sources={SOURCE_LIST} error={null} />, {
+      scopes: [...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE],
+    });
 
-    expect(await screen.findByRole('link', { name: 'Acme tools' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Acme tools' })).toHaveAttribute(
       'href',
       '/catalogs/sources/acme-tools',
     );
     expect(screen.getByText('Update available')).toBeVisible();
     expect(screen.getByText('Managed in files')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/catalogs');
+    await userEvent.click(addButton()!);
+    expect(screen.getByRole('dialog', { name: 'Add skills and plugins' })).toBeVisible();
   });
 });

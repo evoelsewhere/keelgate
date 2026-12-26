@@ -50,7 +50,8 @@ describe('useChainRuns', () => {
       ['Reviewer', true],
     ]);
     expect(result.current.linkedBy).toBe('CON-355');
-    expect(result.current.total).toEqual({ label: 'Total, 2 runs', cost: '$0.90', note: null });
+    expect(result.current.total?.words).toMatch(/^2 runs, .*\$0\.90$/);
+    expect(result.current.total?.note).toBeNull();
     expect(result.current.error).toBeNull();
   });
 

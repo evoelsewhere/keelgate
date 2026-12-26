@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @tier 3 — catalogs-scoped. Add to catalogs: a well-known marketplace, a repository address or
+ * @tier 3 — catalogs-scoped. Adding to the library: a well-known marketplace, a repository address or
  * files. Each starts a preview, which opens as a page.
  */
 
@@ -117,7 +117,7 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
   return (
     <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
       <ModalHeader
-        title={uploadOnly ? 'Upload to catalogs' : 'Add to catalogs'}
+        title={uploadOnly ? 'Upload skills and plugins' : 'Add skills and plugins'}
         description="Plugins come whole, with their commands, hooks and servers. You see it all before anything is saved."
       />
       <ModalBody>

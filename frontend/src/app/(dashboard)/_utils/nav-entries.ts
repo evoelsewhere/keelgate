@@ -19,6 +19,8 @@ export interface NavPage {
   allowNarrowerScope?: boolean;
   /** Path prefixes of pages that belong here and live elsewhere, such as a detail page. */
   alsoActiveOn?: string[];
+  /** Reached from another page of the place: the search finds it, and the top bar leaves it out. */
+  unlisted?: boolean;
 }
 
 /** An entry of the sidebar. It leads to the first of its pages that the viewer may open. */
@@ -27,6 +29,8 @@ export interface NavPlace {
   id: string;
   label: string;
   icon: IconName;
+  /** What the place was called before, so that the search still finds it by that name. */
+  formerly?: string;
   /** In the order the top bar shows them; the first is the place's own page. */
   pages: [NavPage, ...NavPage[]];
 }
@@ -137,21 +141,15 @@ const BUILD: NavPlace[] = [
   },
   {
     id: 'skills',
-    label: 'Catalogs',
+    label: 'Skills & plugins',
     icon: 'place-catalogs',
+    formerly: 'Catalogs',
     pages: [
       {
         id: 'skills.list',
-        label: 'Skills',
+        label: 'Library',
         href: APP_ROUTES.catalogs.root,
         requiredScope: 'skills:read',
-      },
-      {
-        id: 'skills.plugins',
-        label: 'Plugins',
-        href: APP_ROUTES.catalogs.plugins,
-        requiredScope: 'skills:read',
-        alsoActiveOn: ['/catalogs/plugins/'],
       },
       {
         id: 'skills.bundles',
@@ -160,12 +158,13 @@ const BUILD: NavPlace[] = [
         requiredScope: 'skills:read',
         alsoActiveOn: ['/catalogs/bundles/'],
       },
+      // The library's source filter leads there.
       {
         id: 'skills.sources',
         label: 'Sources',
         href: APP_ROUTES.catalogs.sources,
         requiredScope: 'skills:read',
-        alsoActiveOn: ['/catalogs/sources/'],
+        unlisted: true,
       },
     ],
   },

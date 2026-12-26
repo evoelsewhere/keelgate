@@ -101,7 +101,7 @@ describe('loadBundleAgents', () => {
   });
 });
 
-const browse = { marketplace: 'team-skills', favourites: false, search: 'pdf', page: 3 };
+const query = { search: 'pdf', page: 3 };
 
 beforeEach(() => {
   fetchSkills.mockReset();
@@ -109,36 +109,18 @@ beforeEach(() => {
 });
 
 describe('loadSkills', () => {
-  it('asks for ten skills a page from the page number', async () => {
+  it('asks for ten skills a page from the page number, across every Marketplace', async () => {
     fetchSkills.mockResolvedValue({ skills: [], total: 0 });
 
-    await loadSkills('token', browse, ['team-skills:skills/pdf']);
+    await loadSkills('token', query);
 
     expect(fetchSkills).toHaveBeenCalledWith('token', {
-      marketplace: 'team-skills',
+      marketplace: '',
       keys: [],
       search: 'pdf',
       offset: 20,
       limit: 10,
     });
-  });
-
-  it('sends the favourites as keys, and with none answers an empty page without a request', async () => {
-    fetchSkills.mockResolvedValue({ skills: [], total: 0 });
-    const favourites = { marketplace: '', favourites: true, search: '', page: 1 };
-
-    await loadSkills('token', favourites, ['a:skills/pdf']);
-    expect(fetchSkills).toHaveBeenCalledWith(
-      'token',
-      expect.objectContaining({ keys: ['a:skills/pdf'] }),
-    );
-
-    fetchSkills.mockClear();
-    expect(await loadSkills('token', favourites, [])).toMatchObject({
-      ok: true,
-      data: { total: 0 },
-    });
-    expect(fetchSkills).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -159,10 +141,6 @@ describe('loadSkills', () => {
       { status: 502, message: 'This Marketplace could not be loaded. Try again later.' },
     ],
     [
-      new ApiError(404, 'not_found', 'Repository not found.'),
-      { status: 502, message: 'Repository not found.' },
-    ],
-    [
       new TypeError('fetch failed'),
       { status: 500, message: 'Could not load the skills. Try again.' },
     ],
@@ -173,6 +151,6 @@ describe('loadSkills', () => {
   ])('maps %s to a page message', async (err, expected) => {
     fetchSkills.mockRejectedValue(err);
 
-    expect(await loadSkills('token', browse, [])).toEqual({ ok: false, ...expected });
+    expect(await loadSkills('token', query)).toEqual({ ok: false, ...expected });
   });
 });

@@ -20,8 +20,10 @@ export const HAIR = '1px solid color-mix(in oklch, var(--color-foreground) 6%, t
 export const TOUCH: CSSProperties = { width: 40, height: 40 };
 /** A short label that keeps to one line beside text that truncates. */
 export const NOWRAP: CSSProperties = { whiteSpace: 'nowrap', flexShrink: 0 };
-/** The thread's reading column. */
-export const READING_WIDTH = 720;
+/** The column of text to read. */
+export const READING_WIDTH = 760;
+/** The column of a list of lines, which a wide screen would stretch until their ends are far apart. */
+export const LIST_WIDTH = 1120;
 /** Milliseconds a composer handed over from the chat page takes to move into place. */
 export const COMPOSER_MOVE_MS = 280;
 

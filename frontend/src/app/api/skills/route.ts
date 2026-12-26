@@ -1,10 +1,10 @@
 /**
- * /api/skills: BFF proxy for one page of the Skills overview.
+ * /api/skills: BFF proxy for one page of the skills of every source, for the bundle wizard's picker.
+ * The library has a route of its own.
  *
- * GET ?marketplace=&favourites=1&search=&page=
+ * GET ?search=&page=
  *     200 { data: SkillsPage }
- *     401 { code: 'unauthorized', message }
- *     4xx { code: 'upstream_error', message }  upstream refusal or not found
+ *     4xx { code: 'upstream_error', message }  upstream refusal
  *     502 { code: 'upstream_error', message }  Marketplace unavailable, with the reason
  *     500 { code: 'upstream_error', message }  any other upstream failure
  */
@@ -12,18 +12,15 @@ import 'server-only';
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
-import { getPreferences } from '../../(dashboard)/_preferences/preferences-server';
 import { loadSkills } from '../../(dashboard)/catalogs/_services/skills-server';
-import { toBrowse } from '../../(dashboard)/catalogs/_types';
+import { toPage, toSearch } from '../../(dashboard)/catalogs/_types';
 
 export const GET = withAuth(async (req: NextRequest, session) => {
-  const browse = toBrowse(Object.fromEntries(req.nextUrl.searchParams));
-  // The Favourites view reads the user's keys from the stored preferences, not the request.
-  const favourites = browse.favourites
-    ? (await getPreferences(session.accessToken)).skills.favouriteSkills
-    : [];
-
-  const result = await loadSkills(session.accessToken, browse, favourites);
+  const query = req.nextUrl.searchParams;
+  const result = await loadSkills(session.accessToken, {
+    search: toSearch(query.get('search')),
+    page: toPage(query.get('page')),
+  });
   if (!result.ok) {
     return NextResponse.json(
       { code: 'upstream_error', message: result.message },

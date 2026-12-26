@@ -2,7 +2,7 @@
 
 /**
  * @tier 3 — run-page-scoped. What the agent is thinking now: the last lines of it, quieter than its
- * words. Once it is done, `QuietLine` holds it as one line.
+ * words. Once it is done, it is one line like a call.
  */
 
 import { Icon, Stack, Text } from '@keelgate/hades';

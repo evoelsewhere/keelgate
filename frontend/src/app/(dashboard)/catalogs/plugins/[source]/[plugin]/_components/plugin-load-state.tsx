@@ -4,10 +4,18 @@
 
 import Link from 'next/link';
 import { Button, EmptyState } from '@keelgate/hades';
-import { APP_ROUTES } from '@keelgate/lib/routing';
 import { LoadErrorAlert } from '../../../../_components/load-error-alert';
 
-export function PluginLoadState({ status, message }: { status: number; message: string }) {
+export function PluginLoadState({
+  status,
+  message,
+  library,
+}: {
+  status: number;
+  message: string;
+  /** The library with the filters that led here. */
+  library: string;
+}) {
   if (status !== 404) return <LoadErrorAlert error={{ status, message }} />;
   return (
     <EmptyState
@@ -16,7 +24,7 @@ export function PluginLoadState({ status, message }: { status: number; message: 
       description="No plugin matches this address."
       action={
         <Button asChild variant="outline">
-          <Link href={APP_ROUTES.catalogs.plugins}>Back to plugins</Link>
+          <Link href={library}>Back to the library</Link>
         </Button>
       }
     />

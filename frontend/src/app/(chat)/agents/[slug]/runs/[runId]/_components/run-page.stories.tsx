@@ -17,13 +17,14 @@ import {
   unreadRunStory,
   waitingRun,
 } from '../_lib/run-page-mock-data';
-import ChatLayout from '../../../../../layout';
+import { ChatFrame } from '../../../../../_components/chat-frame';
+import { builderRun, longRun, programRun } from '../_lib/run-work-mock-data';
 import { RunShell } from './run-shell';
 
 /**
- * The run page: sessions on the left, the thread in the middle with trigger messages shown as
- * events, the status composer at its foot, and the run's details on the right. Each story serves
- * the run and its recorded events through the mock BFF, as on a reload.
+ * The run page: runs on the left, the run in the middle as its result, activity and changes, with the
+ * composer at the foot of a live one, and the run's details on the right. Each story serves the run and
+ * its recorded events through the mock BFF, as on a reload.
  */
 const meta: Meta<typeof RunShell> = {
   title: 'Pages/Agents/Run',
@@ -44,6 +45,59 @@ const args = (run: ReturnType<typeof runningRun>) => ({
   slug: run.body.agent_type.slug ?? 'code-reviewer',
   runId: run.body.data.id,
 });
+
+/** The address of the page, which holds the tab, the filter and the open file. */
+const place = (query: Record<string, string>) => ({
+  nextjs: {
+    appDirectory: true,
+    navigation: { pathname: '/agents/builder/runs/9b1d7c40-2e5a-4c1f-8a77-0f5e2b6d3c11', query },
+  },
+});
+
+/** A finished run opens on its answer, with what it changed, whom it handed on to and what went wrong. */
+export const Result: Story = { args: args(builderRun()), decorators: runStory([builderRun()]) };
+
+/** What it did, in groups by its plan. A message stands between them, a subagent's calls inside theirs. */
+export const Activity: Story = { ...Result, parameters: place({ tab: 'activity' }) };
+
+/** Only what went wrong, as the link of the result opens it. */
+export const ActivityProblems: Story = {
+  ...Result,
+  parameters: place({ tab: 'activity', show: 'problems' }),
+};
+
+/** The files it edited, each once with its diffs. */
+export const Changes: Story = { ...Result, parameters: place({ tab: 'changes' }) };
+
+/** Stopped by a person: the result says so before the agent's last words. */
+export const Stopped: Story = {
+  args: args(builderRun({ state: 'terminated' })),
+  decorators: runStory([builderRun({ state: 'terminated' })]),
+};
+
+/** A program that Evo ran opens to its code and to the calls it made. */
+export const Program: Story = {
+  args: args(programRun()),
+  decorators: runStory([programRun()]),
+  parameters: place({ tab: 'activity' }),
+  play: async ({ canvasElement }) => {
+    const line = await within(canvasElement).findByRole('button', { name: /Program Replace/ });
+    await userEvent.click(line);
+  },
+};
+
+/** A thousand calls: a run that is over shows the outline of its groups. */
+export const Long: Story = {
+  args: args(longRun(1000)),
+  decorators: runStory([longRun(1000)]),
+  parameters: place({ tab: 'activity' }),
+};
+
+/** A thousand calls of a run at work, all in view, followed at the foot. */
+export const LongAtWork: Story = {
+  args: args(longRun(1000, 'active')),
+  decorators: runStory([longRun(1000, 'active')]),
+};
 
 /** Mid-run: a GitHub mention has joined the working run. */
 export const Running: Story = { args: args(runningRun()), decorators: runStory([runningRun()]) };
@@ -96,9 +150,9 @@ export const Paused: Story = {
   args: args(pausedRun()),
   decorators: [
     (Story) => (
-      <ChatLayout>
+      <ChatFrame>
         <Story />
-      </ChatLayout>
+      </ChatFrame>
     ),
     ...runStory([pausedRun()]),
   ],
@@ -113,13 +167,13 @@ export const WaitingWithoutPermission: Story = {
   decorators: runStory([waitingRun(false)]),
 };
 
-/** Stopped by an error: the end line says so and offers a new run. */
+/** Stopped by an error: the result says which and what to do, and the header runs it again. */
 export const Failed: Story = { args: args(failedRun()), decorators: runStory([failedRun()]) };
 
-/** The failed run's new run, started by a person: a line above the thread names the first. */
+/** The failed run's new run, started by a person: a line above its activity names the first. */
 export const RunAgain: Story = { args: args(rerunRun()), decorators: runStory([rerunRun()]) };
 
-/** Running it again was refused: the end line says why. */
+/** Running it again was refused: the header says why. */
 export const RunAgainRefused: Story = {
   args: args(failedRun()),
   decorators: runStory([failedRun()]),
@@ -142,7 +196,7 @@ export const LoadFailed: Story = {
   decorators: unreadRunStory(() => new Response('{}', { status: 502 })),
 };
 
-/** Finished: the composer gives way to the result line. */
+/** Finished: the composer is gone, and the page opens on the result. */
 export const Done: Story = { args: args(doneRun()), decorators: runStory([doneRun()]) };
 
 /** A run started by a platform event, read from its prompt and data block. */
@@ -184,7 +238,7 @@ export const InAChain: Story = {
   decorators: runStory([chainedRun('short')]),
 };
 
-/** The chain went on after this run: the rail shows the first five runs, then "Show all". */
+/** The chain went on after this run, which stands in its place on the timeline. */
 export const LongChain: Story = {
   args: args(chainedRun('long')),
   decorators: runStory([chainedRun('long')]),
@@ -196,7 +250,7 @@ export const ChainWithHiddenRuns: Story = {
   decorators: runStory([chainedRun('short', runningRun(), true)]),
 };
 
-/** Four agents went on with a run that is still open: they stand under its last words. */
+/** Four agents went on with a run that is still open: the result names them under its last words. */
 export const HandedOn: Story = {
   args: args(chainedRun('long', waitingRun())),
   decorators: runStory([chainedRun('long', waitingRun())]),

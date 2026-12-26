@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { Button, Icon, Stack } from '@keelgate/hades';
-import { APP_ROUTES } from '@keelgate/lib/routing';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import {
@@ -11,13 +10,13 @@ import {
   loadSkill,
   loadSource,
 } from '../../../_services/skills-server';
-import { browseQuery, decodeParam, toBrowse } from '../../../_types';
+import { decodeParam, libraryHref, toBrowse } from '../../../_types';
 import { SkillDetail } from './_components/skill-detail';
 import { SkillLoadState } from './_components/skill-load-state';
 
 interface SkillPageProps {
   params: Promise<{ marketplace: string; path: string[] }>;
-  /** The overview's browse values, carried so the Skills link returns to the same results. */
+  /** The library's filters, carried so that the way back returns to the same results. */
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
@@ -47,15 +46,15 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
       : source.data.declared
         ? undefined
         : { slug: source.data.slug, name: source.data.name };
-  const overview = `${APP_ROUTES.catalogs.root}${browseQuery(toBrowse(query))}`;
+  const library = libraryHref(toBrowse(query));
 
   return (
     <Stack gap="comfortable">
       <Stack direction="horizontal">
         <Button variant="ghost" size="sm" asChild>
-          <Link href={overview}>
+          <Link href={library}>
             <Icon name="arrow-left" size="xs" />
-            Skills
+            Library
           </Link>
         </Button>
       </Stack>
@@ -72,7 +71,7 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
           {...(stored && { stored })}
         />
       ) : (
-        <SkillLoadState status={result.status} message={result.message} overview={overview} />
+        <SkillLoadState status={result.status} message={result.message} library={library} />
       )}
     </Stack>
   );

@@ -25,13 +25,28 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
+/**
+ * What was last changed in this window. The dashboard and the chat and run pages each have a provider,
+ * and the browser's Back can bring a page back with the preferences it was first drawn with. A save
+ * sends the whole document, so without this it would undo what was changed on the other pages. Only
+ * set in the browser, and gone with the window's page.
+ */
+let latest: UserPreferences | null = null;
+
+/** Starts again from what the server read, for tests. */
+export function forgetLatestPreferences(): void {
+  latest = null;
+}
+
 interface PreferencesProviderProps {
   initialPreferences: UserPreferences;
   children: ReactNode;
 }
 
 export function PreferencesProvider({ initialPreferences, children }: PreferencesProviderProps) {
-  const [preferences, setPreferences] = useState<UserPreferences>(initialPreferences);
+  const [preferences, setPreferences] = useState<UserPreferences>(
+    () => latest ?? initialPreferences,
+  );
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMounted = useRef(false);
   const pendingBody = useRef<string | null>(null);
@@ -61,6 +76,7 @@ export function PreferencesProvider({ initialPreferences, children }: Preference
       isMounted.current = true;
       return;
     }
+    latest = preferences;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const body = JSON.stringify(serializeSparse(preferences));
     pendingBody.current = body;

@@ -50,6 +50,9 @@ const serveMemories = (m: RunMemoriesResponse) => {
   return reads;
 };
 
+/** Opens a line of the set-up by its name and value. */
+const open = async (name: string) => userEvent.click(await screen.findByRole('button', { name }));
+
 beforeEach(() => {
   run.state = 'completed';
   layout.name = 'wide';
@@ -59,6 +62,7 @@ describe('RailConfiguration', () => {
   it('names what the run started with and what changed since the version before', async () => {
     serveConfiguration(CONFIGURATION);
     renderWithProviders(<RailConfiguration runId="run-1" />);
+    await open('Version Instructions');
     expect(
       await screen.findByText('Claude Code, anthropic/claude-sonnet-4-6, High effort'),
     ).toBeInTheDocument();
@@ -74,7 +78,8 @@ describe('RailConfiguration', () => {
     layout.name = 'phone';
     serveConfiguration(CONFIGURATION);
     renderWithProviders(<RailConfiguration runId="run-1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Show what changed' }));
+    await open('Version Instructions');
+    await userEvent.click(screen.getByRole('button', { name: 'Show what changed' }));
     expect(screen.getByText('Old')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -86,6 +91,7 @@ describe('RailConfiguration', () => {
       before: { ...CONFIGURATION.before!, comparable: false, changes: [] },
     });
     renderWithProviders(<RailConfiguration runId="run-1" />);
+    await open('Version not kept');
     expect(
       await screen.findByText('What this run was started with was not kept.'),
     ).toBeInTheDocument();
@@ -110,7 +116,8 @@ describe('RailMemories', () => {
   it('opens the memories as the run got them', async () => {
     serveMemories(RUN_MEMORIES);
     renderWithProviders(<RailMemories runId="run-1" slug="code-reviewer" />);
-    expect(await screen.findByText('Found 1 memory by searching')).toBeInTheDocument();
+    await open('Memories 4, 1 helped, 1 wrong');
+    expect(screen.getByText('Found 1 memory by searching')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Started with 3 memories' }));
     const dialog = within(await screen.findByRole('dialog'));
     const start = within(dialog.getByRole('region', { name: 'Started with' }));

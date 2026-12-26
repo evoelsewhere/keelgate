@@ -79,11 +79,17 @@ function changesOf(input: Record<string, unknown>): AcpToolCall['changes'] {
   });
 }
 
+/** The code a command ended with, from the line Claude Code puts before its output or Evo after it. */
+function exitCodeOf(result: string): number | undefined {
+  const m = /Exit code (\d+)/.exec(result) ?? /Command exited with code (\d+)\s*$/.exec(result);
+  return m ? Number(m[1]) : undefined;
+}
+
 /** A call recorded under the harness's own tool name, read into ACP's shape. */
 export function acpCallOf(tool: ToolCall): AcpToolCall {
   const d = describeTool(tool.name, tool.input);
   const kind: AcpKind = d.kind === 'web' && !str(tool.input.url) ? 'search' : ACP_KIND[d.kind];
-  const exit = d.kind === 'command' ? /Exit code (\d+)/.exec(tool.result) : null;
+  const exit = d.kind === 'command' ? exitCodeOf(tool.result) : undefined;
   const denial = policyDenial(tool);
   return {
     id: tool.id,
@@ -93,7 +99,7 @@ export function acpCallOf(tool: ToolCall): AcpToolCall {
       tool.status === 'running' ? 'in_progress' : tool.status === 'error' ? 'failed' : 'completed',
     rawInput: tool.input,
     ...(tool.result ? { output: tool.result } : {}),
-    ...(exit ? { exitCode: Number(exit[1]) } : {}),
+    ...(exit !== undefined ? { exitCode: exit } : {}),
     ...(d.kind === 'write' ? { diffs: diffsOf(tool.name, tool.input) } : {}),
     ...(tool.name === 'fileChange' ? { changes: changesOf(tool.input) } : {}),
     meta: { toolName: tool.name, ...(tool.parentId ? { parentId: tool.parentId } : {}) },
@@ -516,6 +522,7 @@ export function toRunView(s: UseRunReturn): RunView {
             requests: u?.request_count ?? 0,
             inputTokens: u?.input_tokens ?? 0,
             outputTokens: u?.output_tokens ?? 0,
+            cacheReadTokens: u?.cache_read_tokens ?? 0,
             cachedTokens: (u?.cache_read_tokens ?? 0) + (u?.cache_creation_tokens ?? 0),
             ...(s.sandbox
               ? { sandbox: { image: s.sandbox.image, environment: s.sandbox.environment } }

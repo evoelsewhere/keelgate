@@ -326,7 +326,7 @@ function JumpTo({ onDone }: { onDone: () => void }) {
                   <Entry
                     key={page.id}
                     id={`page:${page.id}`}
-                    words={[page.label, place.label]}
+                    words={[page.label, place.label, place.formerly ?? '']}
                     icon={symbol(place.icon)}
                     label={page.label}
                     {...((i > 0 || page.label !== place.label) && { detail: place.label })}

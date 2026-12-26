@@ -40,7 +40,7 @@ const LONG: PluginDetail = {
 };
 
 const meta: Meta<typeof PluginDetailView> = {
-  title: 'Pages/Catalogs/Plugin',
+  title: 'Pages/Skills and plugins/Plugin',
   component: PluginDetailView,
   parameters: {
     layout: 'fullscreen',
@@ -124,8 +124,16 @@ export const LongContent: Story = { args: { plugin: LONG } };
 
 export const Loading: Story = { render: () => <PluginLoading /> };
 
-export const NotFound: Story = { render: () => <PluginLoadState status={404} message="" /> };
+export const NotFound: Story = {
+  render: () => <PluginLoadState status={404} message="" library="/catalogs" />,
+};
 
 export const DidNotLoad: Story = {
-  render: () => <PluginLoadState status={502} message="Could not load this plugin. Try again." />,
+  render: () => (
+    <PluginLoadState
+      status={502}
+      message="Could not load this plugin. Try again."
+      library="/catalogs"
+    />
+  ),
 };

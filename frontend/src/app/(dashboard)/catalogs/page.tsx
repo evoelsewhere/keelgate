@@ -1,56 +1,67 @@
-// RSC: loads the Marketplaces, the page of skills the URL names and the tenant's bundles.
+// RSC: loads the page of the library that the address names, its sources and the tenant's bundles.
 
+import { redirect } from 'next/navigation';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
+import type { Loaded } from '@keelgate/server/load-failure';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { getPreferences } from '../_preferences/preferences-server';
-import { loadBundles, loadMarketplaces, loadSkills } from './_services/skills-server';
-import { SkillsShell } from './_components/skills-shell';
-import { toBrowse } from './_types';
+import { CatalogsShell } from './_components/catalogs-shell';
+import { loadLibrary } from './_services/library-server';
+import { loadBundles, loadMarketplaces, loadSources } from './_services/skills-server';
+import { EMPTY_LIBRARY, movedTab, toBrowse } from './_types';
 
-interface SkillsPageProps {
+interface CatalogsRouteProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export default async function SkillsIndexPage({ searchParams }: SkillsPageProps) {
+const errorOf = (result: Loaded<unknown>) =>
+  result.ok ? null : { status: result.status, message: result.message };
+
+export default async function CatalogsRoute({ searchParams }: CatalogsRouteProps) {
   const query = await searchParams;
+  const moved = movedTab(query);
+  if (moved) redirect(moved);
   const browse = toBrowse(query);
-  const empty = { marketplaces: [], browse, skills: [], total: 0, failures: [] };
   const session = await getSession();
 
   if (!isSessionValid(session)) {
     const expired = { status: 401, message: loadErrorMessage(401, 'Skills') };
     return (
-      <SkillsShell
-        initialOverview={empty}
-        initialError={expired}
+      <CatalogsShell
+        library={{ browse, page: EMPTY_LIBRARY, error: expired }}
+        sources={[]}
+        sourcesError={null}
+        marketplaces={[]}
         initialBundles={[]}
         initialBundlesError={expired}
       />
     );
   }
 
-  const { skills: preferences } = await getPreferences(session.accessToken);
-  const [marketplaces, page, bundles] = await Promise.all([
-    loadMarketplaces(session.accessToken),
-    loadSkills(session.accessToken, browse, preferences.favouriteSkills),
-    loadBundles(session.accessToken),
+  const { accessToken } = session;
+  // The library reads who has what from the bundles that the Bundles page shows.
+  const reading = loadBundles(accessToken);
+  const [library, sources, marketplaces, bundles] = await Promise.all([
+    getPreferences(accessToken).then(({ skills }) =>
+      loadLibrary(accessToken, browse, skills.favouriteSkills, reading),
+    ),
+    loadSources(accessToken),
+    loadMarketplaces(accessToken),
+    reading,
   ]);
-  // With no Marketplaces the page shows that, not the skills request's failure.
-  const listed = marketplaces.ok && marketplaces.data.length > 0;
-  const failed = !marketplaces.ok ? marketplaces : listed && !page.ok ? page : null;
 
   return (
-    <SkillsShell
-      initialOverview={{
-        ...empty,
-        marketplaces: marketplaces.ok ? marketplaces.data : [],
-        skills: page.ok ? page.data.skills : [],
-        total: page.ok ? page.data.total : 0,
-        failures: page.ok ? (page.data.failures ?? []) : [],
+    <CatalogsShell
+      library={{
+        browse,
+        page: library.ok ? library.data : EMPTY_LIBRARY,
+        error: errorOf(library),
       }}
-      initialError={failed && { status: failed.status, message: failed.message }}
+      sources={sources.ok ? sources.data : []}
+      sourcesError={errorOf(sources)}
+      marketplaces={marketplaces.ok ? marketplaces.data : []}
       initialBundles={bundles.ok ? bundles.data : []}
-      initialBundlesError={bundles.ok ? null : { status: bundles.status, message: bundles.message }}
+      initialBundlesError={errorOf(bundles)}
     />
   );
 }

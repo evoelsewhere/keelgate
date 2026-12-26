@@ -27,6 +27,13 @@ import {
 /** Line height of preformatted text, shared by the Raw view and code blocks. */
 export const CODE_LINE_HEIGHT = 1.6;
 
+// Set for a long text that is the page's own content: larger, with more air between its lines.
+const Reading = createContext(false);
+const useProse = () =>
+  useContext(Reading)
+    ? ({ size: 'body', style: { lineHeight: 1.65 } } as const)
+    : ({ size: 'supporting' } as const);
+
 // The position of the list item being drawn inside an ordered list, 0 outside one.
 const ItemNumber = createContext(0);
 
@@ -38,7 +45,23 @@ function textOf(node: ReactNode): string {
 }
 
 function P({ children }: { children?: ReactNode }) {
-  return <Text size="supporting">{children}</Text>;
+  return <Text {...useProse()}>{children}</Text>;
+}
+
+function Strong({ children }: { children?: ReactNode }) {
+  return (
+    <Text as="span" size={useProse().size} weight="heavy">
+      {children}
+    </Text>
+  );
+}
+
+function Em({ children }: { children?: ReactNode }) {
+  return (
+    <Text as="span" size={useProse().size} style={{ fontStyle: 'italic' }}>
+      {children}
+    </Text>
+  );
 }
 
 function Ul({ children }: { children?: ReactNode }) {
@@ -118,6 +141,7 @@ const BLOCKS: ElementType[] = [Ul, Ol, P, CodeBlock, Quote, Rule, H1, H3, H4];
 /** A list item: a marker, its own text, and any nested block beneath. */
 function Li({ children }: { children?: ReactNode }) {
   const number = useContext(ItemNumber);
+  const prose = useProse();
   const parts = Children.toArray(children);
   const isBlock = (c: ReactNode) => isValidElement(c) && BLOCKS.includes(c.type as ElementType);
   const inline = parts.filter((c) => !isBlock(c));
@@ -125,11 +149,11 @@ function Li({ children }: { children?: ReactNode }) {
   return (
     <ListItem>
       <Stack direction="horizontal" align="start" gap="snug">
-        <Text size="supporting" color="subtle" tabular>
+        <Text {...prose} color="subtle" tabular>
           {number > 0 ? `${number}.` : '•'}
         </Text>
         <Stack grow minWidth="none" gap="tight" align="stretch">
-          {inline.length > 0 && <Text size="supporting">{inline}</Text>}
+          {inline.length > 0 && <Text {...prose}>{inline}</Text>}
           {blocks}
         </Stack>
       </Stack>
@@ -143,16 +167,8 @@ const COMPONENTS: Components = {
   h3: H3,
   h4: H4,
   p: P,
-  strong: ({ children }) => (
-    <Text as="span" size="supporting" weight="heavy">
-      {children}
-    </Text>
-  ),
-  em: ({ children }) => (
-    <Text as="span" size="supporting" style={{ fontStyle: 'italic' }}>
-      {children}
-    </Text>
-  ),
+  strong: Strong,
+  em: Em,
   a: ({ children, href, title }) => (
     <Anchor href={href} title={title} target="_blank" rel="noopener noreferrer">
       {children}
@@ -209,23 +225,32 @@ interface InstructionsMarkdownProps {
   tail?: ReactNode;
   /** Renderers for a place that treats links or images its own way. */
   overrides?: Components;
+  /** Sets it for reading, for a text that is what the page is about. */
+  reading?: boolean;
 }
 
-export function InstructionsMarkdown({ content, overrides, tail }: InstructionsMarkdownProps) {
+export function InstructionsMarkdown({
+  content,
+  overrides,
+  tail,
+  reading = false,
+}: InstructionsMarkdownProps) {
   const components: Components = overrides ? { ...COMPONENTS, ...overrides } : COMPONENTS;
   return (
-    <Stack gap="snug" align="stretch">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        {...(tail
-          ? {
-              rehypePlugins: TAIL_PLUGINS,
-              components: { ...components, [TAIL]: () => tail } as Components,
-            }
-          : { components })}
-      >
-        {content}
-      </ReactMarkdown>
-    </Stack>
+    <Reading.Provider value={reading}>
+      <Stack gap={reading ? 'comfortable' : 'snug'} align="stretch">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          {...(tail
+            ? {
+                rehypePlugins: TAIL_PLUGINS,
+                components: { ...components, [TAIL]: () => tail } as Components,
+              }
+            : { components })}
+        >
+          {content}
+        </ReactMarkdown>
+      </Stack>
+    </Reading.Provider>
   );
 }

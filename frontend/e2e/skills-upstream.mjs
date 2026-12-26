@@ -3,7 +3,14 @@
  * reached by Next.js server fetches that page.route cannot see.
  */
 import { createServer } from 'node:http';
-import { BROKEN, MARKETPLACES, SKILLS, SOURCES, UNAVAILABLE_MESSAGE } from './skills-fixtures.ts';
+import {
+  BROKEN,
+  MARKETPLACES,
+  PLUGINS,
+  SKILLS,
+  SOURCES,
+  UNAVAILABLE_MESSAGE,
+} from './skills-fixtures.ts';
 
 const port = Number(process.env.PLAYWRIGHT_SKILLS_PORT ?? '3101');
 const unavailable = { code: 'marketplace_unavailable', message: UNAVAILABLE_MESSAGE };
@@ -33,7 +40,13 @@ createServer((req, res) => {
   }
   if (!url.pathname.startsWith('/v1/')) return json(404, { code: 'not_found' });
   if (url.pathname === '/v1/marketplaces') return json(200, { marketplaces: MARKETPLACES });
-  if (url.pathname === '/v1/plugins') return json(200, { plugins: [] });
+  if (url.pathname === '/v1/plugins') {
+    const search = (url.searchParams.get('search') ?? '').toLowerCase();
+    const plugins = PLUGINS.filter((p) =>
+      `${p.title} ${p.name} ${p.description}`.toLowerCase().includes(search),
+    );
+    return json(200, { plugins });
+  }
   if (url.pathname === '/v1/skill-sources') return json(200, { sources: SOURCES });
   if (url.pathname.startsWith('/v1/skill-sources/')) {
     const source = SOURCES.find((s) => s.slug === url.pathname.slice('/v1/skill-sources/'.length));

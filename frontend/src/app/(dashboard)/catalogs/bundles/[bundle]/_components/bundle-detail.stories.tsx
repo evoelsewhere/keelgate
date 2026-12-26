@@ -3,13 +3,12 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import type { MockRequest } from '@keelgate/storybook/mock-api';
-import { toBrowse } from '../../../_types';
 import {
   BUNDLE_AGENTS,
   bundleFixture,
   bundlesPage,
 } from '../../../_components/bundle-story-fixtures';
-import { MARKETPLACE_FIXTURES, skillsPage } from '../../../_components/skills-story-fixtures';
+import { MARKETPLACE_FIXTURES, answerSkills } from '../../../_components/skills-story-fixtures';
 import { BundleDetail } from './bundle-detail';
 import { BundleLoadState } from './bundle-load-state';
 
@@ -55,7 +54,7 @@ function usageResponse(mode: Mode = 'empty') {
 }
 
 const meta: Meta<typeof BundleDetail> = {
-  title: 'Pages/Catalogs/Bundle',
+  title: 'Pages/Skills and plugins/Bundle',
   component: BundleDetail,
   parameters: {
     layout: 'fullscreen',
@@ -67,7 +66,7 @@ const meta: Meta<typeof BundleDetail> = {
         'GET /api/agents/runs/skill-usage': usageResponse(context.parameters.usageMode),
         'GET /api/skills/plugins': { data: PLUGIN_SUMMARIES },
         'GET /api/skills': ({ url }: MockRequest) => ({
-          data: skillsPage(toBrowse(Object.fromEntries(url.searchParams))),
+          data: answerSkills(url.searchParams),
         }),
       })(Story, context),
   ],
