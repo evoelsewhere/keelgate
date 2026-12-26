@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PageLayout } from './page-layout';
 
@@ -56,6 +56,47 @@ describe('PageLayout', () => {
     expect(aside).toHaveClass('lg:w-14');
     expect(aside).not.toHaveClass('lg:w-60');
     expect(aside).toHaveAttribute('data-collapsed', 'true');
+  });
+
+  it('has the width the viewer dragged it to, and tells the caller once a drag ends', () => {
+    const onChange = vi.fn();
+    const onFold = vi.fn();
+    const { rerender } = render(
+      <PageLayout
+        sidebar="SIDEBAR"
+        sidebarWidth={300}
+        onSidebarWidthChange={onChange}
+        onSidebarFold={onFold}
+      >
+        main
+      </PageLayout>,
+    );
+    const aside = screen.getByRole('complementary');
+    expect(aside).toHaveClass('lg:w-(--sidebar-width)', 'transition-[width]');
+    expect(aside.style.getPropertyValue('--sidebar-width')).toBe('300px');
+    const handle = screen.getByRole('separator', { name: 'Sidebar width' });
+    fireEvent.pointerDown(handle, { button: 0, clientX: 300 });
+    fireEvent.pointerMove(handle, { clientX: 340 });
+    expect(aside.style.getPropertyValue('--sidebar-width')).toBe('340px');
+    expect(aside).not.toHaveClass('transition-[width]');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(handle);
+    expect(onChange.mock.calls).toEqual([[340]]);
+    fireEvent.pointerDown(handle, { button: 0, clientX: 300 });
+    fireEvent.pointerMove(handle, { clientX: 60 });
+    expect(onFold).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <PageLayout
+        sidebar="SIDEBAR"
+        sidebarWidth={300}
+        sidebarCollapsed
+        onSidebarWidthChange={onChange}
+      >
+        main
+      </PageLayout>,
+    );
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   });
 
   it('parts the sidebar from the sheet by tone, with no rule between them', () => {

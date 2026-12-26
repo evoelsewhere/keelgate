@@ -68,6 +68,7 @@ describe('sidebar', () => {
 
   it('keeps whether it is folded, and drops a value of the wrong shape', () => {
     expect(mergeWithDefaults({ sidebar: { collapsed: true } }).sidebar).toEqual({
+      ...PREFERENCE_DEFAULTS.sidebar,
       collapsed: true,
     });
     expect(mergeWithDefaults({ sidebar: { collapsed: 'yes' } }).sidebar).toEqual(
@@ -77,7 +78,10 @@ describe('sidebar', () => {
 
   it('reads a document of an earlier version, without what nothing uses any more', () => {
     const sidebar = { collapsed: true, groupOpen: { policy: true }, openBranches: ['skills'] };
-    expect(mergeWithDefaults({ sidebar }).sidebar).toEqual({ collapsed: true });
+    expect(mergeWithDefaults({ sidebar }).sidebar).toEqual({
+      ...PREFERENCE_DEFAULTS.sidebar,
+      collapsed: true,
+    });
   });
 
   it('is left out of the saved document while it holds the defaults', () => {
@@ -88,8 +92,26 @@ describe('sidebar', () => {
     expect(
       serializeSparse({
         ...PREFERENCE_DEFAULTS,
-        sidebar: { collapsed: true },
+        sidebar: { ...PREFERENCE_DEFAULTS.sidebar, collapsed: true },
       }),
     ).toEqual({ sidebar: { collapsed: true } });
+    expect(
+      serializeSparse({
+        ...PREFERENCE_DEFAULTS,
+        sidebar: { ...PREFERENCE_DEFAULTS.sidebar, width: 300 },
+      }),
+    ).toEqual({ sidebar: { width: 300 } });
+  });
+
+  it('keeps the width within its limits', () => {
+    for (const [width, want] of [
+      [300.4, 300],
+      [20, 200],
+      [9000, 420],
+      ['300', 240],
+      [Number.NaN, 240],
+    ] as const) {
+      expect(mergeWithDefaults({ sidebar: { width } }).sidebar.width).toBe(want);
+    }
   });
 });

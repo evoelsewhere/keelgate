@@ -7,6 +7,7 @@
 
 import type { ReactNode } from 'react';
 import { PageLayout, Show } from '@keelgate/hades';
+import { SIDEBAR_WIDTH } from '../_preferences/preferences.schema';
 import { DashboardHeader } from './dashboard-header';
 import { DashboardSidebar } from './dashboard-sidebar';
 import { JumpToProvider } from './jump-to';
@@ -30,10 +31,14 @@ function Chrome({
 }) {
   // From the saved preference, so the server render and the first client render agree on the
   // sidebar's width. Below `lg` the layout makes it a rail whatever this says.
-  const { collapsed } = useSidebarState();
+  const { collapsed, toggleCollapsed, width, setWidth } = useSidebarState();
   return (
     <PageLayout
       sidebarCollapsed={collapsed}
+      sidebarWidth={width}
+      sidebarWidthLimits={SIDEBAR_WIDTH}
+      onSidebarWidthChange={setWidth}
+      onSidebarFold={toggleCollapsed}
       sidebarHeader={<SidebarBrandHeader />}
       sidebar={<DashboardSidebar />}
       sidebarFooter={<SidebarFooter version={version} />}

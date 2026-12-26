@@ -386,6 +386,9 @@ export type {
 export { PageLayout } from './components/page-layout';
 export type { PageLayoutProps } from './components/page-layout';
 
+export { ResizeHandle } from './components/resize-handle';
+export type { ResizeHandleProps } from './components/resize-handle';
+
 export {
   SidePanel,
   SidePanelHeader,
