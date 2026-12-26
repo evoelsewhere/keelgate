@@ -301,4 +301,32 @@ describe('webhook validation and draft', () => {
     );
     expect(rows).toEqual(expect.arrayContaining([{ key: 'Senders', value: 'OWNER', mono: true }]));
   });
+
+  it('carries a new generic source’s event id onto the draft and the review', () => {
+    const generic = {
+      ...ready,
+      eventType: 'alert.firing',
+      sourceChoice: NEW_SOURCE,
+      newSourceName: 'tracker',
+      newSourceProvider: 'generic',
+      newSourceGeneric: {
+        ...EMPTY_GENERIC_DRAFT,
+        method: 'bearer' as const,
+        eventIdLocation: 'path' as const,
+        eventIdKey: ' event.id ',
+      },
+    };
+    expect(webhookKind.draftPatch(generic).source).toEqual({
+      newName: 'tracker',
+      provider: 'generic',
+      config: { verification: { method: 'bearer' }, event_id: { path: 'event.id' } },
+    });
+    expect(webhookKind.summarize(generic, CONTEXT)).toEqual(
+      expect.arrayContaining([{ key: 'Event id', value: 'field event.id', mono: true }]),
+    );
+    // Without the setting the review says nothing about it.
+    expect(
+      webhookKind.summarize({ ...generic, newSourceGeneric: EMPTY_GENERIC_DRAFT }, CONTEXT),
+    ).not.toEqual(expect.arrayContaining([expect.objectContaining({ key: 'Event id' })]));
+  });
 });

@@ -628,11 +628,20 @@ function sourceKind(
           : { key: 'Event', value: state.eventType, mono: true },
       ];
       if (state.sourceChoice === NEW_SOURCE && state.newSourceProvider === GENERIC_PROVIDER) {
-        const method = VERIFICATION_METHODS.find((m) => m.value === state.newSourceGeneric.method);
+        const generic = state.newSourceGeneric;
+        const method = VERIFICATION_METHODS.find((m) => m.value === generic.method);
         rows.push({
           key: 'Verification',
-          value: `${method?.title ?? ''}, ${pastesSecret(state.newSourceGeneric) ? 'pasted secret' : 'generated secret'}`,
+          value: `${method?.title ?? ''}, ${pastesSecret(generic) ? 'pasted secret' : 'generated secret'}`,
         });
+        // The sender names each event: say where the id is read from, so a
+        // reader of the review can tell a repeat from a second run.
+        if (generic.eventIdLocation !== 'none')
+          rows.push({
+            key: 'Event id',
+            value: `${generic.eventIdLocation === 'header' ? 'header' : 'field'} ${generic.eventIdKey.trim() || '—'}`,
+            mono: true,
+          });
       }
       const filters = describeMatchCondition(state.filters);
       if (filters) rows.push({ key: 'Filters', value: filters, mono: true });

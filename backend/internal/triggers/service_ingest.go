@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -103,7 +104,9 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		// unsigned header; Alertmanager derives it from body content), so a
 		// captured-and-replayed delivery whose id was stripped or unparseable
 		// would otherwise re-dispatch unbounded. Reject fail-closed.
-		s.recordSourceRejection(ctx, src.ID, "missing provider delivery id")
+		//
+		// A source that names the id of an event says which one was missing.
+		s.recordSourceRejection(ctx, src.ID, missingDeliveryIDReason(adapter, headers, body))
 		return IngestResult{}, ErrMissingDeliveryID
 	}
 	// Replay defense that does not depend on the delivery id being honest. The id
@@ -118,7 +121,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	// Failing OPEN on a storage error is deliberate: this is a second line behind
 	// signature verification, and losing every genuine delivery because one dedup
 	// table is unavailable is the larger outage.
-	deliveryID, err = s.claimBody(ctx, src.ID, adapter, deliveryID, body)
+	claim, err := s.claimBody(ctx, src.ID, adapter, deliveryID, body)
 	if err != nil {
 		return IngestResult{}, err
 	}
@@ -130,7 +133,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		TenantID:           src.TenantID,
 		SourceID:           src.ID,
 		Kind:               KindWebhook,
-		ProviderDeliveryID: deliveryID,
+		ProviderDeliveryID: claim.deliveryID,
 		EventType:          eventType,
 		Status:             StatusVerified,
 		PayloadExcerpt:     truncate(body, payloadExcerptBytes),
@@ -143,6 +146,12 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	// abort the store half way, and bounded.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
 	defer cancel()
+
+	// A body this source has already handled, come back under an id no signature
+	// covers, is that delivery again and not a new event.
+	if claim.repeats != "" {
+		return s.recordRepeatedBody(ctx, *src, adapter, claim.repeats, delivery, body)
+	}
 	return s.takeDelivery(ctx, *src, adapter, delivery, body)
 }
 
@@ -154,7 +163,7 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 	original, err := s.repo.GetDeliveryByProviderID(ctx, src.ID, delivery.ProviderDeliveryID)
 	switch {
 	case err == nil:
-		return s.recordDuplicate(ctx, src, adapter, original, delivery, body)
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, repeatReason(adapter, original, delivery))
 	case !errors.Is(err, ErrDeliveryNotFound):
 		return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
 	}
@@ -177,7 +186,7 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 		if err != nil {
 			return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
 		}
-		return s.recordDuplicate(ctx, src, adapter, original, delivery, body)
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, repeatReason(adapter, original, delivery))
 	}
 
 	s.recordAccepted(ctx, src.ID)
@@ -190,35 +199,125 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 // body stands for the event during a window. 0 means that they have one.
 type bodyNamedEvents interface{ RepeatWindow() time.Duration }
 
-// deliveryIDSigner is an adapter that can cover the delivery id by the signature.
-type deliveryIDSigner interface{ SignsDeliveryID() bool }
+// eventIdentifier is an adapter whose delivery id tells two events with one body apart.
+type eventIdentifier interface{ IDDistinguishesEvents() bool }
 
-// claimBody records the body for the replay defense and returns the id the
-// delivery is known by. Where the body stands for the event, a repeat within
-// the window gets the id of the first arrival, and a later one is a new event.
-func (s *Service) claimBody(ctx context.Context, sourceID string, adapter SourceAdapter, deliveryID string, body []byte) (string, error) {
+// unsignedEventID is an adapter whose source names its events by a value no
+// signature covers, so that one signed body may come back under a new id
+// without anything dishonest having happened.
+type unsignedEventID interface{ EventIDUnsigned() bool }
+
+// eventIDNamer is an adapter that can name where a source reads the id of an event.
+type eventIDNamer interface{ EventIDField() string }
+
+// deliveryIDNamer is an adapter that can say why a delivery carries no usable
+// event id, naming the field or header it reads the id from.
+type deliveryIDNamer interface {
+	MissingDeliveryIDReason(headers http.Header, body []byte) string
+}
+
+// missingDeliveryIDReason is the reason a source records for a delivery with no
+// id. It names the field the source was configured to read the id from, when it
+// names one, because that is what the sender has to send.
+func missingDeliveryIDReason(adapter SourceAdapter, headers http.Header, body []byte) string {
+	if a, ok := adapter.(deliveryIDNamer); ok {
+		if reason := a.MissingDeliveryIDReason(headers, body); reason != "" {
+			return reason
+		}
+	}
+	return "missing provider delivery id"
+}
+
+// claim is what the replay ledger says about one arrival.
+type claim struct {
+	// deliveryID is the id the delivery is stored under.
+	deliveryID string
+	// repeats is the delivery id this very body first arrived under, set when
+	// the arrival is a repeat of that delivery rather than a new event or a
+	// replay to refuse. Empty otherwise.
+	repeats string
+}
+
+// claimBody records the body for the replay defense and returns what the
+// delivery is known by. Where the body stands for the event, a repeat within the
+// window gets the id of the first arrival, and a later one is a new event.
+func (s *Service) claimBody(ctx context.Context, sourceID string, adapter SourceAdapter, deliveryID string, body []byte) (claim, error) {
+	c := claim{deliveryID: deliveryID}
 	window, fingerprint, named := replayWindow, bodyFingerprint(body), true
 	if a, ok := adapter.(bodyNamedEvents); ok && a.RepeatWindow() > 0 {
 		window, named = a.RepeatWindow(), false
-		deliveryID += "." + uuid.NewString()
+		c.deliveryID += "." + uuid.NewString()
 	}
-	if a, ok := adapter.(deliveryIDSigner); ok && a.SignsDeliveryID() {
-		// Two events with one body are both genuine when the sender signed their ids.
-		fingerprint = bodyFingerprint(append([]byte(deliveryID+"\n"), body...))
+	if a, ok := adapter.(eventIdentifier); ok && a.IDDistinguishesEvents() {
+		fingerprint = deliveryFingerprint(c.deliveryID, body)
 	}
-	known, err := s.repo.ClaimReplayKey(ctx, sourceID, fingerprint, deliveryID, window)
+	known, err := s.repo.ClaimReplayKey(ctx, sourceID, fingerprint, c.deliveryID, window)
 	switch {
 	case err != nil:
 		s.logger.Error(ctx, "replay check failed; accepting the delivery",
 			logging.Field{Key: "source_id", Value: sourceID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
-		return deliveryID, nil
-	case known != deliveryID && named:
+		return c, nil
+	case known != c.deliveryID && named:
+		// A source that names its events by a value no signature covers is told
+		// the body came back, not that it forged one: the id in a header under an
+		// HMAC signature says nothing the holder of a signed delivery could not
+		// write, and the same request was recorded as a repeat here before the
+		// source named its events at all.
+		if a, ok := adapter.(unsignedEventID); ok && a.EventIDUnsigned() {
+			c.repeats = known
+			return c, nil
+		}
 		s.recordSourceRejection(ctx, sourceID, "payload already delivered under a different delivery id")
-		return "", ErrReplayedPayload
+		return claim{}, ErrReplayedPayload
 	}
-	return known, nil
+	c.deliveryID = known
+	return c, nil
+}
+
+// recordRepeatedBody stores an arrival whose body this source has already
+// handled, under an id of its own, as the repeat of that delivery. The sender is
+// answered as it is for any repeat.
+func (s *Service) recordRepeatedBody(ctx context.Context, src WebhookSource, adapter SourceAdapter, firstID string, delivery *Delivery, body []byte) (IngestResult, error) {
+	original, err := s.repo.GetDeliveryByProviderID(ctx, src.ID, firstID)
+	switch {
+	case err == nil:
+		reason := fmt.Sprintf("the same body was already handled here, as event %q", original.ProviderDeliveryID)
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, reason)
+	case !errors.Is(err, ErrDeliveryNotFound):
+		return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
+	}
+	// The delivery the replay key remembers is gone, so the arrival is taken as a first one.
+	return s.takeDelivery(ctx, src, adapter, delivery, body)
+}
+
+// repeatReason says why an arrival is recorded as a repeat of the delivery it
+// points at. An arrival that carries what the original carried is the redelivery
+// it looks like. One that does not is a sender that reused an id for a different
+// event, which the source's own configuration invited: this row is where an
+// operator finds that out, so it says so.
+func repeatReason(adapter SourceAdapter, original, attempted *Delivery) string {
+	if sameContent(original, attempted) {
+		return "the sender redelivered an event this source has already handled"
+	}
+	if a, ok := adapter.(eventIDNamer); ok {
+		if field := a.EventIDField(); field != "" {
+			return "the event id in " + field + " was already used here for a different event"
+		}
+	}
+	return fmt.Sprintf("the delivery id %q was already used here for a different event", original.ProviderDeliveryID)
+}
+
+// sameContent reports whether an arrival carried what the delivery it repeats
+// carried. The stored body answers it while retention still holds one, and the
+// length and the excerpt afterwards, because a purge nulls the payload alone.
+// Both are stored truncated at maxPayloadBytes, so both are compared so.
+func sameContent(original, attempted *Delivery) bool {
+	if !original.PayloadPurged && len(original.Payload) > 0 {
+		return original.PayloadBytes == attempted.PayloadBytes && bytes.Equal(original.Payload, attempted.Payload)
+	}
+	return original.PayloadBytes == attempted.PayloadBytes && original.PayloadExcerpt == attempted.PayloadExcerpt
 }
 
 // verifyRejection is the reason a source records for a failed Verify. An
@@ -248,6 +347,13 @@ func bodyFingerprint(body []byte) []byte {
 	return sum[:]
 }
 
+// deliveryFingerprint identifies a delivery by the id it arrived under and its
+// body, for a source whose delivery id tells two events with one body apart. The
+// id is a line of its own, so that no id and body pair reads as another.
+func deliveryFingerprint(deliveryID string, body []byte) []byte {
+	return bodyFingerprint(append([]byte(deliveryID+"\n"), body...))
+}
+
 // recordAccepted counts an inbound request that got through, best-effort on the
 // same reasoning as recordSourceRejection: the delivery is already accepted, and
 // a counter that failed to increment must not change that.
@@ -265,11 +371,15 @@ func (s *Service) recordAccepted(ctx context.Context, sourceID string) {
 //
 // The repeat becomes its own delivery pointing at the original rather than an
 // edit of it: the original's outcome is history and must not be rewritten by a
-// retry that arrived days later. No payload is captured — the body is by
-// definition the one already stored on the original, and storing it again would
-// multiply retention cost by however many times a provider retries.
-func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, original, attempted *Delivery, body []byte) (IngestResult, error) {
-	reason := "the sender redelivered an event this source has already handled"
+// retry that arrived days later.
+//
+// The payload is captured only when it says something the original does not. A
+// redelivery repeats what is already stored, and storing it again would multiply
+// retention cost by however many times a provider retries. An arrival that
+// carries an id this source has already handled with different content is the
+// other case, and there the body is the only copy there will be: a person
+// replaying this row is how that event still gets to run.
+func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, original, attempted *Delivery, body []byte, reason string) (IngestResult, error) {
 	dup := &Delivery{
 		ID:                 uuid.NewString(),
 		TenantID:           src.TenantID,
@@ -282,6 +392,11 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 		RedeliveryOf:       &original.ID,
 		// A repeat names who the original named. The sender is not looked up again.
 		Sender: original.Sender,
+	}
+	if !sameContent(original, attempted) {
+		dup.Payload = attempted.Payload
+		dup.PayloadExcerpt = attempted.PayloadExcerpt
+		dup.PayloadBytes = attempted.PayloadBytes
 	}
 
 	// Whether a repeat is suppressed or re-run is a per-trigger decision, and
@@ -308,6 +423,7 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 		logging.Field{Key: "source_id", Value: src.ID},
 		logging.Field{Key: "delivery_id", Value: dup.ID},
 		logging.Field{Key: "redelivery_of", Value: original.ID},
+		logging.Field{Key: "reason", Value: reason},
 	)
 	s.captureOrigin(ctx, dup, plan, queued)
 

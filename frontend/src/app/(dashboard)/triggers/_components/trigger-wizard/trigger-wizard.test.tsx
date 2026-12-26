@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { TriggerEventTypes, TriggerField } from '@keelgate/shared/api';
 
@@ -703,7 +703,12 @@ describe('generic webhook source', () => {
     fireEvent.change(screen.getByLabelText(/Prefix/), { target: { value: 'sha256=' } });
     fireEvent.click(screen.getByText("Paste the sender's secret"));
     fireEvent.change(screen.getByLabelText(/^Secret/), { target: { value: ' s3cret ' } });
-    fireEvent.click(screen.getByText('Header'));
+    // The event id group offers a Header too, so name the one this is about.
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Event type location' })).getByRole('button', {
+        name: 'Header',
+      }),
+    );
     fireEvent.change(screen.getByLabelText('Event type header'), {
       target: { value: 'X-Event-Key' },
     });
