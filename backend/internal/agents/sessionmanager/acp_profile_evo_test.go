@@ -217,3 +217,19 @@ func TestEvoProfile_ClassifyError(t *testing.T) {
 		}
 	}
 }
+
+// A gateway that is gone is the platform's doing. What a gateway or a provider answers is not.
+func TestEvoProfile_GatewayLostIsCutOff(t *testing.T) {
+	p := testEvoProfile()
+	for message, want := range map[string]bool{
+		"http error: http transport error: error sending request for url (http://inference-gateway:8081/run/r1/v1/chat/completions)": true,
+		"http error 503: Too many requests":           false,
+		"http error 403: budget exceeded: the agent":  false,
+		"the agent wrote: http transport error, once": false,
+	} {
+		v := p.ClassifyError(acpTurnEnd{RPCErr: &acp.RequestError{Code: acpInternalErrorCode, Message: message}})
+		if v.CutOff != want || want && (v.Message == "" || strings.Contains(v.Message, "inference-gateway")) {
+			t.Errorf("%q: %+v, want cut off %t", message, v, want)
+		}
+	}
+}
