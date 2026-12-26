@@ -1,9 +1,9 @@
 /**
- * The inline token refresh in the proxy re-seals the session cookie. iron-session
- * is mocked to hand back the stored session and capture the re-sealed one; MSW
- * answers the identity service's refresh.
+ * The proxy: the inline token refresh that re-seals the session cookie, what it does without a
+ * session, and the paths that check the session themselves. iron-session is mocked to hand back
+ * the stored session and capture the re-sealed one; MSW answers the identity service's refresh.
  */
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import type { IronSession } from 'iron-session';
 import { NextRequest } from 'next/server';
@@ -28,6 +28,11 @@ beforeAll(() => {
 
 afterAll(() => {
   vi.unstubAllEnvs();
+});
+
+// A test that never reads the session must not leave its queued answer to the next one.
+beforeEach(() => {
+  vi.mocked(getIronSession).mockReset();
 });
 
 describe('proxy token refresh', () => {
@@ -80,6 +85,102 @@ describe('proxy token refresh', () => {
 
     expect(resealed.tenantId).toBe('keelgate');
   });
+});
+
+describe('proxy on a path that checks the session itself', () => {
+  const CONSENT_PAGE =
+    '/mcp/authorize?response_type=code&client_id=cli&redirect_uri=http%3A%2F%2F127.0.0.1%3A9876%2Fcallback&code_challenge=c&code_challenge_method=S256&state=abc';
+  const OWN_SESSION_PATHS = [
+    CONSENT_PAGE,
+    '/api/mcp/authorize?client_id=cli&state=abc',
+    '/api/integration-links/callback?code=c1&state=s1',
+  ];
+
+  /** A stored session whose access token has `secondsLeft` to go, and the cookie re-sealed from it. */
+  function signedIn(secondsLeft: number, refreshToken: string) {
+    const stored = {
+      ...createSessionPayload({ refreshToken }),
+      expiresAt: Math.floor(Date.now() / 1000) + secondsLeft,
+      save: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const resealed = { save: vi.fn().mockResolvedValue(undefined) } as Partial<SessionPayload> & {
+      save: () => Promise<void>;
+    };
+    vi.mocked(getIronSession)
+      .mockResolvedValueOnce(stored as unknown as IronSession<SessionPayload>)
+      .mockResolvedValueOnce(resealed as unknown as IronSession<SessionPayload>);
+    return { stored, resealed };
+  }
+
+  /** Answers the identity service's renewal with `status`, and returns how often it was asked. */
+  function renewalsAsked(status: number) {
+    let asked = 0;
+    server.use(
+      http.post('http://test-keelgate-api/identity/session', () => {
+        asked += 1;
+        return status === 200
+          ? HttpResponse.json(createBackendSessionResponse({}, undefined, 'keelgate'))
+          : HttpResponse.json({ code: 'unauthorized' }, { status });
+      }),
+    );
+    return () => asked;
+  }
+
+  const run = (path: string) =>
+    proxy(new NextRequest(`https://local.keelgate.evoelsewhere.asia${path}`));
+
+  /** The request reached the page or the route: no redirect, no 401. */
+  function passedOn(res: Response) {
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.status).toBe(200);
+  }
+
+  it.each(OWN_SESSION_PATHS)('renews the access token with a minute left on %s', async (path) => {
+    const { resealed } = signedIn(60, `renew-soon-${path}`);
+    const asked = renewalsAsked(200);
+
+    const res = await run(path);
+
+    expect(asked()).toBe(1);
+    expect(resealed.save).toHaveBeenCalled();
+    passedOn(res);
+  });
+
+  it.each(OWN_SESSION_PATHS)('renews an access token that has run out on %s', async (path) => {
+    const { stored, resealed } = signedIn(-60, `renew-expired-${path}`);
+    const asked = renewalsAsked(200);
+
+    const res = await run(path);
+
+    expect(asked()).toBe(1);
+    expect(resealed.save).toHaveBeenCalled();
+    expect(stored.destroy).not.toHaveBeenCalled();
+    passedOn(res);
+  });
+
+  it.each(OWN_SESSION_PATHS)('passes a request without a session on, on %s', async (path) => {
+    vi.mocked(getIronSession).mockResolvedValueOnce({} as unknown as IronSession<SessionPayload>);
+
+    const res = await run(path);
+
+    expect(getIronSession).toHaveBeenCalled();
+    passedOn(res);
+  });
+
+  it.each(OWN_SESSION_PATHS)(
+    'passes the request on and clears the session when the renewal is refused, on %s',
+    async (path) => {
+      const { stored } = signedIn(-60, `renew-refused-${path}`);
+      const asked = renewalsAsked(401);
+
+      const res = await run(path);
+
+      expect(asked()).toBe(1);
+      expect(stored.destroy).toHaveBeenCalled();
+      passedOn(res);
+    },
+  );
 });
 
 describe('proxy without a session', () => {

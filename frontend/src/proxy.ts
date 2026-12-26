@@ -7,7 +7,8 @@
  *   1. Skips public paths (login page, BFF auth routes).
  *   2. Reads and unseals the iron-session cookie (Web Crypto API — Edge safe).
  *   3. Without a valid session, answers /api/* with 401 and leads a page to
- *      /login?next=<path>.
+ *      /login?next=<path>. A path that checks the session itself is passed on,
+ *      and answers in its own words.
  *   4. Attempts an inline token refresh when the access token expires within
  *      5 minutes, writing the updated session back to the response cookie.
  *      Requests that carry the same refresh token share one renewal. If it fails
@@ -28,7 +29,12 @@ import {
   type SessionPayload,
   type BackendSessionResponse,
 } from '@keelgate/server/auth-config';
-import { APP_ROUTES, PUBLIC_PATHS, isSafeRedirectPath } from '@keelgate/lib/routing';
+import {
+  APP_ROUTES,
+  PUBLIC_PATHS,
+  SELF_CHECKED_SESSION_PATHS,
+  isSafeRedirectPath,
+} from '@keelgate/lib/routing';
 import {
   THEME_OVERRIDE_HEADER,
   THEME_PARAM,
@@ -163,10 +169,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (PUBLIC_PATHS.has(pathname)) {
     return passOn(forwarded);
   }
+  // These check the session themselves, so there is no redirect from here — but
+  // the token is renewed on them as anywhere else.
+  const checksItself = SELF_CHECKED_SESSION_PATHS.has(pathname);
 
   // 2. Read and unseal the session cookie.
-  //    iron-session writes back to `response.cookies` when `session.save()` is
-  //    called, so we pass in the mutable response cookies jar.
   const response = passOn(forwarded);
   const sessionOptions = getSessionOptions();
 
@@ -174,7 +181,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   // 3. No valid session.
   if (!session.user || !session.accessToken) {
-    return withoutSession(request);
+    return checksItself ? response : withoutSession(request);
   }
 
   // 4. Inline refresh when the token expires within 5 minutes.
@@ -191,7 +198,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       // rather than logging the user out for a transient failure.
       if (secondsUntilExpiry <= 0) {
         await session.destroy();
-        const ended = withoutSession(request);
+        const ended = checksItself ? response : withoutSession(request);
         // iron-session appends to the raw header, which response.cookies does not see.
         const cleared = response.headers.get('set-cookie');
         if (cleared) ended.headers.set('set-cookie', cleared);
