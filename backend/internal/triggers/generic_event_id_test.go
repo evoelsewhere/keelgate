@@ -244,7 +244,10 @@ func TestIngest_EventID_SameTextTwoIDsUnderHMAC(t *testing.T) {
 }
 
 // An id in a header is not covered by an HMAC signature, so there the defence
-// that keys on the signed body stays, as it does for GitHub.
+// that keys on the signed body stays, as it does for GitHub: a second delivery
+// of the same body starts nothing, whatever id it arrives under. What it does
+// not do is answer the sender worse than a source without the setting would.
+// That one is recorded as a repeat and answered as one, and this is too.
 func TestIngest_EventID_HeaderUnderHMACKeepsTheBodyDefence(t *testing.T) {
 	svc, deps := newTestService(t)
 	clock := &fixedClock{at: time.Unix(1_800_000_000, 0)}
@@ -265,28 +268,51 @@ func TestIngest_EventID_HeaderUnderHMACKeepsTheBodyDefence(t *testing.T) {
 	if got, err := send("evt_1"); err != nil || got != IngestAccepted {
 		t.Fatalf("first arrival = %v, %v; want accepted", got, err)
 	}
+	drainPending(t, svc, deps.repo)
 	clock.advance(time.Hour)
 	if got, err := send("evt_1"); err != nil || got != IngestDuplicate {
 		t.Errorf("the same event an hour later = %v, %v; want a duplicate", got, err)
 	}
-	if _, err := send("evt_2"); !errors.Is(err, ErrReplayedPayload) {
-		t.Errorf("the same body under a new id: got %v, want ErrReplayedPayload", err)
+
+	// The same signed body under an id of the sender's choosing. Nothing new
+	// starts, the sender is answered as it is for any repeat, and the source
+	// counts no rejection for a request that verified perfectly.
+	got, err := send("evt_2")
+	if err != nil || got != IngestDuplicate {
+		t.Errorf("the same body under a new id = %v, %v; want a duplicate, as without the setting", got, err)
+	}
+	drainPending(t, svc, deps.repo)
+	if runs := deps.agents.callCount(); runs != 1 {
+		t.Errorf("runs started = %d, want 1: the body defence must still hold", runs)
+	}
+	if reason := deps.repo.sources[src.ID].LastRejectionReason; reason != "" {
+		t.Errorf("the source recorded a rejection %q for a verified delivery", reason)
+	}
+	all := deps.repo.allDeliveries()
+	last := all[len(all)-1]
+	if last.Status != StatusDuplicate || last.RedeliveryOf == nil {
+		t.Errorf("the repeat was not recorded against the first delivery: status %q", last.Status)
+	}
+	if !strings.Contains(reasonOf(last), "evt_1") {
+		t.Errorf("reason = %q, want one that names the delivery this body first arrived as", reasonOf(last))
 	}
 }
 
-// An event without the field is refused, and the source counts it with a reason
-// that names the field. An id longer than the platform stores is refused the
-// same way, and says so.
-func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
+// An id names one event for the life of the source, and a sender that reuses
+// one for a different event is not starting a second one. What the event must
+// not do is disappear: it is stored with its payload, under a reason that says
+// the id was reused, so a person can see it happened and replay it.
+func TestIngest_EventID_AReusedIDWithDifferentContentIsNotARedelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		config map[string]any
-		body   string
-		want   string
+		// auth builds the headers of one delivery: how it is verified, and the
+		// event id when the source reads it from a header.
+		auth func(secret, body string) http.Header
 	}{
-		{"field of the body", byField(bearerVerification, "event.id"), `{"data":{"title":"Disk full"}}`, "no field \"event.id\""},
-		{"header", byHeader(bearerVerification, "X-Webhook-Id"), `{"id":"evt_1"}`, "no header \"X-Webhook-Id\""},
-		{"id too long", byField(bearerVerification, "id"), `{"id":"` + strings.Repeat("x", maxEventIDBytes+1) + `"}`, "longer than 256 bytes"},
+		{"bearer, a field", byField(bearerVerification, "id"), bearerAuth("")},
+		{"bearer, a header", byHeader(bearerVerification, "X-Webhook-Id"), bearerAuth("evt_1")},
+		{"hmac, a field", byField(hmacVerification, "id"), hmacAuth("")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, deps := newTestService(t)
@@ -295,8 +321,74 @@ func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
 				t.Fatalf("CreateSource: %v", err)
 			}
 			genericTrigger(t, deps, src.ID, "on-alert", genericEventTypeDefault)
-			body := []byte(tc.body)
-			_, err = svc.Ingest(t.Context(), src.ID, http.Header{"Authorization": {"Bearer " + src.Secret}}, body)
+			send := func(body string) IngestResult {
+				t.Helper()
+				out, err := svc.Ingest(t.Context(), src.ID, tc.auth(src.Secret, body), []byte(body))
+				if err != nil {
+					t.Fatalf("Ingest: %v", err)
+				}
+				return out
+			}
+
+			first := send(`{"id":"evt_1","data":{"title":"Disk full on db-1"}}`)
+			if first.Outcome != IngestAccepted {
+				t.Fatalf("first event = %v, want accepted", first.Outcome)
+			}
+			drainPending(t, svc, deps.repo)
+
+			second := send(`{"id":"evt_1","data":{"title":"CPU on fire on web-9"}}`)
+			drainPending(t, svc, deps.repo)
+			if second.Outcome != IngestDuplicate {
+				t.Errorf("the reused id = %v, want a duplicate: an id names one event", second.Outcome)
+			}
+			if runs := deps.agents.callCount(); runs != 1 {
+				t.Errorf("runs started = %d, want 1", runs)
+			}
+
+			all := deps.repo.allDeliveries()
+			if len(all) != 2 {
+				t.Fatalf("deliveries = %d, want the second arrival recorded, not discarded", len(all))
+			}
+			last := all[len(all)-1]
+			if !strings.Contains(string(last.Payload), "CPU on fire") {
+				t.Errorf("the second event's payload is %q, want it stored: this row is its only copy", last.Payload)
+			}
+			if !strings.Contains(reasonOf(last), "already used here for a different event") {
+				t.Errorf("reason = %q, want one that says the id was reused with different content", reasonOf(last))
+			}
+			if last.RedeliveryOf == nil || *last.RedeliveryOf != all[0].ID {
+				t.Errorf("the second arrival points at %v, want the delivery that first used the id", last.RedeliveryOf)
+			}
+		})
+	}
+}
+
+// The reason a source records says why the delivery carried no usable id, and
+// it is true: an empty body is not an id that is too long, however the source
+// reads its ids.
+func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config map[string]any
+		body   string
+		auth   func(secret, body string) http.Header
+		// want is what the recorded reason has to say, and never what it must not.
+		want, never string
+	}{
+		{"field of the body", byField(bearerVerification, "event.id"), `{"data":{"title":"Disk full"}}`, bearerAuth(""), `no field "event.id"`, "longer than"},
+		{"header", byHeader(bearerVerification, "X-Webhook-Id"), `{"id":"evt_1"}`, bearerAuth(""), `no header "X-Webhook-Id"`, "longer than"},
+		{"id too long", byField(bearerVerification, "id"), `{"id":"` + strings.Repeat("x", maxEventIDBytes+1) + `"}`, bearerAuth(""), "longer than 256 bytes", "carries no field"},
+		{"empty body, a field", byField(bearerVerification, "id"), ``, bearerAuth(""), "the delivery has an empty body", "longer than"},
+		{"empty body, a header", byHeader(bearerVerification, "X-Webhook-Id"), ``, bearerAuth("evt_1"), "the delivery has an empty body", "longer than"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			src, err := createGeneric(t, deps.sources, tc.config, "")
+			if err != nil {
+				t.Fatalf("CreateSource: %v", err)
+			}
+			genericTrigger(t, deps, src.ID, "on-alert", genericEventTypeDefault)
+			_, err = svc.Ingest(t.Context(), src.ID, tc.auth(src.Secret, tc.body), []byte(tc.body))
 			if !errors.Is(err, ErrMissingDeliveryID) {
 				t.Fatalf("got %v, want ErrMissingDeliveryID", err)
 			}
@@ -305,9 +397,129 @@ func TestIngest_EventID_MissingIsRefusedAndCounted(t *testing.T) {
 			}
 			src2 := deps.repo.sources[src.ID]
 			if src2.RejectionCount != 1 || !strings.Contains(src2.LastRejectionReason, tc.want) {
-				t.Errorf("rejection = %d, %q; want one that names %q", src2.RejectionCount, src2.LastRejectionReason, tc.want)
+				t.Errorf("rejection = %d, %q; want one that says %q", src2.RejectionCount, src2.LastRejectionReason, tc.want)
+			}
+			if strings.Contains(src2.LastRejectionReason, tc.never) {
+				t.Errorf("reason = %q, want no word of %q, which was not the problem", src2.LastRejectionReason, tc.never)
 			}
 		})
+	}
+}
+
+// bearerAuth and hmacAuth are the headers of one delivery, with the event id
+// when the source reads it from one.
+func bearerAuth(eventID string) func(secret, body string) http.Header {
+	return func(secret, _ string) http.Header {
+		h := http.Header{"Authorization": {"Bearer " + secret}}
+		if eventID != "" {
+			h.Set("X-Webhook-Id", eventID)
+		}
+		return h
+	}
+}
+
+func hmacAuth(eventID string) func(secret, body string) http.Header {
+	return func(secret, body string) http.Header {
+		h := hmacHeaders(secret, []byte(body))
+		if eventID != "" {
+			h.Set("X-Webhook-Id", eventID)
+		}
+		return h
+	}
+}
+
+// reasonOf is why a delivery ended as it did, empty when it carries no reason.
+func reasonOf(d *Delivery) string {
+	if d.Reason == nil {
+		return ""
+	}
+	return *d.Reason
+}
+
+// genericOf is the generic adapter a config builds, whichever of the two forms
+// ForSource returns: an hmac source carries a supplied secret and is wrapped.
+func genericOf(t *testing.T, config map[string]any) *genericAdapter {
+	t.Helper()
+	switch a := configuredGeneric(t, config).(type) {
+	case *genericAdapter:
+		return a
+	case *genericSuppliedAdapter:
+		return a.genericAdapter
+	}
+	t.Fatalf("adapter = %T, want a generic one", configuredGeneric(t, config))
+	return nil
+}
+
+// The reason a delivery is refused and the fact that it is refused come from
+// one decision, so a source is never told an id is missing when it was read, or
+// too long when it was never looked at.
+func TestGenericEventID_ReasonAgreesWithDeliveryID(t *testing.T) {
+	body := []byte(`{"id":"evt_1"}`)
+	long := []byte(`{"id":"` + strings.Repeat("x", maxEventIDBytes+1) + `"}`)
+	for _, tc := range []struct {
+		name    string
+		config  map[string]any
+		headers http.Header
+		body    []byte
+		want    string
+	}{
+		{"usable", byField(bearerVerification, "id"), nil, body, ""},
+		{"missing field", byField(bearerVerification, "event.id"), nil, body, "carries no field \"event.id\""},
+		{"empty body", byField(bearerVerification, "id"), nil, nil, "has an empty body"},
+		{"too long", byField(bearerVerification, "id"), nil, long, "longer than 256 bytes"},
+		{"usable header", byHeader(bearerVerification, "X-Webhook-Id"), http.Header{"X-Webhook-Id": {"evt_1"}}, body, ""},
+		{"missing header", byHeader(bearerVerification, "X-Webhook-Id"), nil, body, "carries no header \"X-Webhook-Id\""},
+		{"header id, empty body", byHeader(bearerVerification, "X-Webhook-Id"), http.Header{"X-Webhook-Id": {"evt_1"}}, nil, "has an empty body"},
+		{"header id, nothing else wrong", byHeader(hmacVerification, "X-Webhook-Id"), http.Header{"X-Webhook-Id": {"evt_1"}}, []byte(`not json at all`), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := genericOf(t, tc.config)
+			id := a.DeliveryID(tc.headers, tc.body)
+			reason := a.MissingDeliveryIDReason(tc.headers, tc.body)
+			if (id == "") != (reason != "") {
+				t.Fatalf("DeliveryID = %q, reason = %q; a delivery is refused exactly when there is a reason for it", id, reason)
+			}
+			if !strings.Contains(reason, tc.want) {
+				t.Errorf("reason = %q, want it to say %q", reason, tc.want)
+			}
+		})
+	}
+}
+
+// The second event of a reused id started nothing, so the row it was recorded on
+// has to be worth something: it holds the payload, and replaying it starts the
+// run the event should have started.
+func TestIngest_EventID_ASwallowedEventCanBeReplayed(t *testing.T) {
+	svc, deps := newTestService(t)
+	src, err := createGeneric(t, deps.sources, byField(bearerVerification, "id"), "")
+	if err != nil {
+		t.Fatalf("CreateSource: %v", err)
+	}
+	genericTrigger(t, deps, src.ID, "on-alert", genericEventTypeDefault)
+	auth := http.Header{"Authorization": {"Bearer " + src.Secret}}
+
+	for _, body := range []string{`{"id":"evt_1","data":{"title":"Disk full on db-1"}}`, `{"id":"evt_1","data":{"title":"CPU on fire on web-9"}}`} {
+		if _, err := svc.Ingest(t.Context(), src.ID, auth, []byte(body)); err != nil {
+			t.Fatalf("Ingest: %v", err)
+		}
+	}
+	drainPending(t, svc, deps.repo)
+	if runs := deps.agents.callCount(); runs != 1 {
+		t.Fatalf("runs before the replay = %d, want 1", runs)
+	}
+
+	all := deps.repo.allDeliveries()
+	swallowed := all[len(all)-1]
+	if _, err := svc.Redeliver(t.Context(), testTenant, swallowed.ID, RedeliverRequest{}, "user:1", true); err != nil {
+		t.Fatalf("Redeliver: %v", err)
+	}
+	drainPending(t, svc, deps.repo)
+	if runs := deps.agents.callCount(); runs != 2 {
+		t.Errorf("runs after replaying the swallowed event = %d, want 2", runs)
+	}
+	call, _ := deps.agents.lastCall()
+	if !strings.Contains(call.initialMessage, "CPU on fire on web-9") {
+		t.Errorf("the replayed run says %q, want the event that was swallowed", call.initialMessage)
 	}
 }
 

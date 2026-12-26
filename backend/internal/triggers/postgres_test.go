@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -1447,6 +1448,92 @@ func TestPostgres_NamedEventIDDedupOutlivesTheReplayWindow(t *testing.T) {
 	if inserted, _ := r.InsertDelivery(ctx, repeat); inserted {
 		t.Error("a delivery with a known event id must be deduped however late it comes")
 	}
+}
+
+// A sender that reuses an event id for a different event loses the run, not
+// the event. The repeat is a row like any other, but it is the one row that
+// carries a payload a repeat never used to fill, so this is asserted against the
+// real store and not a mock: the body has to survive the insert, read back, and
+// still be replayable into the run the event should have started.
+func TestPostgres_AReusedEventIDKeepsTheEventItSwallows(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	const token = "bearer-token-for-a-reused-id"
+	s := seedGenericEventIDSource(t, r, tenant, token)
+	tr := admissionDefaults(&Trigger{
+		ID: uuid.NewString(), TenantID: tenant, Kind: KindWebhook, SourceID: s.ID, Name: "hook-" + uuid.NewString()[:8],
+		AgentTypeID: "at-1", AgentSlug: "a", EventType: genericEventTypeDefault,
+		PromptTemplate: "Handle {{ data.title }}", Enabled: true, DedupeEnabled: true,
+	})
+	if err := r.CreateTrigger(ctx, tr); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `DELETE FROM trigger_pending_deliveries WHERE trigger_id = $1`, tr.ID)
+		_, _ = r.pool.Exec(ctx, `DELETE FROM trigger_delivery_replay_keys WHERE source_id = $1`, s.ID)
+	})
+	svc := pgService(t, &faultyRepo{postgresRepository: r})
+	auth := http.Header{"Authorization": {"Bearer " + token}}
+
+	first := []byte(`{"id":"evt_1","data":{"title":"Disk full on db-1"}}`)
+	second := []byte(`{"id":"evt_1","data":{"title":"CPU on fire on web-9"}}`)
+	if out, err := svc.Ingest(ctx, s.ID, auth, first); err != nil || out.Outcome != IngestAccepted {
+		t.Fatalf("first arrival = %v, %v; want accepted", out.Outcome, err)
+	}
+	if out, err := svc.Ingest(ctx, s.ID, auth, second); err != nil || out.Outcome != IngestDuplicate {
+		t.Fatalf("the reused id = %v, %v; want a duplicate", out.Outcome, err)
+	}
+
+	var id, reason, redeliveryOf string
+	var payload []byte
+	if err := r.pool.QueryRow(ctx, `
+		SELECT id, payload, coalesce(reason, ''), coalesce(redelivery_of::text, '')
+		FROM trigger_deliveries WHERE tenant_id = $1 AND status = 'duplicate'`, tenant).Scan(&id, &payload, &reason, &redeliveryOf); err != nil {
+		t.Fatalf("the swallowed event's row: %v", err)
+	}
+	if !strings.Contains(string(payload), "CPU on fire on web-9") {
+		t.Errorf("stored payload = %q, want the event that started nothing", payload)
+	}
+	if !strings.Contains(reason, "already used here for a different event") {
+		t.Errorf("reason = %q, want one that says the id was reused with different content", reason)
+	}
+	if redeliveryOf == "" {
+		t.Error("the row points at no original, so nothing says which event first used the id")
+	}
+
+	// And the event is still recoverable, which is the whole point of keeping it.
+	if _, err := svc.Redeliver(ctx, tenant, id, RedeliverRequest{}, "user:1", true); err != nil {
+		t.Fatalf("Redeliver: %v", err)
+	}
+	if n := pgCount(t, r, countDeliveries, tenant); n != 3 {
+		t.Errorf("deliveries after the replay = %d, want the first, the swallowed one and its replay", n)
+	}
+}
+
+// seedGenericEventIDSource stores a bearer source that reads the id of an event
+// from the `id` field of the body.
+func seedGenericEventIDSource(t *testing.T, r *postgresRepository, tenant, token string) *WebhookSource {
+	t.Helper()
+	cipher, err := newSecretCipher(testCipherKey)
+	if err != nil {
+		t.Fatalf("newSecretCipher: %v", err)
+	}
+	ciphertext, err := cipher.encrypt(token)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	s := &WebhookSource{
+		ID: uuid.NewString(), TenantID: tenant, Name: "src-" + uuid.NewString()[:8], Provider: ProviderGeneric,
+		PrincipalID: "trigger-source:x", Enabled: true, SecretCiphertext: ciphertext,
+		Config: map[string]any{
+			"verification": map[string]any{"method": genericBearer},
+			"event_id":     map[string]any{"path": "id"},
+		},
+	}
+	if err := r.CreateSource(context.Background(), s); err != nil {
+		t.Fatalf("CreateSource: %v", err)
+	}
+	return s
 }
 
 // The date moves when the secret does, and only then: an ordinary enable/disable
