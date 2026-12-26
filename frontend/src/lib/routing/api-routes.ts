@@ -614,6 +614,9 @@ export const ApiRoute = {
       if (cursor) query.set('cursor', cursor);
       return `${API_BASE}/agents/runs/tickets?${query.toString()}`;
     },
+    /** Where the time of a ticket went. */
+    ticketTime: (ticketId: string): `${typeof API_BASE}/agents/runs/tickets/${string}/time` =>
+      `${API_BASE}/agents/runs/tickets/${encodeURIComponent(ticketId)}/time`,
     /** Run stats across every agent the caller may read, for one window. */
     stats: (
       period: AgentInsightsPeriod,

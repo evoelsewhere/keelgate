@@ -1183,6 +1183,51 @@ export interface TicketPage {
   limit: number;
 }
 
+/** Time by what happened in it. Mirrors Go: agents.TimeParts. */
+export interface TimeParts {
+  /** Until a run got its place, also over starts that failed. */
+  queued_ms: number;
+  starting_ms: number;
+  working_ms: number;
+  /** A run was open without work. It does not say that a person was expected to reply. */
+  open_idle_ms: number;
+  /** A run was past its start and left no event that says what it did. */
+  unknown_ms: number;
+}
+
+/** An agent's part in a ticket. Its times sum its runs, each for itself. Mirrors Go: agents.TicketAgentTime. */
+export interface TicketAgentTime extends TimeParts {
+  agent: RunAgentRef;
+  runs: number;
+  /** How often it was given work. Running a failed run again is no new time. */
+  times_worked: number;
+}
+
+/** What stands out in a ticket's time. Mirrors Go: agents.TicketFlag. */
+export type TicketFlag =
+  | { rule: 'agent_came_back'; agent: RunAgentRef; times_worked: number }
+  | { rule: 'mostly_between_runs' };
+
+/**
+ * GET /api/agents/runs/tickets/{ticketId}/time. Mirrors Go: agents.TicketTime. The parts and `between_runs_ms` add up to
+ * `wall_ms`, over the runs the caller may read.
+ */
+export interface TicketTime extends TimeParts {
+  ticket_id: string;
+  from: string;
+  /** The end of the last run, or the time of the read while `open`. */
+  to: string;
+  open: boolean;
+  runs: number;
+  others_hidden: boolean;
+  /** The ticket has older runs that are not counted. */
+  capped: boolean;
+  wall_ms: number;
+  between_runs_ms: number;
+  agents: TicketAgentTime[];
+  flags: TicketFlag[];
+}
+
 /** GET /api/agents/runs/{runId}/grades */
 export interface RunGradesResponse {
   grades: RunGrade[];
