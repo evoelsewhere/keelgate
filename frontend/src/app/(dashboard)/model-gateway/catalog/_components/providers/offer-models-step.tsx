@@ -377,9 +377,9 @@ export function OfferModelsStep({
                                   : 'Works with no coding CLI'}
                             </Text>
                             {clis.map((cli) => (
-                              <Branded key={cli} name={cli.replace(' ', '-')}>
+                              <Branded key={cli.id} name={cli.id}>
                                 <Text as="span" size="caption" color="muted">
-                                  {cli}
+                                  {cli.label}
                                 </Text>
                               </Branded>
                             ))}

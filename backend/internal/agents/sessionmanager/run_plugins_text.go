@@ -83,23 +83,74 @@ func cleanFrontmatter(text string, set map[string]any) string {
 }
 
 // frontmatterList is the value of key as a list, which is written as one or as
-// names with commas between them.
+// names with commas or spaces between them. Hand-written frontmatter is often
+// not strict YAML, for a ": " in the description, so the key is then read alone:
+// a tool limit that cannot be read would be no limit.
 func frontmatterList(front, key string) []string {
 	var values map[string]any
 	if yaml.Unmarshal([]byte(front), &values) != nil {
-		return nil
+		lines := frontmatterLines(front, key)
+		values = nil
+		if yaml.Unmarshal([]byte(lines), &values) != nil {
+			_, text, _ := strings.Cut(lines, ":")
+			return splitNames(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(text), "["), "]"))
+		}
 	}
 	var out []string
 	switch v := values[key].(type) {
 	case string:
-		for item := range strings.SplitSeq(v, ",") {
-			out = append(out, strings.TrimSpace(item))
-		}
+		return splitNames(v)
 	case []any:
 		for _, item := range v {
 			if s, ok := item.(string); ok {
 				out = append(out, s)
 			}
+		}
+	}
+	return out
+}
+
+// frontmatterLines are the line of a top-level key and those that go on with its value.
+func frontmatterLines(front, key string) string {
+	var out strings.Builder
+	for line := range strings.SplitAfterSeq(front, "\n") {
+		if out.Len() > 0 {
+			if strings.TrimSpace(line) != "" && !strings.ContainsAny(line[:1], " \t-#") {
+				break
+			}
+			out.WriteString(line)
+			continue
+		}
+		if name, _, ok := strings.Cut(line, ":"); ok && strings.TrimRight(name, " \t") == key {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
+}
+
+// splitNames splits on the commas outside brackets, or on spaces when there are
+// none, so that Bash(git log, git diff) stays whole.
+func splitNames(s string) []string {
+	split := func(separators string) []string {
+		depth := 0
+		return strings.FieldsFunc(s, func(r rune) bool {
+			switch r {
+			case '(':
+				depth++
+			case ')':
+				depth = max(depth-1, 0)
+			}
+			return depth == 0 && strings.ContainsRune(separators, r)
+		})
+	}
+	names := split(",")
+	if len(names) == 1 {
+		names = split(" \t\r\n")
+	}
+	var out []string
+	for _, name := range names {
+		if name = strings.Trim(strings.TrimSpace(name), `"'`); name != "" {
+			out = append(out, name)
 		}
 	}
 	return out
