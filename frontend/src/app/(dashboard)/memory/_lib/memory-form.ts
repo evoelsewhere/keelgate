@@ -69,15 +69,22 @@ export const writeOf = (draft: MemoryDraft, owner: MemoryOwner | null): MemoryWr
   expires_in_days: Number(draft.days) || DEFAULT_DAYS,
 });
 
+/** What a save decides besides the text. The service takes no edit of a memory that is out of use. */
+const DECISION: Partial<Record<Memory['state'], MemoryChange['decision']>> = {
+  proposed: 'accept',
+  retired: 'restore',
+  rejected: 'restore',
+};
+
 /**
  * The change that makes `memory` what the draft says, or null when it says so already. A proposal is
- * accepted with it.
+ * accepted with it, and a memory that is out of use comes back.
  */
 export function changeOf(memory: Memory, draft: MemoryDraft): MemoryChange | null {
   const body = bodyOf(draft);
   const change: MemoryChange = {
     version: memory.version,
-    ...(memory.state === 'proposed' && { decision: 'accept' }),
+    ...(DECISION[memory.state] && { decision: DECISION[memory.state] }),
     ...(body.text !== memory.text && { text: body.text }),
     ...(body.reason !== memory.reason && { reason: body.reason }),
     ...(body.sources.join('\n') !== memory.sources.join('\n') && { sources: body.sources }),

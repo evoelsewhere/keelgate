@@ -6,7 +6,7 @@
  * the Memory page.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -16,7 +16,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   EmptyState,
-  Heading,
   Icon,
   List,
   ListItem,
@@ -28,9 +27,10 @@ import { useTimeZone } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { Memory, MemoryChange, MemoryListResponse, MemoryOwner } from '@keelgate/shared/api';
 import { fmtDate } from '@keelgate/utils';
+import { TabSection } from '../../agents/_components/tab-section';
 import { useRead } from '../../agents/_hooks/use-read';
-import { DEFAULT_DAYS, groupsOf } from '../_lib/memory-words';
-import { changeMemory, memoryFailure } from '../_services/memories-api';
+import { DEFAULT_DAYS, groupsOf, replacedBy } from '../_lib/memory-words';
+import { changeMemory, isStale, memoryFailure } from '../_services/memories-api';
 import { MemoryEditor } from './memory-editor';
 import { MemoryRow, type MemoryAction } from './memory-row';
 
@@ -42,39 +42,6 @@ const CHANGE: Record<Exclude<MemoryAction, 'edit'>, Omit<MemoryChange, 'version'
   restore: { decision: 'restore' },
   confirm: { expires_in_days: DEFAULT_DAYS },
 };
-
-function Section({
-  title,
-  aside,
-  action,
-  children,
-}: {
-  title: string;
-  aside?: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <Stack gap="snug" role="region" aria-label={title} minWidth="none">
-      <Stack direction="horizontal" align="center" justify="between" gap="comfortable">
-        <Stack gap="tight" minWidth="none">
-          <Heading variant="label" asChild>
-            <Stack role="heading" aria-level={2}>
-              {title}
-            </Stack>
-          </Heading>
-          {aside && (
-            <Text size="supporting" color="muted" tabular>
-              {aside}
-            </Text>
-          )}
-        </Stack>
-        {action && <Stack shrink>{action}</Stack>}
-      </Stack>
-      {children}
-    </Stack>
-  );
-}
 
 function Loading() {
   return (
@@ -96,15 +63,13 @@ const STALE = 'Somebody else changed this memory. It is shown as it is now, so l
 
 interface MemoryListProps {
   owner: MemoryOwner;
-  /** The agent's slug, for the links to its runs. */
-  slug?: string;
   /** Whose later runs start with the memories, such as "this agent". */
   noun: string;
   /** What the reader needs to change them, completing "You need". */
   permission: string;
 }
 
-export function MemoryList({ owner, slug, noun, permission }: MemoryListProps) {
+export function MemoryList({ owner, noun, permission }: MemoryListProps) {
   const { data, error, loading, reload, retry } = useRead<MemoryListResponse>(
     ApiRoute.memories.list(owner),
   );
@@ -160,10 +125,9 @@ export function MemoryList({ owner, slug, noun, permission }: MemoryListProps) {
       await reload();
       setDone(outcome(res.data));
     } else {
-      // A 409 also says that there is no room, and then the memory is as the reader saw it.
-      const now = (res.status === 409 ? await reload() : null)?.memories.find((x) => x.id === m.id);
-      const changed = now && (now.version !== m.version || now.state !== m.state);
-      setProblem({ id: m.id, message: changed ? STALE : memoryFailure(res) });
+      const stale = isStale(res);
+      if (stale) await reload();
+      setProblem({ id: m.id, message: stale ? STALE : memoryFailure(res) });
     }
     setBusy(false);
   }
@@ -177,7 +141,7 @@ export function MemoryList({ owner, slug, noun, permission }: MemoryListProps) {
               memory={m}
               busy={busy}
               problem={problem?.id === m.id ? problem.message : undefined}
-              {...(slug && { slug })}
+              replaced={replacedBy(m, data.memories)}
               {...(data.can_write && { onAction: (action) => void act(m, action) })}
             />
           </ListItem>
@@ -234,12 +198,12 @@ export function MemoryList({ owner, slug, noun, permission }: MemoryListProps) {
         )}
 
         {waiting.length > 0 && (
-          <Section
+          <TabSection
             title="Proposals"
-            aside="Runs proposed these. No run gets one before a person accepts it."
+            aside="No run gets one of these before a person accepts it."
           >
             {rows(waiting)}
-          </Section>
+          </TabSection>
         )}
 
         {nothing ? (
@@ -250,7 +214,7 @@ export function MemoryList({ owner, slug, noun, permission }: MemoryListProps) {
             action={add}
           />
         ) : (
-          <Section
+          <TabSection
             title="In use"
             aside={`${inUse.length} of ${data.max_active} at most`}
             action={add}
@@ -262,16 +226,16 @@ export function MemoryList({ owner, slug, noun, permission }: MemoryListProps) {
                 None. Runs of {noun} start without memories.
               </Text>
             )}
-          </Section>
+          </TabSection>
         )}
 
         {ended.length > 0 && (
-          <Section
+          <TabSection
             title="Ended"
             aside="Their time is up, so no run gets them until somebody says that they are still true."
           >
             {rows(ended)}
-          </Section>
+          </TabSection>
         )}
 
         {retired.length > 0 && (

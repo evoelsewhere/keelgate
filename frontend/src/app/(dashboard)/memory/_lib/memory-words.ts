@@ -35,17 +35,20 @@ const DREAM = 'dream';
 
 /** An author or a decider as the service names them: a person, an agent by its principal, or the tidying. */
 export function whoIs(name: string): string {
-  if (name === DREAM) return 'The nightly tidying';
+  if (name === DREAM) return 'the nightly tidying';
   return agentNameFromPrincipalId(name) ?? (name || 'Not known');
 }
 
-/** The slug of the agent whose run wrote the memory, where the memory says it. */
-export const authorSlug = (memory: Memory): string | undefined =>
-  agentNameFromPrincipalId(memory.author);
+/** Whether nobody has edited what the nightly tidying suggested. */
+export const isSuggested = (memory: Memory): boolean => memory.author === DREAM;
 
 /** `github.com/owner/name` as people write it. Another host stays. */
 export const repositoryLabel = (repository: string): string =>
   repository.replace(/^github\.com\//, '');
+
+/** The memories in use that retire when a person accepts `memory`. */
+export const replacedBy = (memory: Memory, all: Memory[]): Memory[] =>
+  all.filter((m) => m.state === 'active' && memory.replaces?.includes(m.id));
 
 /** The start of a memory's text, to tell its buttons from those of the next one. */
 export function memoryName(text: string): string {

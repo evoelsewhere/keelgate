@@ -6,9 +6,12 @@ import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { Memory } from '@keelgate/shared/api';
 import { MemoryList } from './memory-list';
 import {
+  ADVISED,
   ALL_MEMORIES,
+  DISTANCE,
   ENDED,
   IN_USE,
+  MERGED,
   OUTSIDE,
   PROPOSED,
   RETIRED,
@@ -39,14 +42,13 @@ function serve(
   );
 }
 
-const conflict = (message = 'the memory changed since it was read; reload it and try again') =>
-  HttpResponse.json({ code: 'conflict', message }, { status: 409 });
+const conflict = () =>
+  HttpResponse.json({ code: 'conflict', message: 'the memory changed' }, { status: 409 });
 
 const render = () =>
   renderWithProviders(
     <MemoryList
       owner={{ agent_type_id: 'at-1' }}
-      slug="code-reviewer"
       noun="this agent"
       permission="permission to change this agent"
     />,
@@ -206,6 +208,8 @@ describe('MemoryList', () => {
       await dialog.findByRole('button', { name: 'Discard my changes and load it' }),
     );
     expect(text).toHaveValue('Theirs');
+    // The button is in the form and must not save it.
+    expect(sent).toHaveLength(1);
   });
 
   it('explains a conflict of a button and shows the memory as it is now', async () => {
@@ -224,7 +228,14 @@ describe('MemoryList', () => {
 
   it('says that there is no room, which is a 409 too', async () => {
     serve(() => [PROPOSED], {
-      answer: () => conflict('too many memories: 40 is the most for one agent or repository'),
+      answer: () =>
+        HttpResponse.json(
+          {
+            code: 'memory_limit',
+            message: 'too many memories: 40 is the most for one agent or repository',
+          },
+          { status: 409 },
+        ),
     });
     render();
     await press(/^Accept:/);
@@ -297,6 +308,49 @@ describe('MemoryList', () => {
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['https://example.com/a']);
     expect(links[0]).toHaveAttribute('rel', expect.stringContaining('noopener'));
+  });
+
+  it('shows what a suggestion of the nightly tidying would retire', async () => {
+    serve(() => [MERGED, ...IN_USE, DISTANCE]);
+    render();
+    const proposals = within(await screen.findByRole('region', { name: 'Proposals' }));
+    expect(proposals.getByText('Suggested by the nightly tidying')).toBeInTheDocument();
+    expect(proposals.getByText('Retires these 2')).toBeInTheDocument();
+    expect(proposals.getByText(IN_USE[0]!.text)).toBeInTheDocument();
+    expect(proposals.getByText(DISTANCE.text)).toBeInTheDocument();
+    expect(proposals.queryByText(IN_USE[1]!.text)).toBeNull();
+  });
+
+  it.each([
+    [/^Keep:/, { version: 1, expires_in_days: 90 }],
+    [/^Retire:/, { version: 1, decision: 'retire' }],
+  ])('answers the advice with %s', async (name, body) => {
+    serve(() => [ADVISED]);
+    render();
+    expect(await screen.findByText(ADVISED.advice!)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Still true/ })).toBeNull();
+    await press(name);
+    await waitFor(() => expect(sent).toEqual([{ id: 'mem-7', body }]));
+  });
+
+  it('brings a memory back that was retired while its form was open', async () => {
+    let refused = false;
+    serve(() => [refused ? memory({ state: 'retired' }) : memory()], {
+      answer: () => {
+        if (refused) return HttpResponse.json(memory({ version: 2 }));
+        refused = true;
+        return conflict();
+      },
+    });
+    render();
+    await press(/^Edit:/);
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.type(dialog.getByLabelText('What runs should know'), ' More.');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect(await dialog.findByText(/a save brings it back/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and restore' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toMatchObject({ decision: 'restore', version: 1 });
   });
 
   it('says what a memory is for when there is none', async () => {

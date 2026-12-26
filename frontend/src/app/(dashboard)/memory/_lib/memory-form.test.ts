@@ -84,5 +84,5 @@ it('groups an ended memory apart from those in use', () => {
 it('names people, agents and the tidying', () => {
   expect(whoIs('Dana Whitfield')).toBe('Dana Whitfield');
   expect(whoIs('agent:t/code-reviewer')).toBe('code-reviewer');
-  expect(whoIs('dream')).toBe('The nightly tidying');
+  expect(whoIs('dream')).toBe('the nightly tidying');
 });

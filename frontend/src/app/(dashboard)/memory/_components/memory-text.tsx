@@ -50,13 +50,15 @@ export function MemoryText({ memory }: { memory: MemoryBody }) {
   );
 }
 
-/** Stands with a proposal of a run that somebody caused whom the platform does not know. */
-export function OutsideWarning() {
+/** Stands with a proposal that holds words of a run that somebody caused whom the platform does not know. */
+export function OutsideWarning({ suggested }: { suggested: boolean }) {
   return (
     <Callout variant="warning">
       <Stack gap="tight">
         <Text size="supporting" weight="emphasis">
-          Somebody outside started this run
+          {suggested
+            ? 'Part of this comes from a run that somebody outside started'
+            : 'Somebody outside started this run'}
         </Text>
         <Text size="caption" color="muted">
           They may have put these words there. Check the sources yourself before you accept it.

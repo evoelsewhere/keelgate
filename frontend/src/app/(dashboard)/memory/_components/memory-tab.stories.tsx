@@ -13,9 +13,12 @@ import { graderFleet } from '../../agents/[slug]/_components/agent-grades-mock-d
 import { mockOverview } from '../../agents/[slug]/_components/agent-overview-mock-data';
 import { AgentDetailShell } from '../../agents/[slug]/_components/agent-detail-shell';
 import {
+  ADVISED,
   ALL_MEMORIES,
+  DISTANCE,
   ENDED,
   IN_USE,
+  MERGED,
   OUTSIDE,
   PROPOSED,
   RETIRED,
@@ -71,6 +74,9 @@ export const InUse: Story = showing(IN_USE);
 
 /** Runs said that one is wrong, with their reasons. */
 export const WrongReports: Story = showing([WRONG]);
+
+/** The nightly tidying suggests one text for two memories, and to retire a third. */
+export const Suggested: Story = showing([MERGED, IN_USE[0]!, DISTANCE, ADVISED]);
 
 /** Its time is up: no run gets it until somebody says that it is still true. */
 export const Ended: Story = showing([ENDED]);
