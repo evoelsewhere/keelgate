@@ -316,17 +316,29 @@ type repeat struct {
 // finds that out, so it says so. And where nothing stored can settle it, the
 // reason says that instead of claiming either, and the body is kept so that the
 // doubt costs a row rather than an event.
+//
+// Only a source that names its events by a field of its own can leave that
+// doubt. Any other id is unique to one event: it is a hash of the whole body, as
+// for Alertmanager and a source with no event id, or the provider's own. There
+// the same id is the same event, also when retention took the body.
 func repeatOf(adapter SourceAdapter, original, attempted *Delivery) repeat {
-	switch contentMatchOf(original, attempted) {
+	redelivered := repeat{reason: "the sender redelivered an event this source has already handled"}
+	match := contentMatchOf(original, attempted)
+	if match != contentDifferent && !namesItsEvents(adapter) {
+		return redelivered
+	}
+	switch match {
 	case contentSame:
-		return repeat{reason: "the sender redelivered an event this source has already handled"}
+		return redelivered
 	case contentDifferent:
 		return repeat{reason: eventIDNamed(adapter, original) + " was already used here for a different event", keepBody: true}
 	case contentAlike:
-		// Both bodies are stored cut, and the cut copies agree. Keeping the
-		// arrival's would store those same bytes twice, and the original row can
-		// be replayed for them, so this row says what is true and keeps nothing.
-		return repeat{reason: eventIDNamed(adapter, original) + " was already used here, and nothing stored here tells the two apart"}
+		// The bodies agree up to the cut. What follows it is stored nowhere, so
+		// the first row cannot stand for this event: it holds what both begin with.
+		return repeat{
+			reason:   eventIDNamed(adapter, original) + " was already used here, and this delivery was kept because the two cannot be told apart: only the start of each is stored",
+			keepBody: true,
+		}
 	default:
 		// Nothing is stored of the original to compare with, so this body is the
 		// only copy there is of what the arrival carried.
@@ -335,6 +347,13 @@ func repeatOf(adapter SourceAdapter, original, attempted *Delivery) repeat {
 			keepBody: true,
 		}
 	}
+}
+
+// namesItsEvents reports whether the source reads the id of an event from a
+// field or header its admin chose, which a sender can use twice.
+func namesItsEvents(adapter SourceAdapter) bool {
+	a, ok := adapter.(eventIDNamer)
+	return ok && a.EventIDField() != ""
 }
 
 // eventIDNamed is what the id is called where the sender configured it, so that

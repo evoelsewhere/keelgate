@@ -573,7 +573,6 @@ func TestIngest_EventID_ABodyStoredCutIsSaidToBeAlike(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		first, second string
-		kept          bool
 		want          string
 	}{
 		{
@@ -581,12 +580,12 @@ func TestIngest_EventID_ABodyStoredCutIsSaidToBeAlike(t *testing.T) {
 			// The pad is at the end, so a difference in the title sits inside the first megabyte.
 			first:  strings.Replace(eventBody(maxPayloadBytes+64, `AAA`), "Disk full", "Disk full on db-1", 1),
 			second: strings.Replace(eventBody(maxPayloadBytes+64, `AAA`), "Disk full", "CPU fire on web-9", 1),
-			kept:   true, want: "already used here for a different event",
+			want:   "already used here for a different event",
 		},
 		{
 			name:  "the two differ only past the cut",
 			first: eventBody(maxPayloadBytes+64, `AAA`), second: eventBody(maxPayloadBytes+64, `BBB`),
-			want: "nothing stored here tells the two apart",
+			want: "the two cannot be told apart",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -609,25 +608,18 @@ func TestIngest_EventID_ABodyStoredCutIsSaidToBeAlike(t *testing.T) {
 			if len(all) != 2 {
 				t.Fatalf("deliveries = %d, want the repeat recorded against the first", len(all))
 			}
-			first, last := all[0], all[len(all)-1]
-			if kept := len(last.Payload) > 0; kept != tc.kept {
-				t.Errorf("the repeat stored a body: %v, want %v", kept, tc.kept)
+			// The row has to hold the event it may have swallowed, whatever its size.
+			last := all[1]
+			if len(last.Payload) != maxPayloadBytes || last.PayloadBytes != len(tc.second) {
+				t.Errorf("the repeat stored %d bytes of %d, want the start of its own event", len(last.Payload), last.PayloadBytes)
 			}
 			if reason := reasonOf(last); !strings.Contains(reason, tc.want) {
 				t.Errorf("reason = %q, want one that says %q", reason, tc.want)
 			} else if strings.Contains(reason, "redelivered") {
 				t.Errorf("reason = %q, want no word of a redelivery: nothing stored here proves one", reason)
 			}
-			if tc.kept {
-				return
-			}
-			// Nothing was kept, so what was kept has to be somewhere: the original
-			// holds those very bytes, and it is the row a person replays for them.
-			if len(first.Payload) != maxPayloadBytes {
-				t.Fatalf("the original stored %d bytes, want the cut megabyte", len(first.Payload))
-			}
-			if _, err := svc.Redeliver(t.Context(), testTenant, first.ID, RedeliverRequest{}, "user:1", true); err != nil {
-				t.Errorf("Redeliver the original: %v", err)
+			if _, err := svc.Redeliver(t.Context(), testTenant, last.ID, RedeliverRequest{}, "user:1", true); err != nil {
+				t.Errorf("Redeliver the repeat: %v", err)
 			}
 		})
 	}
@@ -688,4 +680,59 @@ func TestSourceApply_GenericEventID(t *testing.T) {
 	unknownKey := map[string]any{"verification": bearerVerification, "event_id": map[string]any{"field": "id"}}
 	mustApply(t, deps.sources, genericSourceItem(t, unknownKey, "token"), declarative.OutcomeInvalid)
 	mustApply(t, deps.sources, genericSourceItem(t, byField(map[string]any{"method": genericStandardWebhooks}, "id"), "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="), declarative.OutcomeInvalid)
+}
+
+// Where the id of a delivery is a hash of its body or the provider's own, a
+// repeat is a redelivery also when the first body is gone or was stored cut. It
+// keeps no second body, so the console offers no replay of an event that ran.
+func TestIngest_ARepeatOfASourceWithNoEventIDIsARedelivery(t *testing.T) {
+	alert := []byte(`{"groupKey":"g","status":"firing","receiver":"k"}`)
+	large := []byte(eventBody(maxPayloadBytes+64, `AAA`))
+	bearer := func(secret string, _ []byte) http.Header { return http.Header{"Authorization": {"Bearer " + secret}} }
+	for name, tc := range map[string]struct {
+		source  func(deps *testDeps) (*SourceResponse, error)
+		headers func(secret string, body []byte) http.Header
+		body    []byte
+		purge   bool
+	}{
+		"Alertmanager, the first body purged": {
+			func(deps *testDeps) (*SourceResponse, error) {
+				return deps.sources.CreateSource(t.Context(), testTenant, CreateSourceRequest{Name: "am", Provider: ProviderAlertmanager})
+			}, bearer, alert, true,
+		},
+		"GitHub, the first body purged": {
+			func(deps *testDeps) (*SourceResponse, error) { return mustSource(t, deps.sources), nil }, sign, prBody("opened", "main"), true,
+		},
+		"HMAC, a body stored cut": {
+			func(deps *testDeps) (*SourceResponse, error) {
+				return createGeneric(t, deps.sources, hmacConfig("X-Signature", "sha256=", ""), "")
+			}, hmacHeaders, large, false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			src, err := tc.source(deps)
+			if err != nil {
+				t.Fatalf("CreateSource: %v", err)
+			}
+			headers := tc.headers(src.Secret, tc.body)
+			if out, err := svc.Ingest(t.Context(), src.ID, headers, tc.body); err != nil || out.Outcome != IngestAccepted {
+				t.Fatalf("first arrival = %v, %v; want accepted", out.Outcome, err)
+			}
+			if tc.purge {
+				deps.repo.purgeStoredBodies()
+			}
+			if out, err := svc.Ingest(t.Context(), src.ID, headers, tc.body); err != nil || out.Outcome != IngestDuplicate {
+				t.Fatalf("second arrival = %v, %v; want a duplicate", out.Outcome, err)
+			}
+			all := deps.repo.allDeliveries()
+			last := all[len(all)-1]
+			if reason := reasonOf(last); reason != "the sender redelivered an event this source has already handled" {
+				t.Errorf("reason = %q, want a redelivery", reason)
+			}
+			if len(last.Payload) != 0 || last.PayloadBytes != 0 {
+				t.Errorf("the redelivery stored %d bytes, want none", len(last.Payload))
+			}
+		})
+	}
 }
