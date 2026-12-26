@@ -20,6 +20,8 @@ export type PageSize = 10 | 25 | 50 | 100;
 export interface SidebarPreferences {
   /** The sidebar is folded to its icon rail on wide screens. */
   collapsed: boolean;
+  /** The full sidebar's width in pixels, as the person dragged it. */
+  width: number;
 }
 
 /** The periods the dashboard's figures over time can cover. */
@@ -71,7 +73,13 @@ export interface UserPreferences {
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
 
-export const SIDEBAR_DEFAULTS: SidebarPreferences = { collapsed: false };
+/** How narrow and how wide the sidebar can be dragged, in pixels. */
+export const SIDEBAR_WIDTH = { min: 200, max: 420, default: 240 };
+
+export const SIDEBAR_DEFAULTS: SidebarPreferences = {
+  collapsed: false,
+  width: SIDEBAR_WIDTH.default,
+};
 
 export const DASHBOARD_DEFAULTS: DashboardPreferences = { period: '7d', widgets: null };
 
@@ -169,7 +177,15 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
  */
 function mergeSidebar(raw: unknown): SidebarPreferences {
   const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  return { collapsed: stored.collapsed === true };
+  const { width } = stored;
+  return {
+    collapsed: stored.collapsed === true,
+    // A width from another release or another hand may be out of range.
+    width:
+      typeof width === 'number' && Number.isFinite(width)
+        ? Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width)))
+        : SIDEBAR_DEFAULTS.width,
+  };
 }
 
 /** Reads the stored dashboard section, dropping what is not the right shape. */
@@ -198,7 +214,10 @@ function mergeDashboard(raw: unknown): DashboardPreferences {
 export function serializeSparse(prefs: UserPreferences): Record<string, unknown> {
   const doc: Record<string, unknown> = {};
 
-  if (prefs.sidebar.collapsed) doc.sidebar = { collapsed: true };
+  const sidebar: Record<string, unknown> = {};
+  if (prefs.sidebar.collapsed) sidebar.collapsed = true;
+  if (prefs.sidebar.width !== SIDEBAR_DEFAULTS.width) sidebar.width = prefs.sidebar.width;
+  if (Object.keys(sidebar).length > 0) doc.sidebar = sidebar;
 
   const dashboard: Record<string, unknown> = {};
   if (prefs.dashboard.period !== DASHBOARD_DEFAULTS.period) {
