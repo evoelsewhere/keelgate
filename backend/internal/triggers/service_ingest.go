@@ -163,7 +163,8 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 	original, err := s.repo.GetDeliveryByProviderID(ctx, src.ID, delivery.ProviderDeliveryID)
 	switch {
 	case err == nil:
-		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, repeatReason(adapter, original, delivery))
+		match := contentMatchOf(original, delivery)
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, repeatReason(adapter, original, match), match)
 	case !errors.Is(err, ErrDeliveryNotFound):
 		return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
 	}
@@ -186,7 +187,8 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 		if err != nil {
 			return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
 		}
-		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, repeatReason(adapter, original, delivery))
+		match := contentMatchOf(original, delivery)
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, repeatReason(adapter, original, match), match)
 	}
 
 	s.recordAccepted(ctx, src.ID)
@@ -284,7 +286,9 @@ func (s *Service) recordRepeatedBody(ctx context.Context, src WebhookSource, ada
 	switch {
 	case err == nil:
 		reason := fmt.Sprintf("the same body was already handled here, as event %q", original.ProviderDeliveryID)
-		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, reason)
+		// The replay ledger matched this very body, so this repeat is known to
+		// carry what the original carried, whatever is left of the original.
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body, reason, contentSame)
 	case !errors.Is(err, ErrDeliveryNotFound):
 		return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
 	}
@@ -296,28 +300,65 @@ func (s *Service) recordRepeatedBody(ctx context.Context, src WebhookSource, ada
 // points at. An arrival that carries what the original carried is the redelivery
 // it looks like. One that does not is a sender that reused an id for a different
 // event, which the source's own configuration invited: this row is where an
-// operator finds that out, so it says so.
-func repeatReason(adapter SourceAdapter, original, attempted *Delivery) string {
-	if sameContent(original, attempted) {
+// operator finds that out, so it says so. And one the platform cannot compare
+// says that instead of claiming either.
+func repeatReason(adapter SourceAdapter, original *Delivery, match contentMatch) string {
+	if match == contentSame {
 		return "the sender redelivered an event this source has already handled"
 	}
+	// What the id is called where the sender configured it, so the sentence
+	// names the setting an admin has to go and look at.
+	named := fmt.Sprintf("the delivery id %q", original.ProviderDeliveryID)
 	if a, ok := adapter.(eventIDNamer); ok {
 		if field := a.EventIDField(); field != "" {
-			return "the event id in " + field + " was already used here for a different event"
+			named = "the event id in " + field
 		}
 	}
-	return fmt.Sprintf("the delivery id %q was already used here for a different event", original.ProviderDeliveryID)
+	if match == contentUnknown {
+		return named + " was already used here, and this delivery was kept because the two cannot be compared: the first is not stored in full"
+	}
+	return named + " was already used here for a different event"
 }
 
-// sameContent reports whether an arrival carried what the delivery it repeats
-// carried. The stored body answers it while retention still holds one, and the
-// length and the excerpt afterwards, because a purge nulls the payload alone.
-// Both are stored truncated at maxPayloadBytes, so both are compared so.
-func sameContent(original, attempted *Delivery) bool {
-	if !original.PayloadPurged && len(original.Payload) > 0 {
-		return original.PayloadBytes == attempted.PayloadBytes && bytes.Equal(original.Payload, attempted.Payload)
+// contentMatch is what comparing an arrival with the delivery it repeats can
+// say. Three answers and not two, because the original is not always stored in
+// full, and reading a redelivery into two events that merely begin alike throws
+// away the event the arrival carried.
+type contentMatch int
+
+const (
+	// contentSame: the arrival carried the very bytes the original carried.
+	contentSame contentMatch = iota
+	// contentDifferent: it did not, so this delivery is an event of its own.
+	contentDifferent
+	// contentUnknown: nothing stored can answer it.
+	contentUnknown
+)
+
+// contentMatchOf compares an arrival with the delivery it repeats, and says so
+// when it cannot.
+//
+// The byte count is exact and outlives both a purge and the truncation of a
+// large body, so two lengths are always two different events. So is a head that
+// differs: the excerpt is cut from the body by one function, and a purge nulls
+// the payload alone. The stored body settles the rest while retention still
+// holds the whole of it. Past that the platform does not know, and says so: an
+// event that is stored twice costs a row, and an event that is thrown away is
+// gone.
+func contentMatchOf(original, attempted *Delivery) contentMatch {
+	switch {
+	case original.PayloadBytes != attempted.PayloadBytes,
+		original.PayloadExcerpt != attempted.PayloadExcerpt:
+		return contentDifferent
+	// A body over maxPayloadBytes is stored cut, so the two copies agree on their
+	// first megabyte whatever follows it.
+	case original.PayloadPurged, len(original.Payload) == 0, original.PayloadBytes > maxPayloadBytes:
+		return contentUnknown
+	case bytes.Equal(original.Payload, attempted.Payload):
+		return contentSame
+	default:
+		return contentDifferent
 	}
-	return original.PayloadBytes == attempted.PayloadBytes && original.PayloadExcerpt == attempted.PayloadExcerpt
 }
 
 // verifyRejection is the reason a source records for a failed Verify. An
@@ -373,13 +414,14 @@ func (s *Service) recordAccepted(ctx context.Context, sourceID string) {
 // edit of it: the original's outcome is history and must not be rewritten by a
 // retry that arrived days later.
 //
-// The payload is captured only when it says something the original does not. A
-// redelivery repeats what is already stored, and storing it again would multiply
-// retention cost by however many times a provider retries. An arrival that
-// carries an id this source has already handled with different content is the
-// other case, and there the body is the only copy there will be: a person
-// replaying this row is how that event still gets to run.
-func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, original, attempted *Delivery, body []byte, reason string) (IngestResult, error) {
+// The payload is captured only when it may say something the original does not.
+// A redelivery repeats what is already stored, and storing it again would
+// multiply retention cost by however many times a provider retries. An arrival
+// that carries an id this source has already handled with different content is
+// the other case, and so is one whose original is no longer stored in full for
+// the two to be compared. In both, this body is the only copy there is: a
+// person replaying this row is how that event still gets to run.
+func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, original, attempted *Delivery, body []byte, reason string, match contentMatch) (IngestResult, error) {
 	dup := &Delivery{
 		ID:                 uuid.NewString(),
 		TenantID:           src.TenantID,
@@ -393,7 +435,7 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 		// A repeat names who the original named. The sender is not looked up again.
 		Sender: original.Sender,
 	}
-	if !sameContent(original, attempted) {
+	if match != contentSame {
 		dup.Payload = attempted.Payload
 		dup.PayloadExcerpt = attempted.PayloadExcerpt
 		dup.PayloadBytes = attempted.PayloadBytes
