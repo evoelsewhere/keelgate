@@ -6,8 +6,9 @@ import { graderFleet } from './agent-grades-mock-data';
 
 const MODELS = {
   models: [
-    { model: 'openai/system-one', display_name: 'System One' },
-    { model: 'openai/system-one-mini', display_name: 'System One mini' },
+    { model: 'openai/system-one', display_name: 'System One', kind: 'decision' },
+    { model: 'openai/system-one-mini', display_name: 'System One mini', kind: 'decision' },
+    { model: 'acme/chat-large', display_name: 'Chat Large', kind: 'chat' },
   ],
 };
 
@@ -27,6 +28,18 @@ export const New: Story = {};
 export const Edit: Story = {
   args: {
     grader: { ...graderFleet().detail['summary-accurate']!, origin: 'console', revision: 2 },
+  },
+};
+
+/** A Grader that asks a chat model: the hint says how its confidence is read. */
+export const ChatModel: Story = {
+  args: {
+    grader: {
+      ...graderFleet().detail['ci-read']!,
+      model: 'acme/chat-large',
+      origin: 'console',
+      revision: 2,
+    },
   },
 };
 

@@ -43,6 +43,7 @@ import {
   answerLabel,
 } from '../../_lib/grades';
 import { formatRelativeTime, shortRelativeTime } from '../../_types';
+import { GraderConfigurations } from './grader-configurations';
 
 /** Runs listed before "Show all". */
 const RUNS_SHOWN = 5;
@@ -415,6 +416,8 @@ export function GraderPage({
             No failed or uncertain runs in the last {grader.graded}
           </Text>
         ))}
+
+      <GraderConfigurations rows={grader.configurations ?? []} />
     </Stack>
   );
 }
