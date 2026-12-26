@@ -4,18 +4,14 @@
 
 import { Badge, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import {
-  AgentAvatar,
-  ManagedInGitBadge,
-  StatusBadge,
-  TimeAgo,
-  Branded,
-} from '@keelgate/components';
+import { AgentAvatar, StatusBadge, TimeAgo, Branded } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, formatRelativeTime } from '../_types';
 import type { AgentListRow } from '../_types';
 import type { Period } from '../_lib/spend';
 import { AgentRowActions } from './agent-actions';
+import { OriginBadge } from '../../factories/_components/factory-badge';
+import type { FactoryRef } from '../../factories/_hooks/use-factories';
 
 /** What the table knows about the agents beside the agents themselves. */
 export interface AgentColumnData {
@@ -24,6 +20,8 @@ export interface AgentColumnData {
   live: Record<string, number> | null;
   /** Spend in the period by agent slug, or null when it could not be read. */
   spend: { byAgent: Record<string, number>; total: number } | null;
+  /** The factories the agents came from, by the agent's id. */
+  factoryOf: ReadonlyMap<string, FactoryRef>;
   onRun: (agent: AgentListRow) => void;
 }
 
@@ -52,6 +50,7 @@ export function agentColumns({
   period,
   live,
   spend,
+  factoryOf,
   onRun,
 }: AgentColumnData): DataTableColumn<AgentListRow>[] {
   const costOf = (row: AgentListRow) => spend?.byAgent[row.slug] ?? 0;
@@ -104,8 +103,11 @@ export function agentColumns({
           )}
           {/* The column is too narrow for a repository, so the tooltip names it. */}
           {row.declared && (
-            <Stack {...(row.repository && { title: `Managed by ${row.repository}` })}>
-              <ManagedInGitBadge />
+            <Stack
+              maxWidth="full"
+              {...(row.repository && { title: `Managed by ${row.repository}` })}
+            >
+              <OriginBadge factory={factoryOf.get(row.id)} />
             </Stack>
           )}
         </Stack>

@@ -5,11 +5,13 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardFooter, Stack, Text } from '@keelgate/hades';
-import { AgentAvatar, ManagedInGitBadge, StatusBadge, Branded } from '@keelgate/components';
+import { AgentAvatar, StatusBadge, Branded } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, type AgentListRow } from '../_types';
 import { StartRunButton } from './agent-actions';
+import { OriginBadge } from '../../factories/_components/factory-badge';
+import type { FactoryRef } from '../../factories/_hooks/use-factories';
 
 export interface AgentCardProps {
   agent: AgentListRow;
@@ -17,6 +19,8 @@ export interface AgentCardProps {
   liveRuns: number | null;
   /** Spend in the period, or null when it could not be read. */
   spend: number | null;
+  /** Where a declared agent comes from, when that is known. */
+  factory: FactoryRef | undefined;
   onRun: (agent: AgentListRow) => void;
 }
 
@@ -28,7 +32,7 @@ const CLAMP_2 = {
   overflow: 'hidden',
 } as const;
 
-export function AgentCard({ agent, liveRuns, spend, onRun }: AgentCardProps) {
+export function AgentCard({ agent, liveRuns, spend, factory, onRun }: AgentCardProps) {
   const router = useRouter();
   const href = APP_ROUTES.agents.detail(agent.slug);
   const facts = [
@@ -75,7 +79,7 @@ export function AgentCard({ agent, liveRuns, spend, onRun }: AgentCardProps) {
                   Delegated
                 </Text>
               )}
-              {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
+              {agent.declared && <OriginBadge factory={factory} repository={agent.repository} />}
             </Stack>
           )}
           <Text size="supporting" color="muted" style={CLAMP_2}>

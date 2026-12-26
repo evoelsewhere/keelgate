@@ -24,7 +24,6 @@ import Link from 'next/link';
 import {
   AGENT_AVATAR_STATE,
   AgentAvatar,
-  ManagedInGitBadge,
   PageHeader,
   PermissionHint,
   StatusBadge,
@@ -50,6 +49,8 @@ import { fetchAgentDetail } from '../_services/agent-detail-api';
 import { gradeFilterOf } from '../../_lib/grades';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../_types';
 import { canStartRun } from '../../_components/agent-actions';
+import { OriginBadge } from '../../../factories/_components/factory-badge';
+import { useFactoryOfAgents } from '../../../factories/_hooks/use-factories';
 
 /** The tab, the open Grader and the runs' grade filter a URL names. Triggers needs `triggers:read`. */
 function viewOf(params: URLSearchParams, canReadTriggers: boolean) {
@@ -92,6 +93,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
 
   const startRun = () => agent && router.push(APP_ROUTES.chatWith(agent.slug));
   const canReadTriggers = useHasScope('triggers:read');
+  const factoryOf = useFactoryOfAgents(agent?.declared ?? false);
   // The URL holds the tab, the open Grader and the runs' grade filter.
   const { tab, grader, gradeFilter, evals } = useMemo(
     () => viewOf(new URLSearchParams(search), canReadTriggers),
@@ -207,7 +209,9 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
               status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
               label={AGENT_STATE_LABEL[agent.state]}
             />
-            {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
+            {agent.declared && (
+              <OriginBadge factory={factoryOf.get(agent.id)} repository={agent.repository} />
+            )}
           </Stack>
         }
         facts={[

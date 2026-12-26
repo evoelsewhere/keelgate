@@ -316,7 +316,7 @@
   --color-avatar-6: var(--hades-raw-avatar-6);
   --color-avatar-ink: var(--hades-raw-avatar-ink);
 
-  /* A factory's diagram — what a step does. Used by nothing else. */
+  /* A factory's diagram: what a step does. Used by nothing else. */
   --color-flow-work: var(--hades-raw-flow-work);
   --color-flow-check: var(--hades-raw-flow-check);
   --color-flow-decide: var(--hades-raw-flow-decide);

@@ -100,6 +100,7 @@ describe('NAV_GROUPS', () => {
     expect(pages.map((p) => p.href).sort()).toEqual(
       [
         '/dashboard',
+        '/factories',
         '/runs',
         '/runs/tickets',
         '/agents',
@@ -138,7 +139,7 @@ describe('NAV_GROUPS', () => {
   });
 
   it('keeps the sidebar short enough to fit a laptop screen', () => {
-    expect(places).toHaveLength(13);
+    expect(places).toHaveLength(14);
   });
 
   it('opens the Model Gateway index on its overview', () => {

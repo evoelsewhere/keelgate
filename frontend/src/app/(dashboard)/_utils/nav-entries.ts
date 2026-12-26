@@ -74,6 +74,9 @@ const HOME: NavPlace[] = [
 ];
 
 const BUILD: NavPlace[] = [
+  single('factories', 'Factories', 'place-factories', APP_ROUTES.factories.list, {
+    requiredScope: 'agents:types:read',
+  }),
   {
     id: 'agents',
     label: 'Agents',

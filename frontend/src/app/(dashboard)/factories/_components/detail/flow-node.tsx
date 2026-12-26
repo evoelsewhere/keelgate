@@ -1,0 +1,179 @@
+'use client';
+
+/** @tier 3: factories-scoped. One node of a factory's diagram: a button with its icon, name, lines and tickets. */
+
+import { Button, Icon, Stack, Text } from '@keelgate/hades';
+import type { FactoryTicket } from '@keelgate/shared/api';
+import { LINE_SIZE, NODE_INSET, TITLE_SIZE, type PlacedNode } from '../../_lib/flow-layout';
+import { followers, isStart, type FlowModel, type FlowNode } from '../../_lib/flow-model';
+import { ticketName, ticketRef } from '../../_lib/factory-words';
+import { KIND_LOOK, tint } from './tones';
+
+/** As long as a badge stays readable at the corner of a node. */
+const REF_MAX = 12;
+
+/** The square with the icon of a kind. */
+export function KindChip({ kind, size = 24 }: { kind: FlowNode['kind']; size?: number }) {
+  const look = KIND_LOOK[kind];
+  return (
+    <Stack
+      aria-hidden
+      align="center"
+      justify="center"
+      shrink
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 7,
+        color: look.color,
+        background: tint(look.color, 16),
+      }}
+    >
+      <Icon name={look.icon} size={size < 20 ? 'xs' : '2xs'} label="" />
+    </Stack>
+  );
+}
+
+/** The tickets at work in a step: their numbers, or how many when there are more than two. */
+function TicketBadge({ tickets }: { tickets: FactoryTicket[] }) {
+  const refs = tickets.map(ticketRef);
+  const short = refs.every((r) => r !== null && r.length <= REF_MAX);
+  const text =
+    tickets.length <= 2 && short
+      ? refs.join(', ')
+      : `${tickets.length} ${tickets.length === 1 ? 'ticket' : 'tickets'}`;
+  return (
+    <Stack
+      aria-hidden
+      direction="horizontal"
+      align="center"
+      gap="none"
+      style={{
+        position: 'absolute',
+        top: -11,
+        // On the left, since lines from above come in on the right.
+        left: -6,
+        height: 21,
+        gap: 5,
+        paddingInline: 8,
+        borderRadius: 11,
+        border: '1px solid var(--color-accent)',
+        background: tint('var(--color-accent)', 16, 'var(--color-background)'),
+        pointerEvents: 'none',
+      }}
+    >
+      <Stack style={{ width: 6, height: 6, borderRadius: 3, background: 'var(--color-accent)' }} />
+      <Text as="span" mono style={{ fontSize: 11, lineHeight: 1, whiteSpace: 'nowrap' }}>
+        {text}
+      </Text>
+    </Stack>
+  );
+}
+
+/** What a node says to who cannot see the lines. */
+export function nodeLabel(model: FlowModel, node: FlowNode, tickets: FactoryTicket[]): string {
+  const then = followers(model, node.id).map(
+    (f) => `${f.back ? 'back to' : 'then'} ${f.title}${f.note ? ` (${f.note})` : ''}`,
+  );
+  return [
+    `${node.title}: ${KIND_LOOK[node.kind].label.toLowerCase()}`,
+    node.agents.map((a) => a.label).join(' and '),
+    node.off && 'turned off',
+    tickets.length > 0 && `at work on ${tickets.map(ticketName).join(', ')}`,
+    then.join(', '),
+  ]
+    .filter(Boolean)
+    .join('. ');
+}
+
+export function FlowNodeButton({
+  node,
+  placed,
+  label,
+  tickets,
+  selected,
+  dimmed,
+  onSelect,
+}: {
+  node: FlowNode;
+  placed: PlacedNode;
+  label: string;
+  tickets: FactoryTicket[];
+  selected: boolean;
+  /** Another ticket's way is shown, and it did not come here. */
+  dimmed: boolean;
+  onSelect: () => void;
+}) {
+  const { color } = KIND_LOOK[node.kind];
+  const quiet = node.off;
+  return (
+    <Button
+      variant="ghost"
+      size="tile"
+      data-node={node.id}
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={onSelect}
+      style={{
+        position: 'absolute',
+        left: placed.x,
+        top: placed.y,
+        width: placed.w,
+        height: placed.h,
+        borderRadius: 10,
+        border: `${selected ? 2 : 1}px ${quiet ? 'dashed' : 'solid'} ${tint(color, selected ? 100 : 58)}`,
+        background: tint(color, isStart(node) ? 9 : 11, 'var(--color-background)'),
+        ...(selected && { outline: `3px solid ${tint(color, 28)}`, outlineOffset: 2 }),
+        opacity: dimmed ? 0.35 : 1,
+        transition: 'opacity 150ms',
+      }}
+    >
+      <Stack
+        direction="horizontal"
+        align="center"
+        gap="none"
+        height="full"
+        minWidth="none"
+        style={{ width: '100%', paddingLeft: 10 - (selected ? 1 : 0) }}
+      >
+        <KindChip kind={node.kind} />
+        <Stack
+          gap="none"
+          align="start"
+          minWidth="none"
+          style={{ marginLeft: NODE_INSET.left - 34 }}
+        >
+          {placed.title.map((text, i) => (
+            <Text
+              key={i}
+              as="span"
+              mono
+              weight="heavy"
+              {...(quiet && { color: 'muted' as const })}
+              style={{ fontSize: TITLE_SIZE, lineHeight: '18px', whiteSpace: 'pre' }}
+            >
+              {text}
+            </Text>
+          ))}
+          {placed.lines.map((text) => (
+            <Text
+              key={text}
+              as="span"
+              mono
+              color="muted"
+              truncate
+              style={{
+                fontSize: LINE_SIZE,
+                lineHeight: '16px',
+                maxWidth: placed.w - NODE_INSET.left - 6,
+              }}
+            >
+              {text}
+            </Text>
+          ))}
+        </Stack>
+      </Stack>
+      {tickets.length > 0 && <TicketBadge tickets={tickets} />}
+    </Button>
+  );
+}

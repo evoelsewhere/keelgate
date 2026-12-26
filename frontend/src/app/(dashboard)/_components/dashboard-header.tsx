@@ -26,6 +26,8 @@ function detailName(pathname: string): { text: string; known: boolean } {
   // A preview's id says nothing to a person.
   if (pathname.startsWith(`${APP_ROUTES.catalogs.root}/drafts/`))
     return { text: 'Preview', known: true };
+  // Nor does a factory's.
+  if (pathname.startsWith(`${APP_ROUTES.factories.list}/`)) return { text: 'Factory', known: true };
   return { text: decodeParam(pathname.split('/').at(-1) ?? ''), known: false };
 }
 
