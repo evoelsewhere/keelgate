@@ -2,6 +2,7 @@ package inferencegw
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
+
+// pricingEpoch is the last_synced_at of a row that was never synced, which
+// SetOverride writes and ClearOverride deletes. Postgres calls it 'epoch'.
+var pricingEpoch = time.Unix(0, 0).UTC()
 
 // storedPricingRepo is the model_pricing table in memory: SetOverride and
 // ClearOverride change the rows LoadAll returns, as the Postgres repository
@@ -54,6 +59,12 @@ func (r *storedPricingRepo) ClearOverride(_ context.Context, provider ProviderNa
 	if !ok {
 		return ErrModelPricingNotFound
 	}
+	// As in Postgres: a row that was never synced has no price of its own once
+	// its overrides are gone, so it is deleted rather than left at zero.
+	if e.LastSyncedAt.Equal(pricingEpoch) {
+		delete(r.rows, key)
+		return nil
+	}
 	e.OverrideInput, e.OverrideOutput, e.OverrideCacheRead, e.OverrideCacheWrite = nil, nil, nil, nil
 	r.rows[key] = e
 	return nil
@@ -94,8 +105,10 @@ func newPricedWorld(t *testing.T, rows ...PricingCatalogEntry) *pricedWorld {
 	}
 }
 
+// controller is the admin API as the binary builds it: the catalog controller
+// wired to the very cache requests are billed from.
 func (w *pricedWorld) controller() *CatalogController {
-	return &CatalogController{pricingCatalog: w.repo, logger: w.logger}
+	return (&CatalogController{pricingCatalog: w.repo, logger: w.logger}).WithPrices(w.cache)
 }
 
 func (w *pricedWorld) adminSetsPrice(t *testing.T, provider, modelID, body string) *httptest.ResponseRecorder {
@@ -151,7 +164,7 @@ func TestClearedOverrideStopsPricingTheNextRequest(t *testing.T) {
 	t.Parallel()
 	input, output := 1.5, 6.0
 	w := newPricedWorld(t, PricingCatalogEntry{
-		Provider: ProviderName("compatible:x"), ModelID: "gpt-4o", LastSyncedAt: time.Unix(0, 0).UTC(),
+		Provider: ProviderName("compatible:x"), ModelID: "gpt-4o", LastSyncedAt: pricingEpoch,
 		OverrideInput: &input, OverrideOutput: &output,
 	})
 
@@ -166,5 +179,55 @@ func TestClearedOverrideStopsPricingTheNextRequest(t *testing.T) {
 
 	if rp := w.svc.resolvePricing(ProviderName("compatible:x"), "gpt-4o"); !rp.priceUnknown {
 		t.Errorf("a request is still billed %v in / %v out after the price was cleared", rp.inputCostPer1M, rp.outputCostPer1M)
+	}
+}
+
+// The row is stored before the reload is attempted, so a reload that fails is a
+// warning and never turns a saved price into an error the admin has to retry.
+func TestOverrideIsSavedEvenWhenTheReloadFails(t *testing.T) {
+	t.Parallel()
+	repo := newStoredPricingRepo()
+	cache := &countingRefresher{err: errors.New("database is away")}
+	c := (&CatalogController{pricingCatalog: repo, logger: logging.NewLoggerWithOutput(io.Discard)}).WithPrices(cache)
+
+	req := httptest.NewRequest(http.MethodPut, "/pricing/compatible:x/gpt-4o/override",
+		strings.NewReader(`{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`))
+	req.SetPathValue("provider", "compatible:x")
+	req.SetPathValue("modelId", "gpt-4o")
+	rec := httptest.NewRecorder()
+	c.handleSetPricingOverride(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204; body %s", rec.Code, rec.Body.String())
+	}
+	if cache.calls != 1 {
+		t.Errorf("price reloads = %d, want 1", cache.calls)
+	}
+	stored, err := repo.LoadAll(context.Background())
+	if err != nil || len(stored) != 1 || stored[0].OverrideInput == nil || *stored[0].OverrideInput != 1.5 {
+		t.Errorf("stored rows = %+v (err %v), want the override of 1.5 in", stored, err)
+	}
+}
+
+// A refused write changed no row, so there is nothing to reload for.
+func TestRefusedOverrideDoesNotReloadPrices(t *testing.T) {
+	t.Parallel()
+	cache := &countingRefresher{}
+	c := (&CatalogController{
+		pricingCatalog: &mockPricingCatalogRepository{setOverrideErr: errTestInternal},
+		logger:         logging.NewLoggerWithOutput(io.Discard),
+	}).WithPrices(cache)
+
+	req := httptest.NewRequest(http.MethodPut, "/pricing/compatible:x/gpt-4o/override", strings.NewReader(`{"input_cost_per_1m":1}`))
+	req.SetPathValue("provider", "compatible:x")
+	req.SetPathValue("modelId", "gpt-4o")
+	rec := httptest.NewRecorder()
+	c.handleSetPricingOverride(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if cache.calls != 0 {
+		t.Errorf("price reloads = %d, want 0: the write failed, no row changed", cache.calls)
 	}
 }
