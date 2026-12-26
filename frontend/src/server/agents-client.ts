@@ -18,6 +18,9 @@ import type {
   EffectiveAccessPreviewRequest,
   GraderDetail,
   QueuedRun,
+  RunActivity,
+  RunFailures,
+  RuntimeCapacity,
   TicketPage,
   TicketTime,
   RunGradesResponse,
@@ -209,9 +212,9 @@ export async function fetchAgentGrader(
 export async function fetchQueuedRuns(
   accessToken: string,
   runIds: readonly string[],
-): Promise<{ runs: QueuedRun[] } | undefined> {
+): Promise<{ runs: QueuedRun[]; total: number } | undefined> {
   const query = new URLSearchParams(runIds.map((id) => ['run_id', id])).toString();
-  return request<{ runs: QueuedRun[] }>(
+  return request<{ runs: QueuedRun[]; total: number }>(
     `/api/v1/runs/queue${query ? `?${query}` : ''}`,
     accessToken,
   );
@@ -234,6 +237,41 @@ export async function fetchTicketTime(
   ticketId: string,
 ): Promise<TicketTime | undefined> {
   return request<TicketTime>(`/api/v1/runs/tickets/${segment(ticketId)}/time`, accessToken);
+}
+
+/** `period`, and the days of `timeZone` where it is known. */
+const windowQuery = (period: AgentInsightsPeriod, timeZone?: string) =>
+  new URLSearchParams({ period, ...(timeZone && { time_zone: timeZone }) }).toString();
+
+/** How the runs the caller may read ended, by bucket and by agent. */
+export async function fetchRunActivity(
+  accessToken: string,
+  period: AgentInsightsPeriod,
+  timeZone?: string,
+): Promise<RunActivity | undefined> {
+  return request<RunActivity>(
+    `/api/v1/runs/activity?${windowQuery(period, timeZone)}`,
+    accessToken,
+  );
+}
+
+/** Why the runs the caller may read failed. */
+export async function fetchRunFailures(
+  accessToken: string,
+  period: AgentInsightsPeriod,
+  timeZone?: string,
+): Promise<RunFailures | undefined> {
+  return request<RunFailures>(
+    `/api/v1/runs/failures?${windowQuery(period, timeZone)}`,
+    accessToken,
+  );
+}
+
+/** What the host can give agents and what holds it. */
+export async function fetchRuntimeCapacity(
+  accessToken: string,
+): Promise<RuntimeCapacity | undefined> {
+  return request<RuntimeCapacity>('/api/v1/runtime-capacity', accessToken);
 }
 
 /** Run stats across every agent type whose runs the caller may read, over days of `timeZone`. */

@@ -298,6 +298,20 @@ export const ApiRoute = {
       return q ? `${API_BASE}/analytics?${q}` : `${API_BASE}/analytics`;
     },
   },
+  /** GET: how the organization's model calls went. Requires `platform:analytics:read`. */
+  modelHealth: {
+    window: (
+      period: AgentInsightsPeriod,
+    ): `${typeof API_BASE}/analytics/model-health?period=${AgentInsightsPeriod}` =>
+      `${API_BASE}/analytics/model-health?period=${period}`,
+  },
+
+  /** GET: the memory agents may hold on the host and what holds it. Requires `agents:environments:read`. */
+  runtimeCapacity: `${API_BASE}/runtime-capacity`,
+
+  /** GET: how the platform's own services answer. For readers of the platform settings. */
+  platformHealth: `${API_BASE}/platform-health`,
+
   /**
    * `/api/analytics/principals`
    *
@@ -643,6 +657,16 @@ export const ApiRoute = {
       period: AgentInsightsPeriod,
     ): `${typeof API_BASE}/agents/runs/stats?period=${AgentInsightsPeriod}` =>
       `${API_BASE}/agents/runs/stats?period=${period}`,
+    /** How the runs the caller may read ended, by bucket and by agent. */
+    activity: (
+      period: AgentInsightsPeriod,
+    ): `${typeof API_BASE}/agents/runs/activity?period=${AgentInsightsPeriod}` =>
+      `${API_BASE}/agents/runs/activity?period=${period}`,
+    /** Why the runs the caller may read failed. */
+    failures: (
+      period: AgentInsightsPeriod,
+    ): `${typeof API_BASE}/agents/runs/failures?period=${AgentInsightsPeriod}` =>
+      `${API_BASE}/agents/runs/failures?period=${period}`,
     listForType: (typeId: string): `${typeof API_BASE}/agents/types/${string}/runs` =>
       `${API_BASE}/agents/types/${typeId}/runs`,
     start: (typeId: string): `${typeof API_BASE}/agents/types/${string}/runs` =>
