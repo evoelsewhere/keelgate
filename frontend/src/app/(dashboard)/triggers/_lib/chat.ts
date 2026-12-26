@@ -46,14 +46,6 @@ export function chatConversationKey(eventType: string): string {
     : '{{ conversation.id }}:{{ thread.id }}';
 }
 
-/** The placeholder syntax the backend reads, so the console names the same keys it does. */
-const PLACEHOLDER = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
-
-/** The distinct keys a template's placeholders name. */
-export function placeholderKeys(template: string): string[] {
-  return [...new Set([...template.matchAll(PLACEHOLDER)].map((m) => m[1] ?? ''))];
-}
-
 /**
  * The first key a chat trigger may not read, or undefined when all are fields.
  * Mirrors the backend's check: a key must be a field path, and never a parent

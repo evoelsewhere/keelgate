@@ -275,7 +275,7 @@ describe('attribution', () => {
     ],
     [
       'Write each placeholder as a dotted payload path, such as {{ data.id }}.',
-      { object: { label: '{{ data-title }}', url: '' } },
+      { object: { label: '{{ data title }}', url: '' } },
     ],
     [
       'A URL template can be at most 2,048 bytes.',

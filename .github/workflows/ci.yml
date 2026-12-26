@@ -63,6 +63,8 @@ jobs:
               - '.github/scripts/prune-main-caches.sh'
             frontend:
               - 'frontend/**'
+              # The console's tests read the cases of the field path grammar.
+              - 'backend/internal/triggers/testdata/field_paths.json'
               - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/frontend-ci.yml'

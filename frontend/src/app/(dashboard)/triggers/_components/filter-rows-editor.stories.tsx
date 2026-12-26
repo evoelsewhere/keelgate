@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { Stack } from '@keelgate/hades';
+import { Stack, TemplateField } from '@keelgate/hades';
 import { FilterRowsEditor } from './filter-rows-editor';
 import type { FilterRow } from './filter-rows-editor';
 import type { SchemaCatalogEntry } from './trigger-wizard/field-catalog';
@@ -61,6 +61,37 @@ export const NewFilterEmpty: Story = {
     />
   ),
 };
+
+const LABELS: SchemaCatalogEntry[] = [
+  { token: 'detail-type', description: 'What happened', group: 'event' },
+  { token: 'detail.project-name', description: 'The project', group: 'detail' },
+  { token: 'data."incident.status"', description: 'Where the incident stands', group: 'data' },
+  { token: 'commonLabels.<name>', description: 'A label', group: 'commonLabels', pattern: true },
+];
+
+function QuotedNames() {
+  const [rows, setRows] = useState<FilterRow[]>([
+    { field: 'detail-type', values: 'CodeBuild Build State Change' },
+    {
+      field: 'commonLabels."app.kubernetes.io/name"',
+      pattern: 'commonLabels.<name>',
+      patternName: 'app.kubernetes.io/name',
+      values: 'checkout',
+    },
+  ]);
+  const [prompt, setPrompt] = useState(
+    'Look at {{ detail.project-name }}, now {{ data."incident.status" }}.',
+  );
+  return (
+    <Stack gap="snug" maxWidth="prose">
+      <FilterRowsEditor rows={rows} fields={LABELS} onChange={setRows} showIncomplete={false} />
+      <TemplateField aria-label="Prompt" value={prompt} onChange={setPrompt} catalog={LABELS} />
+    </Stack>
+  );
+}
+
+/** Names with a dash, and names in quotes since they hold a dot, in a filter and in a prompt. */
+export const NamesWithADashOrADot: Story = { render: () => <QuotedNames /> };
 
 /** What Save shows for a row that names a field but no value. */
 export const IncompleteOnSave: Story = {
