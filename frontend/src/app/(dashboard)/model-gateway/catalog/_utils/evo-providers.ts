@@ -37,6 +37,16 @@ export const OWN_ENDPOINT: ListedProvider = {
   apis: [],
 };
 
+/** OpenAI, which has a card of its own. The gateway knows its address and its APIs. */
+export const OPENAI: ListedProvider = {
+  id: 'openai',
+  name: 'OpenAI',
+  group: 'recommended',
+  address: '',
+  apis: [],
+  keysUrl: 'https://platform.openai.com/api-keys',
+};
+
 /** Loads the list. It is a file of its own, so that no page carries it before it is asked for. */
 export async function loadListedProviders(): Promise<ListedProvider[]> {
   const { default: file } = await import('./evo-providers.json');

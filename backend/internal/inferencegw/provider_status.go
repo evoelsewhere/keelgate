@@ -70,8 +70,12 @@ type ProviderStatus struct {
 	LastDiscoveredAt *time.Time `json:"last_discovered_at,omitempty"`
 }
 
+// openAIHost is where OpenAI itself serves its models.
+const openAIHost = "api.openai.com"
+
 // PriceVendor names the vendor whose price rows price provider: that of a
-// console provider of the anthropic or openai preset, "" for every other.
+// console provider of the anthropic or openai preset, or of a compatible one at
+// OpenAI's own address, "" for every other.
 func (r *RoutingEngine) PriceVendor(provider ProviderName) ProviderName {
 	for _, info := range r.providers.Load().infos {
 		if info.Name != provider {
@@ -82,6 +86,10 @@ func (r *RoutingEngine) PriceVendor(provider ProviderName) ProviderName {
 			return priceVendorAnthropic
 		case PresetOpenAI:
 			return priceVendorOpenAI
+		case PresetCompatible:
+			if factsKey(info) == openAIHost {
+				return priceVendorOpenAI
+			}
 		}
 		break
 	}

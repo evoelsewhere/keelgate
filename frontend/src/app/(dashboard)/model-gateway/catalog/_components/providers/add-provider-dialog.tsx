@@ -33,6 +33,7 @@ import {
   foundryOrigin,
   keyLimits,
   listedHost,
+  OPENAI,
   OWN_ENDPOINT,
   type ListedProvider,
 } from '../../_utils/evo-providers';
@@ -89,7 +90,7 @@ export function AddProviderDialog({ onClose, onCreated, ...offer }: AddProviderD
   );
 }
 
-type Card = 'claude' | 'evo';
+type Card = 'claude' | 'openai' | 'evo';
 
 function ConnectionStep({
   onClose,
@@ -126,7 +127,7 @@ function ConnectionStep({
           onValueChange={(v) => choose(v as Card)}
           disabled={saving}
         >
-          <Grid cols={2} gap="snug">
+          <Grid cols={{ base: 2, sm: 3 }} gap="snug">
             <RadioCard
               value="claude"
               selected={card === 'claude'}
@@ -136,17 +137,26 @@ function ConnectionStep({
               description="Claude models, with your Anthropic API key."
             />
             <RadioCard
+              value="openai"
+              selected={card === 'openai'}
+              onSelect={() => choose('openai')}
+              icon={brandIcon('openai') ?? 'layers'}
+              title="OpenAI"
+              description="GPT models, with your OpenAI API key."
+            />
+            <RadioCard
               value="evo"
               selected={card === 'evo'}
               onSelect={() => choose('evo')}
               icon={brandIcon('evo') ?? 'layers'}
               title="Evo Harness"
-              description="Models of OpenAI, DeepSeek and hundreds of other providers."
+              description="Models of DeepSeek, Kimi and hundreds of other providers."
             />
           </Grid>
         </RadioGroup>
 
         {card === 'claude' && <ConnectionForm key="claude" listed={null} {...form} />}
+        {card === 'openai' && <ConnectionForm key="openai" listed={OPENAI} {...form} />}
         {card === 'evo' && !listed && <EvoProviderList onChoose={setListed} autoFocus={returned} />}
         {card === 'evo' && listed && (
           <>
@@ -186,7 +196,7 @@ function ConnectionStep({
         <Button variant="ghost" size={size} onClick={onClose} disabled={saving}>
           Cancel
         </Button>
-        {(card === 'claude' || listed) && (
+        {(card !== 'evo' || listed) && (
           <Button type="submit" form={formId} size={size} disabled={saving}>
             {saving ? 'Saving…' : 'Save provider'}
           </Button>
@@ -217,6 +227,8 @@ const NOTHING_SET: ProviderStatusWire = {
 
 function presetOf(listed: ListedProvider | null): ProviderPreset {
   if (!listed) return 'anthropic';
+  // From its card and from the list alike: the gateway prices this preset as OpenAI.
+  if (listed.id === OPENAI.id) return 'openai';
   if (listed.form === 'bedrock') return 'bedrock';
   return listed.form === 'foundry' ? 'azure' : 'compatible';
 }

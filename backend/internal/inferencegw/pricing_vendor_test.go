@@ -144,10 +144,14 @@ func TestPriceVendorComesFromThePreset(t *testing.T) {
 		{Name: "compatible:o", Preset: PresetOpenAI},
 		{Name: "compatible:c", Preset: PresetCompatible},
 		{Name: "compatible:declared"},
+		{Name: "compatible:listed", Type: string(ProviderCompatible), Preset: PresetCompatible, Location: "https://API.openai.com/v1"},
+		{Name: "compatible:lookalike", Type: string(ProviderCompatible), Preset: PresetCompatible, Location: "https://api.openai.com.example.com/v1"},
+		{Name: "compatible:declared-openai", Type: string(ProviderCompatible), Location: "https://api.openai.com/v1"},
 	}, nil)
 	for name, want := range map[ProviderName]ProviderName{
 		"compatible:a": priceVendorAnthropic, "compatible:o": priceVendorOpenAI,
 		"compatible:c": "", "compatible:declared": "", "bedrock": "",
+		"compatible:listed": priceVendorOpenAI, "compatible:lookalike": "", "compatible:declared-openai": "",
 	} {
 		if got := router.PriceVendor(name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
