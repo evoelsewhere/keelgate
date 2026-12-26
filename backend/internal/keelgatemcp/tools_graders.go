@@ -26,7 +26,9 @@ func registerGraderTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	addTool(srv, "graders.get",
-		"Get one Grader of an agent type by name, with its results. Returns what GET /api/v1/agent-types/{id}/graders/{name} returns.",
+		"Get one Grader of an agent type by name, with its results. Returns what GET /api/v1/agent-types/{id}/graders/{name} returns. "+
+			"configurations holds the pass rate for each of the agent's latest configurations. It is not a controlled comparison, "+
+			"since each configuration did other work, and enough_runs is false for one with few graded runs.",
 		func(ctx context.Context, a gradersGetArgs) (*sdk.CallToolResult, error) {
 			if a.AgentTypeID == "" || a.Name == "" {
 				return toolError(errors.New("agent_type_id and name are required")), nil

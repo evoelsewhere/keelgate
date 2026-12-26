@@ -64,6 +64,8 @@ type storedGrader struct {
 	Revision int64
 	// Window is the newest graded runs, at most grading.PassRateWindow of them.
 	Window []windowRun
+	// Configurations is read only for the Grader detail.
+	Configurations []GraderConfiguration
 }
 
 // windowRun is one graded run of a Grader's window.
@@ -138,6 +140,8 @@ type GraderDetail struct {
 	Threshold   ThresholdView    `json:"threshold"`
 	AppliesWhen string           `json:"applies_when,omitempty"`
 	Questions   []GraderQuestion `json:"questions"`
+	// Configurations are the results of the agent's latest configurations, the one that ran last first.
+	Configurations []GraderConfiguration `json:"configurations"`
 }
 
 // ThresholdView is a pass/fail band.
@@ -412,6 +416,7 @@ func detailOf(g storedGrader) (*GraderDetail, error) {
 		GraderSummary: summaryOf(g), Model: v.modelName(),
 		Threshold:   ThresholdView{Pass: v.Threshold.Pass, Fail: v.Threshold.Fail},
 		AppliesWhen: v.AppliesWhen, Questions: make([]GraderQuestion, len(v.Questions)),
+		Configurations: append([]GraderConfiguration{}, g.Configurations...),
 	}
 	for i, q := range v.Questions {
 		gq := GraderQuestion{Name: q.Name, Type: q.Type, Question: q.Question, Expect: q.Expect,

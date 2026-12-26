@@ -23,6 +23,9 @@ type PassRate struct {
 	Graded int
 }
 
+// EnoughRuns reports whether a pass rate over graded runs is more than a few runs' luck.
+func EnoughRuns(graded int) bool { return graded >= minGradedRuns }
+
 // Window reads verdicts of graded runs, newest first, over the latest
 // PassRateWindow. Uncertain runs count in the denominator.
 func Window(minPassRate *float64, verdicts []Verdict) PassRate {
@@ -36,7 +39,7 @@ func Window(minPassRate *float64, verdicts []Verdict) PassRate {
 	switch {
 	case minPassRate == nil:
 		r.Status = NoMinimum
-	case r.Graded < minGradedRuns:
+	case !EnoughRuns(r.Graded):
 		r.Status = NotEnoughRuns
 	case float64(r.Passed) >= *minPassRate*float64(r.Graded)-epsilon:
 		r.Status = Passing
