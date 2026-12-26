@@ -34,7 +34,10 @@ type upstreamCall struct {
 }
 
 func (s *toStub) RoundTrip(r *http.Request) (*http.Response, error) {
-	body, _ := io.ReadAll(r.Body)
+	var body []byte
+	if r.Body != nil {
+		body, _ = io.ReadAll(r.Body)
+	}
 	s.seen = append(s.seen, upstreamCall{r.URL.String(), r.Header.Clone(), string(body)})
 	out := r.Clone(r.Context())
 	out.URL.Scheme, out.URL.Host, out.Host = s.stub.Scheme, s.stub.Host, s.stub.Host
@@ -65,6 +68,9 @@ func callListed(t *testing.T, address string, served ip.API, path, body string) 
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/models"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"m-1","object":"model","created":1,"owned_by":"o"}]}`)
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 			_, _ = io.WriteString(w, stubChat)
 		case strings.HasSuffix(r.URL.Path, "/responses"):
@@ -100,7 +106,11 @@ func callListed(t *testing.T, address string, served ip.API, path, body string) 
 	mux.SetBasePath("/v1")
 	inferencegw.NewController(context.Background(), svc, nil, nil, "/v1", tokentest.Blocklist{}, nil, logger).Boot(mux)
 
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	method := http.MethodPost
+	if body == "" {
+		method = http.MethodGet
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer platform-token")
 	req = req.WithContext(token.WithClaims(req.Context(), &token.PlatformClaims{
 		RegisteredClaims: jwt.RegisteredClaims{Subject: "user-1"},
@@ -150,6 +160,18 @@ func TestListedProvidersAnswer(t *testing.T) {
 				t.Errorf("body = %s", got.body)
 			}
 		})
+	}
+}
+
+// A harness has to know which models want their reasoning back: it sends none of its own accord.
+func TestModelsSayThatTheyWantTheirReasoning(t *testing.T) {
+	for address, want := range map[string]bool{
+		"https://api.xiaomimimo.com/v1": true, "https://token-plan-cn.xiaomimimo.com/v1": true, "https://api.groq.com/openai/v1": false,
+	} {
+		answer, _ := callListed(t, address, ip.APIChatCompletions, "/v1/models", "")
+		if !strings.Contains(answer, `"id":"listed/m"`) || strings.Contains(answer, `"wants_reasoning":true`) != want {
+			t.Errorf("%s: wants_reasoning = %v, want %v: %s", address, !want, want, answer)
+		}
 	}
 }
 

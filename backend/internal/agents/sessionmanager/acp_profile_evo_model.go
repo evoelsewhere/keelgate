@@ -20,7 +20,7 @@ const (
 	evoContextWindow = 128_000
 	// evoMaxTokens is the output limit Evo is told for a Claude model whose own is
 	// not known, since the Messages API needs one. Every Claude model since
-	// version 4 takes it. With the other APIs Evo sends none, and the gateway's holds.
+	// version 4 takes it. With the other APIs Evo then sends none, and the provider's holds.
 	evoMaxTokens = 32_000
 )
 
@@ -83,6 +83,23 @@ func evoThinking(c EvoRunnerConfig) string {
 	return string(level)
 }
 
+// evoAnswerLimit is the output limit Evo is told, 0 for none. Evo cuts it to what
+// the conversation leaves of the context for the Messages API only. With the
+// others it asks for all of it each time, and a provider refuses a prompt and an
+// answer that do not fit together. So a limit of most of the context, which many
+// models have, is left out there.
+func evoAnswerLimit(facts ModelFacts, api string) int64 {
+	switch {
+	case api != evoAPIMessages && facts.ContextWindow > 0 && facts.MaxOutputTokens > facts.ContextWindow/2:
+		return 0
+	case facts.MaxOutputTokens > 0:
+		return facts.MaxOutputTokens
+	case api == evoAPIMessages:
+		return evoMaxTokens
+	}
+	return 0
+}
+
 // evoModel is the run's model in models.json.
 func evoModel(c EvoRunnerConfig, api string) map[string]any {
 	facts := ModelFacts{}
@@ -93,15 +110,17 @@ func evoModel(c EvoRunnerConfig, api string) map[string]any {
 	if facts.ContextWindow > 0 {
 		model["contextWindow"] = facts.ContextWindow
 	}
-	switch {
-	case facts.MaxOutputTokens > 0:
-		model["maxTokens"] = facts.MaxOutputTokens
-	case api == evoAPIMessages:
-		model["maxTokens"] = evoMaxTokens
+	if limit := evoAnswerLimit(facts, api); limit > 0 {
+		model["maxTokens"] = limit
 	}
 	// A model without this input refuses a picture, so an unknown one gets none.
 	if slices.Contains(facts.InputModalities, "image") {
 		model["input"] = []string{"text", "image"}
+	}
+	// Evo gives a model its reasoning back only when it is told to, and then on
+	// every turn. The gateway passes it on to the providers that take it.
+	if api == evoAPIChat && facts.WantsReasoning {
+		model["compat"] = map[string]any{"requiresReasoningContent": true}
 	}
 	level := evoThinking(c)
 	if level == "" {

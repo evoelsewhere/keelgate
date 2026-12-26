@@ -46,6 +46,9 @@ type ModelFacts struct {
 	InputModalities  []string `json:"input_modalities"`
 	Dialects         []string `json:"dialects"`
 	ReasoningEfforts []string `json:"reasoning_efforts"`
+	// WantsReasoning is set for a model whose provider refuses a tool result
+	// without the reasoning that came with the call.
+	WantsReasoning bool `json:"wants_reasoning"`
 }
 
 // ModelFacts returns what the catalog says about the chat model id, and

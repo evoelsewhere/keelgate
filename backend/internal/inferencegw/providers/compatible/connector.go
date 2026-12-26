@@ -283,6 +283,7 @@ func (c *Connector) describeChat(id string) inferencegw.ProviderModel {
 		InputModalities:  text,
 		OutputModalities: text,
 		Capabilities:     []inferencegw.ModelCapability{inferencegw.CapabilityChat},
+		WantsReasoning:   c.wantsReasoning,
 	}
 }
 

@@ -284,6 +284,10 @@ type ProviderModel struct {
 	//      ["image"] for image-generation models.
 	Capabilities []ModelCapability
 
+	// WantsReasoning is set for a model whose provider refuses a tool result
+	// without the reasoning_content that came with the call.
+	WantsReasoning bool
+
 	// Price is the price the upstream published with the model, per 1M tokens.
 	// Nil when it publishes none.
 	Price *ModelPriceEntry
