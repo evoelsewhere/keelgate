@@ -235,15 +235,26 @@ export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   ApiRoute.discover.PATH(),
   // Code exchange for Cloudflare Access sign-in, which runs before a session exists.
   ApiRoute.oidcToken.PATH(),
-  // MCP OAuth consent page + its decision endpoint — both do their own session
-  // check (SSO reuse) and cold-start login redirect, preserving the FULL authorize
-  // URL (including the OAuth query) in `next`. The middleware must not intercept
-  // them, or it would redirect with pathname-only `next` and drop the OAuth params
-  // through login.
+]);
+
+/**
+ * Paths that need a session but check it themselves.
+ *
+ * Not public: the person on them is signed in, so the access token has to be renewed there as
+ * on any other path — else it runs out while an OAuth request waits. But the proxy's answer to a
+ * request without a session is wrong on them: a redirect to sign-in carries a pathname-only
+ * `next` and drops the query of the request that led here, and a 401 reaches the person as raw
+ * JSON in the middle of a flow. So `proxy.ts` renews the token and passes the request on.
+ */
+export const SELF_CHECKED_SESSION_PATHS: ReadonlySet<string> = new Set([
+  // MCP OAuth consent page: leads to sign-in itself, keeping the FULL authorize
+  // URL — OAuth query included — in `next`.
   '/mcp/authorize',
+  // The consent decision it posts: answers in JSON, and the client must hear
+  // that it got no access.
   '/api/mcp/authorize',
-  // Account link callback: it checks the session itself, and keeps the sign-in's
-  // result out of a login redirect that would drop the query.
+  // Account link callback: leads to sign-in itself, keeping the code and state of
+  // the link it is finishing.
   ApiRoute.integrationLinks.callback(),
 ]);
 
