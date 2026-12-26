@@ -14,6 +14,7 @@ import {
   pastesSecret,
   takesEventId,
   verificationMethodOf,
+  verificationNote,
   type AttributionDraft,
   type GenericSourceDraft,
 } from './generic-source';
@@ -39,6 +40,34 @@ describe('genericConfigFrom', () => {
     expect(genericConfigFrom({ ...HMAC, method: 'bearer' })).toEqual({
       verification: { method: 'bearer' },
     });
+  });
+
+  it('sends the token header and prefix, and neither when both are empty', () => {
+    const bearer = { ...EMPTY_GENERIC_DRAFT, method: 'bearer' as const };
+    expect(genericConfigFrom(bearer)).toEqual({ verification: { method: 'bearer' } });
+    expect(
+      genericConfigFrom({ ...bearer, tokenHeader: ' X-Api-Key ', tokenPrefix: 'Token ' }),
+    ).toEqual({ verification: { method: 'bearer', header: 'X-Api-Key', prefix: 'Token ' } });
+  });
+
+  it('sends the user name for basic auth, and nothing of the other methods', () => {
+    expect(genericConfigFrom({ ...HMAC, method: 'basic', username: ' azure-devops ' })).toEqual({
+      verification: { method: 'basic', username: 'azure-devops' },
+    });
+  });
+
+  it('sends the signed timestamp only when it is switched on', () => {
+    const timestamp = {
+      timestampHeader: ' X-Grafana-Timestamp ',
+      signedText: '{timestamp}:{body}',
+    };
+    expect(genericConfigFrom({ ...HMAC, ...timestamp })).not.toHaveProperty(
+      'verification.timestamp',
+    );
+    expect(genericConfigFrom({ ...HMAC, ...timestamp, signsTimestamp: true })).toHaveProperty(
+      'verification.timestamp',
+      { header: 'X-Grafana-Timestamp', signed_text: '{timestamp}:{body}' },
+    );
   });
 
   it('omits an empty prefix and sends the event type location', () => {
@@ -287,5 +316,76 @@ describe('attribution', () => {
     ],
   ])('refuses: %s', (hint, patch) => {
     expect(attributionHint({ ...FULL, ...patch })).toBe(hint);
+  });
+});
+
+describe('the fields of each verification method', () => {
+  const draft = (patch: Partial<GenericSourceDraft>): GenericSourceDraft => ({
+    ...EMPTY_GENERIC_DRAFT,
+    ...patch,
+  });
+  const signed = (patch: Partial<GenericSourceDraft>) =>
+    draft({
+      method: 'hmac_sha256',
+      header: 'X-Sig',
+      signsTimestamp: true,
+      timestampHeader: 'X-Time',
+      ...patch,
+    });
+
+  it.each([
+    draft({ method: 'bearer' }),
+    draft({ method: 'bearer', tokenHeader: 'X-Api-Key', tokenPrefix: 'Token ' }),
+    draft({ method: 'basic', username: 'azure-devops' }),
+    signed({}),
+    signed({ signedText: '{timestamp}{body}' }),
+  ])('takes a complete draft', (complete) => {
+    expect(genericDraftHint(complete, '')).toBeUndefined();
+  });
+
+  it.each([
+    ['The token header must be a valid HTTP header name.', { tokenHeader: 'X Key' }],
+    ['The token prefix can be at most 32 bytes.', { tokenPrefix: 'x'.repeat(33) }],
+    [
+      'The event type header cannot be a credential or signature header.',
+      { tokenHeader: 'X-Api-Key', eventLocation: 'header' as const, eventKey: 'x-api-key' },
+    ],
+  ])('refuses on a token: %s', (hint, patch) => {
+    expect(genericDraftHint(draft({ method: 'bearer', ...patch }), '')).toBe(hint);
+  });
+
+  it.each([
+    ['Choose the user name your sender uses.', ' '],
+    ['The user name cannot hold a colon.', 'a:b'],
+    ['The user name can be at most 128 bytes.', 'é'.repeat(65)],
+  ])('refuses on basic auth: %s', (hint, username) => {
+    expect(genericDraftHint(draft({ method: 'basic', username }), '')).toBe(hint);
+  });
+
+  it.each([
+    ['Name the header that carries the timestamp.', { timestampHeader: '' }],
+    ['The timestamp and the signature need a header each.', { timestampHeader: 'x-sig' }],
+    ['Write {timestamp} and {body} once each in the signed text.', { signedText: '{body}' }],
+    [
+      'Write {timestamp} and {body} once each in the signed text.',
+      { signedText: '{timestamp}{body}{body}' },
+    ],
+    [
+      'The signed text can be at most 64 bytes.',
+      { signedText: '{timestamp}{body}' + '.'.repeat(64) },
+    ],
+  ])('refuses on a signed timestamp: %s', (hint, patch) => {
+    expect(genericDraftHint(signed(patch), '')).toBe(hint);
+  });
+
+  it('describes a stored source by the header or the name it uses', () => {
+    const note = (verification: Record<string, unknown>) =>
+      verificationNote(verification.method as never, { verification });
+    expect(note({ method: 'bearer' })).toMatch(/the token in the Authorization header/);
+    expect(note({ method: 'bearer', header: 'X-Api-Key' })).toMatch(/the X-Api-Key header/);
+    expect(note({ method: 'basic', username: 'azure-devops' })).toMatch(/user name azure-devops/);
+    expect(note({ method: 'hmac_sha256', timestamp: { header: 'X-T' } })).toMatch(
+      /more than five minutes old/,
+    );
   });
 });

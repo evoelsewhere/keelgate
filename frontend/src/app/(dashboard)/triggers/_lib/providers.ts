@@ -28,7 +28,7 @@ export const PROVIDERS: { id: string; name: string; description?: string; icon?:
     id: GENERIC_PROVIDER,
     name: 'Generic webhook',
     description:
-      'Any system that signs webhooks with a bearer token, HMAC-SHA256 or Standard Webhooks.',
+      'Any system that sends webhooks with a token, basic auth, HMAC-SHA256 or Standard Webhooks.',
     icon: 'webhook',
   },
   {

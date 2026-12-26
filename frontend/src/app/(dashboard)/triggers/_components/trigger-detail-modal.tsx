@@ -1580,13 +1580,13 @@ function TriggerDetailModalBody({
                               note={
                                 genericMethod === undefined
                                   ? undefined
-                                  : verificationNote(genericMethod)
+                                  : verificationNote(genericMethod, webhookSource?.config)
                               }
                             />
                           ),
                           description:
                             genericMethod !== undefined
-                              ? `${verificationNote(genericMethod)} Rotating replaces the secret deliveries are signed with; the old one stops working the moment you rotate.`
+                              ? `${verificationNote(genericMethod, webhookSource?.config)} Rotating replaces the secret deliveries are signed with; the old one stops working the moment you rotate.`
                               : 'Replaces the secret deliveries are signed with. The old one stops working the moment you rotate.',
                           action: (
                             <Button

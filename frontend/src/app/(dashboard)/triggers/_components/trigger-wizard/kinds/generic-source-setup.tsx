@@ -90,7 +90,7 @@ export function GenericSourceSetup({
       <Stack gap="snug">
         <SectionLabel>Verification</SectionLabel>
         <RadioGroup value={draft.method} onValueChange={chooseMethod} aria-label="Verification">
-          <Grid cols={{ base: 1, sm: 2, md: 3 }} gap="cozy">
+          <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
             {VERIFICATION_METHODS.map((m) => (
               <RadioCard
                 key={m.value}
@@ -107,7 +107,12 @@ export function GenericSourceSetup({
 
       {draft.method === 'hmac_sha256' && (
         <Grid cols={{ base: 1, sm: 2, md: 3 }} gap="cozy">
-          <FormField label="Signature header" id="wizard-generic-header" required>
+          <FormField
+            label="Signature header"
+            id="wizard-generic-header"
+            hint="May hold several, separated by commas."
+            required
+          >
             <Input
               id="wizard-generic-header"
               mono
@@ -140,6 +145,113 @@ export function GenericSourceSetup({
             />
           </FormField>
         </Grid>
+      )}
+
+      {draft.method === 'hmac_sha256' && (
+        <Stack gap="snug">
+          <Stack gap="tight">
+            <SectionLabel>Signed timestamp</SectionLabel>
+            <Text size="caption" color="subtle">
+              Some senders sign the time with the body, so that an old request is refused after five
+              minutes.
+            </Text>
+          </Stack>
+          <SegmentedControl
+            aria-label="Signed timestamp"
+            value={draft.signsTimestamp ? 'header' : 'none'}
+            onChange={(v) => set({ signsTimestamp: v === 'header' })}
+            options={[
+              { value: 'none', label: 'None' },
+              { value: 'header', label: 'In a header' },
+            ]}
+          />
+          {draft.signsTimestamp && (
+            <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+              <FormField
+                label="Timestamp header"
+                id="wizard-generic-timestamp"
+                hint="Unix seconds, milliseconds or RFC 3339."
+                required
+              >
+                <Input
+                  id="wizard-generic-timestamp"
+                  mono
+                  value={draft.timestampHeader}
+                  onChange={(e) => set({ timestampHeader: e.target.value })}
+                  placeholder="X-Timestamp"
+                  maxLength={128}
+                />
+              </FormField>
+              <FormField
+                label="Signed text"
+                id="wizard-generic-signed-text"
+                hint="What the sender signs, as its documentation gives it."
+                required
+              >
+                <Input
+                  id="wizard-generic-signed-text"
+                  mono
+                  value={draft.signedText}
+                  onChange={(e) => set({ signedText: e.target.value })}
+                  placeholder="{timestamp}:{body}"
+                  maxLength={64}
+                />
+              </FormField>
+            </Grid>
+          )}
+        </Stack>
+      )}
+
+      {draft.method === 'bearer' && (
+        <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+          <FormField
+            label="Token header"
+            id="wizard-generic-token-header"
+            hint="Leave both empty for Authorization: Bearer."
+          >
+            <Input
+              id="wizard-generic-token-header"
+              mono
+              value={draft.tokenHeader}
+              onChange={(e) => set({ tokenHeader: e.target.value })}
+              placeholder="Authorization"
+              maxLength={128}
+            />
+          </FormField>
+          <FormField
+            label="Token prefix"
+            id="wizard-generic-token-prefix"
+            hint="Text before the token, with its space."
+          >
+            <Input
+              id="wizard-generic-token-prefix"
+              mono
+              value={draft.tokenPrefix}
+              onChange={(e) => set({ tokenPrefix: e.target.value })}
+              placeholder={draft.tokenHeader.trim() === '' ? 'Bearer ' : ''}
+              maxLength={32}
+            />
+          </FormField>
+        </Grid>
+      )}
+
+      {draft.method === 'basic' && (
+        <FormField
+          label="User name"
+          id="wizard-generic-username"
+          hint="The name your sender logs in with. A sender that waits to be asked for a password does not work."
+          required
+        >
+          <Input
+            id="wizard-generic-username"
+            mono
+            autoComplete="off"
+            value={draft.username}
+            onChange={(e) => set({ username: e.target.value })}
+            placeholder="keelgate-hook"
+            maxLength={128}
+          />
+        </FormField>
       )}
 
       {takesPastedSecret(draft.method) && (
@@ -183,9 +295,10 @@ export function GenericSourceSetup({
           )}
         </Stack>
       )}
-      {draft.method === 'bearer' && (
+      {(draft.method === 'bearer' || draft.method === 'basic') && (
         <Text size="caption" color="subtle">
-          {productName} generates the token and shows it once, after the trigger is created.
+          {productName} generates the {draft.method === 'bearer' ? 'token' : 'password'} and shows
+          it once, after the trigger is created.
         </Text>
       )}
 
