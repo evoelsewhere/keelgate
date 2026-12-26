@@ -25,7 +25,8 @@ import {
 } from '@keelgate/hades';
 import { useIsWide } from '@keelgate/components';
 import type { FactoryActivity, FactoryTicket } from '@keelgate/shared/api';
-import { wayOf, type FlowModel, type NodeKind } from '../../_lib/flow-model';
+import type { FlowInput } from '../../_lib/flow-layout';
+import { layoutInput, wayOf, type FlowModel, type NodeKind } from '../../_lib/flow-model';
 import { ticketName } from '../../_lib/factory-words';
 import { FlowDiagram, fitFlow, useWidth, ZOOM, type Zoom } from './flow-diagram';
 import { FlowList, FlowText } from './flow-list';
@@ -34,9 +35,10 @@ import { StepPanel } from './step-panel';
 import { TicketList } from './ticket-list';
 import { KIND_LOOK } from './tones';
 
-/** From this width of the page the chosen step stands beside the diagram. */
+/** From this width of the page the chosen step stands on the diagram, at its right. */
 const BESIDE = 1120;
-const PANEL_WIDTH = 276;
+const PANEL_WIDTH = 288;
+const PANEL_INSET = 12;
 /** Tickets under the diagram. The rest are on their own tab. */
 const FIRST_TICKETS = 6;
 
@@ -216,18 +218,22 @@ export function FlowTab({
     return map;
   }, [tickets]);
 
+  // The page reads the factory again and again. Only what changes the drawing draws it again.
+  const shape = JSON.stringify(layoutInput(model));
   const drawn = useMemo(
-    () => (wide && width > 0 ? fitFlow(model, width, zoom) : null),
-    [model, wide, width, zoom],
+    () => (wide && width > 0 ? fitFlow(JSON.parse(shape) as FlowInput, width, zoom) : null),
+    [shape, wide, width, zoom],
   );
 
-  // The panel makes the frame narrower, so what was chosen may be out of sight.
+  // What was chosen in the panel or in the address may be out of sight.
   const sized = drawn !== null;
   useEffect(() => {
     if (!selected || !sized) return;
-    root.current
-      ?.querySelector(`[data-node="${CSS.escape(selected)}"]`)
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    root.current?.querySelector(`[data-node="${CSS.escape(selected)}"]`)?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   }, [root, selected, sized, width]);
 
   const close = () => {
@@ -291,11 +297,34 @@ export function FlowTab({
                   <FlowDiagram
                     model={model}
                     drawn={drawn}
+                    frame={width}
+                    covered={beside && node ? PANEL_WIDTH + PANEL_INSET : 0}
                     atWork={atWork}
                     selected={selected}
                     onSelect={onSelect}
                     followed={followed}
                   />
+                  {beside && panel && (
+                    <Stack
+                      role="region"
+                      aria-label={`Step ${node.title}`}
+                      padding="comfortable"
+                      style={{
+                        position: 'absolute',
+                        top: PANEL_INSET,
+                        right: PANEL_INSET,
+                        width: PANEL_WIDTH,
+                        maxHeight: `calc(100% - ${2 * PANEL_INSET}px)`,
+                        overflowY: 'auto',
+                        borderRadius: 12,
+                        border: '1px solid var(--color-border)',
+                        background: 'var(--color-surface)',
+                        boxShadow: 'var(--shadow-elevated)',
+                      }}
+                    >
+                      {panel}
+                    </Stack>
+                  )}
                 </>
               ) : (
                 <Stack padding="comfortable">
@@ -340,18 +369,6 @@ export function FlowTab({
             )}
           </Stack>
         </Stack>
-
-        {beside && panel && (
-          <Stack
-            shrink
-            role="region"
-            aria-label={`Step ${node.title}`}
-            paddingTop="tight"
-            style={{ width: PANEL_WIDTH }}
-          >
-            {panel}
-          </Stack>
-        )}
       </Stack>
 
       {/* Until the page is measured nobody knows which of the two it is. */}

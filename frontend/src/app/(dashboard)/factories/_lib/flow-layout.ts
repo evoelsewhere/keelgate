@@ -1,7 +1,8 @@
 /**
  * Where everything in a factory's diagram stands. Pure geometry in pixels, computed from the flow alone.
  *
- * The steps stand on a grid: lanes are rows, and a long lane takes several. Between the nodes run channels:
+ * The steps stand on a grid: lanes are rows, and a long lane takes several. A lane is a band over the whole width, and
+ * what starts the work in it stands at its left edge. Between the nodes run channels:
  * a gutter beside every column, and a channel above and below every row. A line leaves a node, turns only
  * inside channels, and enters another node, so none runs through a node. Lines that lead to the same step with
  * the same note are one net: they share a track and join. Every other line in a channel has a track of its own,
@@ -85,8 +86,6 @@ export interface FlowLayout {
   notes: PlacedNote[];
 }
 
-export const STARTS_TITLE = 'What starts it';
-
 // ── Sizes ─────────────────────────────────────────────────────────────────────
 
 /** Every character of the mono font is 0.6 em wide. */
@@ -106,8 +105,10 @@ const TRACK = 14;
 const NOTE_TRACK = NOTE_HEIGHT + 6;
 const GUTTER = 44;
 const GUTTER_TRACK = 12;
-/** How much a gutter may grow to fill a wide frame. */
-const GUTTER_STRETCH = 84;
+/** How wide a gutter may become to fill a wide frame. */
+const GUTTER_MAX = 140;
+/** Between two starts in a lane. */
+const START_GAP = 14;
 /** Where lines from above enter, from the right edge of a node. The left half is for the tickets at its corner. */
 const FROM_ABOVE = 40;
 /** Between two lines that enter or leave the same side of a node. */
@@ -521,16 +522,17 @@ function placeFrame(
   grid: Grid,
   channels: Map<string, Channel>,
   gutters: number[],
+  /** The width of every node, or 0 for as wide as its column needs. */
+  nodeWidth: number,
 ): Frame {
   const nodes = new Map<string, PlacedNode>();
   const stepsIn = (test: (c: Cell) => boolean) => [...grid.cells.values()].filter(test);
   const size = (channel: string) => channels.get(channel)?.size ?? 0;
 
   // Across: the starts, the channel beside them, then the columns between their gutters.
-  const startWidth = input.starts.length > 0 ? columnWidth(input.starts) : 0;
-  const startsPanel = startWidth ? startWidth + 2 * PANEL.padding : 0;
-  const beside = startWidth ? PANEL.gap + (size(STARTS) ? size(STARTS) + 4 : 0) : 0;
-  const lanesAt = startsPanel + beside;
+  const startWidth = input.starts.length > 0 ? nodeWidth || columnWidth(input.starts) : 0;
+  const startsEnd = startWidth ? PANEL.padding + startWidth : 0;
+  const lanesAt = startWidth ? startsEnd + PANEL.gap + size(STARTS) : 0;
   const columnX: number[] = [];
   const widths: number[] = [];
   const gutterX: number[] = [];
@@ -540,7 +542,7 @@ function placeFrame(
     x += gutters[c]!;
     if (c === grid.cols) break;
     columnX.push(x);
-    widths.push(columnWidth(stepsIn((s) => s.col === c).map((s) => s.step)));
+    widths.push(nodeWidth || columnWidth(stepsIn((s) => s.col === c).map((s) => s.step)));
     x += widths[c]!;
   }
   const width = x;
@@ -556,16 +558,14 @@ function placeFrame(
   const heading = (lane: number) => (input.lanes[lane] ? PANEL.title : PANEL.padding);
   const rowsOf = (lane: number) => grid.rows.flatMap((l, r) => (l === lane ? [r] : []));
   const used = [...new Set(grid.rows)];
-  const natural =
-    used.reduce((n, lane) => n + heading(lane) + PANEL.padding - 4, 0) +
-    (used.length - 1) * PANEL.gap +
-    grid.rows.reduce((n, _, r) => n + size(above(r)) + heights[r]! + size(below(r)), 0) +
-    grid.rows.length * 8;
-  const startsHeight =
-    starts.length > 0
-      ? PANEL.title + starts.reduce((n, s) => n + s.h + 14, 0) - 14 + PANEL.padding
-      : 0;
-  const spare = Math.max(0, startsHeight - natural) / grid.rows.length;
+  const groups = groupStarts(input, grid, starts);
+  // A lane is high enough for its rows, and for what starts them.
+  const spareOf = (lane: number) => {
+    const rows = rowsOf(lane);
+    const natural = rows.reduce((n, r) => n + size(above(r)) + heights[r]! + size(below(r)) + 8, 0);
+    const mine = rows.flatMap((r) => groups.get(r) ?? []);
+    return Math.max(0, stackHeight(mine) - natural + 4) / rows.length;
+  };
 
   const rowTop: number[] = [];
   const rowBottom: number[] = [];
@@ -573,38 +573,35 @@ function placeFrame(
   let y = 0;
   for (const lane of used) {
     const top = y;
+    const spare = spareOf(lane);
     y += heading(lane);
+    const first = y;
     for (const r of rowsOf(lane)) {
       y += 4 + size(above(r)) + spare / 2;
       rowTop[r] = y;
       for (const c of stepsIn((s) => s.row === r)) {
-        const box = boxes.get(c.step.id)!;
-        nodes.set(box.id, { ...box, x: columnX[c.col]!, y: y + (heights[r]! - box.h) / 2 });
+        // The nodes of a row are equally high.
+        const box = { ...boxes.get(c.step.id)!, h: heights[r]! };
+        nodes.set(box.id, { ...box, x: columnX[c.col]!, y });
       }
       y += heights[r]!;
       rowBottom[r] = y;
       y += size(below(r)) + 4 + spare / 2;
     }
     y += PANEL.padding - 4;
-    lanes.push({ x: lanesAt, y: top, w: width - lanesAt, h: y - top, title: null });
+    const mine = rowsOf(lane).map((r) => ({
+      boxes: groups.get(r) ?? [],
+      level: (rowTop[r]! + rowBottom[r]!) / 2,
+    }));
+    placeStarts(mine, nodes, first, y - PANEL.padding);
+    lanes.push({ x: 0, y: top, w: width, h: y - top, title: null });
     y += PANEL.gap;
   }
   const height = y - PANEL.gap;
 
-  placeStarts(input, grid, starts, nodes, height);
-  if (startWidth) {
-    lanes.unshift({
-      x: 0,
-      y: 0,
-      w: startsPanel,
-      h: height,
-      title: { ...titleBox(STARTS_TITLE, PANEL.padding, 0), text: STARTS_TITLE },
-    });
-  }
-
   const line = (channel: string, net: string, part: Part = 'passes') => {
     const track = channels.get(channel)!.trackOf.get(trackName(net, part))!;
-    if (channel === STARTS) return startsPanel + PANEL.gap / 2 + 2 + track.center;
+    if (channel === STARTS) return startsEnd + PANEL.gap + track.center;
     const [axis, index, side] = channel.split(':');
     const i = Number(index);
     if (axis === 'v') {
@@ -616,42 +613,54 @@ function placeFrame(
   return { nodes, lanes, width, height, line };
 }
 
-/** Puts each start level with the first step it leads to, in the order of these steps, and moves them apart. */
-function placeStarts(
-  input: FlowInput,
-  grid: Grid,
-  starts: Omit<PlacedNode, 'x' | 'y'>[],
-  nodes: Map<string, PlacedNode>,
-  height: number,
-) {
-  const first = (id: string) => {
-    const cells = input.edges
-      .filter((e) => e.from === id)
-      .flatMap((e) => grid.cells.get(e.to) ?? []);
-    return cells.sort((a, b) => a.row - b.row || a.col - b.col)[0];
-  };
-  const order = starts
-    .map((box, i) => ({ box, i, to: first(box.id) }))
-    .sort(
-      (a, b) =>
-        (a.to?.row ?? Infinity) - (b.to?.row ?? Infinity) ||
-        (a.to?.col ?? 0) - (b.to?.col ?? 0) ||
-        a.i - b.i,
-    );
-  let free = PANEL.title;
-  const tops = order.map(({ box, to }) => {
-    const level = to ? nodes.get(to.step.id)! : null;
-    const top = Math.max(free, level ? level.y + level.h / 2 - box.h / 2 : free);
-    free = top + box.h + 14;
-    return top;
+type Box = Omit<PlacedNode, 'x' | 'y'>;
+
+const stackHeight = (boxes: Box[]) =>
+  boxes.reduce((n, b) => n + b.h + START_GAP, 0) - (boxes.length > 0 ? START_GAP : 0);
+
+/**
+ * The starts by the row of the first step they lead to. In a row, one whose line goes over the steps stands above those
+ * whose lines go straight, so that they do not cross.
+ */
+function groupStarts(input: FlowInput, grid: Grid, starts: Box[]): Map<number, Box[]> {
+  const placed = starts.map((box, i) => {
+    const edges = input.edges.filter((e) => e.from === box.id && grid.cells.has(e.to));
+    const first = edges
+      .map((edge) => ({ edge, cell: grid.cells.get(edge.to)! }))
+      .sort((a, b) => a.cell.row - b.cell.row || a.cell.col - b.cell.col)[0];
+    const row = first?.cell.row ?? grid.rows.length - 1;
+    const over = first !== undefined && routeStart(grid, first.edge, row).legs.length > 1;
+    return { box, i, row, rank: first ? (over ? 0 : 1) : 2 };
   });
-  let end = height - PANEL.padding;
-  for (let i = order.length - 1; i >= 0; i--) {
-    const { box } = order[i]!;
-    tops[i] = Math.min(tops[i]!, end - box.h);
-    end = tops[i]! - 14;
+  placed.sort((a, b) => a.row - b.row || a.rank - b.rank || a.i - b.i);
+  const groups = new Map<number, Box[]>();
+  for (const { box, row } of placed) groups.set(row, [...(groups.get(row) ?? []), box]);
+  return groups;
+}
+
+/** Puts the starts of a lane beside the rows they lead to, each group around the middle of its row, between two heights. */
+function placeStarts(
+  rows: { boxes: Box[]; level: number }[],
+  nodes: Map<string, PlacedNode>,
+  from: number,
+  to: number,
+) {
+  let free = from;
+  const tops: { box: Box; y: number }[] = [];
+  for (const { boxes, level } of rows) {
+    let y = Math.max(free, level - stackHeight(boxes) / 2);
+    for (const box of boxes) {
+      tops.push({ box, y });
+      y += box.h + START_GAP;
+      free = y;
+    }
   }
-  order.forEach(({ box }, i) => nodes.set(box.id, { ...box, x: PANEL.padding, y: tops[i]! }));
+  let end = to;
+  for (const top of tops.reverse()) {
+    top.y = Math.min(top.y, end - top.box.h);
+    end = top.y - START_GAP;
+    nodes.set(top.box.id, { ...top.box, x: PANEL.padding, y: top.y });
+  }
 }
 
 function titleBox(text: string, x: number, y: number): Rect {
@@ -732,8 +741,9 @@ function placePorts(routes: Route[], frame: Frame): Map<Route, Ports> {
 }
 
 /**
- * The line that leaves a start may be level with one that another start sends to the lanes, and would then lie on it. It
- * leaves a little higher or lower instead.
+ * A line leaves a start as high as it goes on, if that is still at its side, so that it makes no small step. Else it
+ * leaves in the middle. It may be level there with one that another start sends to the lanes, and would then lie on it:
+ * it leaves a little higher or lower instead.
  */
 function keepStartsApart(routes: Route[], ports: Map<Route, Ports>, frame: Frame) {
   const mine = routes.filter((r) => r.legs[0]?.channel === STARTS);
@@ -747,7 +757,11 @@ function keepStartsApart(routes: Route[], ports: Map<Route, Ports>, frame: Frame
     if (moved.has(edge.from)) continue;
     const { y } = ports.get(r)!.exit;
     const own = new Set(mine.filter((o) => o.edge.from === edge.from).map((o) => o.net));
-    const free = [0, 6, -6, 12, -12, 18, -18].find((d) =>
+    const reach = frame.nodes.get(edge.from)!.h / 2 - 10;
+    const straight = levels
+      .flatMap((l) => (own.has(l.net) && Math.abs(l.y - y) <= reach ? [l.y - y] : []))
+      .sort((a, b) => Math.abs(a) - Math.abs(b));
+    const free = [...straight, 0, 6, -6, 12, -12, 18, -18].find((d) =>
       levels.every((l) => own.has(l.net) || Math.abs(l.y - (y + d)) >= 5),
     );
     moved.set(edge.from, y + (free ?? 0));
@@ -1017,7 +1031,7 @@ function bestX(lo: number, hi: number, w: number, y: number, upright: Segment[])
   let best = middle;
   let least = Infinity;
   for (let x = lo + w / 2 + 10; x <= hi - w / 2 - 10; x += 4) {
-    const box = { x: x - w / 2 - 4, y: y - NOTE_HEIGHT / 2, w: w + 8, h: NOTE_HEIGHT };
+    const box = { x: x - w / 2 - 12, y: y - NOTE_HEIGHT / 2, w: w + 24, h: NOTE_HEIGHT };
     const cost = upright.filter((s) => crosses(s, box)).length * 1000 + Math.abs(x - middle);
     if (cost < least) [best, least] = [x, cost];
   }
@@ -1030,9 +1044,7 @@ function bestX(lo: number, hi: number, w: number, y: number, upright: Segment[])
  */
 function placeTitles(input: FlowInput, grid: Grid, frame: Frame, lines: Point[][]): number {
   const used = [...new Set(grid.rows)];
-  const lanes = frame.lanes.slice(-used.length);
-  const steps = [...grid.cells.keys()].map((id) => frame.nodes.get(id)!.x);
-  const left = Math.min(...steps);
+  const { lanes } = frame;
   const segments = lines.flatMap(segmentsOf);
   let missing = 0;
   used.forEach((index, i) => {
@@ -1043,7 +1055,7 @@ function placeTitles(input: FlowInput, grid: Grid, frame: Frame, lines: Point[][
       const box = titleBox(text, x, lane.y);
       return !segments.some((s) => crosses(s, { ...box, x: box.x - 6, w: box.w + 12 }));
     };
-    let x = left;
+    let x = PANEL.padding;
     while (!free(x)) x += 8;
     lane.title = { ...titleBox(text, x, lane.y), text };
     missing = Math.max(missing, x + lane.title.w + 12 - (lane.x + lane.w));
@@ -1053,6 +1065,32 @@ function placeTitles(input: FlowInput, grid: Grid, frame: Frame, lines: Point[][
 
 // ── The whole ─────────────────────────────────────────────────────────────────
 
+/**
+ * Uses the room of a wide frame: the gaps between the columns grow, the narrowest first, so that they become even. The
+ * channel beside the starts belongs to the first gap.
+ */
+function widenGutters(
+  grid: Grid,
+  channels: Map<string, Channel>,
+  gutters: number[],
+  free: number,
+  starts: boolean,
+) {
+  const beside = PANEL.gap + (channels.get(STARTS)?.size ?? 0);
+  const columns = Array.from({ length: grid.cols - 1 }, (_, i) => i + 1);
+  const gaps = starts ? [0, ...columns] : columns;
+  const gapAt = (c: number) => gutters[c]! + (c === 0 ? beside : 0);
+  while (free > 0.5) {
+    const least = Math.min(...gaps.map(gapAt));
+    if (least >= GUTTER_MAX) break;
+    const narrow = gaps.filter((c) => gapAt(c) < least + 0.01);
+    const next = Math.min(GUTTER_MAX, ...gaps.filter((c) => !narrow.includes(c)).map(gapAt));
+    const more = Math.min(next - least, free / narrow.length);
+    for (const c of narrow) gutters[c]! += more;
+    free -= more * narrow.length;
+  }
+}
+
 /** Lays the flow out. The gutters grow until it is `fill` wide, as far as that looks well. */
 export function layoutFlow(input: FlowInput, fill = 0): FlowLayout {
   const grid = makeGrid(input);
@@ -1061,13 +1099,16 @@ export function layoutFlow(input: FlowInput, fill = 0): FlowLayout {
   const channels = makeChannels(routes, spots);
   const gutters = gutterWidths(grid, channels, routes);
 
-  let frame = placeFrame(input, grid, channels, gutters);
-  const inner = grid.cols - 1;
-  if (inner > 0 && fill > frame.width) {
-    const more = Math.min(GUTTER_STRETCH, (fill - frame.width) / inner);
-    for (let c = 1; c < grid.cols; c++) gutters[c]! += more;
-    frame = placeFrame(input, grid, channels, gutters);
-  }
+  // Every node gets the width of the widest one, if there is room for it.
+  const widest = columnWidth([...input.starts, ...input.steps]);
+  const even = placeFrame(input, grid, channels, gutters, widest).width <= fill;
+  const place = () => placeFrame(input, grid, channels, gutters, even ? widest : 0);
+  let frame = place();
+  const widen = () => {
+    widenGutters(grid, channels, gutters, fill - frame.width, input.starts.length > 0);
+    frame = place();
+  };
+  widen();
 
   let lines: { route: Route; points: Point[] }[] = [];
   const draw = () => {
@@ -1081,7 +1122,8 @@ export function layoutFlow(input: FlowInput, fill = 0): FlowLayout {
   };
   untangle([...channels.values()], crossings);
   if (shareStartTracks(channels, lines)) {
-    frame = placeFrame(input, grid, channels, gutters);
+    frame = place();
+    widen();
     // The other channels keep their order, since the heights of the lines come from them.
     untangle([channels.get(STARTS)!], crossings);
   }
@@ -1093,7 +1135,7 @@ export function layoutFlow(input: FlowInput, fill = 0): FlowLayout {
     if (missing <= 0) continue;
     // The first gutter right of where the line begins, which is the one beside the starts for a line from there.
     gutters[Math.min(grid.cols, Math.ceil(spot.lo / 2))]! += missing;
-    frame = placeFrame(input, grid, channels, gutters);
+    frame = place();
     draw();
   }
 
@@ -1105,7 +1147,7 @@ export function layoutFlow(input: FlowInput, fill = 0): FlowLayout {
   );
   if (short > 0) {
     gutters[grid.cols]! += short;
-    frame = placeFrame(input, grid, channels, gutters);
+    frame = place();
     draw();
     placeTitles(
       input,

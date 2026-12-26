@@ -613,6 +613,9 @@ export const BROKEN: RepositoryImport = {
 // ── Routes ────────────────────────────────────────────────────────────────────
 
 /** Answers what the pages of these factories read. */
+/** Where the triggers of the factories come from. */
+export const SOURCES = [{ id: 'src-github', name: 'github', provider: 'github' }];
+
 export function factoryRoutes(
   factories: [RepositoryImport, FactoryActivity][],
   {
@@ -629,6 +632,7 @@ export function factoryRoutes(
       ]),
     ),
     'GET /api/agents/types': { data: agents },
+    'GET /api/trigger-sources': { data: SOURCES },
     'GET /api/triggers': { data: { triggers, stats: null } },
   };
 }

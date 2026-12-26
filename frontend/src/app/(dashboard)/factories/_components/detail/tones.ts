@@ -12,19 +12,29 @@ export interface KindLook {
 }
 
 export const KIND_LOOK: Record<NodeKind, KindLook> = {
-  trigger: { label: 'Trigger', icon: 'zap', color: 'var(--color-status-degraded)' },
+  trigger: { label: 'Trigger', icon: 'zap', color: 'var(--color-flow-start)' },
   work: { label: 'Works', icon: 'bot', color: 'var(--color-flow-work)' },
   check: { label: 'Checks', icon: 'shield-check', color: 'var(--color-flow-check)' },
   decide: { label: 'Decides', icon: 'thumbs-up', color: 'var(--color-flow-decide)' },
   person: { label: 'Person', icon: 'user', color: 'var(--color-flow-decide)' },
-  watch: { label: 'Watches', icon: 'clock', color: 'var(--color-muted)' },
+  watch: { label: 'Watches', icon: 'clock', color: 'var(--color-flow-watch)' },
 };
 
 export const EDGE_COLOR: Record<EdgeKind, string> = {
-  start: 'var(--color-status-degraded)',
+  start: 'var(--color-flow-start)',
   next: 'var(--color-flow-work)',
-  back: 'var(--color-status-error)',
+  back: 'var(--color-flow-back)',
 };
+
+/** One value for the light theme and one for the dark. */
+export const byTheme = (light: string, dark: string) => `light-dark(${light}, ${dark})`;
+
+/** The ground of a node. A little of a deep colour on a light ground looks grey, so there it is of a paler step. */
+export const fillOf = (color: string) =>
+  byTheme(
+    tint(`oklch(from ${color} 0.82 c h)`, 26, 'var(--color-surface)'),
+    tint(color, 11, 'var(--color-background)'),
+  );
 
 /** A tint of a colour over what is behind it. */
 export const tint = (color: string, percent: number, on = 'transparent') =>

@@ -73,10 +73,11 @@ Agents are the one deliberate exception to the achromatic rule. Each agent is dr
 
 The diagram of a factory is the second exception to the achromatic rule. A step's colour says what kind of step it is, so that a person sees at a glance where work is done, where it is checked and where somebody decides.
 
-- **Three colours, used nowhere else.** `--color-flow-work` (teal), `--color-flow-check` (periwinkle) and `--color-flow-decide` (orchid, also for the step of a person). A trigger uses `--color-status-degraded`, a return `--color-status-error`, and a watcher `--color-muted`.
+- **Colours of its own, used nowhere else.** `--color-flow-start` (amber, a trigger), `--color-flow-work` (teal), `--color-flow-check` (periwinkle), `--color-flow-decide` (orchid, also for the step of a person), `--color-flow-watch` (slate) and `--color-flow-back` (coral, a return). They are deeper and more vivid in the light theme, where a pale tint of a quiet colour looks grey.
 - **Kind, never status.** Whether something is at work is said by a badge in the accent with the ticket's number.
 - **Never colour alone.** Each kind has its icon, the legend shows both, and a return is also dashed.
-- **Lines, not fills.** A node is a tint of its colour with a thin border. Lines run straight with rounded corners on a faint grid. Names are in the mono font.
+- **Even and still.** Nodes are equally wide, and equally high in a row. The gaps between the columns are even. A lane is a band with its triggers at the left edge. Choosing a step never lays the diagram out again: its panel floats over the right edge, and the drawing slides only as far as the chosen step would be covered.
+- **Lines, not fills.** A node is a tint of its colour with a thin border. Its icon stands on a tint in the dark theme and on the full colour in the light one. Lines run straight with rounded corners on a faint grid. Names are in the mono font.
 
 ### Color Philosophy
 

@@ -453,6 +453,18 @@
             }
           }
         },
+        "--hades-raw-flow-back": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
         "--hades-raw-flow-check": {
           "type": "object",
           "additionalProperties": false,
@@ -466,6 +478,30 @@
           }
         },
         "--hades-raw-flow-decide": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
+        "--hades-raw-flow-start": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
+        "--hades-raw-flow-watch": {
           "type": "object",
           "additionalProperties": false,
           "properties": {

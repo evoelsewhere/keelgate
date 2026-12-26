@@ -35,6 +35,7 @@ import {
   DESK_WITHOUT_FLOW,
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
+  SOURCES,
 } from '../factories-mock-data';
 
 function serve(
@@ -46,6 +47,7 @@ function serve(
     http.get('/api/agents/repository-imports/:id', () => HttpResponse.json(factory)),
     http.get('/api/agents/repository-imports/:id/activity', () => HttpResponse.json(activity)),
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
+    http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
   );
 }
@@ -83,7 +85,7 @@ describe('FactoryPage', () => {
         /^Build check: checks\. Build verifier and Risk reviewer\. at work on PR #168, PR #164\. then QA, back to Build \(fails, twice at most\)/,
       ),
     ).toBeInTheDocument();
-    expect(await node(/^New issue: trigger\. turned off/)).toBeInTheDocument();
+    expect(await node(/^New issue: trigger\. from GitHub\. turned off/)).toBeInTheDocument();
     const text = within(screen.getByRole('region', { name: 'The flow as text' }));
     expect(text.getAllByRole('listitem')).toHaveLength(15);
     expect(screen.getByText('$41.20 in 7 days')).toBeInTheDocument();
@@ -139,6 +141,46 @@ describe('FactoryPage', () => {
     expect(document.querySelectorAll('[data-way]')).toHaveLength(5);
     await userEvent.click(screen.getByRole('button', { name: /PR #168.*Stop following/ }));
     expect(query().get('ticket')).toBeNull();
+  });
+
+  it('lays nothing out again when a step is chosen, and slides it out from under its panel', async () => {
+    serve(DESK);
+    open(DESK);
+    const review = await node(/^Review: decides/);
+    const places = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-node]')].map((n) => n.style.cssText);
+    const before = places().map((s) => /left: [^;]+; top: [^;]+; width: [^;]+/.exec(s)?.[0]);
+    const slide = () => /translateX\((-?[\d.]+)px\)/.exec(document.body.innerHTML)?.[1];
+    expect(Number(slide())).toBe(0);
+    await userEvent.click(review);
+    expect(screen.getByRole('region', { name: 'Step Review' })).toBeInTheDocument();
+    expect(places().map((s) => /left: [^;]+; top: [^;]+; width: [^;]+/.exec(s)?.[0])).toEqual(
+      before,
+    );
+    expect(Number(slide())).toBeLessThan(0);
+    // What the panel covers is reached again by a click beside the steps.
+    await userEvent.click(screen.getByRole('group', { name: 'Diagram of the flow' }));
+    expect(screen.queryByRole('region', { name: 'Step Review' })).not.toBeInTheDocument();
+    expect(Number(slide())).toBe(0);
+    await userEvent.click(review);
+    await userEvent.click(await node(/^Build: works/));
+    expect(Number(slide())).toBe(0);
+  });
+
+  it('shows the logo of the platform that a trigger comes from', async () => {
+    serve(DESK);
+    open(DESK);
+    const icon = (n: HTMLElement) => n.querySelector('[data-origin]')?.getAttribute('data-origin');
+    expect(icon(await node(/^Assigned: trigger\. from GitHub/))).toBe('github');
+    expect(icon(await node(/^Every hour: trigger\. from Schedule/))).toBe('clock');
+    expect(icon(await node(/^Build: works/))).toBeUndefined();
+  });
+
+  it('draws the diagram when the sources of the triggers cannot be read', async () => {
+    serve(DESK);
+    server.use(http.get('/api/trigger-sources', () => new HttpResponse(null, { status: 503 })));
+    open(DESK);
+    expect((await node(/^Assigned: trigger/)).querySelector('[data-origin]')).toBeNull();
   });
 
   it('leads the keyboard through the steps, opens one and closes it with Escape', async () => {

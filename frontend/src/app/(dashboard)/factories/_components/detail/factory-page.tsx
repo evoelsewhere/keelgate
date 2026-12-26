@@ -76,7 +76,15 @@ export function FactoryPage({ id }: { id: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? '';
-  const { factory: read, activity, agents, triggers, refreshTriggers } = useFactory(id);
+  const {
+    factory: read,
+    activity,
+    agents,
+    triggers,
+    providers,
+    partsAnswered,
+    refreshTriggers,
+  } = useFactory(id);
   const factory = read.data;
   const actions = useFactoryActions(id, (next) => {
     read.replace(next);
@@ -108,12 +116,13 @@ export function FactoryPage({ id }: { id: string }) {
   };
   const setTab = (next: string) => go({ tab: next === 'flow' ? null : next }, true);
 
-  const parts = useMemo(() => ({ agents, triggers }), [agents, triggers]);
+  const parts = useMemo(() => ({ agents, triggers, providers }), [agents, triggers, providers]);
   const model = useMemo(
     () => factory && flowModel(factory, parts, activity.data),
     [factory, parts, activity.data],
   );
 
+  if (factory && !partsAnswered) return <Loading />;
   if (!factory || !model) {
     if (read.error === null) return <Loading />;
     const gone = read.status === 404;

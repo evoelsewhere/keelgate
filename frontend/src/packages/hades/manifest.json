@@ -483,6 +483,17 @@
       ]
     },
     {
+      "name": "--hades-raw-flow-back",
+      "kind": "color",
+      "group": "flow",
+      "label": "back",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
       "name": "--hades-raw-flow-check",
       "kind": "color",
       "group": "flow",
@@ -498,6 +509,28 @@
       "kind": "color",
       "group": "flow",
       "label": "decide",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
+      "name": "--hades-raw-flow-start",
+      "kind": "color",
+      "group": "flow",
+      "label": "start",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
+      "name": "--hades-raw-flow-watch",
+      "kind": "color",
+      "group": "flow",
+      "label": "watch",
       "format": "hex-or-oklch",
       "modes": [
         "dark",
@@ -1027,6 +1060,14 @@
       ],
       "derived": false
     },
+    "--color-flow-back": {
+      "group": "flow",
+      "label": "back",
+      "tokens": [
+        "--hades-raw-flow-back"
+      ],
+      "derived": false
+    },
     "--color-flow-check": {
       "group": "flow",
       "label": "check",
@@ -1040,6 +1081,22 @@
       "label": "decide",
       "tokens": [
         "--hades-raw-flow-decide"
+      ],
+      "derived": false
+    },
+    "--color-flow-start": {
+      "group": "flow",
+      "label": "start",
+      "tokens": [
+        "--hades-raw-flow-start"
+      ],
+      "derived": false
+    },
+    "--color-flow-watch": {
+      "group": "flow",
+      "label": "watch",
+      "tokens": [
+        "--hades-raw-flow-watch"
       ],
       "derived": false
     },
