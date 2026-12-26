@@ -13,6 +13,7 @@ import {
   testResultMessage,
   virtualNameFor,
 } from './providers';
+import { brandIcon } from '@keelgate/components';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 
 const base: ProviderStatusWire = {
@@ -69,13 +70,14 @@ describe('console provider rules', () => {
   });
 
   it('derives the coding CLIs from the dialects', () => {
-    expect(clisFor(['openai', 'responses', 'anthropic'])).toEqual([
-      'Claude Code',
-      'Codex',
-      'Evo Harness',
-    ]);
-    expect(clisFor(['openai', 'responses'])).toEqual(['Codex', 'Evo Harness']);
-    expect(clisFor([])).toEqual([]);
+    const ids = (...dialects: string[]) => clisFor(dialects).map((cli) => cli.id);
+    expect(ids('openai', 'responses', 'anthropic')).toEqual(['claude-code', 'codex', 'evo']);
+    expect(ids('openai', 'responses')).toEqual(['codex', 'evo']);
+    expect(ids('anthropic')).toEqual(['claude-code', 'evo']);
+    expect(ids('openai')).toEqual(['evo']);
+    expect(ids()).toEqual([]);
+    for (const { id } of clisFor(['openai', 'responses', 'anthropic']))
+      expect(brandIcon(id)).toBeDefined();
   });
 
   it('accepts DNS labels only as names', () => {

@@ -102,6 +102,7 @@ const MODELS = [
     ALL_DIALECTS,
     false,
   ),
+  model('claude-haiku-4-5', 'Claude Haiku 4.5', ['anthropic'], true),
 ];
 
 const BASE_ROUTES: MockRoutes = {

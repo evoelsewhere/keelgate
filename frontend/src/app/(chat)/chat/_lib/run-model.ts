@@ -4,15 +4,9 @@
  */
 
 import { hasScopeCovering } from '@keelgate/lib/permissions';
+import { FRAMEWORK_DIALECTS } from '@keelgate/shared/agent-frameworks';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import type { ModelObject, ReasoningEffort, StartRunRequest } from '@keelgate/shared/api';
-
-/** The API dialects each harness speaks to the gateway; a model with none of them cannot run the agent. */
-const DIALECTS: Record<string, ModelObject['dialects']> = {
-  'claude-code': ['anthropic'],
-  codex: ['responses'],
-  evo: ['anthropic', 'responses', 'openai'],
-};
 
 function scopesFor(modelId: string | undefined): string[] | null {
   if (!modelId) return null;
@@ -39,7 +33,7 @@ export function offeredModels(
   scopes: string[],
 ): ModelObject[] {
   const own = models.find((m) => m.id === agent.modelId) ?? unlisted(agent.modelId);
-  const spoken = DIALECTS[agent.frameworkKey] ?? [];
+  const spoken = FRAMEWORK_DIALECTS[agent.frameworkKey] ?? [];
   const others = models.filter(
     (m) =>
       m.id !== agent.modelId &&
