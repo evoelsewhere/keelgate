@@ -72,6 +72,9 @@ type mockRepository struct {
 	retention  map[string]int          // tenant_id → payload_days
 	seenDeliv  map[string]bool         // source_id|provider_delivery_id → seen (dedup)
 	replayKeys map[string]replayKeyRow // source_id|body_hash → what was seen
+	// now is the clock the replay windows are measured on, so a test can move
+	// past a window instead of waiting for it.
+	now func() time.Time
 
 	createSourceErr   error
 	createTriggerErr  error
@@ -298,6 +301,7 @@ func newMockRepository() *mockRepository {
 		retention:  map[string]int{},
 		seenDeliv:  map[string]bool{},
 		replayKeys: map[string]replayKeyRow{},
+		now:        time.Now,
 	}
 }
 
@@ -1531,10 +1535,10 @@ func (m *mockRepository) ClaimReplayKey(_ context.Context, sourceID string, body
 	defer m.mu.Unlock()
 	key := sourceID + "|" + string(bodyHash)
 	seen, ok := m.replayKeys[key]
-	if ok && time.Since(seen.seenAt) < window && seen.providerDeliveryID != providerDeliveryID {
+	if ok && m.now().Sub(seen.seenAt) < window && seen.providerDeliveryID != providerDeliveryID {
 		return seen.providerDeliveryID, nil
 	}
-	m.replayKeys[key] = replayKeyRow{providerDeliveryID: providerDeliveryID, seenAt: time.Now()}
+	m.replayKeys[key] = replayKeyRow{providerDeliveryID: providerDeliveryID, seenAt: m.now()}
 	return providerDeliveryID, nil
 }
 
@@ -1543,7 +1547,7 @@ func (m *mockRepository) PruneReplayKeys(_ context.Context, window time.Duration
 	defer m.mu.Unlock()
 	var n int64
 	for k, seen := range m.replayKeys {
-		if time.Since(seen.seenAt) >= window {
+		if m.now().Sub(seen.seenAt) >= window {
 			delete(m.replayKeys, k)
 			n++
 		}
@@ -1571,6 +1575,22 @@ func (m *mockRepository) allDeliveries() []*Delivery {
 	out := make([]*Delivery, len(m.deliveries))
 	copy(out, m.deliveries)
 	return out
+}
+
+// purgeStoredBodies nulls every stored body and flags it purged, as the
+// retention sweep in PurgePayloads does.
+func (m *mockRepository) purgeStoredBodies() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, d := range m.deliveries {
+		if d.Payload != nil {
+			d.Payload = nil
+			d.PayloadPurged = true
+			n++
+		}
+	}
+	return n
 }
 
 // mockEvaluator stands in for the policy evaluator in controller tests.

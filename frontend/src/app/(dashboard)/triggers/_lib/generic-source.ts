@@ -15,7 +15,11 @@ export type VerificationMethod = 'bearer' | 'hmac_sha256' | 'standard_webhooks';
 export type SignatureEncoding = 'hex' | 'base64';
 /** Whether the platform generates the secret or the admin pastes the sender's. */
 export type SecretChoice = 'generate' | 'paste';
-export type EventTypeLocation = 'none' | 'header' | 'path';
+/** Where a setting reads its value from: nowhere, a header, or a field of the body. */
+export type FieldLocation = 'none' | 'header' | 'path';
+export type EventTypeLocation = FieldLocation;
+/** Where the id that names an event is read from. */
+export type EventIdLocation = FieldLocation;
 
 export const VERIFICATION_METHODS: {
   value: VerificationMethod;
@@ -38,6 +42,11 @@ export const VERIFICATION_METHODS: {
     description: 'A token in the Authorization header. Always generated.',
   },
 ];
+
+/** Whether a source verified this way may say where the id of an event is. Standard Webhooks names each event by its signed webhook-id already, and nothing is offered before a method is chosen. */
+export function takesEventId(method: VerificationMethod | ''): boolean {
+  return method !== '' && method !== 'standard_webhooks';
+}
 
 export type ActorKind = 'person' | 'bot' | 'system';
 
@@ -85,6 +94,9 @@ export interface GenericSourceDraft {
   eventLocation: EventTypeLocation;
   /** The header name or payload path the event type is read from. */
   eventKey: string;
+  eventIdLocation: EventIdLocation;
+  /** The header name or payload path the id that names an event is read from. */
+  eventIdKey: string;
   attribution: AttributionDraft;
 }
 
@@ -96,6 +108,8 @@ export const EMPTY_GENERIC_DRAFT: GenericSourceDraft = {
   secretChoice: 'generate',
   eventLocation: 'none',
   eventKey: '',
+  eventIdLocation: 'none',
+  eventIdKey: '',
   attribution: EMPTY_ATTRIBUTION,
 };
 
@@ -138,12 +152,50 @@ export function genericConfigFrom(draft: GenericSourceDraft): Record<string, unk
     verification.encoding = draft.encoding;
   }
   const key = draft.eventKey.trim();
+  const idKey = draft.eventIdKey.trim();
   const attribution = attributionFrom(draft.attribution);
   return {
     verification,
     ...(draft.eventLocation !== 'none' && { event_type: { [draft.eventLocation]: key } }),
+    // Standard Webhooks names each event by its signed webhook-id, so the backend
+    // refuses an event id beside it. The step clears the setting when it is chosen.
+    ...(draft.eventIdLocation !== 'none' &&
+      takesEventId(draft.method) && { event_id: { [draft.eventIdLocation]: idKey } }),
     ...(Object.keys(attribution).length > 0 && { attribution }),
   };
+}
+
+/** What the event id setting says for the draft's method, under the control. */
+export function eventIdNote(method: VerificationMethod | ''): string {
+  const named =
+    'With one, a retry that arrives late is a repeat of the first, not a second event. ';
+  const without =
+    method === 'bearer'
+      ? 'Without one, the same body counts as the same event for thirty seconds only, so a sender that retries later starts a second run.'
+      : 'Without one, the same body counts as the same event for a day, so an alert that comes back word for word starts nothing.';
+  return named + without;
+}
+
+/** What has to stay true of the field the admin points the setting at. Nothing is said while it is off. */
+export function eventIdReuseNote(location: EventIdLocation): string | undefined {
+  if (location === 'none') return undefined;
+  return 'Give every event an id of its own, for the life of this source. An id already used is recorded as a repeat of the event that first carried it. A repeat that carries something else is kept, and can be replayed.';
+}
+
+/** What the chosen event id location says about where the id sits. Only a signed body makes the choice matter. */
+export function eventIdLocationNote(
+  location: EventIdLocation,
+  method: VerificationMethod | '',
+): string | undefined {
+  if (method !== 'hmac_sha256') return undefined;
+  switch (location) {
+    case 'path':
+      return 'A field of the body is covered by the signature, so the same text under two ids is two events. Use it when the sender offers one.';
+    case 'header':
+      return 'A header is not covered by the signature, so the body still stands for the event here: the same text under a new id counts as the same event for a day, as it does without this setting. Prefer a field of the body.';
+    case 'none':
+      return undefined;
+  }
 }
 
 /** The attribution block for the draft, trimmed. Empty when nothing is set, which removes it on update. */
@@ -262,7 +314,25 @@ export function genericDraftHint(draft: GenericSourceDraft, secret: string): str
     if (!FIELD_PATH.test(draft.eventKey.trim()))
       return 'Name the event type field as a dotted path, such as type or data.action.';
   }
+  const idHint = eventIdHint(draft);
+  if (idHint !== undefined) return idHint;
   return attributionHint(draft.attribution);
+}
+
+/** Why the event id setting cannot be saved, or undefined when it can. */
+function eventIdHint(draft: GenericSourceDraft): string | undefined {
+  if (draft.eventIdLocation === 'none') return undefined;
+  if (!takesEventId(draft.method))
+    return 'Standard Webhooks names each event by its signed webhook-id, so it takes no event id.';
+  if (draft.eventIdLocation === 'header') {
+    const header = draft.eventIdKey.trim();
+    if (!HEADER_NAME.test(header)) return 'Name a valid HTTP header for the event id.';
+    if (!eventHeaderAllowed(header, draft.method === 'hmac_sha256' ? draft.header : ''))
+      return 'The event id header cannot be a credential or signature header.';
+  } else if (!FIELD_PATH.test(draft.eventIdKey.trim())) {
+    return 'Name the event id field as a dotted path, such as id or event.id.';
+  }
+  return undefined;
 }
 
 /** The event type the trigger step starts with for a generic source. */

@@ -19,6 +19,7 @@ import {
   coalesceKeysFor,
   failureSummary,
   isRedeliverable,
+  repeatCarriesEvent,
   supersededRuns,
 } from '../_types';
 import { heldByTicketLimit } from '../_types/delivery-words';
@@ -116,8 +117,11 @@ export function deliveryOutcome(delivery: DeliveryRow, triggerId?: string): Deli
     // Replay is a recovery action, so it is offered only where there is
     // something to recover. A dispatched delivery already did its work;
     // replaying it would run that work a second time, and the button being
-    // there at all is enough for a stray click to do it.
-    redeliverable: held || isRedeliverable(outcome?.status ?? delivery.status),
+    // there at all is enough for a stray click to do it. The repeat that kept
+    // the event it swallowed is the other case: nothing ran from it, and this
+    // row is the only copy of that event there is.
+    redeliverable:
+      held || isRedeliverable(outcome?.status ?? delivery.status) || repeatCarriesEvent(delivery),
   };
 }
 
