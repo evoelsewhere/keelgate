@@ -30,8 +30,8 @@ func alertFields(t *testing.T, aa alertAdapter, body string) map[string]string {
 	doc := withAlert(aa, decodeBody([]byte(body)))
 	out := map[string]string{}
 	for _, f := range mustRegistry().Catalog(ProviderAlert).Fields("alert.firing") {
-		if strings.HasPrefix(f.Path, "alert.") {
-			out[strings.TrimPrefix(f.Path, "alert.")] = resolvePath(doc, f.Path)
+		if after, ok := strings.CutPrefix(f.Path, "alert."); ok {
+			out[after] = resolvePath(doc, f.Path)
 		}
 	}
 	return out
