@@ -4,7 +4,11 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { refusal } from '@keelgate/server/agents-write';
-import { disconnectImport, followImport, getImport } from '@keelgate/server/repository-imports-client';
+import {
+  disconnectImport,
+  followImport,
+  getImport,
+} from '@keelgate/server/repository-imports-client';
 
 export const GET = withAuth<{ id: string }>(async (_req, session, context) => {
   const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
