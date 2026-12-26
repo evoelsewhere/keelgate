@@ -26,6 +26,8 @@ func (c *Controller) bootMemories(mux *api.Mux) {
 	mux.Handle("GET /api/v1/memories/repositories", c.handleMemoryRepositories)
 	mux.Handle("POST /api/v1/memories", c.handleCreateMemory)
 	mux.Handle("PATCH /api/v1/memories/{id}", c.handleChangeMemory)
+	mux.Handle("GET /api/v1/memories/dreams", c.handleDreams)
+	mux.Handle("PUT /api/v1/memories/dreams", c.handleSetDreams)
 }
 
 // memoryFailed answers a failed request about notes and reports whether it did. A run's tools show the messages to the
@@ -42,7 +44,7 @@ func (c *Controller) memoryFailed(ctx context.Context, w http.ResponseWriter, er
 	case errors.Is(err, ErrMemoryLimit), errors.Is(err, ErrMemoryChanged), errors.Is(err, errRunProposed):
 		apiErr = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
 	case errors.Is(err, ErrMemoryNeedsPerson), errors.Is(err, errProposalDelegated), errors.Is(err, ErrForbidden),
-		errors.Is(err, ErrIdentityModeWriteForbidden):
+		errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, errModelNotYours):
 		apiErr = api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 	case errors.Is(err, ErrNotFound):
 		apiErr = api.NotFoundError(api.ErrCodeResourceNotFound, "not found", nil)
@@ -93,6 +95,26 @@ func (c *Controller) handleChangeMemory(w http.ResponseWriter, r *http.Request) 
 	out, err := c.memories.Change(ctx, r.PathValue("id"), body)
 	if !c.memoryFailed(ctx, w, err) {
 		api.JSON(ctx, w, c.logger, http.StatusOK, out)
+	}
+}
+
+func (c *Controller) handleDreams(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	out, err := c.memories.Dreams(ctx)
+	if !c.memoryFailed(ctx, w, err) {
+		api.JSON(ctx, w, c.logger, http.StatusOK, out)
+	}
+}
+
+func (c *Controller) handleSetDreams(w http.ResponseWriter, r *http.Request) {
+	ctx := withCallerBearerFrom(r.Context(), r)
+	var body DreamSettings
+	r.Body = http.MaxBytesReader(w, r.Body, maxMemoryRequest)
+	if !api.DecodeJSON(ctx, r, w, c.logger, &body) {
+		return
+	}
+	if !c.memoryFailed(ctx, w, c.memories.SetDreams(ctx, body)) {
+		api.NoBody(w, http.StatusNoContent)
 	}
 }
 

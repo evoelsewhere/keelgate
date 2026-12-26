@@ -52,7 +52,7 @@ func (c *Controller) evalAnswer(ctx context.Context, w http.ResponseWriter, stat
 		apiErr = api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 	case errors.Is(err, ErrEvalConflict), errors.Is(err, ErrConflict):
 		apiErr = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
-	case errors.Is(err, ErrForbidden), errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, ErrScopeCeiling):
+	case errors.Is(err, ErrForbidden), errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, ErrScopeCeiling), errors.Is(err, errModelNotYours):
 		apiErr = api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 	case errors.Is(err, ErrNotFound):
 		apiErr = api.NotFoundError(api.ErrCodeResourceNotFound, "not found", nil)

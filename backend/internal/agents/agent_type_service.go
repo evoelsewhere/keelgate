@@ -113,6 +113,8 @@ type AgentTypeService struct {
 	configs configStore
 	// gates holds back versions that no comparison tried; nil = none is held
 	gates gateStore
+	// modelGrant sets the grant of the models that the platform calls for a tenant; nil = skip
+	modelGrant func(ctx context.Context, tenantID string) error
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances

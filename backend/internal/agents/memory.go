@@ -120,6 +120,10 @@ type Memory struct {
 	RunID string `json:"run_id,omitempty"`
 	// DreamID is the nightly tidying that proposed it.
 	DreamID string `json:"dream_id,omitempty"`
+	// Replaces are the notes that retire when a person accepts this proposal, and Advice why the tidying thinks that a
+	// note in use should retire.
+	Replaces []string `json:"replaces"`
+	Advice   string   `json:"advice,omitempty"`
 	// Author wrote the current version, and DecidedBy accepted, rejected or retired the note. Both are names of people
 	// or agents as far as they are known.
 	Author    string     `json:"author"`

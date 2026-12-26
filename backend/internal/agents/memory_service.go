@@ -64,9 +64,57 @@ type OwnerMemoryList struct {
 	MaxActive int `json:"max_active"`
 }
 
+// Dreams returns the settings of the nightly tidying and its latest nights.
+func (s *MemoryService) Dreams(ctx context.Context) (*DreamOverview, error) {
+	if err := s.authz.checkMemories(ctx, false); err != nil {
+		return nil, err
+	}
+	tenantID := tenantFromContext(ctx)
+	settings, err := s.dreams.DreamSettings(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	nights, err := s.dreams.Dreams(ctx, tenantID, listedDreams)
+	if err != nil {
+		return nil, err
+	}
+	return &DreamOverview{Settings: settings, Dreams: append([]Dream{}, nights...), CanWrite: isPerson(ctx) && s.authz.checkMemories(ctx, true) == nil}, nil
+}
+
+// SetDreams changes the settings of the nightly tidying. It reads the notes of every agent and repository of the tenant.
+func (s *MemoryService) SetDreams(ctx context.Context, d DreamSettings) error {
+	if !isPerson(ctx) {
+		return ErrMemoryNeedsPerson
+	}
+	if err := s.authz.checkMemories(ctx, true); err != nil {
+		return err
+	}
+	d.Model = strings.TrimSpace(d.Model)
+	switch {
+	case d.Hour < 0 || d.Hour > 23:
+		return fmt.Errorf("%w: hour must be 0 to 23", ErrInvalidMemory)
+	case d.LimitUSD <= 0 || d.LimitUSD > maxDreamUSD:
+		return fmt.Errorf("%w: limit_usd must be more than 0 and at most %d", ErrInvalidMemory, maxDreamUSD)
+	case d.Enabled && strings.Count(d.Model, "/") != 1:
+		return fmt.Errorf("%w: model must be a model id, family/name", ErrInvalidMemory)
+	}
+	tenantID := tenantFromContext(ctx)
+	if d.Enabled {
+		// Whoever has the platform call a model must hold the right to call it.
+		if err := s.types.mayUseModel(ctx, d.Model); err != nil {
+			return err
+		}
+	}
+	if err := s.dreams.SetDreamSettings(ctx, tenantID, d, callerSubject(ctx)); err != nil {
+		return err
+	}
+	return s.types.syncModelGrant(ctx, tenantID)
+}
+
 // MemoryService manages notes for people. What a run does with them is in RunService.
 type MemoryService struct {
 	store  memoryStore
+	dreams dreamStore
 	types  *AgentTypeService
 	authz  *Authz
 	names  personNames
@@ -78,6 +126,9 @@ type MemoryService struct {
 func NewMemoryService(store memoryStore, types *AgentTypeService, authz *Authz, names personNames, logger logging.Logger) *MemoryService {
 	return &MemoryService{store: store, types: types, authz: authz, names: names, logger: logger, now: time.Now}
 }
+
+// SetDreamStore lets people turn the nightly tidying on.
+func (s *MemoryService) SetDreamStore(d dreamStore) { s.dreams = d }
 
 // newMemoryID is short, since runs read and repeat it.
 func newMemoryID() string {

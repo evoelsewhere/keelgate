@@ -86,6 +86,8 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"memories.repositories", map[string]any{}, []string{"GET", "/api/v1/memories/repositories", "null"}},
 		{"memories.create", map[string]any{"agent_type_id": "at-1", "text": "Lint first."}, []string{"POST", "/api/v1/memories", `{"agent_type_id":"at-1","text":"Lint first."}`}},
 		{"memories.change", map[string]any{"id": "mem-1", "version": 2, "decision": "accept"}, []string{"PATCH", "/api/v1/memories/mem-1", `{"decision":"accept","id":"mem-1","version":2}`}},
+		{"memories.dreams.get", map[string]any{}, []string{"GET", "/api/v1/memories/dreams", "null"}},
+		{"memories.dreams.set", map[string]any{"enabled": true, "model": "m/a", "hour": 18, "limit_usd": 1}, []string{"PUT", "/api/v1/memories/dreams", `{"enabled":true,"hour":18,"limit_usd":1,"model":"m/a"}`}},
 		{"evals.get", map[string]any{"agent_type_id": "at-1"}, []string{"GET", "/api/v1/agent-types/at-1/evals", "null"}},
 		{"evals.cases.create", map[string]any{"agent_type_id": "at-1", "name": "n", "message": "m", "check_command": "true"}, []string{"POST", "/api/v1/agent-types/at-1/evals/cases", `{"agent_type_id":"at-1","check_command":"true","message":"m","name":"n"}`}},
 		{"evals.cases.replace", map[string]any{"id": "case-1", "revision": 2, "name": "n", "message": "m", "check_command": "true"}, []string{"PUT", "/api/v1/eval-cases/case-1", `{"check_command":"true","id":"case-1","message":"m","name":"n","revision":2}`}},

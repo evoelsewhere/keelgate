@@ -266,12 +266,17 @@ func (r *PostgresRepository) runEndRecorded(ctx context.Context, runID string) (
 }
 
 // graderModelScopes is the use scope of each model a tenant's Graders ask at their current
-// version. It is the whole set the grading principal's grant may hold.
+// version, its open comparisons ask questions of, and its nightly tidying uses. It is the whole set the grading principal's grant may hold.
 func (r *PostgresRepository) graderModelScopes(ctx context.Context, tenantID string) ([]string, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT v.spec->'model'->>'family', v.spec->'model'->>'name'
-		FROM graders g JOIN grader_versions v ON v.version = g.current_version
-		WHERE g.tenant_id = $1 ORDER BY 1, 2`, tenantID)
+		SELECT v.spec->'model'->>'family', v.spec->'model'->>'name'
+		FROM graders g JOIN grader_versions v ON v.version = g.current_version WHERE g.tenant_id = $1
+		UNION
+		SELECT split_part(grader_model, '/', 1), split_part(grader_model, '/', 2)
+		FROM eval_trials WHERE tenant_id = $1 AND grader_model <> '' AND state IN ('queued', 'running')
+		UNION
+		SELECT split_part(model, '/', 1), split_part(model, '/', 2) FROM memory_dream_settings WHERE tenant_id = $1 AND enabled
+		ORDER BY 1, 2`, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("list grader models: %w", err)
 	}

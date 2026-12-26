@@ -476,6 +476,7 @@ var writeTools = map[string]struct {
 	"agents.sandbox_services.update": {"agents/team_services.go", "TeamServiceRequest", []string{"username", "password"}},
 	"graders.create":                 {"agents/graders_console.go", "GraderBody", []string{"revision"}},
 	"graders.replace":                {file: "agents/graders_console.go", body: "GraderBody"},
+	"memories.dreams.set":            {file: "agents/dream.go", body: "DreamSettings"},
 	"memories.create":                {file: "agents/memory.go", body: "MemoryWrite"},
 	"memories.change":                {file: "agents/memory.go", body: "MemoryChange"},
 	"integrations.update":            {file: "agents/console_setup.go", body: "IntegrationUpdate"},

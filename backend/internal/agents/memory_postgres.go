@@ -15,7 +15,7 @@ import (
 // memorySQL reads notes in their current version, with what runs said about that version.
 const memorySQL = `
 	SELECT m.id, m.tenant_id, COALESCE(m.agent_type_id, ''), COALESCE(m.repository, ''), m.state, m.version, m.trust,
-	       COALESCE(m.run_id, ''), COALESCE(m.dream_id, ''), v.author, COALESCE(m.decided_by, ''), m.decided_at, m.expires_at,
+	       COALESCE(m.run_id, ''), COALESCE(m.dream_id, ''), m.replaces, m.advice, v.author, COALESCE(m.decided_by, ''), m.decided_at, m.expires_at,
 	       m.expires_at <= now(), m.created_at, m.updated_at, v.text, v.reason, v.sources, COALESCE(f.runs, 0), COALESCE(f.helped, 0),
 	       COALESCE(f.wrong, 0), COALESCE(f.wrongs, '{}')
 	FROM   memories m
@@ -30,7 +30,7 @@ const memorySQL = `
 
 func scanMemory(row pgx.CollectableRow) (Memory, error) {
 	var m Memory
-	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.DreamID, &m.Author,
+	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.DreamID, &m.Replaces, &m.Advice, &m.Author,
 		&m.DecidedBy, &m.DecidedAt, &m.ExpiresAt, &m.Expired, &m.CreatedAt, &m.UpdatedAt, &m.Text, &m.Reason, &m.Sources,
 		&m.Runs, &m.Helped, &m.Wrong, &m.Wrongs)
 	return m, err
@@ -152,10 +152,10 @@ func (r *PostgresRepository) CreateMemory(ctx context.Context, m Memory) (*Memor
 			decidedBy, decidedAt = &m.Author, new(time.Now().UTC())
 		}
 		_, err = r.pool.Exec(ctx, `
-			INSERT INTO memories (id, tenant_id, agent_type_id, repository, state, trust, run_id, dream_id, decided_by, decided_at, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			INSERT INTO memories (id, tenant_id, agent_type_id, repository, state, trust, run_id, dream_id, decided_by, decided_at, expires_at, replaces)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 			m.ID, m.TenantID, storage.NullIfZero(m.AgentTypeID), storage.NullIfZero(m.Repository), m.State, m.Trust,
-			storage.NullIfZero(m.RunID), storage.NullIfZero(m.DreamID), decidedBy, decidedAt, m.ExpiresAt)
+			storage.NullIfZero(m.RunID), storage.NullIfZero(m.DreamID), decidedBy, decidedAt, m.ExpiresAt, append([]string{}, m.Replaces...))
 		if isUniqueViolation(err) {
 			return errRunProposed
 		}
@@ -220,14 +220,14 @@ func (r *PostgresRepository) ChangeMemory(ctx context.Context, tenantID, id stri
 
 // putMemory stores m, which was before, with a new version when its content changed.
 func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Memory, by string) error {
+	// First, so that the notes it stands for do not count against it.
+	if err := r.retireReplaced(ctx, before, *m, by); err != nil {
+		return err
+	}
 	edited := m.Text != before.Text || m.Reason != before.Reason || !equalStrings(m.Sources, before.Sources)
 	if m.State == MemoryActive && (edited || before.State != MemoryActive || before.Expired) {
-		same, err := r.roomFor(ctx, *m)
-		if err != nil {
+		if err := r.mayUse(ctx, *m); err != nil {
 			return err
-		}
-		if same != nil {
-			return fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
 		}
 	}
 	if edited {
@@ -242,10 +242,34 @@ func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Me
 		decidedBy, decidedAt = &by, new(time.Now().UTC())
 	}
 	if _, err := r.pool.Exec(ctx, `
-		UPDATE memories SET state = $3, version = $4, trust = $5, expires_at = $6, updated_at = now(),
+		UPDATE memories SET state = $3, version = $4, trust = $5, expires_at = $6, updated_at = now(), advice = '',
 		       decided_by = COALESCE($7, decided_by), decided_at = COALESCE($8, decided_at)
 		WHERE  tenant_id = $1 AND id = $2`, m.TenantID, m.ID, m.State, m.Version, m.Trust, m.ExpiresAt, decidedBy, decidedAt); err != nil {
 		return fmt.Errorf("update memory: %w", err)
+	}
+	return nil
+}
+
+// mayUse refuses a note that comes into use beside too many others, or beside one that says the same.
+func (r *PostgresRepository) mayUse(ctx context.Context, m Memory) error {
+	same, err := r.roomFor(ctx, m)
+	if err == nil && same != nil {
+		return fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
+	}
+	return err
+}
+
+// retireReplaced retires the notes in use that m stands for, when m was a proposal and is accepted.
+func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memory, by string) error {
+	if before.State != MemoryProposed || m.State != MemoryActive || len(m.Replaces) == 0 {
+		return nil
+	}
+	_, err := r.pool.Exec(ctx, `
+		UPDATE memories SET state = 'retired', decided_by = $5, decided_at = now(), updated_at = now(), advice = ''
+		WHERE  tenant_id = $1 AND id = ANY($2) AND state = 'active' AND COALESCE(agent_type_id, '') = $3 AND COALESCE(repository, '') = $4`,
+		m.TenantID, m.Replaces, m.AgentTypeID, m.Repository, by)
+	if err != nil {
+		return fmt.Errorf("retire the memories that one replaces: %w", err)
 	}
 	return nil
 }

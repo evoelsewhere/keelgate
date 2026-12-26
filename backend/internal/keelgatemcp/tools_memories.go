@@ -49,6 +49,19 @@ func registerMemoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 			return jc.Patch(ctx, caller(ctx), base, "/memories/{id}", a, a.ID)
 		})
 
+	forward(srv, "memories.dreams.get",
+		"Read the settings of the nightly tidying of memories and its latest nights: how many proposals each left and what it cost.",
+		func(ctx context.Context, _ struct{}) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/memories/dreams", nil)
+		})
+
+	forward(srv, "memories.dreams.set",
+		"Set the nightly tidying of memories in full. It reads the notes of every agent and repository, calls one model without "+
+			"tools and only proposes: a person accepts each change. Only a person may.",
+		func(ctx context.Context, a dreamSettingsArgs) (json.RawMessage, error) {
+			return jc.Put(ctx, caller(ctx), base, "/memories/dreams", a)
+		})
+
 	forward(srv, "runs.memories",
 		"Read the memories a run got, as they were then, what it said about them, and the one it proposed.",
 		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
@@ -70,6 +83,13 @@ type createMemoryArgs struct {
 	Reason        string   `json:"reason,omitempty" jsonschema:"why, or how it was found out"`
 	Sources       []string `json:"sources,omitempty" jsonschema:"links or paths that show it, at most 5"`
 	ExpiresInDays int      `json:"expires_in_days,omitempty" jsonschema:"when it ends; 90 days when left out, 180 at most"`
+}
+
+type dreamSettingsArgs struct {
+	Enabled  bool    `json:"enabled" jsonschema:"whether it runs each night"`
+	Model    string  `json:"model" jsonschema:"the chat model it asks, family/name"`
+	Hour     int     `json:"hour" jsonschema:"the hour of the day in UTC from which it may run, 0 to 23"`
+	LimitUSD float64 `json:"limit_usd" jsonschema:"the most a night may cost, in USD"`
 }
 
 type changeMemoryArgs struct {

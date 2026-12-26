@@ -13,6 +13,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 // evalStore is the storage of evals. *PostgresRepository implements it.
@@ -279,19 +280,10 @@ func (s *EvalService) Compare(ctx context.Context, agentTypeID string, w TrialWr
 		return nil, err
 	}
 	before := versionOfAgent(*at)
-	cases, err := s.store.EvalCases(ctx, at.TenantID, at.ID)
-	if err != nil {
-		return nil, err
-	}
 	t := EvalTrial{ID: newEvalID("trial"), TenantID: at.TenantID, AgentTypeID: at.ID, Before: before, After: after,
 		BeforeKey: before.key(*at), AfterKey: after.key(*at), GraderModel: strings.TrimSpace(w.GraderModel), LimitUSD: w.LimitUSD, CreatedBy: callerSubject(ctx)}
-	for _, c := range cases {
-		if c.Folder == SealReady {
-			t.Cases = append(t.Cases, TrialCase{ID: c.ID, Name: c.Name, Revision: c.Revision})
-		}
-	}
-	if len(t.Cases) == 0 {
-		return nil, fmt.Errorf("%w: the agent has no case whose folder is ready", ErrInvalidEval)
+	if err = s.prepareTrial(ctx, *at, &t); err != nil {
+		return nil, err
 	}
 	perRun := w.LimitUSD
 	if at.Budget != nil && at.Budget.PerRunLimitUSD > 0 {
@@ -303,7 +295,50 @@ func (s *EvalService) Compare(ctx context.Context, agentTypeID string, w TrialWr
 	if err = s.store.CreateEvalTrial(ctx, t); err != nil {
 		return nil, err
 	}
+	if t.GraderModel != "" {
+		if err = s.types.syncModelGrant(ctx, at.TenantID); err != nil {
+			// The reconcile of the grant sets it within ten minutes. Until then the questions stay unanswered.
+			s.logger.Warn(ctx, "granting the model of a comparison's questions failed", logging.Field{Key: "trial_id", Value: t.ID}, logging.Field{Key: "error", Value: err.Error()})
+		}
+	}
 	return s.Trial(ctx, t.ID)
+}
+
+// prepareTrial refuses a comparison that cannot run and gives it its cases.
+func (s *EvalService) prepareTrial(ctx context.Context, at AgentType, t *EvalTrial) error {
+	// Before the trial agent takes the models of this comparison, which one that runs may not call.
+	latest, err := s.store.EvalTrials(ctx, at.TenantID, at.ID, 1)
+	if err != nil {
+		return err
+	}
+	if len(latest) > 0 && latest[0].open() {
+		return fmt.Errorf("%w: a comparison of this agent runs already", ErrEvalConflict)
+	}
+	if t.GraderModel != "" {
+		if err = s.types.mayUseModel(ctx, t.GraderModel); err != nil {
+			return err
+		}
+	}
+	t.Cases, err = s.readyCases(ctx, at)
+	return err
+}
+
+// readyCases are the cases of an agent whose folder is kept.
+func (s *EvalService) readyCases(ctx context.Context, at AgentType) ([]TrialCase, error) {
+	cases, err := s.store.EvalCases(ctx, at.TenantID, at.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []TrialCase
+	for _, c := range cases {
+		if c.Folder == SealReady {
+			out = append(out, TrialCase{ID: c.ID, Name: c.Name, Revision: c.Revision})
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: the agent has no case whose folder is ready", ErrInvalidEval)
+	}
+	return out, nil
 }
 
 // Trial returns a comparison with its results.
@@ -418,6 +453,36 @@ func (s *AgentTypeService) applyThroughGate(ctx context.Context, at *AgentType, 
 type gateStore interface {
 	EvalGateOf(ctx context.Context, agentTypeID string) (EvalGate, error)
 	VerdictOn(ctx context.Context, agentTypeID, versionKey string) (TrialVerdict, error)
+}
+
+var errModelNotYours = errors.New("you may not use this model")
+
+// mayUseModel returns nil when the caller holds the right to use a model that the platform is to call.
+func (s *AgentTypeService) mayUseModel(ctx context.Context, model string) error {
+	family, name, ok := strings.Cut(model, "/")
+	if !ok || s.callers == nil {
+		return errModelNotYours
+	}
+	held, err := s.callers.CallerEffectiveScopes(ctx, callerBearerFromContext(ctx))
+	if err != nil {
+		return fmt.Errorf("read the caller's scopes: %w", err)
+	}
+	if len(policy.Uncovered(held, []string{modelUseScope(family, name)})) > 0 {
+		return errModelNotYours
+	}
+	return nil
+}
+
+// SetModelGrant installs what sets the tenant's grading grant to the models the platform calls for it.
+func (s *AgentTypeService) SetModelGrant(sync func(ctx context.Context, tenantID string) error) {
+	s.modelGrant = sync
+}
+
+func (s *AgentTypeService) syncModelGrant(ctx context.Context, tenantID string) error {
+	if s.modelGrant == nil {
+		return nil
+	}
+	return s.modelGrant(ctx, tenantID)
 }
 
 // SetGates makes edits respect the gates of agents.

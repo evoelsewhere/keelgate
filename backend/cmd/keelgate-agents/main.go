@@ -344,7 +344,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	runSvc.SetEvals(repo)
 	atSvc.SetGates(repo)
 	controller.SetEvals(agents.NewEvalService(repo, atSvc, runSvc, authz, logger))
-	controller.SetMemories(agents.NewMemoryService(repo, atSvc, authz, repo, logger))
+	memories := agents.NewMemoryService(repo, atSvc, authz, repo, logger)
+	memories.SetDreamStore(repo)
+	controller.SetMemories(memories)
 	runSvc.SetTicketTimes(repo)
 	controller.SetTeamServices(teamServices)
 
@@ -435,6 +437,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
 
+	atSvc.SetModelGrant(agents.SyncModelGrant(repo, grader))
+
 	// Graders written in the console. Without an inference gateway no model can be chosen.
 	consoleGraders := agents.NewConsoleGraders(atSvc, repo, grader, gradingModels(cfg.Platform.InferenceGatewayURL, logger), authz, logger)
 	controller.SetConsoleGraders(consoleGraders)
@@ -451,6 +455,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 			Concurrency:  cfg.Agents.Grading.Concurrency,
 			PollInterval: time.Duration(cfg.Agents.Grading.PollIntervalSecs) * time.Second,
 		}, logger).Start(ctx)
+		go agents.NewEvalWorker(repo, runSvc, agents.NewCaseAsker(repo, grader, asker), logger).Start(ctx)
+		go agents.NewDreamer(repo, inferenceclient.NewClient(url, logger).WithChatTimeout(agents.GradeChatTimeout), grader, logger).Start(ctx)
 	}
 
 	// Per-route, not in the global chain below: it must run after RoutePattern
@@ -645,6 +651,7 @@ func agentRoutes() []routescopes.RouteScope {
 		// Handler-owned: the notes of an agent follow the right to the agent, those of a repository take agents:memories.
 		{PathPrefix: "/api/v1/memories", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/memories", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/memories/dreams", Method: "PUT", RequiredScope: "agents:memories:write"},
 		{PathPrefix: "/api/v1/memories/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/environments", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environments", Method: "GET", RequiredScope: "agents:environments:read"},
