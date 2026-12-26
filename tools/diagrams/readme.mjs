@@ -1,7 +1,7 @@
 // Draws the diagrams of the READMEs in the light and the dark theme:
 //   node tools/diagrams/readme.mjs
-// writes .github/assets/{how-it-works,factory,platforms,platforms-phone}-{light,dark}.svg. Text is outlined, so they
-// render the same on GitHub.
+// writes .github/assets/{how-it-works,factory,platforms,platforms-phone,harnesses,
+// harnesses-phone}-{light,dark}.svg. Text is outlined, so they render the same on GitHub.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -167,6 +167,10 @@ const PLATFORMS = [
   ["Alertmanager", "alertmanager"],
 ];
 
+/** The paths of a mark, a drawing of 24 by 24. `file` is its name, or one name for each theme. */
+const markOf = (folder, file, theme) =>
+  fs.readFileSync(path.join(out, folder, `${file[theme] ?? file}.svg`), "utf8").match(/<path\b[^>]*>/g).join("");
+
 /** The platforms as tiles that fill the width, in `columns` columns. */
 function platforms(c, theme, { width, columns, height }) {
   const GAP = 12;
@@ -177,8 +181,7 @@ function platforms(c, theme, { width, columns, height }) {
   const tiles = PLATFORMS.map(([name, file], i) => {
     const x = (i % columns) * (w + GAP);
     const y = Math.floor(i / columns) * (height + GAP);
-    const svg = fs.readFileSync(path.join(out, "platforms", `${file[theme] ?? file}.svg`), "utf8");
-    const paths = svg.match(/<path\b[^>]*>/g).join("");
+    const paths = markOf("platforms", file, theme);
     const top = y + (height - MARK - 28) / 2;
     return (
       `<rect x="${x + 0.5}" y="${y + 0.5}" width="${w - 1}" height="${height - 1}" rx="12" fill="${c.paper}" stroke="${c.edge}"/>` +
@@ -193,9 +196,56 @@ ${tiles.join("\n")}
 `;
 }
 
+// The harnesses, each with its mark in .github/assets/harnesses, and what of a harness works in all of them.
+const HARNESSES = [
+  ["Claude Code", "By Anthropic", "claude-code"],
+  ["Codex", "By OpenAI", { light: "codex-light", dark: "codex-dark" }],
+  ["Evo Harness", "Open source, for any model", { light: "evo-harness-light", dark: "evo-harness-dark" }],
+];
+const PARTS = ["Plugins", "Skills", "Commands", "Subagents", "Rules", "MCP servers"];
+
+/** The harnesses as cards in `columns` columns, over their parts in `partColumns`. */
+function harnesses(c, theme, { width, columns, height, partColumns }) {
+  const GAP = 12;
+  const MARK = 48;
+  const PART = 48;
+  const { text } = shapes(c);
+  const w = (width - GAP * (columns - 1)) / columns;
+  const cards = HARNESSES.map(([name, said, file], i) => {
+    const x = (i % columns) * (w + GAP);
+    const y = Math.floor(i / columns) * (height + GAP);
+    const left = x + 28;
+    const middle = y + height / 2;
+    return (
+      `<rect x="${x + 0.5}" y="${y + 0.5}" width="${w - 1}" height="${height - 1}" rx="12" fill="${c.paper}" stroke="${c.edge}"/>` +
+      `<g transform="translate(${left} ${middle - MARK / 2}) scale(${MARK / 24})">${markOf("harnesses", file, theme)}</g>` +
+      text(left + MARK + 20, middle - 2, name, { size: 23, weight: 600, fill: c.ink, anchor: "start" }) +
+      text(left + MARK + 20, middle + 21, said, { size: 14, anchor: "start" })
+    );
+  });
+  const top = Math.ceil(HARNESSES.length / columns) * (height + GAP);
+  const pw = (width - GAP * (partColumns - 1)) / partColumns;
+  const parts = PARTS.map((name, i) => {
+    const x = (i % partColumns) * (pw + GAP);
+    const y = top + Math.floor(i / partColumns) * (PART + GAP);
+    return (
+      `<rect x="${x + 0.5}" y="${y + 0.5}" width="${pw - 1}" height="${PART - 1}" rx="${PART / 2 - 0.5}" fill="none" stroke="${c.edge}"/>` +
+      text(x + pw / 2, y + PART / 2 + 5, name, { size: 15, weight: 500, fill: c.ink })
+    );
+  });
+  const H = top + Math.ceil(PARTS.length / partColumns) * (PART + GAP) - GAP;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img" aria-labelledby="t">
+<title id="t">${HARNESSES.map(([name]) => name).join(", ")}, each with ${PARTS.join(", ")}</title>
+${[...cards, ...parts].join("\n")}
+</svg>
+`;
+}
+
 for (const [name, colors] of Object.entries(THEMES)) {
   fs.writeFileSync(path.join(out, `how-it-works-${name}.svg`), outlineText(howItWorks(colors)));
   fs.writeFileSync(path.join(out, `factory-${name}.svg`), outlineText(factory(colors)));
   fs.writeFileSync(path.join(out, `platforms-${name}.svg`), outlineText(platforms(colors, name, { width: W, columns: 6, height: 116 })));
   fs.writeFileSync(path.join(out, `platforms-phone-${name}.svg`), outlineText(platforms(colors, name, { width: 480, columns: 3, height: 108 })));
+  fs.writeFileSync(path.join(out, `harnesses-${name}.svg`), outlineText(harnesses(colors, name, { width: W, columns: 3, height: 132, partColumns: 6 })));
+  fs.writeFileSync(path.join(out, `harnesses-phone-${name}.svg`), outlineText(harnesses(colors, name, { width: 480, columns: 1, height: 100, partColumns: 3 })));
 }

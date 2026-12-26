@@ -23,6 +23,19 @@ Triggers for these platforms are built in. Any other system can start an agent t
   <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention and what each agent spent." width="100%">
 </picture>
 
+## Everything in your harness
+
+<p>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/assets/harnesses-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset=".github/assets/harnesses-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/harnesses-dark.svg">
+    <img src=".github/assets/harnesses-light.svg" alt="Claude Code, Codex and Evo Harness, each with plugins, skills, commands, subagents, rules and MCP servers." width="100%">
+  </picture>
+</p>
+
+keelgate runs the harness itself, so an agent works the way you know it. Install a plugin once and its skills, commands, subagents, rules and MCP servers work in all three. Its hooks run in Claude Code and Evo Harness, after you accept them.
+
 ## An example
 
 This agent reviews every new pull request. It reaches GitHub and its model, nothing else, and stops when it has spent $5 in a month.
