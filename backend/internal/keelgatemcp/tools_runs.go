@@ -241,6 +241,20 @@ func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/run-outcomes", newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values())
 		})
 
+	forward(srv, "runs.activity",
+		"Count how the runs the caller may read ended over a period: completed, failed and stopped at a budget, by bucket and "+
+			"by agent, with the same stretch one period earlier. The agents with the most unsuccessful runs come first.",
+		func(ctx context.Context, a periodArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/runs/activity", newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values())
+		})
+
+	forward(srv, "runs.failures",
+		"Read why the runs the caller may read failed over a period: each reason with how many runs and which agents. Pass a "+
+			"reason as error to runs.list for its runs. capped says that only the newest 2000 failed runs were read.",
+		func(ctx context.Context, a periodArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/runs/failures", newQuery().str("period", a.Period).str("time_zone", a.TimeZone).values())
+		})
+
 	forward(srv, "runs.skill_usage",
 		"Read how runs used one bundle, or one skill by marketplace and path: which runs had it, and how often each called it.",
 		func(ctx context.Context, a skillUsageArgs) (json.RawMessage, error) {
@@ -298,6 +312,9 @@ type listRunsArgs struct {
 	State         string `json:"state,omitempty" jsonschema:"comma-separated run states to filter to (optional), e.g. pending,starting,active,completing"`
 	CreatedAfter  string `json:"created_after,omitempty" jsonschema:"only runs created at or after this RFC 3339 timestamp (optional)"`
 	CreatedBefore string `json:"created_before,omitempty" jsonschema:"only runs created before this RFC 3339 timestamp (optional)"`
+	EndedAfter    string `json:"ended_after,omitempty" jsonschema:"only runs that ended at or after this RFC 3339 timestamp (optional)"`
+	EndedBefore   string `json:"ended_before,omitempty" jsonschema:"only runs that ended before this RFC 3339 timestamp (optional)"`
+	Error         string `json:"error,omitempty" jsonschema:"only runs that failed for this reason, such as out_of_memory or start_failed; runs.failures lists the reasons (optional)"`
 	Grader        string `json:"grader,omitempty" jsonschema:"only runs graded by this Grader name (optional) — call graders.list for names"`
 	Question      string `json:"question,omitempty" jsonschema:"only runs where this Grader question matches verdict (optional, needs grader)"`
 	Verdict       string `json:"verdict,omitempty" jsonschema:"grade verdict to match: pass, fail or uncertain; skipped needs question (optional, needs grader)"`
@@ -320,6 +337,9 @@ func listRunsQuery(a listRunsArgs) url.Values {
 		"state":           a.State,
 		"created_after":   a.CreatedAfter,
 		"created_before":  a.CreatedBefore,
+		"ended_after":     a.EndedAfter,
+		"ended_before":    a.EndedBefore,
+		"error":           a.Error,
 		"grader":          a.Grader,
 		"question":        a.Question,
 		"verdict":         a.Verdict,

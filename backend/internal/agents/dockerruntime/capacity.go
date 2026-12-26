@@ -38,6 +38,28 @@ type Figures struct {
 	// agent has yet are not among them: a new run binds one, and the runtime removes the others when it needs the room.
 	Used      int64
 	DiskLimit DiskLimit
+	// Holdings are the containers Used was counted from, with the pool's spare instances, and ReadAt when they were read.
+	// ReadAt is zero before the first read.
+	Holdings []Holding
+	ReadAt   time.Time
+}
+
+// Holding is one container of the runtime and the memory it holds. A service holds its own memory under the agent of
+// the sandbox it runs beside.
+type Holding struct {
+	TenantID    string
+	AgentTypeID string
+	Kind        Kind
+	State       State
+	Bytes       int64
+	// Spare is an instance of the pool that no agent has yet. Figures.Used leaves it out.
+	Spare bool
+}
+
+// holdingsRead is what noteUsed counted, and when.
+type holdingsRead struct {
+	holdings []Holding
+	at       time.Time
 }
 
 // AutoBudget is the host memory budget of an engine with total bytes of memory: the total less PlatformReserve, and at
@@ -62,6 +84,9 @@ func (d *Driver) Figures() Figures {
 	f := Figures{
 		CPUs: int(d.engineCPUs.Load()), MemoryBytes: d.engineMemory.Load(), Budget: d.budget(), Used: d.used.Load(),
 		DiskLimit: DiskLimitUnknown,
+	}
+	if read := d.holdings.Load(); read != nil {
+		f.Holdings, f.ReadAt = read.holdings, read.at
 	}
 	switch {
 	case d.noQuota.Load():
@@ -111,7 +136,33 @@ func (d *Driver) noteUsed(ctx context.Context) error {
 		}
 	}
 	d.used.Store(used)
+	d.holdings.Store(&holdingsRead{holdings: holdingsOf(recs, infos, held), at: time.Now()})
 	return nil
+}
+
+// holdingsOf pairs the registered instances and the services beside them with the memory each holds.
+func holdingsOf(recs []Record, infos []ContainerInfo, held map[string]int64) []Holding {
+	out := make([]Holding, 0, len(infos))
+	sandboxes := map[string]Record{}
+	for _, r := range recs {
+		if r.Kind == KindSandbox {
+			sandboxes[r.RunID] = r
+		}
+		// A row whose container is gone holds nothing.
+		if bytes, ok := held[r.ID]; ok {
+			out = append(out, Holding{TenantID: r.TenantID, AgentTypeID: r.AgentTypeID, Kind: r.Kind, State: r.State, Bytes: bytes, Spare: inPool(r)})
+		}
+	}
+	for _, c := range infos {
+		if c.Labels[LabelKind] != string(KindService) {
+			continue
+		}
+		sandbox := sandboxes[c.Labels[LabelSandboxRun]]
+		out = append(out, Holding{
+			TenantID: c.Labels[LabelTenant], AgentTypeID: sandbox.AgentTypeID, Kind: KindService, State: sandbox.State, Bytes: held[c.ID],
+		})
+	}
+	return out
 }
 
 // probeQuota creates a small limited volume and removes it, which tells whether the engine limits one without a sandbox.

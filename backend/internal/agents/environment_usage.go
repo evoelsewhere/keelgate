@@ -150,12 +150,14 @@ func suggestSize(u *EnvironmentUsage, size EnvironmentSize, presets []SizePreset
 // usageReader reads what the sandboxes of environments used.
 type usageReader interface {
 	SandboxUsages(ctx context.Context, tenantID string, environmentIDs []string, since time.Time) ([]UsageRecord, error)
+	// FailedSetups counts the failed setup results of each environment that has some, by its id.
+	FailedSetups(ctx context.Context, tenantID string, environmentIDs []string) (map[string]int, error)
 }
 
 // SetUsageReader makes environments say what their runs used.
 func (s *EnvironmentService) SetUsageReader(r usageReader) { s.usage = r }
 
-// addUsage fills what runs used. A failure leaves it out: the environment is still the answer.
+// addUsage fills what runs used and how many setups failed. A failure leaves it out: the environment is still the answer.
 func (s *EnvironmentService) addUsage(ctx context.Context, tenantID string, envs ...*Environment) {
 	if s.usage == nil || len(envs) == 0 {
 		return
@@ -163,6 +165,13 @@ func (s *EnvironmentService) addUsage(ctx context.Context, tenantID string, envs
 	ids := make([]string, len(envs))
 	for i, e := range envs {
 		ids[i] = e.ID
+	}
+	if failed, err := s.usage.FailedSetups(ctx, tenantID, ids); err != nil {
+		s.logger.Warn(ctx, "counting failed setups failed", logging.Field{Key: "error", Value: err.Error()})
+	} else {
+		for _, e := range envs {
+			e.FailedSetups = new(failed[e.ID])
+		}
 	}
 	records, err := s.usage.SandboxUsages(ctx, tenantID, ids, time.Now().Add(-usageKeptFor))
 	if err != nil {

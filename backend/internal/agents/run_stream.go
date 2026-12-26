@@ -51,6 +51,8 @@ var (
 	errRunResumeLoad = errors.New("run stream resume could not load its runs")
 	// errGradeOnStream refuses the grade filter: no run event records a new grade.
 	errGradeOnStream = errors.New("the run stream takes no grade filter")
+	// errErrorOnStream refuses the error filter: a run's state change does not carry why it failed.
+	errErrorOnStream = errors.New("the run stream takes no error filter")
 )
 
 // runEventStream is the keelgate-events internal stream.
@@ -406,6 +408,9 @@ func parseRunStream(r *http.Request) (RunListQuery, []string, int64, *api.APIErr
 	}
 	if p.Grade != nil {
 		return RunListQuery{}, nil, 0, api.ValidationError(api.ErrCodeInvalidField, errGradeOnStream.Error(), map[string]any{"field": "grader"})
+	}
+	if p.Error != "" {
+		return RunListQuery{}, nil, 0, api.ValidationError(api.ErrCodeInvalidField, errErrorOnStream.Error(), map[string]any{"field": "error"})
 	}
 	raw := r.Header.Get("Last-Event-ID")
 	if raw == "" {

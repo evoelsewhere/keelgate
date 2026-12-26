@@ -95,10 +95,12 @@ type Driver struct {
 	noQuota atomic.Bool
 	quota   atomic.Bool
 
-	// engineCPUs and engineMemory are the engine's figures as last read, and used is Figures.Used as last counted.
+	// engineCPUs and engineMemory are the engine's figures as last read, used is Figures.Used as last counted, and
+	// holdings are the containers it was counted from.
 	engineCPUs   atomic.Int64
 	engineMemory atomic.Int64
 	used         atomic.Int64
+	holdings     atomic.Pointer[holdingsRead]
 
 	// tableMu guards lastTable, the tenant network table last written.
 	tableMu   sync.Mutex
