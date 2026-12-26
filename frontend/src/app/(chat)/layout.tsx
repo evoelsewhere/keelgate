@@ -1,33 +1,22 @@
-import { Stack } from '@keelgate/hades';
-import type { CSSProperties } from 'react';
-import { PermissionsProvider } from '@keelgate/app/(dashboard)/_components/permissions-provider';
-import { RunPauseLine } from '@keelgate/app/(dashboard)/_components/run-pause-line';
+import { PreferencesProvider } from '@keelgate/app/(dashboard)/_preferences/preferences-context';
+import { getPreferences } from '@keelgate/app/(dashboard)/_preferences/preferences-server';
+import { mergeWithDefaults } from '@keelgate/app/(dashboard)/_preferences/preferences.schema';
+import { getSession, isSessionValid } from '@keelgate/server/session';
+import { ChatFrame } from './_components/chat-frame';
 
 /**
- * The chat page and the run page fill the viewport. The session supplies the viewer's name and
- * scopes. The height is the dynamic viewport's, so the bottom of the page stays in view on a
- * phone whose browser bars come and go, and the page's own panes scroll, not the page.
+ * The chat page and the run page fill the viewport. The viewer's saved preferences are read on the
+ * server, as in the dashboard's layout, so the panes have the widths they were left at in the first
+ * HTML.
  */
-export default function ChatLayout({ children }: { children: React.ReactNode }) {
+export default async function ChatLayout({ children }: { children: React.ReactNode }) {
+  const session = await getSession();
+  const initialPreferences = isSessionValid(session)
+    ? await getPreferences(session.accessToken)
+    : mergeWithDefaults({});
   return (
-    <PermissionsProvider>
-      <Stack
-        gap="none"
-        overflow="hidden"
-        minWidth="none"
-        style={{ height: '100dvh', background: 'var(--color-background)' }}
-      >
-        <RunPauseLine />
-        {/* The pages take the height that a line above them leaves. */}
-        <Stack
-          gap="none"
-          grow
-          minWidth="none"
-          style={{ minHeight: 0, '--page-height': '100%' } as CSSProperties}
-        >
-          {children}
-        </Stack>
-      </Stack>
-    </PermissionsProvider>
+    <PreferencesProvider initialPreferences={initialPreferences}>
+      <ChatFrame>{children}</ChatFrame>
+    </PreferencesProvider>
   );
 }

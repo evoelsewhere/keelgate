@@ -115,3 +115,21 @@ describe('sidebar', () => {
     }
   });
 });
+
+describe('runPanes', () => {
+  it('reads widths within their limits, and the defaults for anything else', () => {
+    expect(mergeWithDefaults({}).runPanes).toEqual({ runs: 248, details: 304 });
+    expect(mergeWithDefaults({ runPanes: { runs: 90, details: 9000 } }).runPanes).toEqual({
+      runs: 200,
+      details: 440,
+    });
+    expect(mergeWithDefaults({ runPanes: { runs: '300' } }).runPanes.runs).toBe(248);
+  });
+
+  it('saves only a width that a person changed', () => {
+    expect(serializeSparse(PREFERENCE_DEFAULTS)).not.toHaveProperty('runPanes');
+    expect(
+      serializeSparse({ ...PREFERENCE_DEFAULTS, runPanes: { runs: 300, details: 304 } }).runPanes,
+    ).toEqual({ runs: 300 });
+  });
+});

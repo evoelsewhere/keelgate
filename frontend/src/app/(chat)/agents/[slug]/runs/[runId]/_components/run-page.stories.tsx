@@ -17,7 +17,7 @@ import {
   unreadRunStory,
   waitingRun,
 } from '../_lib/run-page-mock-data';
-import ChatLayout from '../../../../../layout';
+import { ChatFrame } from '../../../../../_components/chat-frame';
 import { RunShell } from './run-shell';
 
 /**
@@ -96,9 +96,9 @@ export const Paused: Story = {
   args: args(pausedRun()),
   decorators: [
     (Story) => (
-      <ChatLayout>
+      <ChatFrame>
         <Story />
-      </ChatLayout>
+      </ChatFrame>
     ),
     ...runStory([pausedRun()]),
   ],

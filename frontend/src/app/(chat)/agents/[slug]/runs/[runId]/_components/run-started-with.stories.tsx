@@ -8,7 +8,7 @@ import {
   SKILLS_CHANGE,
 } from '@keelgate/app/(dashboard)/agents/[slug]/_components/agent-versions-mock-data';
 import { RUN_MEMORIES } from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
-import ChatLayout from '../../../../../layout';
+import { ChatFrame } from '../../../../../_components/chat-frame';
 import { RunProvider, useRunContext } from '../_context/run-context';
 import { doneRun, runStory, type MockRun } from '../_lib/run-page-mock-data';
 import { toRunView } from '../_lib/to-run-view';
@@ -62,9 +62,9 @@ const FULL = startedWith('3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44', {
 export const Page: Story = {
   decorators: [
     (Story) => (
-      <ChatLayout>
+      <ChatFrame>
         <Story />
-      </ChatLayout>
+      </ChatFrame>
     ),
     ...runStory([FULL]),
   ],
