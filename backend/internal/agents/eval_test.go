@@ -148,6 +148,7 @@ type evalBench struct {
 	waits   bool
 	started int
 	stopped int
+	sealed  int
 }
 
 func newEvalBench(t *testing.T, names ...string) *evalBench {
@@ -161,7 +162,17 @@ func newEvalBench(t *testing.T, names ...string) *evalBench {
 	return b
 }
 
-func (b *evalBench) UnpreparedCases(context.Context) ([]EvalCase, error) { return nil, nil }
+func (b *evalBench) UnpreparedCases(context.Context) ([]EvalCase, error) {
+	return slices.DeleteFunc(slices.Clone(b.cases), func(c EvalCase) bool { return c.Folder != SealWaiting && c.Folder != SealRunning }), nil
+}
+func (b *evalBench) BeginSeal(_ context.Context, id, runID, _ string) (bool, error) {
+	i := slices.IndexFunc(b.cases, func(c EvalCase) bool { return c.ID == id })
+	b.cases[i].Folder, b.cases[i].FolderRunID = SealRunning, runID
+	return true, nil
+}
+func (b *evalBench) SealOutcome(context.Context, string) (RunState, string, error) {
+	return RunStateActive, "", nil
+}
 func (b *evalBench) OpenEvalTrials(context.Context) ([]EvalTrial, error) {
 	if !b.trial.open() && !slices.ContainsFunc(b.results, func(r EvalResult) bool { return r.State == ResultRunning }) {
 		return nil, nil
@@ -204,6 +215,10 @@ func (b *evalBench) GetTrialAgent(context.Context, string) (*AgentType, error) {
 }
 
 func (b *evalBench) startEvalRun(_ context.Context, e evalRun) error {
+	if e.purpose == checkSeal {
+		b.sealed++
+		return nil
+	}
 	if e.purpose != checkTrial || e.command != trialCommand {
 		b.t.Errorf("started %+v", e)
 	}
@@ -289,6 +304,31 @@ func TestEvalWorker_GivesWay(t *testing.T) {
 	w.Step(t.Context())
 	if b.stopped != 1 || b.results[0].State != ResultError {
 		t.Errorf("stopped %d runs, the result is %s", b.stopped, b.results[0].State)
+	}
+}
+
+// A small host has room for one sandbox more, so folders are made one after the other and before any trial.
+func TestEvalWorker_PreparesOneCaseAtATime(t *testing.T) {
+	b := newEvalBench(t, "a", "b", "c")
+	for i := range b.cases {
+		b.cases[i].Folder = SealWaiting
+	}
+	b.trial.State = TrialDone
+	types, _ := newModeTestService(t)
+	w := &EvalWorker{store: b, runs: b, agents: b, logger: types.logger, now: time.Now}
+	for i, want := range []int{1, 1, 2} {
+		w.Step(t.Context())
+		if b.sealed != want {
+			t.Fatalf("after step %d %d folders were begun, want %d", i+1, b.sealed, want)
+		}
+		if i == 1 {
+			b.cases[0].Folder = SealReady
+		}
+	}
+	b.waits = true
+	b.cases[1].Folder = SealReady
+	if w.Step(t.Context()); b.sealed != 2 {
+		t.Error("a folder was begun while work waits")
 	}
 }
 

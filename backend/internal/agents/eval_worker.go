@@ -88,11 +88,16 @@ func (w *EvalWorker) prepareCases(ctx context.Context) error {
 		return err
 	}
 	var errs []error
-	for _, c := range cases {
+	var next *EvalCase
+	running := false
+	for i, c := range cases {
 		if c.Folder == SealWaiting {
-			errs = append(errs, w.beginSeal(ctx, c))
+			if next == nil {
+				next = &cases[i]
+			}
 			continue
 		}
+		running = true
 		state, message, err := w.store.SealOutcome(ctx, c.FolderRunID)
 		switch {
 		case errors.Is(err, ErrNotFound):
@@ -107,7 +112,14 @@ func (w *EvalWorker) prepareCases(ctx context.Context) error {
 			errs = append(errs, w.store.FailSeal(ctx, c.ID, message))
 		}
 	}
-	return errors.Join(errs...)
+	if next == nil || running {
+		return errors.Join(errs...)
+	}
+	// One at a time and after the work of agents, as the trials: a small host has room for one sandbox more.
+	if waits, err := w.store.WorkWaits(ctx); err != nil || waits {
+		return errors.Join(append(errs, err)...)
+	}
+	return errors.Join(append(errs, w.beginSeal(ctx, *next))...)
 }
 
 func (w *EvalWorker) beginSeal(ctx context.Context, c EvalCase) error {
@@ -124,7 +136,7 @@ func (w *EvalWorker) beginSeal(ctx context.Context, c EvalCase) error {
 	if err != nil || !begun {
 		return err
 	}
-	err = w.runs.startEvalRun(ctx, evalRun{id: runID, agent: *at, createdBy: c.CreatedBy, message: "Prepare the folder of the case " + c.Name + ".",
+	err = w.runs.startEvalRun(ctx, evalRun{id: runID, agent: *at, message: "Prepare the folder of the case " + c.Name + ".",
 		command: sealCommand(c.PrepareCommand), purpose: checkSeal})
 	if err != nil {
 		return errors.Join(err, w.store.FailSeal(ctx, c.ID, "The run that prepares the folder could not start."))
@@ -235,6 +247,9 @@ func (w *EvalWorker) begin(ctx context.Context, t EvalTrial, c EvalCase, next Ev
 	if waits, err := w.store.WorkWaits(ctx); err != nil || waits {
 		return err
 	}
+	if preparing, err := w.store.UnpreparedCases(ctx); err != nil || len(preparing) > 0 {
+		return err
+	}
 	at, err := w.agents.GetTrialAgent(ctx, t.AgentTypeID)
 	if errors.Is(err, ErrNotFound) {
 		t.State, t.StopReason = TrialStopped, "The agent is gone."
@@ -248,7 +263,7 @@ func (w *EvalWorker) begin(ctx context.Context, t EvalTrial, c EvalCase, next Ev
 	if err != nil || !begun {
 		return err
 	}
-	err = w.runs.startEvalRun(ctx, evalRun{id: next.RunID, agent: *at, createdBy: t.CreatedBy, message: c.Message, command: trialCommand, purpose: checkTrial})
+	err = w.runs.startEvalRun(ctx, evalRun{id: next.RunID, agent: *at, message: c.Message, command: trialCommand, purpose: checkTrial})
 	if err != nil {
 		next.State, next.Output = ResultError, "The run could not start."
 		return errors.Join(err, w.store.EndEvalResult(ctx, next))

@@ -60,7 +60,7 @@ func (c *Controller) memoryFailed(ctx context.Context, w http.ResponseWriter, er
 }
 
 func (c *Controller) handleListMemories(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	q := r.URL.Query()
 	out, err := c.memories.List(ctx, MemoryOwner{AgentTypeID: q.Get("agent_type_id"), Repository: q.Get("repository")})
 	if !c.memoryFailed(ctx, w, err) {
@@ -69,7 +69,7 @@ func (c *Controller) handleListMemories(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *Controller) handleMemoryRepositories(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	out, err := c.memories.Repositories(ctx)
 	if !c.memoryFailed(ctx, w, err) {
 		api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"repositories": append([]MemoryRepository{}, out...)})
@@ -77,7 +77,7 @@ func (c *Controller) handleMemoryRepositories(w http.ResponseWriter, r *http.Req
 }
 
 func (c *Controller) handleCreateMemory(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	var body MemoryWrite
 	r.Body = http.MaxBytesReader(w, r.Body, maxMemoryRequest)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &body) {
@@ -90,7 +90,7 @@ func (c *Controller) handleCreateMemory(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *Controller) handleChangeMemory(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	var body MemoryChange
 	r.Body = http.MaxBytesReader(w, r.Body, maxMemoryRequest)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &body) {
@@ -103,7 +103,7 @@ func (c *Controller) handleChangeMemory(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *Controller) handleDreams(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	out, err := c.memories.Dreams(ctx)
 	if !c.memoryFailed(ctx, w, err) {
 		api.JSON(ctx, w, c.logger, http.StatusOK, out)
@@ -123,7 +123,7 @@ func (c *Controller) handleSetDreams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Controller) handleRunMemories(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	out, err := c.runs.RunMemories(ctx, r.PathValue("id"))
 	if !c.memoryFailed(ctx, w, err) {
 		api.JSON(ctx, w, c.logger, http.StatusOK, out)
@@ -137,7 +137,7 @@ func (c *Controller) runCallback(w http.ResponseWriter, r *http.Request, body an
 }
 
 func (c *Controller) handleRecall(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	var body struct {
 		Query string `json:"query"`
 	}
@@ -151,7 +151,7 @@ func (c *Controller) handleRecall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Controller) handleRemember(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	var body MemoryProposal
 	if !c.runCallback(w, r, &body) {
 		return
@@ -163,7 +163,7 @@ func (c *Controller) handleRemember(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Controller) handleMemoryFeedback(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	var body MemoryFeedbackBody
 	if !c.runCallback(w, r, &body) {
 		return

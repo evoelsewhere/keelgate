@@ -212,7 +212,7 @@ func checkFailedWith(message, output string) *checkFailure {
 func (s *RunService) runCheck(ctx context.Context, run Run, claimedAt time.Time, placed placement, check storedCheck) {
 	ctx, span := agentsTracer.Start(ctx, "agents.runCheck")
 	defer span.End()
-	output, failure := s.executeCheck(ctx, run, *placed.at, check.RunCheck)
+	output, failure := s.executeCheck(ctx, run, *placed.at, check)
 	if s.runEnded(ctx, run) {
 		// A person stopped it. The sandbox can have been made after that.
 		s.deprovisionSandbox(ctx, &run)
@@ -249,7 +249,7 @@ func (s *RunService) runCheck(ctx context.Context, run Run, claimedAt time.Time,
 var errCheckFailed = errors.New("the command that runs first failed")
 
 // executeCheck runs the command in the run's sandbox, which it makes as the agent's own first command would.
-func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, check RunCheck) (splitOutput, *checkFailure) {
+func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, check storedCheck) (splitOutput, *checkFailure) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func(stopping <-chan struct{}) {
@@ -270,7 +270,7 @@ func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, ch
 		}
 	}(s.stopping)
 
-	sandbox, err := s.ProvisionSandbox(ctx, run.ID, "", false)
+	sandbox, err := s.sandboxForCheck(ctx, run.ID, check.Purpose)
 	if ctx.Err() != nil {
 		return splitOutput{}, &cutOffCheck
 	}
@@ -296,6 +296,28 @@ func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, ch
 		return out, checkFailedWith(fmt.Sprintf("The command that runs first ended with exit code %d.", out.Code), out.Tail)
 	}
 	return out, nil
+}
+
+// evalSandboxWait is how long a run of evals waits for a host without memory for its sandbox, and evalSandboxPoll how
+// often it asks. Nobody waits in front of it, and a trial that fails for the host's sake would say nothing of the agent.
+const (
+	evalSandboxWait = time.Hour
+	evalSandboxPoll = 15 * time.Second
+)
+
+// sandboxForCheck makes the sandbox of a run whose command runs first.
+func (s *RunService) sandboxForCheck(ctx context.Context, runID string, purpose checkPurpose) (Sandbox, error) {
+	sandbox, err := s.ProvisionSandbox(ctx, runID, "", false)
+	if purpose != checkSeal && purpose != checkTrial {
+		return sandbox, err
+	}
+	for end := time.Now().Add(evalSandboxWait); errors.Is(err, errSandboxUnschedulable) && time.Now().Before(end); {
+		if sleepErr := sleepCtx(ctx, evalSandboxPoll); sleepErr != nil {
+			return Sandbox{}, sleepErr
+		}
+		sandbox, err = s.ProvisionSandbox(ctx, runID, "", false)
+	}
+	return sandbox, err
 }
 
 // failCheck fails a starting run whose command did not say whether there is work.

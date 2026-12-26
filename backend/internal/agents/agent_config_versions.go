@@ -348,7 +348,7 @@ func (c *Controller) bootAgentConfigs(mux *api.Mux) {
 }
 
 func (c *Controller) handleRunConfiguration(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	out, err := c.runs.RunConfiguration(ctx, r.PathValue("id"))
 	if errors.Is(err, ErrNotFound) {
 		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "no configuration to show for this run", nil), nil)
@@ -362,7 +362,7 @@ func (c *Controller) handleRunConfiguration(w http.ResponseWriter, r *http.Reque
 }
 
 func (c *Controller) handleAgentConfigurations(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := withCallerBearerFrom(r.Context(), r)
 	out, err := c.agentTypes.Configurations(ctx, r.PathValue("id"))
 	if errors.Is(err, ErrNotFound) {
 		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil), nil)

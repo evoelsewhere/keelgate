@@ -162,13 +162,16 @@ func (s *RunService) keepSeal(ctx context.Context, run Run) *checkFailure {
 
 // evalRun is a run that a comparison starts.
 type evalRun struct {
-	id        string
-	agent     AgentType
-	createdBy string
-	message   string
-	command   string
-	purpose   checkPurpose
+	id      string
+	agent   AgentType
+	message string
+	command string
+	purpose checkPurpose
 }
+
+// evalRunCreator is who starts the runs of evals. The person who began the comparison stands on the comparison: as the
+// creator of its runs, each trial would show in that person's own runs.
+const evalRunCreator = "evals"
 
 // newEvalRunID is the id of a run that is recorded before it exists.
 func newEvalRunID() string { return uuid.NewString() }
@@ -181,7 +184,7 @@ func (s *RunService) startEvalRun(ctx context.Context, e evalRun) error {
 	ctx, span := agentsTracer.Start(observability.WithRun(ctx, e.id), "agents.startEvalRun")
 	defer span.End()
 	run := Run{
-		ID: e.id, TenantID: e.agent.TenantID, AgentTypeID: e.agent.ID, State: RunStatePending, CreatedBy: e.createdBy,
+		ID: e.id, TenantID: e.agent.TenantID, AgentTypeID: e.agent.ID, State: RunStatePending, CreatedBy: evalRunCreator,
 		IdentityMode: e.agent.IdentityMode.OrDefault(), InitialMessage: e.message, TraceParent: observability.TraceParent(ctx),
 		ChainDepth: evalChainDepth,
 	}

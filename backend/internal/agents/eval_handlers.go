@@ -82,7 +82,7 @@ func (c *Controller) evalBody(w http.ResponseWriter, r *http.Request, body any) 
 }
 
 func (c *Controller) handleEvals(w http.ResponseWriter, r *http.Request) {
-	out, err := c.evals.Overview(r.Context(), r.PathValue("id"))
+	out, err := c.evals.Overview(withCallerBearerFrom(r.Context(), r), r.PathValue("id"))
 	c.evalAnswer(r.Context(), w, http.StatusOK, out, err)
 }
 
@@ -94,14 +94,14 @@ type EvalGateBody struct {
 func (c *Controller) handleEvalGate(w http.ResponseWriter, r *http.Request) {
 	var body EvalGateBody
 	if c.evalBody(w, r, &body) {
-		c.evalAnswer(r.Context(), w, http.StatusNoContent, nil, c.evals.SetGate(r.Context(), r.PathValue("id"), body.Gate))
+		c.evalAnswer(r.Context(), w, http.StatusNoContent, nil, c.evals.SetGate(withCallerBearerFrom(r.Context(), r), r.PathValue("id"), body.Gate))
 	}
 }
 
 func (c *Controller) handleCreateCase(w http.ResponseWriter, r *http.Request) {
 	var body CaseWrite
 	if c.evalBody(w, r, &body) {
-		out, err := c.evals.CreateCase(r.Context(), r.PathValue("id"), body)
+		out, err := c.evals.CreateCase(withCallerBearerFrom(r.Context(), r), r.PathValue("id"), body)
 		c.evalAnswer(r.Context(), w, http.StatusCreated, out, err)
 	}
 }
@@ -109,17 +109,17 @@ func (c *Controller) handleCreateCase(w http.ResponseWriter, r *http.Request) {
 func (c *Controller) handleChangeCase(w http.ResponseWriter, r *http.Request) {
 	var body CaseChange
 	if c.evalBody(w, r, &body) {
-		out, err := c.evals.ChangeCase(r.Context(), r.PathValue("id"), body)
+		out, err := c.evals.ChangeCase(withCallerBearerFrom(r.Context(), r), r.PathValue("id"), body)
 		c.evalAnswer(r.Context(), w, http.StatusOK, out, err)
 	}
 }
 
 func (c *Controller) handleRemoveCase(w http.ResponseWriter, r *http.Request) {
-	c.evalAnswer(r.Context(), w, http.StatusNoContent, nil, c.evals.RemoveCase(r.Context(), r.PathValue("id")))
+	c.evalAnswer(r.Context(), w, http.StatusNoContent, nil, c.evals.RemoveCase(withCallerBearerFrom(r.Context(), r), r.PathValue("id")))
 }
 
 func (c *Controller) handlePrepareCase(w http.ResponseWriter, r *http.Request) {
-	out, err := c.evals.PrepareCase(r.Context(), r.PathValue("id"))
+	out, err := c.evals.PrepareCase(withCallerBearerFrom(r.Context(), r), r.PathValue("id"))
 	c.evalAnswer(r.Context(), w, http.StatusAccepted, out, err)
 }
 
@@ -133,11 +133,11 @@ func (c *Controller) handleCompare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Controller) handleTrial(w http.ResponseWriter, r *http.Request) {
-	out, err := c.evals.Trial(r.Context(), r.PathValue("id"))
+	out, err := c.evals.Trial(withCallerBearerFrom(r.Context(), r), r.PathValue("id"))
 	c.evalAnswer(r.Context(), w, http.StatusOK, out, err)
 }
 
 func (c *Controller) handleStopTrial(w http.ResponseWriter, r *http.Request) {
-	out, err := c.evals.Stop(r.Context(), r.PathValue("id"))
+	out, err := c.evals.Stop(withCallerBearerFrom(r.Context(), r), r.PathValue("id"))
 	c.evalAnswer(r.Context(), w, http.StatusOK, out, err)
 }
