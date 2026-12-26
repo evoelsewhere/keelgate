@@ -386,6 +386,7 @@ func TestMemoryChange_Apply(t *testing.T) {
 		"restore in other words":   {MemoryRetired, MemoryChange{Decision: "restore", Text: new("New.")}, "active person 90", nil},
 		"accept what was rejected": {MemoryRejected, MemoryChange{Decision: "accept"}, "", ErrMemoryChanged},
 		"longer than half a year":  {MemoryActive, MemoryChange{ExpiresInDays: 181}, "", ErrInvalidMemory},
+		"nothing to change":        {MemoryActive, MemoryChange{}, "", ErrInvalidMemory},
 		"a decision there is not":  {MemoryActive, MemoryChange{Decision: "delete"}, "", ErrInvalidMemory},
 	} {
 		t.Run(name, func(t *testing.T) {

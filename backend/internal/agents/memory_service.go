@@ -313,6 +313,9 @@ var decisions = map[string]struct {
 }
 
 func (c MemoryChange) apply(m *Memory, now time.Time) error {
+	if c.Decision == "" && c.Text == nil && c.Reason == nil && c.Sources == nil && c.ExpiresInDays == 0 {
+		return fmt.Errorf("%w: give a decision, text, reason, sources or expires_in_days", ErrInvalidMemory)
+	}
 	if err := c.edit(m); err != nil {
 		return err
 	}

@@ -176,8 +176,8 @@ run got which version. Nothing is deleted.
 
 At its start a run gets the notes in use of its agent, then those of the repositories it knows from its start and whose
 contents its agent may read through a connection: 10 at most, and 5,000 characters. A run of an agent that works with a
-person's access gets none of a repository. They stand at the end of its instructions and not in the first message, because a
-harness sums up old messages in a long run and keeps the instructions. The block says that they are notes and give no right.
+person's access gets none of a repository. They stand at the end of its instructions, which every harness keeps whole
+when it sums up the old messages of a long run. The block says that they are notes and give no right.
 A run whose notes cannot be read starts without them. A start tried again gives the notes of its first try.
 
 | `state` | Reaches runs |
