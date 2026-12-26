@@ -1,5 +1,5 @@
 // Package inference provides an HTTP client for the inference gateway's
-// decision API, POST /v1/systemone,
+// decision API, POST /v1/systemone, its chat completions,
 // and its run budget lookup, GET /v1/budgets/runs/{id}.
 //
 // The caller supplies a platform bearer token per call. The gateway applies the
@@ -51,7 +51,7 @@ const (
 	QuestionTypeScore = "score"
 )
 
-// Headers of a System One call, shared with the gateway.
+// Headers of a System One call and of a chat completion, shared with the gateway.
 const (
 	// HeaderDecisionTimeout raises the gateway's per-attempt timeout, in whole seconds, up to its configured maximum.
 	HeaderDecisionTimeout = "X-Keelgate-Decision-Timeout"
@@ -189,6 +189,10 @@ type Answer struct {
 	Legend        map[string]string  `json:"legend"`
 	Probabilities map[string]float64 `json:"probabilities"`
 	Confidence    float64            `json:"confidence"`
+	// StatedConfidence and Reason are set only on an answer that a chat model gave: how sure it said it was, in a
+	// word, and why. The probabilities are then derived from that word.
+	StatedConfidence string `json:"stated_confidence,omitempty"`
+	Reason           string `json:"reason,omitempty"`
 }
 
 // Usage is the token count the gateway prices the call from.
@@ -222,7 +226,7 @@ func (c *Client) SystemOne(ctx context.Context, bearer string, req SystemOneRequ
 		if err := c.DecodeJSON(span, resp, &out); err != nil {
 			return SystemOneResponse{}, fmt.Errorf("decode systemone response: %w", err)
 		}
-		c.readUsageHeaders(ctx, resp, &out)
+		out.UsageID, out.CostUSD = c.usageHeaders(ctx, resp)
 		return out, nil
 	case code == http.StatusBadRequest || code == http.StatusUnprocessableEntity:
 		return SystemOneResponse{}, c.HandleErrorResponse(span, resp, ErrInvalidRequest)
@@ -260,21 +264,21 @@ func systemOneHeader(bearer string, timeout time.Duration) http.Header {
 	return header
 }
 
-// readUsageHeaders copies the usage row's id and cost from the gateway's headers.
-func (c *Client) readUsageHeaders(ctx context.Context, resp *http.Response, out *SystemOneResponse) {
-	out.UsageID = resp.Header.Get(HeaderUsageID)
+// usageHeaders reads the usage row's id and the cost from the gateway's headers. The cost is nil when it is not known.
+func (c *Client) usageHeaders(ctx context.Context, resp *http.Response) (id string, costUSD *float64) {
+	id = resp.Header.Get(HeaderUsageID)
 	cost := resp.Header.Get(HeaderCostUSD)
 	if cost == "" {
-		return
+		return id, nil
 	}
 	v, err := strconv.ParseFloat(cost, 64)
 	if err != nil {
 		// The gateway has billed the call, so the answer is kept and the cost is unknown.
-		c.Logger().Warn(ctx, "unparsable System One cost header",
+		c.Logger().Warn(ctx, "unparsable cost header",
 			logging.Field{Key: "value", Value: cost}, logging.Field{Key: "error", Value: err.Error()})
-		return
+		return id, nil
 	}
-	out.CostUSD = &v
+	return id, &v
 }
 
 // RunBudget is the spending ceiling that stopped a run. Owner is the id the

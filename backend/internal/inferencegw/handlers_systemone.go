@@ -70,17 +70,22 @@ func (c *Controller) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 	// Written as received: api.JSON would re-encode the body, compacting it
 	// and escaping HTML characters. The status is the implicit 200.
 	w.Header().Set("Content-Type", "application/json")
-	if result.UsageID != "" {
-		w.Header().Set(inference.HeaderUsageID, result.UsageID)
-	}
-	if result.CostUSD != nil {
-		// Ten decimals, the scale of inference_usage.estimated_cost_usd.
-		w.Header().Set(inference.HeaderCostUSD, strconv.FormatFloat(*result.CostUSD, 'f', 10, 64))
-	}
+	setUsageHeaders(w, result.UsageID, result.CostUSD)
 	if _, err := w.Write(result.Body); err != nil {
 		c.logger.Error(ctx, "failed to write systemone response",
 			logging.Field{Key: "error", Value: err.Error()},
 		)
+	}
+}
+
+// setUsageHeaders names the usage row of an answered call and its cost, each left out when it is not known.
+func setUsageHeaders(w http.ResponseWriter, usageID string, costUSD *float64) {
+	if usageID != "" {
+		w.Header().Set(inference.HeaderUsageID, usageID)
+	}
+	if costUSD != nil {
+		// Ten decimals, the scale of inference_usage.estimated_cost_usd.
+		w.Header().Set(inference.HeaderCostUSD, strconv.FormatFloat(*costUSD, 'f', 10, 64))
 	}
 }
 

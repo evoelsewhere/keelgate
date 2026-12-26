@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -12,6 +14,7 @@ import (
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
@@ -466,5 +469,29 @@ func TestExtractFailureDetails_CutsBetweenCharactersAndDropsNUL(t *testing.T) {
 	got = *extractFailureDetails(&ConnectorError{ProviderMessage: "a\x00b\xffc"}).ProviderErrorMessage
 	if got != "abc" {
 		t.Errorf("message = %q, want NUL and invalid bytes dropped", got)
+	}
+}
+
+// A chat completion names its usage row and its cost in headers, and leaves out what is not known.
+func TestChatCompletions_UsageHeaders(t *testing.T) {
+	f := newAccountingFixture(&scriptedConnector{})
+	c := &Controller{svc: f.svc, logger: logging.NewLoggerWithOutput(io.Discard)}
+	ask := func() http.Header {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/chat/completions", strings.NewReader(`{"model":"a/m","messages":[]}`)).WithContext(ctxWithClaims(t))
+		c.handleChatCompletions(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", w.Code, w.Body)
+		}
+		return w.Header()
+	}
+	h, rec := ask(), f.only(t)
+	if h.Get(inference.HeaderUsageID) != rec.ID || h.Get(inference.HeaderCostUSD) != "2000.0000000000" {
+		t.Errorf("headers = %v, want usage %s and cost 2000", h, rec.ID)
+	}
+	f.svc.pricing = NewStaticPricingCache(nil)
+	if h = ask(); h.Get(inference.HeaderUsageID) == "" || h.Values(inference.HeaderCostUSD) != nil {
+		t.Errorf("headers of a model without a price = %v, want a usage id and no cost", h)
 	}
 }
