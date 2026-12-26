@@ -140,6 +140,14 @@ describe('the event id setting', () => {
     expect(eventIdReuseNote('none')).toBeUndefined();
   });
 
+  it('says what happens to a repeat that carries something else', () => {
+    // It used to be dropped and called a redelivery.
+    expect(eventIdReuseNote('path')).toMatch(
+      /A repeat that carries something else is kept, and can be replayed/,
+    );
+    expect(eventIdReuseNote('header')).toMatch(/is kept, and can be replayed/);
+  });
+
   it('says nothing about a signature where there is none', () => {
     expect(eventIdLocationNote('path', 'bearer')).toBeUndefined();
     expect(eventIdLocationNote('header', 'bearer')).toBeUndefined();

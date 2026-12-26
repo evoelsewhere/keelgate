@@ -24,6 +24,7 @@ import {
   shortId,
   dispatchDuration,
   isRedeliverable,
+  repeatCarriesEvent,
   failureSummary,
   triggerToggleOpen,
   type DeliveryRow,
@@ -460,6 +461,47 @@ describe('isRedeliverable', () => {
   it('refuses replay of arrivals that were never meant to run', () => {
     for (const status of ['verified', 'skipped', 'duplicate', 'missed', 'pending']) {
       expect(isRedeliverable(status)).toBe(false);
+    }
+  });
+});
+
+describe('repeatCarriesEvent', () => {
+  // A repeat of a delivery, with whatever the row it landed on holds.
+  function repeat(overrides: Partial<DeliveryRow> = {}): DeliveryRow {
+    return row({ status: 'duplicate', payloadBytes: 601, payloadPurged: false, ...overrides });
+  }
+
+  it('offers replay of the repeat that kept an event nothing ran from', () => {
+    expect(repeatCarriesEvent(repeat())).toBe(true);
+  });
+
+  it('refuses a plain redelivery, which stores no body', () => {
+    expect(repeatCarriesEvent(repeat({ payloadBytes: null }))).toBe(false);
+    expect(repeatCarriesEvent(repeat({ payloadBytes: 0 }))).toBe(false);
+  });
+
+  it('refuses a repeat whose own body retention has since taken', () => {
+    expect(repeatCarriesEvent(repeat({ payloadPurged: true }))).toBe(false);
+  });
+
+  it('refuses a repeat that already started something', () => {
+    // A trigger with Suppress duplicates off runs on a repeat, and replaying it
+    // would run that work a second time.
+    const started = {
+      triggerId: 't1',
+      triggerName: 'gh-push',
+      runId: 'run-1',
+      status: 'dispatched',
+      error: null,
+      createdAt: null,
+    };
+    expect(repeatCarriesEvent(repeat({ runId: 'run-1', runs: [started] }))).toBe(false);
+    expect(repeatCarriesEvent(repeat({ runs: [started] }))).toBe(false);
+  });
+
+  it('says nothing about an arrival that is not a repeat at all', () => {
+    for (const status of ['verified', 'failed', 'dispatched', 'skipped']) {
+      expect(repeatCarriesEvent(repeat({ status }))).toBe(false);
     }
   });
 });

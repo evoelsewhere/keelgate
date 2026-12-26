@@ -3,7 +3,13 @@ import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import { DeliveryGrid } from './delivery-grid';
 import { DeliveryDetailPanel } from './delivery-detail-panel';
-import { DELIVERIES, FAILED_DELIVERY, OVER_LIMIT_DELIVERY, SOURCES } from './triggers-mock-data';
+import {
+  DELIVERIES,
+  FAILED_DELIVERY,
+  OVER_LIMIT_DELIVERY,
+  SOURCES,
+  SWALLOWED_REPEAT,
+} from './triggers-mock-data';
 import type { DeliveryRow } from '../_types';
 
 const sourceName = (id: string) => SOURCES.find((s) => s.id === id)?.name ?? id;
@@ -86,3 +92,6 @@ export const StartedDialog: Story = dialog(
 export const SkippedDialog: Story = dialog(
   DELIVERIES.find((d) => d.status === 'skipped') ?? FAILED_DELIVERY,
 );
+
+/** A repeat that kept the event it swallowed: nothing ran, so it can be replayed. */
+export const SwallowedRepeatDialog: Story = dialog(SWALLOWED_REPEAT);

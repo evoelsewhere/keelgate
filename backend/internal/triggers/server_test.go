@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -192,28 +194,63 @@ func TestHandleIngest_Accepted(t *testing.T) {
 	}
 }
 
-// A delivery that could not be stored answers 500, which a provider retries, and
-// a repeat of a stored one answers 200.
-func TestHandleIngest_StorageFailureAnswers500AndARepeatAnswers200(t *testing.T) {
+// A delivery that met a passing fault answers 503, which every provider that
+// retries at all retries. A fault that would come back answers 500.
+func TestHandleIngest_StorageFailureTellsTheSenderWhetherToRetry(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"no connection":           {fmt.Errorf("begin transaction: %w", refused), http.StatusServiceUnavailable},
+		"the database shuts down": {fmt.Errorf("insert: %w", &pgconn.PgError{Code: "57P01"}), http.StatusServiceUnavailable},
+		"a timeout":               {fmt.Errorf("begin transaction: %w", context.DeadlineExceeded), http.StatusServiceUnavailable},
+		"a value it cannot store": {fmt.Errorf("insert: %w", &pgconn.PgError{Code: "22P05"}), http.StatusInternalServerError},
+		"a fault it cannot name":  {errors.New("no such column"), http.StatusInternalServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, deps, _ := newTestController(t)
+			src := mustSource(t, deps.sources)
+			body := prBody("opened", "main")
+			post := func() *httptest.ResponseRecorder {
+				req := newRequest(t, http.MethodPost, "/webhooks/"+src.ID, map[string]string{"sourceID": src.ID}, body)
+				req.Header = sign(src.Secret, body)
+				return invoke(c.handleIngest, req)
+			}
+
+			deps.repo.txErr = tc.err
+			w := post()
+			if w.Code != tc.want {
+				t.Errorf("status during the failure = %d, want %d", w.Code, tc.want)
+			}
+			if after := w.Header().Get("Retry-After"); (after != "") != (tc.want == http.StatusServiceUnavailable) {
+				t.Errorf("Retry-After = %q with status %d", after, w.Code)
+			}
+			if strings.Contains(w.Body.String(), "refused") || strings.Contains(w.Body.String(), "SQLSTATE") {
+				t.Errorf("the answer names the fault: %s", w.Body.String())
+			}
+			deps.repo.txErr = nil
+			if code := post().Code; code != http.StatusAccepted {
+				t.Errorf("status of the retry = %d, want 202", code)
+			}
+			if code := post().Code; code != http.StatusOK {
+				t.Errorf("status of a repeat = %d, want 200", code)
+			}
+		})
+	}
+}
+
+// The answers to a caller who is not known do not change with the fault: a wrong
+// secret stays a 404 while the database takes no writes.
+func TestHandleIngest_ABadSignatureStays404DuringAFault(t *testing.T) {
 	c, deps, _ := newTestController(t)
 	src := mustSource(t, deps.sources)
 	body := prBody("opened", "main")
-	post := func() int {
-		req := newRequest(t, http.MethodPost, "/webhooks/"+src.ID, map[string]string{"sourceID": src.ID}, body)
-		req.Header = sign(src.Secret, body)
-		return invoke(c.handleIngest, req).Code
-	}
-
-	deps.repo.txErr = errors.New("connection refused")
-	if code := post(); code != http.StatusInternalServerError {
-		t.Errorf("status during the failure = %d, want 500", code)
-	}
-	deps.repo.txErr = nil
-	if code := post(); code != http.StatusAccepted {
-		t.Errorf("status of the retry = %d, want 202", code)
-	}
-	if code := post(); code != http.StatusOK {
-		t.Errorf("status of a repeat = %d, want 200", code)
+	deps.repo.txErr = context.DeadlineExceeded
+	req := newRequest(t, http.MethodPost, "/webhooks/"+src.ID, map[string]string{"sourceID": src.ID}, body)
+	req.Header = sign("another secret", body)
+	if w := invoke(c.handleIngest, req); w.Code != http.StatusNotFound || w.Header().Get("Retry-After") != "" {
+		t.Errorf("status = %d, Retry-After = %q, want a plain 404", w.Code, w.Header().Get("Retry-After"))
 	}
 }
 

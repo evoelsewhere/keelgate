@@ -1510,6 +1510,76 @@ func TestPostgres_AReusedEventIDKeepsTheEventItSwallows(t *testing.T) {
 	}
 }
 
+// Retention nulls the body of a delivery and keeps every other column, so a
+// repeat that arrives afterwards has less to be compared with. Two events of one
+// length that begin alike are the case the platform cannot settle, and the purge
+// here is the real one.
+func TestPostgres_APurgedBodyLeavesTheRepeatItCannotCompare(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	const token = "bearer-token-for-a-purged-original"
+	s := seedGenericEventIDSource(t, r, tenant, token)
+	tr := admissionDefaults(&Trigger{
+		ID: uuid.NewString(), TenantID: tenant, Kind: KindWebhook, SourceID: s.ID, Name: "hook-" + uuid.NewString()[:8],
+		AgentTypeID: "at-1", AgentSlug: "a", EventType: genericEventTypeDefault,
+		PromptTemplate: "Handle {{ data.title }}", Enabled: true, DedupeEnabled: true,
+	})
+	if err := r.CreateTrigger(ctx, tr); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `DELETE FROM trigger_pending_deliveries WHERE trigger_id = $1`, tr.ID)
+		_, _ = r.pool.Exec(ctx, `DELETE FROM trigger_delivery_replay_keys WHERE source_id = $1`, s.ID)
+	})
+	svc := pgService(t, &faultyRepo{postgresRepository: r})
+	auth := http.Header{"Authorization": {"Bearer " + token}}
+
+	// One id, two events of 601 bytes that agree on their first 512.
+	first, second := eventBody(601, `AAA`), eventBody(601, `BBB`)
+	if out, err := svc.Ingest(ctx, s.ID, auth, []byte(first)); err != nil || out.Outcome != IngestAccepted {
+		t.Fatalf("first arrival = %v, %v; want accepted", out.Outcome, err)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET received_at = now() - interval '40 days' WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatalf("age the first delivery: %v", err)
+	}
+	if n, err := r.PurgePayloads(ctx, DefaultPayloadRetentionDays); err != nil || n != 1 {
+		t.Fatalf("PurgePayloads = %d, %v; want the one body purged", n, err)
+	}
+	var stored []byte
+	var purged bool
+	if err := r.pool.QueryRow(ctx, `SELECT payload, payload_purged FROM trigger_deliveries WHERE tenant_id = $1`, tenant).Scan(&stored, &purged); err != nil {
+		t.Fatalf("read the purged delivery: %v", err)
+	}
+	if stored != nil || !purged {
+		t.Fatalf("the first delivery = payload %d bytes, purged %v; want the body gone", len(stored), purged)
+	}
+
+	if out, err := svc.Ingest(ctx, s.ID, auth, []byte(second)); err != nil || out.Outcome != IngestDuplicate {
+		t.Fatalf("the reused id = %v, %v; want a duplicate", out.Outcome, err)
+	}
+	var id, reason string
+	var payload []byte
+	var storedBytes int
+	if err := r.pool.QueryRow(ctx, `
+		SELECT id, payload, coalesce(payload_bytes, 0), coalesce(reason, '')
+		FROM trigger_deliveries WHERE tenant_id = $1 AND status = 'duplicate'`, tenant).Scan(&id, &payload, &storedBytes, &reason); err != nil {
+		t.Fatalf("the repeat's row: %v", err)
+	}
+	if !strings.Contains(string(payload), "BBB") || storedBytes != len(second) {
+		t.Errorf("stored payload = %d bytes of %d, want the event the platform could not settle", len(payload), storedBytes)
+	}
+	if !strings.Contains(reason, "cannot be compared") || strings.Contains(reason, "redelivered") {
+		t.Errorf("reason = %q, want one that admits the two could not be compared", reason)
+	}
+	// The event is recoverable from the row, which is why the body is kept.
+	if _, err := svc.Redeliver(ctx, tenant, id, RedeliverRequest{}, "user:1", true); err != nil {
+		t.Fatalf("Redeliver: %v", err)
+	}
+	if n := pgCount(t, r, countDeliveries, tenant); n != 3 {
+		t.Errorf("deliveries after the replay = %d, want the first, the repeat and its replay", n)
+	}
+}
+
 // seedGenericEventIDSource stores a bearer source that reads the id of an event
 // from the `id` field of the body.
 func seedGenericEventIDSource(t *testing.T, r *postgresRepository, tenant, token string) *WebhookSource {

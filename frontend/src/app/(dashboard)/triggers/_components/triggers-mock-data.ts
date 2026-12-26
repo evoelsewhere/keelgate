@@ -631,6 +631,19 @@ export const PURGED_DELIVERY: DeliveryRow = delivery(prReview, 40 * DAY, 'dispat
 export const FAILED_DELIVERY: DeliveryRow =
   DELIVERIES.find((d) => d.status === 'failed') ?? PURGED_DELIVERY;
 
+/**
+ * A repeat that carries an event of its own: the sender reused an event id for
+ * different content, so the platform kept the body and started nothing. It is
+ * the one duplicate the console offers a replay for.
+ */
+export const SWALLOWED_REPEAT: DeliveryRow = delivery(prReview, 11 * MIN, 'duplicate', {
+  reason: 'the event id in field "id" was already used here for a different event',
+  payloadExcerpt: PR_EXCERPT,
+  payloadBytes: 17_902,
+  runs: [],
+  runId: null,
+});
+
 /** A delivery that the ticket limit held back. */
 export const OVER_LIMIT_DELIVERY: DeliveryRow = (() => {
   const error =
