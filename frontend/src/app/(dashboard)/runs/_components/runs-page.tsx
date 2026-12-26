@@ -22,11 +22,12 @@ import { useRunsFeed, type InitialRunsPage } from '../_hooks/use-runs-feed';
 import {
   DEFAULT_RUN_FILTERS,
   RUN_URL_KEYS,
+  isPastOnly,
   runFiltersFromUrl,
   runFiltersToUrl,
   type RunFilters,
 } from '../_types';
-import { RunSearch, ScopeLists, ScopeSelects, StateFilter, Toolbar } from './run-filters';
+import { PastOnly, RunSearch, ScopeLists, ScopeSelects, StateFilter, Toolbar } from './run-filters';
 import { OpenRuns, Timeline, type Row } from './run-parts';
 
 /** How long typing pauses before the search goes to the server. */
@@ -176,7 +177,8 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
   }, [feed.pageIndex]);
 
   // The cards belong to the newest page of every state. Elsewhere the timeline holds all it lists.
-  const cards = filters.quick === 'all' && feed.pageIndex === 0;
+  const pastOnly = isPastOnly(filters);
+  const cards = filters.quick === 'all' && !pastOnly && feed.pageIndex === 0;
   const [expanded, setExpanded] = useState(false);
   const inProgress = useOpenRuns(filters, feed.runs, counts.stats, cards);
   const queued = useMemo(
@@ -205,7 +207,8 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
     filters.mine ||
     filters.agentTypeId !== null ||
     filters.source !== null ||
-    filters.query !== '';
+    filters.query !== '' ||
+    pastOnly;
   const showPager = feed.hasNewer || feed.hasOlder;
   const noRuns = !filtered && !feed.loading && feed.error === null && feed.runs.length === 0;
   const reconnecting = feed.reconnecting && (
@@ -258,6 +261,7 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
                 states={<StateFilter counts={counts} value={filters.quick} onChange={change} />}
               />
               {!roomy && <ScopeSelects {...scope} />}
+              {pastOnly && <PastOnly filters={filters} onChange={change} />}
               {feed.freshCount > 0 && (
                 <Stack direction="horizontal" justify="center">
                   <Button size="xs" variant="outline" shape="pill" onClick={feed.showFresh}>

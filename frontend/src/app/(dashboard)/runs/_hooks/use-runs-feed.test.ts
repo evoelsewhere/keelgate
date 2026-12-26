@@ -70,6 +70,15 @@ beforeEach(() => {
 const latest = () => api.sources[api.sources.length - 1]!;
 
 describe('useRunsFeed', () => {
+  it('reads the runs that failed for a reason once, with no stream', async () => {
+    const filters = { ...DEFAULT_RUN_FILTERS, error: 'out_of_memory' as const };
+    const { result } = renderHook(() => useRunsFeed(filters));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(api.calls).toEqual(['page?error=out_of_memory&limit=50']);
+    expect(result.current.runs.map((r) => r.id)).toEqual(['b', 'a']);
+    expect(result.current.reconnecting).toBe(false);
+  });
+
   it('draws a page read while the stream subscribes, then the page read once it is subscribed', async () => {
     const { result } = renderHook(() => useRunsFeed(DEFAULT_RUN_FILTERS));
     expect(api.calls).toEqual(['stream', 'page?limit=50']);

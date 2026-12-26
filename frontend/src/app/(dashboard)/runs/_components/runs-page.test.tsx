@@ -311,6 +311,25 @@ describe('RunsPage', () => {
     expect(screen.queryByRole('img', { name: 'Budget exhausted' })).toBeNull();
   });
 
+  it('names the filters a link came with, and takes each away', () => {
+    nav.search =
+      'error=out_of_memory&ended_after=2026-12-20T09:00:00Z&ended_before=2026-12-20T12:00:00Z';
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    const only = screen.getByRole('group', { name: 'Only' });
+    expect(
+      within(only).getByRole('button', { name: /^Remove the filter: Ended Dec 20, / }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(only).getByRole('button', { name: 'Remove the filter: Ran out of memory' }),
+    );
+    const written = String(replaceState.mock.lastCall?.[2]);
+    expect(written).not.toContain('error=');
+    expect(written).toContain('ended_after=');
+    fireEvent.click(within(only).getByRole('button', { name: /^Remove the filter: Ended/ }));
+    expect(screen.queryByRole('group', { name: 'Only' })).toBeNull();
+  });
+
   it('drops an agent from the URL that the viewer cannot read', async () => {
     nav.search = 'agent_type_id=agt_gone';
     renderWithProviders(<RunsPage />);

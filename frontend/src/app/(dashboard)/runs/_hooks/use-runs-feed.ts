@@ -107,6 +107,16 @@ export function useRunsFeed(filters: RunFilters, initial: InitialRunsPage | null
   }, [act, loadFirst]);
 
   useEffect(() => {
+    // Why a run failed is not in its state change, so the stream takes no such filter. The runs
+    // that failed so far are read once.
+    if (new URLSearchParams(key).has('error')) {
+      initialKey.current = null;
+      if (initialId.current) drawnServerPages.add(initialId.current);
+      loadFirst();
+      return () => {
+        epoch.current += 1;
+      };
+    }
     let source: EventSource | null = null;
     let timer: number | undefined;
     let failures = 0;
