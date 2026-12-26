@@ -235,6 +235,9 @@ type modelObject struct {
 	// ContextWindow and MaxOutputTokens are left out when they are not known.
 	ContextWindow   int64 `json:"context_window,omitempty"`
 	MaxOutputTokens int64 `json:"max_output_tokens,omitempty"`
+	// WantsReasoning is set for a model that has to get the reasoning_content of
+	// its earlier answers back, or refuses the result of a tool.
+	WantsReasoning bool `json:"wants_reasoning,omitempty"`
 }
 
 // modelsResponse is the unified /v1/models response shape supporting both OpenAI and Anthropic clients.
@@ -343,6 +346,15 @@ func aggregateVMMetadata(vm VirtualModel, idx map[pmKey]*ProviderModel) (
 	slices.Sort(dialects)
 	slices.Sort(caps)
 	return
+}
+
+// vmWantsReasoning reports whether a route of vm wants its reasoning back. The
+// field reaches only the providers that take it, so one route is enough.
+func vmWantsReasoning(vm VirtualModel, idx map[pmKey]*ProviderModel) bool {
+	return slices.ContainsFunc(vm.Routes, func(route VirtualModelRoute) bool {
+		pm, ok := idx[pmKey{route.Provider, route.ModelID}]
+		return ok && route.Enabled && pm.WantsReasoning
+	})
 }
 
 // parseCapabilityFilter flattens the raw values of a repeatable, comma-separated
@@ -555,6 +567,7 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 		data = append(data, modelObject{
 			ContextWindow:    limits.ContextWindow,
 			MaxOutputTokens:  limits.MaxOutputTokens,
+			WantsReasoning:   vmWantsReasoning(vm, pmIdx),
 			ID:               vm.FullID(),
 			Object:           "model",
 			Type:             "model",

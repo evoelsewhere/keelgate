@@ -29,6 +29,14 @@ func (allowAll) Check(context.Context, policy.CheckInput) (policy.Result, error)
 	return policy.Result{Allow: true}, nil
 }
 
+func (allowAll) Query(_ context.Context, in policy.QueryInput) ([]string, error) {
+	var ids []string
+	for _, c := range in.Candidates {
+		ids = append(ids, c.ID)
+	}
+	return ids, nil
+}
+
 // usageSink records usage rows in memory.
 type usageSink struct {
 	inferencegw.InferenceUsageRepository

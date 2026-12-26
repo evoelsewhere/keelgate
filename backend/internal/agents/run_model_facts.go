@@ -54,6 +54,7 @@ func (s *RunService) factsOfModel(ctx context.Context, at AgentType, runID strin
 	return &sessionmanager.ModelFacts{
 		ContextWindow: facts.ContextWindow, MaxOutputTokens: facts.MaxOutputTokens,
 		InputModalities: facts.InputModalities, Dialects: facts.Dialects, ReasoningEfforts: facts.ReasoningEfforts,
+		WantsReasoning: facts.WantsReasoning,
 	}
 }
 

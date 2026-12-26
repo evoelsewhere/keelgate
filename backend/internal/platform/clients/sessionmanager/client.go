@@ -197,6 +197,9 @@ type ModelFacts struct {
 	Dialects []string `json:"dialects,omitempty"`
 	// ReasoningEfforts are the efforts the model takes, lowest first.
 	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	// WantsReasoning is set for a model whose provider refuses a tool result
+	// without the reasoning that came with the call.
+	WantsReasoning bool `json:"wants_reasoning,omitempty"`
 }
 
 // SessionSkill is one skill a run starts with: its folder name, where it was

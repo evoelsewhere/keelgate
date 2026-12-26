@@ -30,7 +30,7 @@ func (f *fakeModelFacts) ModelFacts(ctx context.Context, bearer, model string) (
 func TestStartClaimed_ModelFacts(t *testing.T) {
 	model := "anthropic/claude"
 	known := inference.ModelFacts{ID: model, ContextWindow: 1000000, MaxOutputTokens: 64000, InputModalities: []string{"text", "image"},
-		Dialects: []string{"anthropic"}, ReasoningEfforts: []string{"low"}}
+		Dialects: []string{"anthropic"}, ReasoningEfforts: []string{"low"}, WantsReasoning: true}
 	for _, tc := range []struct {
 		name      string
 		framework AgentFramework
@@ -39,7 +39,7 @@ func TestStartClaimed_ModelFacts(t *testing.T) {
 		asked     bool
 	}{
 		{"evo", AgentFrameworkEvo, &fakeModelFacts{facts: known}, &sessionmanager.ModelFacts{ContextWindow: 1000000, MaxOutputTokens: 64000,
-			InputModalities: []string{"text", "image"}, Dialects: []string{"anthropic"}, ReasoningEfforts: []string{"low"}}, true},
+			InputModalities: []string{"text", "image"}, Dialects: []string{"anthropic"}, ReasoningEfforts: []string{"low"}, WantsReasoning: true}, true},
 		{"the gateway is away", AgentFrameworkEvo, &fakeModelFacts{err: inference.ErrUpstreamUnavailable}, nil, true},
 		{"the gateway hangs", AgentFrameworkEvo, &fakeModelFacts{hang: true}, nil, true},
 		{"claude code", AgentFrameworkClaudeCode, &fakeModelFacts{facts: known}, nil, false},

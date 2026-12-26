@@ -291,11 +291,11 @@ func TestSystemOne_BadBaseURLIsNotUpstreamUnavailable(t *testing.T) {
 // A field the gateway does not send is not known, which an older gateway does for the limits.
 func TestModelFacts(t *testing.T) {
 	srv, cap := newTestServer(t, http.StatusOK, `{"data":[{"id":"openai/gpt"},{"id":"anthropic/claude","context_window":1000000,"max_output_tokens":64000,`+
-		`"input_modalities":["text","image"],"dialects":["anthropic","openai"],"reasoning_efforts":["low","max"]}]}`)
+		`"input_modalities":["text","image"],"dialects":["anthropic","openai"],"reasoning_efforts":["low","max"],"wants_reasoning":true}]}`)
 	c := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard))
 	got, err := c.ModelFacts(context.Background(), "svc-tok", "anthropic/claude")
 	want := ModelFacts{ID: "anthropic/claude", ContextWindow: 1000000, MaxOutputTokens: 64000, InputModalities: []string{"text", "image"},
-		Dialects: []string{"anthropic", "openai"}, ReasoningEfforts: []string{"low", "max"}}
+		Dialects: []string{"anthropic", "openai"}, ReasoningEfforts: []string{"low", "max"}, WantsReasoning: true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("ModelFacts = %+v, %v; want %+v", got, err, want)
 	}
