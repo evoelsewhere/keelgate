@@ -927,22 +927,25 @@ export const ApiRoute = {
   /**
    * `/api/skills`
    *
-   * GET: one page of the Skills overview, in title order.
+   * GET: one page of the skills of every source in title order, for the bundle wizard's picker.
    */
-
   skills: {
-    GET: (params: {
-      marketplace: string;
-      favourites: boolean;
-      search: string;
-      page: number;
-    }): `${typeof API_BASE}/skills?${string}` => {
+    GET: (params: { search: string; page: number }): `${typeof API_BASE}/skills?${string}` => {
       const qs = new URLSearchParams({ page: String(params.page) });
-      if (params.favourites) qs.set('favourites', '1');
-      else if (params.marketplace) qs.set('marketplace', params.marketplace);
       if (params.search) qs.set('search', params.search);
       return `${API_BASE}/skills?${qs.toString()}`;
     },
+  },
+
+  /**
+   * `/api/skills/library`
+   *
+   * GET: one page of the library, skills and plugins in one order. `query` is the library's own
+   * query string, with its leading `?` when it is not empty.
+   */
+  skillLibrary: {
+    GET: (query: string): `${typeof API_BASE}/skills/library${string}` =>
+      `${API_BASE}/skills/library${query}`,
   },
 
   /**
@@ -1028,6 +1031,7 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['integrationLinks']['list']>
   | ReturnType<(typeof ApiRoute)['integrationLinks']['callback']>
   | ReturnType<(typeof ApiRoute)['skills']['GET']>
+  | ReturnType<(typeof ApiRoute)['skillLibrary']['GET']>
   | ReturnType<(typeof ApiRoute)['skillFile']['GET']>
   | ReturnType<(typeof ApiRoute)['skillBundles']['GET']>
   | ReturnType<(typeof ApiRoute)['skillBundle']['PATCH']>

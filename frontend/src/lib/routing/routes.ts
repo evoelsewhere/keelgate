@@ -135,23 +135,22 @@ export const APP_ROUTES = {
   mcpGateway: {
     server: (slug: string) => `/mcp-gateway/${slug}` as const,
   },
-  /** Skills and plugins. */
+  /** Skills and plugins. The address keeps the section's first name. */
   catalogs: {
+    /** The library: every skill and plugin in one list. */
     root: '/catalogs',
     /** A skill is addressed by its folder path; each segment is encoded on its own. */
     skill: (slug: string, path: string) =>
       `/catalogs/skills/${encodeURIComponent(slug)}/${path.split('/').map(encodeURIComponent).join('/')}` as const,
     /** Opens the Add dialog with the repository address filled in. */
     add: (address: string) => `/catalogs?add=${encodeURIComponent(address)}` as const,
-    /** The Catalogs page open on its Plugins tab. */
-    plugins: '/catalogs?tab=plugins',
     plugin: (source: string, name: string) =>
       `/catalogs/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}` as const,
-    /** The Catalogs page open on its Bundles tab. */
+    /** The section's Bundles page, which shares the library's address. */
     bundles: '/catalogs?tab=bundles',
     bundle: (slug: string) => `/catalogs/bundles/${encodeURIComponent(slug)}` as const,
-    /** The Catalogs page open on its Sources tab. */
-    sources: '/catalogs?tab=sources',
+    /** Where the library comes from. Its source filter leads here. */
+    sources: '/catalogs/sources',
     source: (slug: string) => `/catalogs/sources/${encodeURIComponent(slug)}` as const,
     /** A preview before an import or an update. `query` says how to start it again. */
     draft: (id: string, query = '') =>

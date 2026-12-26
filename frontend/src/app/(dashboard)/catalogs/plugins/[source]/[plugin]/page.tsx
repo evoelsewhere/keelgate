@@ -2,22 +2,24 @@
 
 import Link from 'next/link';
 import { Button, Icon, Stack } from '@keelgate/hades';
-import { APP_ROUTES } from '@keelgate/lib/routing';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { consoleEditable } from '../../../../mcp-gateway/_components/server-form';
 import { fetchMcpServers } from '../../../../mcp-gateway/_services/mcp-server';
 import { loadBundles, loadMarketplaces, loadPlugin } from '../../../_services/skills-server';
-import { decodeParam } from '../../../_types';
+import { decodeParam, libraryHref, toBrowse } from '../../../_types';
 import { PluginDetailView } from './_components/plugin-detail';
 import { PluginLoadState } from './_components/plugin-load-state';
 
 interface PluginPageProps {
   params: Promise<{ source: string; plugin: string }>;
+  /** The library's filters, carried so that the way back returns to the same results. */
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export default async function PluginPage({ params }: PluginPageProps) {
-  const route = await params;
+export default async function PluginPage({ params, searchParams }: PluginPageProps) {
+  const [route, query] = await Promise.all([params, searchParams]);
+  const library = libraryHref(toBrowse(query));
   const session = await getSession();
   const [result, bundles, servers, marketplaces] = isSessionValid(session)
     ? await Promise.all([
@@ -37,9 +39,9 @@ export default async function PluginPage({ params }: PluginPageProps) {
     <Stack gap="comfortable">
       <Stack direction="horizontal">
         <Button variant="ghost" size="sm" asChild>
-          <Link href={APP_ROUTES.catalogs.plugins}>
+          <Link href={library}>
             <Icon name="arrow-left" size="xs" />
-            Plugins
+            Library
           </Link>
         </Button>
       </Stack>
@@ -59,7 +61,7 @@ export default async function PluginPage({ params }: PluginPageProps) {
           marketplaces={marketplaces?.ok ? marketplaces.data : []}
         />
       ) : (
-        <PluginLoadState status={result.status} message={result.message} />
+        <PluginLoadState status={result.status} message={result.message} library={library} />
       )}
     </Stack>
   );

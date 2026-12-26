@@ -77,7 +77,7 @@ describe('EventsPage', () => {
       'Sandboxes',
       'Agents',
       'Environments',
-      'Catalogs',
+      'Skills & plugins',
       'Budgets',
       'Declared',
     ]);

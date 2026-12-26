@@ -80,7 +80,7 @@ describe('places', () => {
       'Agents',
       'Triggers',
       'Environments',
-      'Catalogs',
+      'Skills & plugins',
       'Integrations',
     ]);
     expect(placesOf('Gateway')).toEqual(['Models', 'Usage', 'API keys']);
@@ -173,7 +173,10 @@ describe('forms', () => {
     setViewportWidth(width);
     renderSidebar({ collapsed, work: { runs: [openRun('r-1', 'idle')] } });
     expect(screen.queryByText('Build')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Catalogs' })).toHaveAttribute('href', '/catalogs');
+    expect(screen.getByRole('link', { name: 'Skills & plugins' })).toHaveAttribute(
+      'href',
+      '/catalogs',
+    );
     expect(screen.getByRole('link', { name: /Task r-1, Builder/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Jump to' })).toBeInTheDocument();
   });

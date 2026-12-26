@@ -12,7 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// registerCatalogTools wires Catalogs: the skills and plugins of the tenant, and the bundles that give them to agents.
+// registerCatalogTools wires the catalog tools: the skills and plugins of the tenant, and the bundles that give them to agents.
 // The skills service enforces skills:read and skills:bundles:write. No tool imports a skill or a plugin, accepts a
 // plugin's programs or fills in its options: a person reads those first, in the console.
 func registerCatalogTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {

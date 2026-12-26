@@ -19,7 +19,14 @@ import {
   type UsageLoader,
   type UsageWindow,
 } from '../_types/usage';
-import type { BundleRow, SkillsBrowse, SkillsLoadError } from '../_types';
+import {
+  browseQuery,
+  type BundleRow,
+  type LibraryBrowse,
+  type LibraryPage,
+  type SkillsLoadError,
+  type SkillsQuery,
+} from '../_types';
 
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: SkillsLoadError };
 
@@ -61,12 +68,20 @@ export async function getData<T>(
   }
 }
 
-/** Fetches one page of the overview. */
+/** One page of the skills of every source, for the bundle wizard's picker. */
 export function fetchSkills(
-  browse: SkillsBrowse,
+  query: SkillsQuery,
   signal: AbortSignal,
 ): Promise<FetchResult<SkillsPage>> {
-  return getData(ApiRoute.skills.GET(browse), signal);
+  return getData(ApiRoute.skills.GET(query), signal);
+}
+
+/** One page of the library. */
+export function fetchLibrary(
+  browse: LibraryBrowse,
+  signal: AbortSignal,
+): Promise<FetchResult<LibraryPage>> {
+  return getData(ApiRoute.skillLibrary.GET(browseQuery(browse)), signal);
 }
 
 /** Fetches one supporting file of a skill. */

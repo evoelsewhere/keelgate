@@ -1,15 +1,19 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The Skills page's Sources tab: where the skills come from. */
+/**
+ * @tier 3 — catalogs-scoped. The sources: where the skills and plugins of the library come from. The
+ * library's source filter leads here, and the way back leads to the library.
+ */
 
 import Link from 'next/link';
-import { Anchor, Card, EmptyState, Stack, Text } from '@keelgate/hades';
+import { Anchor, Button, Card, EmptyState, Icon, Stack, Text } from '@keelgate/hades';
+import { PageHeader, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { SkillSourceSummary } from '@keelgate/shared/api';
-import type { Loaded } from '../_hooks/use-loaded';
+import { useAddSkills } from '../_hooks/use-add-skills';
+import type { SkillsLoadError } from '../_types';
 import { KIND_LABEL } from '../_types/sources';
 import { LoadErrorAlert } from './load-error-alert';
-import { ListSkeleton } from './plugins-tab';
 import { plural } from './skill-format';
 import { StateLine } from './state-line';
 
@@ -22,25 +26,54 @@ function factLine(source: SkillSourceSummary): string {
   ].join(', ');
 }
 
-export function SourcesTab({
-  sources: { data: sources, error, reload },
-  add,
-}: {
-  sources: Loaded<SkillSourceSummary[]>;
-  add?: React.ReactNode;
-}) {
-  if (error) return <LoadErrorAlert error={error} onRetry={reload} />;
-  if (!sources) return <ListSkeleton label="Loading sources" />;
-  if (sources.length === 0) {
-    return (
-      <EmptyState
-        icon="box"
-        title="No sources yet"
-        description="What is imported or uploaded shows where it came from here."
-        action={add}
+interface Props {
+  sources: SkillSourceSummary[];
+  error: SkillsLoadError | null;
+}
+
+export function SourcesPage({ sources, error }: Props) {
+  const add = useAddSkills();
+  const wide = useIsWide();
+  const addButton = add.allowed && (
+    <Button size={wide ? 'sm' : 'lg'} onClick={add.open}>
+      <Icon name="plus" size="xs" />
+      Add
+    </Button>
+  );
+  const none = !error && sources.length === 0;
+  return (
+    <Stack gap="comfortable">
+      <Stack direction="horizontal">
+        <Button variant="ghost" size="sm" asChild>
+          <Link href={APP_ROUTES.catalogs.root}>
+            <Icon name="arrow-left" size="xs" />
+            Library
+          </Link>
+        </Button>
+      </Stack>
+      <PageHeader
+        title="Sources"
+        description="The repositories and uploads that the skills and plugins of the library come from."
+        {...(addButton && !none && { primaryAction: addButton })}
       />
-    );
-  }
+      {error ? (
+        <LoadErrorAlert title="Sources did not load" error={error} />
+      ) : none ? (
+        <EmptyState
+          icon="box"
+          title="No sources yet"
+          description="What is imported or uploaded shows where it came from here."
+          action={addButton || undefined}
+        />
+      ) : (
+        <SourceRows sources={sources} />
+      )}
+      {add.dialog}
+    </Stack>
+  );
+}
+
+function SourceRows({ sources }: { sources: SkillSourceSummary[] }) {
   return (
     <Card column divide>
       {sources.map((source) => (

@@ -43,9 +43,9 @@ describe('SkillPage', () => {
 
     expect(loadSkill).toHaveBeenCalledWith('token', 'anthropic-skills', 'skills/pdf');
     expect(screen.getByRole('heading', { name: 'PDF Processing Guide', level: 1 })).toBeVisible();
-    expect(screen.getByRole('link', { name: /^Skills$/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^Library$/ })).toHaveAttribute(
       'href',
-      '/catalogs?marketplace=anthropic-skills&search=pdf&page=2',
+      '/catalogs?source=anthropic-skills&search=pdf&page=2',
     );
   });
 

@@ -1,10 +1,10 @@
-/** @tier 3 — skills-scoped. Skeleton of the skills table and the pagination bar. */
+/** @tier 3 — catalogs-scoped. Stands in for the library's rows and its pages while they load. */
 
 import { Card, CardContent, Skeleton, Stack } from '@keelgate/hades';
 
-export function SkillsResultsSkeleton() {
+export function LibrarySkeleton() {
   return (
-    <Stack gap="comfortable" role="status" aria-label="Loading skills">
+    <Stack gap="comfortable" role="status" aria-label="Loading skills and plugins">
       <Card column>
         <CardContent padded>
           <Stack gap="cozy">

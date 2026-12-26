@@ -1,9 +1,14 @@
-/** Integration tests for the /api/skills BFF route over a stubbed skills-service client. */
+/** Integration tests for the /api/skills and /api/skills/library BFF routes over a stubbed skills-service client. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ApiError } from '@keelgate/server/api-error';
 
-const mocks = vi.hoisted(() => ({ fetchSkills: vi.fn(), getPreferences: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fetchSkills: vi.fn(),
+  fetchPlugins: vi.fn(),
+  fetchBundles: vi.fn(),
+  getPreferences: vi.fn(),
+}));
 vi.mock('../../(dashboard)/_preferences/preferences-server', () => ({
   getPreferences: mocks.getPreferences,
 }));
@@ -12,14 +17,20 @@ vi.mock('@keelgate/server/session', () => ({
   isSessionValid: vi.fn().mockReturnValue(true),
 }));
 vi.mock('@keelgate/server/config', () => ({ config: { keelgateApiUrl: 'http://test-identity' } }));
+vi.mock('@keelgate/server/agents-client', () => ({
+  agentsClient: () => ({ get: async () => ({ agent_types: [] }) }),
+}));
 vi.mock('@keelgate/server/skills-client', () => ({
-  fetchMarketplaces: vi.fn(),
-  fetchSkill: vi.fn(),
   fetchSkills: mocks.fetchSkills,
+  fetchPlugins: mocks.fetchPlugins,
+  fetchBundles: mocks.fetchBundles,
 }));
 import { GET } from './route';
+import { GET as library } from './library/route';
 
 const call = (query: string) => GET(new NextRequest(`http://localhost/api/skills?${query}`));
+const callLibrary = (query: string) =>
+  library(new NextRequest(`http://localhost/api/skills/library?${query}`));
 
 beforeEach(() => {
   mocks.fetchSkills.mockReset();
@@ -31,11 +42,11 @@ describe('GET /api/skills', () => {
     const page = { skills: [], total: 0, offset: 0, limit: 10 };
     mocks.fetchSkills.mockResolvedValue(page);
 
-    const res = await call('marketplace=team-skills&search=pd&page=x');
+    const res = await call('search=pd&page=x');
 
     expect(await res.json()).toEqual({ data: page });
     expect(mocks.fetchSkills).toHaveBeenCalledExactlyOnceWith('test-token', {
-      marketplace: 'team-skills',
+      marketplace: '',
       keys: [],
       search: '',
       offset: 0,
@@ -43,25 +54,41 @@ describe('GET /api/skills', () => {
     });
   });
 
-  it('reads the favourite keys from the stored preferences for the Favourites view', async () => {
-    mocks.fetchSkills.mockResolvedValue({ skills: [], total: 0, offset: 0, limit: 10 });
-    mocks.getPreferences.mockResolvedValue({
-      skills: { favouriteSkills: ['a:skills/pdf', 'b:tools/lint'] },
-    });
-
-    await call('favourites=1&keys=ignored%3Askills%2Fx&page=2');
-
-    expect(mocks.fetchSkills).toHaveBeenCalledWith('test-token', {
-      marketplace: '',
-      keys: ['a:skills/pdf', 'b:tools/lint'],
-      search: '',
-      offset: 10,
-      limit: 10,
-    });
-  });
-
   it('passes an upstream refusal through', async () => {
     mocks.fetchSkills.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'raw'));
-    expect((await call('marketplace=team-skills')).status).toBe(403);
+    expect((await call('page=1')).status).toBe(403);
+  });
+});
+
+describe('GET /api/skills/library', () => {
+  const skill = (path: string) => ({ marketplace: 'a', path, name: path, title: path });
+
+  beforeEach(() => {
+    mocks.fetchSkills.mockResolvedValue({ skills: [skill('lint'), skill('pdf')], total: 2 });
+    mocks.fetchPlugins.mockResolvedValue({ plugins: [{ source: 'b', name: 'kit', title: 'Kit' }] });
+    mocks.fetchBundles.mockResolvedValue({ bundles: [] });
+  });
+
+  it('answers both kinds in one order, under the filters of the query', async () => {
+    const all = await (await callLibrary('')).json();
+    expect(all.data.items.map((i: { title: string }) => i.title)).toEqual(['Kit', 'lint', 'pdf']);
+    expect(all.data).toMatchObject({ total: 3, kinds: { skill: 2, plugin: 1 } });
+
+    const plugins = await (await callLibrary('type=plugins')).json();
+    expect(plugins.data).toMatchObject({ total: 1, kinds: { skill: 2, plugin: 1 } });
+  });
+
+  it('takes the favourites from the stored preferences, not from the request', async () => {
+    mocks.getPreferences.mockResolvedValue({ skills: { favouriteSkills: ['a:pdf'] } });
+
+    const res = await callLibrary('favourites=1&keys=a%3Alint');
+
+    expect((await res.json()).data.items.map((i: { title: string }) => i.title)).toEqual(['pdf']);
+  });
+
+  it('fails when neither kind can be read', async () => {
+    mocks.fetchSkills.mockRejectedValue(new ApiError(403, 'forbidden', 'raw'));
+    mocks.fetchPlugins.mockRejectedValue(new ApiError(403, 'forbidden', 'raw'));
+    expect((await callLibrary('')).status).toBe(403);
   });
 });

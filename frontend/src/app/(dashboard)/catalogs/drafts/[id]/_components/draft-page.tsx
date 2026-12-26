@@ -87,7 +87,7 @@ export function DraftPage({ id, origin }: { id: string; origin: DraftOrigin }) {
   const { load, errors, want, retry, reload, expire } = useDraft(id);
   const back = origin.source
     ? { href: APP_ROUTES.catalogs.source(origin.source), label: 'Source' }
-    : { href: APP_ROUTES.catalogs.root, label: 'Catalogs' };
+    : { href: APP_ROUTES.catalogs.root, label: 'Library' };
 
   return (
     <Stack gap="comfortable">

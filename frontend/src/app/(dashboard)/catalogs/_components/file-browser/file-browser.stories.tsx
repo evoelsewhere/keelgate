@@ -57,7 +57,7 @@ function Browser({ start, startLine, answer, ...args }: Args) {
 }
 
 const meta: Meta<typeof Browser> = {
-  title: 'Pages/Catalogs/File browser',
+  title: 'Pages/Skills and plugins/File browser',
   component: Browser,
   parameters: { nextjs: { appDirectory: true } },
   args: { files: FILES, label: 'Files of Canvas design', references: NESTED_SKILL.references },

@@ -10,7 +10,7 @@ Before writing any UI boilerplate, check this list. If a component already cover
 
 **Import:** `import { StatTile } from '@keelgate/components'`
 
-**When to use:** Show a dashboard metric with a breakdown, its reporting period and one related figure. The Agents and Catalogs pages use these tiles.
+**When to use:** Show a dashboard metric with a breakdown, its reporting period and one related figure.
 
 ```tsx
 interface StatTileProps {
@@ -131,7 +131,7 @@ See [table-layout.md](../golden-paths/table-layout.md) for the sizing rules arou
 
 **Import:** `import { ViewToggle } from '@keelgate/components'`
 
-**When to use:** Any result list that the user can show as cards or as a list. It is a `SegmentedControl` with two icon-only options and sets `aria-pressed` on the active one. The policy Grants and Roles tabs, the Agents page, the Integrations page's MCP servers tab and the Catalogs page use it.
+**When to use:** Any result list that the user can show as cards or as a list. It is a `SegmentedControl` with two icon-only options and sets `aria-pressed` on the active one. The policy Grants and Roles tabs, the Agents page and the Integrations page's MCP servers tab use it.
 
 ```tsx
 interface ViewToggleProps {

@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { fetchBundles } from '../_services/skills-api';
 import type { BundleRow, SkillsLoadError } from '../_types';
-import type { LoadStatus } from './use-skills';
+import type { LoadStatus } from './use-library';
 
 export interface BundlesStateShape {
   bundles: BundleRow[];
