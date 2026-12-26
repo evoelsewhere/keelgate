@@ -28,6 +28,7 @@ import { fmtDate, fmtUsd } from '@keelgate/utils';
 import { fetchRead } from '../../../agents/_services/agents-api';
 import { clockTime, stateWords } from '../../_lib/run-days';
 import { objectWords, runsWords, stageWords, ticketTitle, whereWords } from '../_lib/ticket-words';
+import { TicketTimePart } from './ticket-time';
 
 /** The stage of a ticket. Nothing where the organization shows none, and "Not known" rather than an old one. */
 function Stage({ ticket }: { ticket: Ticket }) {
@@ -289,6 +290,7 @@ export function TicketRow({
               <ObjectLine key={o.key} object={o} stages={stages} />
             ))}
           </Stack>
+          <TicketTimePart ticket={ticket} />
           <Runs ticket={ticket} />
         </Stack>
       )}
