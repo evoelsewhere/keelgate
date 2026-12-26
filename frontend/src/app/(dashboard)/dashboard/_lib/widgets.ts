@@ -35,7 +35,8 @@ export type WidgetId =
   | 'model-failures'
   | 'agent-health'
   | 'sandboxes'
-  | 'services';
+  | 'services'
+  | 'factories';
 
 export interface WidgetInfo {
   id: WidgetId;
@@ -210,6 +211,14 @@ export const WIDGETS: readonly WidgetInfo[] = [
     since: 1,
     requiredScope: 'platform:settings:read',
   },
+  {
+    id: 'factories',
+    title: 'Factories',
+    description: 'The tickets each factory works on, what waits for a reply, and what it costs.',
+    size: 'full',
+    since: 1,
+    requiredScope: 'agents:types:read',
+  },
 ];
 
 const BY_ID: ReadonlyMap<string, WidgetInfo> = new Map(WIDGETS.map((w) => [w.id, w]));
@@ -220,6 +229,7 @@ const ARRANGEMENTS: Record<DashboardPreset, readonly WidgetId[]> = {
     'overview',
     'attention',
     'live',
+    'factories',
     'run-trend',
     'queue',
     'spend',
@@ -242,6 +252,7 @@ const ARRANGEMENTS: Record<DashboardPreset, readonly WidgetId[]> = {
     'agent-health',
     'triggers',
     'sandboxes',
+    'factories',
     'attention',
     'live',
   ],

@@ -161,16 +161,18 @@ export const SOLAR_SHAPES: Record<SolarName, readonly SolarShape[]> = {
       },
     },
   ],
-  // solar:structure-line-duotone
+  // Drawn here in the manner of the others, which have no factory: a chimney, a saw-tooth roof and windows.
   'place-factories': [
-    { tag: 'circle', attrs: { cx: '5', cy: '5', r: '3' } },
-    { tag: 'circle', attrs: { cx: '19', cy: '5', r: '3' } },
-    { tag: 'circle', attrs: { cx: '5', cy: '19', r: '3' } },
-    { tag: 'circle', attrs: { cx: '19', cy: '19', r: '3' } },
-    { tag: 'path', faint: true, attrs: { d: 'M8 19H16' } },
-    { tag: 'path', faint: true, attrs: { d: 'M8 5H16' } },
-    { tag: 'path', faint: true, attrs: { d: 'M19 16V8' } },
-    { tag: 'path', faint: true, attrs: { d: 'M5 16V8' } },
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M3 18V5C3 3.9 3.9 3 5 3H7C8.1 3 9 3.9 9 5V10.6L14.2 7.4C14.55 7.18 15 7.43 15 7.84V10.6L20.2 7.4C20.55 7.18 21 7.43 21 7.84V18C21 19.66 19.66 21 18 21H6C4.34 21 3 19.66 3 18Z',
+      },
+    },
+    { tag: 'path', faint: true, attrs: { d: 'M3 7H9' } },
+    { tag: 'path', faint: true, attrs: { d: 'M7.5 14.25V17' } },
+    { tag: 'path', faint: true, attrs: { d: 'M12 14.25V17' } },
+    { tag: 'path', faint: true, attrs: { d: 'M16.5 14.25V17' } },
   ],
   // solar:plug-line-duotone
   'place-integrations': [

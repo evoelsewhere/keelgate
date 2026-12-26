@@ -16,7 +16,7 @@ import {
   DESK_TRIGGERS,
 } from './factories-mock-data';
 
-/** The page of factories: a calm row for each, with what it does and four figures. */
+/** The page of factories: the figures of the last 7 days, then a row for each with its team and what it did. */
 const meta: Meta<typeof FactoriesPage> = {
   title: 'Pages/Factories/List',
   component: FactoriesPage,

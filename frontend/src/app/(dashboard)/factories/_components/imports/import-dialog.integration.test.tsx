@@ -148,7 +148,7 @@ describe('the import of a factory', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
     await dialog.findByRole('alert');
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('link', { name: 'Issue desk' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Open Issue desk' })).toBeInTheDocument();
     expect(nav.push).not.toHaveBeenCalled();
   });
 

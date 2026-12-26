@@ -60,6 +60,7 @@ describe('DashboardPage', () => {
       'At a glance',
       'Needs attention',
       'Running now',
+      'Factories',
       'Runs over time',
       'Queue',
       'Spend over time',
@@ -230,7 +231,7 @@ describe('DashboardPage', () => {
     renderWithProviders(<DashboardPage />, { scopes: SCOPES, preferences });
     expect(widgets()).toEqual(['Recent runs', 'At a glance']);
     const note = screen.getByRole('note');
-    expect(note).toHaveTextContent('There are 6 new widgets, such as Runs over time');
+    expect(note).toHaveTextContent('There are 7 new widgets, such as Runs over time');
     await userEvent.click(within(note).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('note')).toBeNull();
     expect(widgets()).toEqual(['Recent runs', 'At a glance']);

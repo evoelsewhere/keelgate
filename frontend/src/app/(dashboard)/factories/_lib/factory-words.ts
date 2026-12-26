@@ -32,7 +32,7 @@ export function factoryState(factory: RepositoryImport, triggers: TriggerRow[]):
       return { text: 'Not synced', tone: 'error' };
     case 'refused': {
       const n = refusedItems(factory).length;
-      return { text: `${n} of ${factory.items.length} parts not applied`, tone: 'degraded' };
+      return { text: `${n} of ${factory.items.length} not applied`, tone: 'degraded' };
     }
     case 'working':
       return { text: 'Applying the changes', tone: 'pending' };

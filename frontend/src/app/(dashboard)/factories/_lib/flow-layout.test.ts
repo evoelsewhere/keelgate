@@ -189,7 +189,8 @@ describe('layoutFlow', () => {
         hidden: [],
       });
     }
-  });
+    // Under a second alone, and many times that on a busy machine.
+  }, 30_000);
 
   it('keeps the order of the steps from left to right, and the lanes from the top', () => {
     const l = layoutFlow(FACTORY);

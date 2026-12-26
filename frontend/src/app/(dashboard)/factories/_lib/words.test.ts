@@ -63,7 +63,7 @@ describe('factoryState', () => {
 
   it('gives the most urgent of its states', () => {
     expect(factoryState(BROKEN, off).text).toBe('Not synced');
-    expect(factoryState(ALERT_DESK, off).text).toBe('2 of 4 parts not applied');
+    expect(factoryState(ALERT_DESK, off).text).toBe('2 of 4 not applied');
     expect(factoryState({ ...DESK, settled: false }, off).text).toBe('Applying the changes');
     expect(factoryState(DESK, off).text).toBe('Turned off');
     expect(factoryState(DESK, triggers).text).toBe('In step');
