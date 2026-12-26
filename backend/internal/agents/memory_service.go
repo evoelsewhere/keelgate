@@ -269,7 +269,7 @@ func (s *MemoryService) Create(ctx context.Context, w MemoryWrite) (*Memory, err
 		return nil, err
 	}
 	if !created {
-		return nil, fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
+		return nil, ErrMemoryKnown
 	}
 	s.show(ctx, m, map[string]string{})
 	return m, nil
@@ -342,6 +342,10 @@ func (c MemoryChange) apply(m *Memory, now time.Time) error {
 func (c MemoryChange) edit(m *Memory) error {
 	if c.Text == nil && c.Reason == nil && c.Sources == nil {
 		return nil
+	}
+	if c.Decision != "restore" && (m.State == MemoryRetired || m.State == MemoryRejected) {
+		// Somebody took it out of use since the caller read it.
+		return ErrMemoryChanged
 	}
 	before := m.Text
 	if c.Text != nil {

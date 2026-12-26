@@ -79,6 +79,8 @@ type AgentConfiguration struct {
 	// Changes are the differences from the version whose runs began before this one's, Comparable whether they are known.
 	Comparable bool           `json:"comparable"`
 	Changes    []ConfigChange `json:"changes"`
+	// First is the version the agent began with, which has none before it.
+	First bool `json:"first"`
 	// InUse is true when the agent has the instructions, model, effort and harness of this version now.
 	InUse bool `json:"in_use"`
 }
@@ -266,6 +268,7 @@ func (s *AgentTypeService) Configurations(ctx context.Context, id string) (*Agen
 			c.Model, c.InUse = v.Config.Model, at.worksLike(*v.Config)
 		}
 		place := slices.IndexFunc(byStart, func(b configVersion) bool { return b.Digest == v.Digest })
+		c.First = place == 0 && len(versions) <= maxConfigVersions
 		if place > 0 {
 			e := earlier(byStart[place-1].storedConfig, byStart[place-1].LastRunAt, v.storedConfig)
 			c.Comparable, c.Changes = e.Comparable, e.Changes

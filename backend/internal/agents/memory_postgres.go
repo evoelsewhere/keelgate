@@ -15,7 +15,7 @@ import (
 // memorySQL reads notes in their current version, with what runs said about that version.
 const memorySQL = `
 	SELECT m.id, m.tenant_id, COALESCE(m.agent_type_id, ''), COALESCE(m.repository, ''), m.state, m.version, m.trust,
-	       COALESCE(m.run_id, ''), COALESCE(m.dream_id, ''), m.replaces, m.advice, v.author, COALESCE(m.decided_by, ''), m.decided_at, m.expires_at,
+	       COALESCE(m.run_id, ''), COALESCE((SELECT a.slug FROM runs r JOIN agent_types a ON a.id = r.agent_type_id WHERE r.id = m.run_id), ''), COALESCE(m.dream_id, ''), m.replaces, m.advice, v.author, COALESCE(m.decided_by, ''), m.decided_at, m.expires_at,
 	       m.expires_at <= now(), m.created_at, m.updated_at, v.text, v.reason, v.sources, COALESCE(f.runs, 0), COALESCE(f.helped, 0),
 	       COALESCE(f.wrong, 0), COALESCE(f.wrongs, '{}')
 	FROM   memories m
@@ -30,7 +30,7 @@ const memorySQL = `
 
 func scanMemory(row pgx.CollectableRow) (Memory, error) {
 	var m Memory
-	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.DreamID, &m.Replaces, &m.Advice, &m.Author,
+	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.RunAgent, &m.DreamID, &m.Replaces, &m.Advice, &m.Author,
 		&m.DecidedBy, &m.DecidedAt, &m.ExpiresAt, &m.Expired, &m.CreatedAt, &m.UpdatedAt, &m.Text, &m.Reason, &m.Sources,
 		&m.Runs, &m.Helped, &m.Wrong, &m.Wrongs)
 	return m, err
@@ -254,7 +254,7 @@ func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Me
 func (r *PostgresRepository) mayUse(ctx context.Context, m Memory) error {
 	same, err := r.roomFor(ctx, m)
 	if err == nil && same != nil {
-		return fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
+		return ErrMemoryKnown
 	}
 	return err
 }

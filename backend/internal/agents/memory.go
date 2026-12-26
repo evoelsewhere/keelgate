@@ -68,6 +68,8 @@ var (
 	ErrInvalidMemory = errors.New("invalid memory")
 	// ErrMemoryLimit is returned when an owner has as many notes as it may have.
 	ErrMemoryLimit = errors.New("too many memories")
+	// ErrMemoryKnown is returned when a note in use says the same already.
+	ErrMemoryKnown = errors.New("a memory in use says the same already")
 	// ErrMemoryNeedsPerson is returned to an agent or a service that writes or decides a note.
 	ErrMemoryNeedsPerson = errors.New("only a person may write, accept or retire a memory; a run proposes one with its remember tool")
 	// ErrMemoryChanged is returned when the note is not in the version or state the caller saw.
@@ -118,6 +120,8 @@ type Memory struct {
 	Trust   MemoryTrust `json:"trust"`
 	// RunID is the run that proposed the note.
 	RunID string `json:"run_id,omitempty"`
+	// RunAgent is the slug of that run's agent.
+	RunAgent string `json:"run_agent,omitempty"`
 	// DreamID is the nightly tidying that proposed it.
 	DreamID string `json:"dream_id,omitempty"`
 	// Replaces are the notes that retire when a person accepts this proposal, and Advice why the tidying thinks that a

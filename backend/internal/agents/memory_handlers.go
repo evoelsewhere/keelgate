@@ -41,7 +41,11 @@ func (c *Controller) memoryFailed(ctx context.Context, w http.ResponseWriter, er
 	switch {
 	case errors.Is(err, ErrInvalidMemory), errors.Is(err, errProposalReason), errors.Is(err, errProposalRepository):
 		apiErr = api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
-	case errors.Is(err, ErrMemoryLimit), errors.Is(err, ErrMemoryChanged), errors.Is(err, errRunProposed):
+	case errors.Is(err, ErrMemoryKnown):
+		apiErr = api.ConflictError("memory_known", err.Error(), nil)
+	case errors.Is(err, ErrMemoryLimit):
+		apiErr = api.ConflictError("memory_limit", err.Error(), nil)
+	case errors.Is(err, ErrMemoryChanged), errors.Is(err, errRunProposed):
 		apiErr = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
 	case errors.Is(err, ErrMemoryNeedsPerson), errors.Is(err, errProposalDelegated), errors.Is(err, ErrForbidden),
 		errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, errModelNotYours):

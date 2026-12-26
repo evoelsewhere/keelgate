@@ -136,7 +136,7 @@ func TestConfigurations_Lists(t *testing.T) {
 		t.Error("a caller without the write scope can restore")
 	}
 	c := got.Configurations
-	if len(c) != 3 || !c[0].InUse || c[1].InUse || !c[0].Comparable || c[1].Comparable || c[2].Kept {
+	if len(c) != 3 || !c[0].InUse || c[1].InUse || !c[0].Comparable || c[1].Comparable || c[2].Kept || c[1].First || !c[2].First {
 		t.Fatalf("got %+v", c)
 	}
 	var fields []string
