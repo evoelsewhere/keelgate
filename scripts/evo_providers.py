@@ -3,7 +3,7 @@
 `make evo-providers` runs it at the pinned commit; `make evo-providers EVO_COMMIT=<sha>` moves the pin.
 
 It writes three files. The console reads the list. The gateway reads the hosts that want a model's earlier reasoning
-back, and the limits of the models from evo's copy of models.dev.
+back, and the limits and prices of the models from evo's copy of models.dev.
 """
 
 import ipaddress
@@ -132,7 +132,12 @@ def build(catalog, commit):
 
 
 def facts(catalog, models_dev, commit):
-    """The context window, the most output tokens and whether it sees pictures, of each model by the provider's host."""
+    """The context window, the most output tokens and whether it sees pictures, of each model by the provider's host.
+
+    After them the prices in USD per 1M tokens, where there are any: input, output, cache read and cache write. A plan
+    that is paid by the month has a price of 0 for each token, which says nothing of its cost, so it has none here. A
+    model with a higher price for long prompts has its lowest one.
+    """
     # A cloud without one host is found by its type.
     types = {"bedrock": "bedrock", "foundry": "azure"}
     out = {}
@@ -147,7 +152,12 @@ def facts(catalog, models_dev, commit):
             limit = m.get("limit") or {}
             if limit.get("context"):
                 sees = "image" in m.get("modalities", {}).get("input", [])
-                known.setdefault(m["id"], [int(limit["context"]), int(limit.get("output") or 0), int(sees)])
+                cost = m.get("cost") or {}
+                prices = [cost.get(kind) or 0 for kind in ("input", "output", "cache_read", "cache_write")]
+                known.setdefault(
+                    m["id"],
+                    [int(limit["context"]), int(limit.get("output") or 0), int(sees)] + (prices if any(prices[:2]) else []),
+                )
     return {
         "source": f"{REPOSITORY}/blob/{commit}/{MODELS}",
         "license": "From models.dev, Copyright (c) 2025 models.dev, MIT. Changed: reduced to what keelgate needs.",
