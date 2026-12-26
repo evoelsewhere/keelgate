@@ -256,7 +256,7 @@ describe('redeliver is offered only where it recovers something', () => {
     view.unmount();
   });
 
-  it.each(['dispatched', 'verified', 'skipped', 'duplicate', 'missed'])(
+  it.each(['dispatched', 'verified', 'skipped', 'missed'])(
     'hides replay of a %s outcome',
     (status) => {
       const view = renderFor(status);
@@ -264,6 +264,61 @@ describe('redeliver is offered only where it recovers something', () => {
       view.unmount();
     },
   );
+
+  // A repeat stores a body only when the arrival may not be the redelivery it
+  // looks like, and then that body is the only copy of the event there is.
+  function repeatDelivery(overrides: Partial<DeliveryRow> = {}): DeliveryRow {
+    return delivery({
+      status: 'duplicate',
+      runId: null,
+      reason: 'the event id in field "id" was already used here for a different event',
+      runs: [
+        {
+          triggerId: 't1',
+          triggerName: 'gh-push',
+          runId: null,
+          status: 'skipped',
+          error: null,
+          createdAt: null,
+        },
+      ],
+      ...overrides,
+    });
+  }
+
+  it('offers replay of the repeat that kept the event it swallowed', () => {
+    render(<DeliveryDetail delivery={repeatDelivery()} triggerId="t1" onRedeliver={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Redeliver' })).toBeTruthy();
+  });
+
+  it('hides replay of a plain redelivery, which kept no body', () => {
+    render(
+      <DeliveryDetail
+        delivery={repeatDelivery({ payloadBytes: null, payloadExcerpt: null })}
+        triggerId="t1"
+        onRedeliver={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Redeliver' })).toBeNull();
+  });
+
+  it('hides replay of a repeat a trigger already ran', () => {
+    const ran = repeatDelivery({
+      runId: 'run-7',
+      runs: [
+        {
+          triggerId: 't1',
+          triggerName: 'gh-push',
+          runId: 'run-7',
+          status: 'dispatched',
+          error: null,
+          createdAt: null,
+        },
+      ],
+    });
+    render(<DeliveryDetail delivery={ran} triggerId="t1" onRedeliver={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Redeliver' })).toBeNull();
+  });
 
   it('reads the delivery status when no trigger is named', () => {
     render(
@@ -482,9 +537,12 @@ describe('deliveryOutcome', () => {
   });
 
   it('judges an unscoped delivery by its own status and reason, not a fan-out row', () => {
+    // A plain redelivery: it repeated what was already stored, so it kept no body.
     const d = delivery({
       status: 'duplicate',
       reason: 'seen before',
+      payloadBytes: null,
+      payloadExcerpt: null,
       runs: [
         {
           triggerId: 't1',

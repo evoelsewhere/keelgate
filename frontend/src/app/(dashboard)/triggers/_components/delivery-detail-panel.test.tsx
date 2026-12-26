@@ -163,6 +163,33 @@ describe('DeliveryDetailPanel outcome and redeliver', () => {
     expect(screen.queryByRole('button', { name: 'Redeliver' })).not.toBeInTheDocument();
     expect(screen.queryByText('Request payload')).not.toBeInTheDocument();
   });
+
+  it('replays the repeat that kept the event it swallowed', () => {
+    const swallowed = makeDelivery({
+      id: 'd-10',
+      triggerId: 't1',
+      status: 'duplicate',
+      reason: 'the event id in field "id" was already used here for a different event',
+      payloadExcerpt: '{"id":"evt_1"}',
+      payloadBytes: 601,
+    });
+    renderPanel({ onRedeliver: vi.fn(), delivery: swallowed });
+    expect(screen.getByText(/already used here for a different event/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Redeliver' })).toBeInTheDocument();
+  });
+
+  it('offers no replay for a plain redelivery, which kept no body', () => {
+    renderPanel({
+      onRedeliver: vi.fn(),
+      delivery: makeDelivery({
+        id: 'd-11',
+        triggerId: 't1',
+        status: 'duplicate',
+        reason: 'seen before',
+      }),
+    });
+    expect(screen.queryByRole('button', { name: 'Redeliver' })).not.toBeInTheDocument();
+  });
 });
 
 describe('DeliveryDetailPanel parts', () => {
