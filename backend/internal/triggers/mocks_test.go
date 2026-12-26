@@ -72,6 +72,9 @@ type mockRepository struct {
 	retention  map[string]int          // tenant_id → payload_days
 	seenDeliv  map[string]bool         // source_id|provider_delivery_id → seen (dedup)
 	replayKeys map[string]replayKeyRow // source_id|body_hash → what was seen
+	// now is the clock the replay windows are measured on; nil means time.Now, so
+	// a test can move the clock past a window instead of waiting for it.
+	now func() time.Time
 
 	createSourceErr   error
 	createTriggerErr  error
@@ -1531,11 +1534,19 @@ func (m *mockRepository) ClaimReplayKey(_ context.Context, sourceID string, body
 	defer m.mu.Unlock()
 	key := sourceID + "|" + string(bodyHash)
 	seen, ok := m.replayKeys[key]
-	if ok && time.Since(seen.seenAt) < window && seen.providerDeliveryID != providerDeliveryID {
+	if ok && m.clock().Sub(seen.seenAt) < window && seen.providerDeliveryID != providerDeliveryID {
 		return seen.providerDeliveryID, nil
 	}
-	m.replayKeys[key] = replayKeyRow{providerDeliveryID: providerDeliveryID, seenAt: time.Now()}
+	m.replayKeys[key] = replayKeyRow{providerDeliveryID: providerDeliveryID, seenAt: m.clock()}
 	return providerDeliveryID, nil
+}
+
+// clock is the time the mock measures its windows from.
+func (m *mockRepository) clock() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 func (m *mockRepository) PruneReplayKeys(_ context.Context, window time.Duration) (int64, error) {
@@ -1543,7 +1554,7 @@ func (m *mockRepository) PruneReplayKeys(_ context.Context, window time.Duration
 	defer m.mu.Unlock()
 	var n int64
 	for k, seen := range m.replayKeys {
-		if time.Since(seen.seenAt) >= window {
+		if m.clock().Sub(seen.seenAt) >= window {
 			delete(m.replayKeys, k)
 			n++
 		}
