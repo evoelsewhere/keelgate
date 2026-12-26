@@ -123,6 +123,9 @@ type SessionConfig struct {
 	// uses. The summary call reuses it so it inherits the agent's platform
 	// token, OPA grant, and per-run budget. Empty disables summarization.
 	InferenceURL string
+	// MessagesAPI marks a run whose harness speaks the Messages API, which the
+	// summary call then uses too.
+	MessagesAPI bool
 	// Guardrails are this run's thresholds; unset fields take the registry's.
 	Guardrails Guardrails
 	// IdleTimeout is how long the session may sit idle before it closes. Zero
@@ -145,6 +148,7 @@ type session struct {
 	done             chan struct{}
 	model            string
 	inferenceURL     string
+	messagesAPI      bool
 	summarizeOnce    sync.Once   // ensures only the first user message triggers summarization
 	intentionalClose atomic.Bool // true when closed by timeout or explicit request
 	cutByShutdown    atomic.Bool // true when a drain hit its deadline, which fails the run
@@ -392,7 +396,7 @@ func (reg *Registry) register(ctx context.Context, cfg SessionConfig) (*session,
 
 	s := newSession(cfg.Runner, runCtx, cancel)
 	s.runID, s.tenantID, s.agentTypeID, s.record = cfg.RunID, cfg.TenantID, cfg.AgentTypeID, cfg.Record
-	s.model, s.inferenceURL, s.guardrails, s.startedAt = cfg.Model, cfg.InferenceURL, cfg.Guardrails, time.Now()
+	s.model, s.inferenceURL, s.messagesAPI, s.guardrails, s.startedAt = cfg.Model, cfg.InferenceURL, cfg.MessagesAPI, cfg.Guardrails, time.Now()
 	s.idleTimeout.Store(int64(positiveOr(cfg.IdleTimeout, reg.idleTimeout)))
 	s.triggered.Store(cfg.Triggered)
 	started := make(chan struct{})
@@ -548,7 +552,7 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string, tagge
 		if s.inferenceURL == "" || s.model == "" {
 			return
 		}
-		go reg.summarizeRun(s.traceCtx(), s.runID, s.inferenceURL, s.model, text)
+		go reg.summarizeRun(s.traceCtx(), s, text)
 	})
 	return nil
 }
@@ -587,21 +591,21 @@ func (reg *Registry) countMessage(s *session) bool {
 
 // summarizeRun generates the run's task summary and reports it to keelgate-agents.
 // Detached and best-effort: failures are logged at WARN and never affect the run.
-func (reg *Registry) summarizeRun(ctx context.Context, runID, inferenceURL, model, initialMessage string) {
+func (reg *Registry) summarizeRun(ctx context.Context, s *session, initialMessage string) {
 	ctx, cancel := context.WithTimeout(ctx, summarizerTimeout)
 	defer cancel()
 
-	summary, err := reg.summarizer.Summarize(ctx, inferenceURL, model, initialMessage)
+	summary, err := reg.summarizer.Summarize(ctx, s.inferenceURL, s.model, initialMessage, s.messagesAPI)
 	if err != nil {
 		reg.logger.Warn(ctx, "Run summarization failed",
-			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "run_id", Value: s.runID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 		return
 	}
-	if err := reg.notifier.SetSummary(ctx, runID, summary); err != nil {
+	if err := reg.notifier.SetSummary(ctx, s.runID, summary); err != nil {
 		reg.logger.Warn(ctx, "Failed to report run summary",
-			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "run_id", Value: s.runID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}

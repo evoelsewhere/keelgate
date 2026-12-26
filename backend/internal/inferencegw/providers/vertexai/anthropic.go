@@ -41,7 +41,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 	}
 
 	// Claude path: Anthropic Vertex AI client (streaming + accumulate).
-	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params), c.name)
+	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params, convert.AnthropicBetaOptions(&params)...), c.name)
 	if err != nil {
 		c.logger.Error(ctx, "vertexai: AnthropicMessages error",
 			logging.Field{Key: "error", Value: convert.LogMessage(err)},
@@ -82,7 +82,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	}
 
 	// Claude path: Anthropic Vertex AI client.
-	stream := c.anthropicClient.Messages.NewStreaming(ctx, params)
+	stream := c.anthropicClient.Messages.NewStreaming(ctx, params, convert.AnthropicBetaOptions(&params)...)
 
 	ch := make(chan inferencegw.AnthropicStreamEvent, 32)
 	go func() {

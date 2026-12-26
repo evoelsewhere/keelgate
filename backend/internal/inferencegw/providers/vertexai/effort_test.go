@@ -17,12 +17,15 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// A native messages request keeps its effort and thinking on the way to Vertex.
+// A native messages request keeps its effort and thinking on the way to Vertex,
+// and names the beta its display value needs.
 func TestAnthropicMessages_KeepsEffort(t *testing.T) {
 	t.Parallel()
 	var body []byte
+	var beta string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ = io.ReadAll(r.Body)
+		beta = r.Header.Get("anthropic-beta")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"c\",\"content\":[],\"usage\":{}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"))
 	}))
@@ -37,16 +40,28 @@ func TestAnthropicMessages_KeepsEffort(t *testing.T) {
 
 	var params anthropic.MessageNewParams
 	if err := params.UnmarshalJSON([]byte(`{"model":"claude-opus-4-7","max_tokens":100,
-		"output_config":{"effort":"max"},"thinking":{"type":"adaptive","display":"omitted"},
+		"output_config":{"effort":"max"},"thinking":{"type":"adaptive","display":"updates"},
 		"messages":[{"role":"user","content":"hi"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.AnthropicMessages(context.Background(), params); err != nil {
-		t.Fatalf("AnthropicMessages: %v", err)
-	}
-	for _, want := range []string{`"effort":"max"`, `"type":"adaptive"`, `"display":"omitted"`, `"anthropic_version":"vertex-`} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("upstream body %s lacks %s", body, want)
+	check := func(call string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", call, err)
+		}
+		for _, want := range []string{`"effort":"max"`, `"type":"adaptive"`, `"display":"updates"`, `"anthropic_version":"vertex-`} {
+			if !strings.Contains(string(body), want) {
+				t.Errorf("%s: upstream body %s lacks %s", call, body, want)
+			}
+		}
+		if beta != "thinking-display-updates-2026-08-18" {
+			t.Errorf("%s: anthropic-beta = %q", call, beta)
 		}
 	}
+	_, err := c.AnthropicMessages(context.Background(), params)
+	check("AnthropicMessages", err)
+	events, err := c.AnthropicMessagesStream(context.Background(), params)
+	for range events { //nolint:revive // the request is what counts
+	}
+	check("AnthropicMessagesStream", err)
 }

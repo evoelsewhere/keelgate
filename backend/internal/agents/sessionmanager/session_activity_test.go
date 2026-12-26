@@ -449,6 +449,35 @@ func TestSend_RecordsTheTextBeforeAMidTurnMessage(t *testing.T) {
 	}
 }
 
+// The title of a run is asked on the API its harness speaks.
+func TestSend_SummaryUsesTheHarnessAPI(t *testing.T) {
+	for messagesAPI, want := range map[bool]string{true: "/v1/messages", false: "/v1/responses"} {
+		paths := make(chan string, 4)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths <- r.URL.Path
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+		reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), newStateNotifier(), time.Minute, testBrand)
+		cfg := SessionConfig{RunID: "run-1", Runner: newScriptRunner(), InferenceURL: srv.URL, Model: "m", MessagesAPI: messagesAPI}
+		if err := reg.Create(context.Background(), cfg); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		t.Cleanup(func() { _ = reg.Close(context.Background(), "run-1") })
+		if err := reg.Send(context.Background(), "run-1", "", "fix the build"); err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+		select {
+		case got := <-paths:
+			if got != want {
+				t.Errorf("MessagesAPI %v: asked %s, want %s", messagesAPI, got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("MessagesAPI %v: no summary call", messagesAPI)
+		}
+	}
+}
+
 func TestSend_HeaderOrderAndSummaryInput(t *testing.T) {
 	bodies := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -22,7 +22,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 		logging.Field{Key: "msg_count", Value: fmt.Sprintf("%d", len(params.Messages))},
 	)
 
-	msg, err := c.anthropicClient.Messages.New(ctx, params)
+	msg, err := c.anthropicClient.Messages.New(ctx, params, convert.AnthropicBetaOptions(&params)...)
 	if err != nil {
 		c.logger.Error(ctx, "azure: AnthropicMessages error",
 			logging.Field{Key: "error", Value: convert.LogMessage(err)},
@@ -46,7 +46,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 		logging.Field{Key: "msg_count", Value: fmt.Sprintf("%d", len(params.Messages))},
 	)
 
-	stream := c.anthropicClient.Messages.NewStreaming(ctx, params)
+	stream := c.anthropicClient.Messages.NewStreaming(ctx, params, convert.AnthropicBetaOptions(&params)...)
 
 	ch := make(chan inferencegw.AnthropicStreamEvent, 32)
 	go func() {
