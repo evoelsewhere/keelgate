@@ -60,24 +60,29 @@
       "order": 11
     },
     {
+      "id": "flow",
+      "label": "Factory diagrams",
+      "order": 12
+    },
+    {
       "id": "radius",
       "label": "Radius",
-      "order": 12
+      "order": 13
     },
     {
       "id": "shadows",
       "label": "Shadows",
-      "order": 13
+      "order": 14
     },
     {
       "id": "fonts",
       "label": "Fonts",
-      "order": 14
+      "order": 15
     },
     {
       "id": "motion",
       "label": "Motion",
-      "order": 15
+      "order": 16
     }
   ],
   "tokens": [
@@ -471,6 +476,39 @@
       "kind": "color",
       "group": "status",
       "label": "error",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
+      "name": "--hades-raw-flow-check",
+      "kind": "color",
+      "group": "flow",
+      "label": "check",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
+      "name": "--hades-raw-flow-decide",
+      "kind": "color",
+      "group": "flow",
+      "label": "decide",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
+      "name": "--hades-raw-flow-work",
+      "kind": "color",
+      "group": "flow",
+      "label": "work",
       "format": "hex-or-oklch",
       "modes": [
         "dark",
@@ -986,6 +1024,30 @@
       "label": "control outline",
       "tokens": [
         "--hades-raw-control"
+      ],
+      "derived": false
+    },
+    "--color-flow-check": {
+      "group": "flow",
+      "label": "check",
+      "tokens": [
+        "--hades-raw-flow-check"
+      ],
+      "derived": false
+    },
+    "--color-flow-decide": {
+      "group": "flow",
+      "label": "decide",
+      "tokens": [
+        "--hades-raw-flow-decide"
+      ],
+      "derived": false
+    },
+    "--color-flow-work": {
+      "group": "flow",
+      "label": "work",
+      "tokens": [
+        "--hades-raw-flow-work"
       ],
       "derived": false
     },

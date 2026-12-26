@@ -116,6 +116,12 @@
   --hades-raw-avatar-6: #a4afbe; /* slate */
   --hades-raw-avatar-ink: #171717;
 
+  /* The steps of a factory's diagram, by what they do (DESIGN.md, Factory diagrams). A trigger takes  */
+  /* degraded, a return error, and a watcher muted. Each clears 4.5:1 as text on background and surface. */
+  --hades-raw-flow-work: #5fc4b4; /* teal */
+  --hades-raw-flow-check: #8fa8ff; /* periwinkle */
+  --hades-raw-flow-decide: #d78ad0; /* orchid */
+
   /* Overlay — semi-transparent backdrop for modal/drawer overlays.              */
   /* Using OKLCH pure-black at 40% opacity: perceptually uniform across displays */
   --hades-raw-overlay: oklch(0% 0 0 / 40%);
@@ -225,6 +231,11 @@
   --hades-raw-avatar-5: #a474c7; /* violet */
   --hades-raw-avatar-6: #7e8ea2; /* slate */
   --hades-raw-avatar-ink: #171717;
+
+  /* The steps of a factory's diagram: the same hues, deeper for the light surface */
+  --hades-raw-flow-work: #0f6f63; /* teal */
+  --hades-raw-flow-check: #4156c0; /* periwinkle */
+  --hades-raw-flow-decide: #94408c; /* orchid */
 }
 
 /* ─── Semantic tokens (Tailwind v4 @theme) ───────────────────────────────── */
@@ -304,6 +315,11 @@
   --color-avatar-5: var(--hades-raw-avatar-5);
   --color-avatar-6: var(--hades-raw-avatar-6);
   --color-avatar-ink: var(--hades-raw-avatar-ink);
+
+  /* A factory's diagram — what a step does. Used by nothing else. */
+  --color-flow-work: var(--hades-raw-flow-work);
+  --color-flow-check: var(--hades-raw-flow-check);
+  --color-flow-decide: var(--hades-raw-flow-decide);
 
   /* Overlay — for modal/drawer backdrop elements */
   --color-overlay: var(--hades-raw-overlay);

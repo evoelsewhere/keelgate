@@ -22,6 +22,7 @@ export type SolarName =
   | 'place-dashboard'
   | 'place-environments'
   | 'place-events'
+  | 'place-factories'
   | 'place-integrations'
   | 'place-models'
   | 'place-policy'
@@ -159,6 +160,17 @@ export const SOLAR_SHAPES: Record<SolarName, readonly SolarShape[]> = {
         d: 'M12 22C7.29 22 4.93 22 3.46 20.54C2 19.07 2 16.71 2 12C2 7.29 2 4.93 3.46 3.46C4.93 2 7.29 2 12 2C16.71 2 19.07 2 20.54 3.46C22 4.93 22 7.29 22 12C22 16.71 22 19.07 20.54 20.54C19.07 22 16.71 22 12 22Z',
       },
     },
+  ],
+  // solar:structure-line-duotone
+  'place-factories': [
+    { tag: 'circle', attrs: { cx: '5', cy: '5', r: '3' } },
+    { tag: 'circle', attrs: { cx: '19', cy: '5', r: '3' } },
+    { tag: 'circle', attrs: { cx: '5', cy: '19', r: '3' } },
+    { tag: 'circle', attrs: { cx: '19', cy: '19', r: '3' } },
+    { tag: 'path', faint: true, attrs: { d: 'M8 19H16' } },
+    { tag: 'path', faint: true, attrs: { d: 'M8 5H16' } },
+    { tag: 'path', faint: true, attrs: { d: 'M19 16V8' } },
+    { tag: 'path', faint: true, attrs: { d: 'M5 16V8' } },
   ],
   // solar:plug-line-duotone
   'place-integrations': [
