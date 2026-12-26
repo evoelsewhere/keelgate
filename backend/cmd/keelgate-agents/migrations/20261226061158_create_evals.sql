@@ -98,8 +98,7 @@ DROP TABLE eval_results;
 DROP TABLE eval_trials;
 DROP TABLE eval_cases;
 ALTER TABLE run_checks DROP COLUMN purpose;
--- Without the column the hidden agents would be ordinary ones that anybody can start.
-UPDATE agent_types SET deleted_at = now() WHERE trial_of IS NOT NULL AND deleted_at IS NULL;
+-- The hidden agents stay as rows and are ordinary agents from then on, named "Trial of" theirs.
 DROP INDEX agent_types_trial_of_key;
 ALTER TABLE agent_types DROP COLUMN trial_of;
 -- +goose StatementEnd
