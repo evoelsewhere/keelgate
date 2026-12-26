@@ -140,6 +140,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		Payload:            capturePayload(body),
 		PayloadBytes:       len(body),
 		Sender:             deliverySender(*src, adapter, eventType, body),
+		Reason:             unreadableReason(adapter, body),
 	}
 
 	// Detached from the request context so that a client that hangs up cannot
@@ -580,7 +581,7 @@ func (s *Service) prepareFanOut(
 	sender, hasSender := identifySender(adapter, eventType, doc)
 	plan.origin = s.feedback.originOf(src, eventType, doc)
 	plan.ticket = ticketOf(adapter, eventType, doc)
-	doc, readable := chatDocument(adapter, eventType, doc)
+	doc, readable := triggerDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload keelgate cannot read must never start or join a run.
 		return plan, nil
@@ -754,10 +755,14 @@ func identifySender(adapter SourceAdapter, eventType string, doc any) (Sender, b
 	return si.Sender(eventType, doc)
 }
 
-// chatDocument swaps a chat source's payload for the chat document its
-// triggers read. ok is false when a chat adapter cannot map the payload, or
-// maps it without the ids its triggers key on.
-func chatDocument(adapter SourceAdapter, eventType string, doc any) (any, bool) {
+// triggerDocument returns what triggers read of a payload: an alert source's
+// payload with the alert document beside it, a chat source's chat document in
+// its place, and any other payload as it is. ok is false when a chat adapter
+// cannot map the payload, or maps it without the ids its triggers key on.
+func triggerDocument(adapter SourceAdapter, eventType string, doc any) (any, bool) {
+	if aa, ok := adapter.(alertAdapter); ok && doc != nil {
+		return withAlert(aa, doc), true
+	}
 	ca, ok := adapter.(chatAdapter)
 	if !ok {
 		return doc, true

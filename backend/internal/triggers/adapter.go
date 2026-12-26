@@ -26,6 +26,7 @@ type SourceAdapter = integrations.EventAdapter
 type (
 	senderIdentifier = integrations.SenderIdentifier
 	chatAdapter      = integrations.ChatAdapter
+	alertAdapter     = integrations.AlertAdapter
 	issuedSecret     = integrations.IssuedSecret
 	handshaker       = integrations.Handshaker
 	// SenderRole is a role a provider reports, with the text the console shows.
@@ -43,13 +44,17 @@ var chatSchema []byte
 // Source categories, read by the console in place of a provider list.
 const (
 	CategoryChat    = "chat"
+	CategoryAlert   = "alert"
 	CategoryWebhook = "webhook"
 )
 
-// categoryOf reports whether an adapter's sources are chat or webhook sources.
+// categoryOf reports whether an adapter's sources are chat, alert or webhook sources.
 func categoryOf(a SourceAdapter) string {
 	if _, ok := a.(chatAdapter); ok {
 		return CategoryChat
+	}
+	if _, ok := a.(alertAdapter); ok {
+		return CategoryAlert
 	}
 	return CategoryWebhook
 }
@@ -91,7 +96,7 @@ type Registry struct {
 // own adapters, and builds each catalog. A schema that does not build fails startup.
 func NewRegistry() (*Registry, error) {
 	r := &Registry{adapters: make(map[string]SourceAdapter), catalogs: make(map[string]*Catalog), integrationOnly: make(map[string]bool)}
-	adapters := []SourceAdapter{&alertmanagerAdapter{}, &genericAdapter{}}
+	adapters := []SourceAdapter{&alertmanagerAdapter{}, newAlertSourceAdapter(), &genericAdapter{}}
 	for _, d := range integrations.All() {
 		if d.Events != nil {
 			adapters = append(adapters, d.Events.Adapter())
@@ -116,7 +121,8 @@ func (r *Registry) standalone(src *WebhookSource) bool {
 }
 
 // register adds an adapter with its catalog. Chat adapters share the chat
-// catalog, and a schema-less adapter gets an empty one, never nil.
+// catalog, alert adapters add the alert document to their own, and a
+// schema-less adapter gets an empty one, never nil.
 func (r *Registry) register(a SourceAdapter) error {
 	schema := a.Schema()
 	if categoryOf(a) == CategoryChat {
@@ -126,6 +132,12 @@ func (r *Registry) register(a SourceAdapter) error {
 	if schema != nil {
 		var err error
 		if c, err = BuildCatalog(schema); err != nil {
+			return fmt.Errorf("build %s catalog: %w", a.Provider(), err)
+		}
+	}
+	if categoryOf(a) == CategoryAlert {
+		var err error
+		if c, err = alertCatalog(c); err != nil {
 			return fmt.Errorf("build %s catalog: %w", a.Provider(), err)
 		}
 	}

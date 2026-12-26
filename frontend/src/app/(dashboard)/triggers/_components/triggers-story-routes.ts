@@ -8,6 +8,7 @@ import type {
 import { deliveryDotStatus } from '../_types';
 import type { DeliveryRoutingRow, DeliveryRow } from '../_types';
 import {
+  ALERT_FIELDS,
   CHAT_FIELDS,
   DELIVERIES,
   EVENT_TYPES_BY_PROVIDER,
@@ -203,8 +204,9 @@ export const catalogRoutes: MockRoutes = {
     providerEventTypes(segmentAfter(req, 'trigger-providers')),
   'GET /api/trigger-providers/:provider/fields': (req: MockRequest) => {
     const provider = segmentAfter(req, 'trigger-providers');
+    const category = EVENT_TYPES_BY_PROVIDER[provider]?.category;
     const fields =
-      EVENT_TYPES_BY_PROVIDER[provider]?.category === 'chat' ? CHAT_FIELDS : PULL_REQUEST_FIELDS;
+      category === 'chat' ? CHAT_FIELDS : category === 'alert' ? ALERT_FIELDS : PULL_REQUEST_FIELDS;
     // A generic source has only the meta fields.
     return {
       data: {

@@ -10,7 +10,7 @@ import type {
   TriggerRoutingCandidate,
 } from '@keelgate/shared/api';
 import { resolveBrowserZone, timezoneOptions } from './cron';
-import { LIMITS } from '../../_types';
+import { LIMITS, listeningCategoryOf } from '../../_types';
 import { idleTimeoutOf, triggerIdleTimeoutError } from '../idle-timeout';
 import { firstUnknownChatField } from '../../_lib/chat';
 import { EMPTY_GENERIC_DRAFT, fixedEventType } from '../../_lib/generic-source';
@@ -155,7 +155,7 @@ export function initialState(
   const own =
     def.sourceCategory === undefined
       ? sources
-      : sources.filter((s) => s.category === def.sourceCategory);
+      : sources.filter((s) => listeningCategoryOf(s.category) === def.sourceCategory);
   const state = { ...baseState(own), ...def.defaults };
   // A generic source with no event type location gives every delivery one event type.
   const first = own[0];

@@ -438,12 +438,12 @@ function objectAt(value: unknown, key: string): Record<string, unknown> | undefi
     : undefined;
 }
 
-/** A stored generic source's verification method; undefined for any other source. */
+/** A stored generic or alert source's verification method; undefined for any other source. */
 export function verificationMethodOf(
   provider: string,
   config: Record<string, unknown> | undefined,
 ): VerificationMethod | undefined {
-  if (provider !== GENERIC_PROVIDER) return undefined;
+  if (provider !== GENERIC_PROVIDER && provider !== 'alert') return undefined;
   const method = objectAt(config, 'verification')?.method;
   return VERIFICATION_METHODS.some((m) => m.value === method)
     ? (method as VerificationMethod)

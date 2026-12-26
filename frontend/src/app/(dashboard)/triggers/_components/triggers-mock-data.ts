@@ -758,8 +758,47 @@ export const GITHUB_EVENT_TYPES: TriggerEventTypes = {
 /** Alertmanager reports no sender, so its triggers have no sender restriction. */
 export const ALERTMANAGER_EVENT_TYPES: TriggerEventTypes = {
   declared: ['alert.firing', 'alert.resolved'],
-  category: 'webhook',
+  category: 'alert',
 };
+
+/** A tool that sends the alert document itself. */
+const ALERT_EVENT_TYPES: TriggerEventTypes = {
+  declared: ['alert.acknowledged', 'alert.firing', 'alert.resolved'],
+  category: 'alert',
+};
+
+/** The fields every alert tool fills, plus the meta fields. */
+export const ALERT_FIELDS: TriggerField[] = [
+  { path: 'alert.key', group: 'alert', description: 'The same for every message about one alert' },
+  { path: 'alert.resource', group: 'alert', description: 'The service, host or monitor' },
+  {
+    path: 'alert.severity',
+    group: 'alert',
+    description: 'How bad it is',
+    enum: ['critical', 'high', 'medium', 'low', 'info'],
+  },
+  { path: 'alert.title', group: 'alert', description: 'What is wrong, in one line' },
+  { path: 'alert.url', group: 'alert', description: 'The alert in its tool' },
+  { path: 'meta.event_type', group: 'meta', description: 'The event type of the delivery' },
+];
+
+/** The sources of the mock data with two alert tools among them. */
+export const SOURCES_WITH_ALERTS: SourceRow[] = [
+  ...SOURCES,
+  ...[
+    { id: 'src_a1e40001', name: 'prod-alertmanager', provider: 'alertmanager' },
+    { id: 'src_a1e40002', name: 'datadog-prod', provider: 'alert' },
+  ].map((s) => ({
+    ...s,
+    category: 'alert' as const,
+    enabled: true,
+    createdAt: ago(2 * DAY),
+    rejectionCount: 0,
+    lastRejectionAt: null,
+    lastRejectionReason: null,
+    declared: false,
+  })),
+];
 
 /** Every chat source reads the chat schema. Slack identifies senders by id and reports no roles. */
 export const SLACK_EVENT_TYPES: TriggerEventTypes = {
@@ -773,6 +812,7 @@ export const SLACK_EVENT_TYPES: TriggerEventTypes = {
 export const EVENT_TYPES_BY_PROVIDER: Record<string, TriggerEventTypes> = {
   github: GITHUB_EVENT_TYPES,
   alertmanager: ALERTMANAGER_EVENT_TYPES,
+  alert: ALERT_EVENT_TYPES,
   // A generic source has no schema.
   generic: { declared: [], category: 'webhook' },
   slack: SLACK_EVENT_TYPES,
