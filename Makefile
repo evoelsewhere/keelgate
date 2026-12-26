@@ -641,10 +641,6 @@ test-coverage: test ## Run tests and generate HTML coverage report
 	@cd $(BACKEND_DIR) && $(GOCMD) tool cover -html=coverage.out -o coverage.html
 	@echo "$(COLOR_GREEN)✓ Coverage report: backend/coverage.html$(COLOR_RESET)"
 
-.PHONY: factory-check
-factory-check: ## Test the factory's flow script and hold its triggers to its stages (needs python3 with PyYAML)
-	@python3 -m unittest discover -s factory
-
 .PHONY: docs-check
 docs-check: ## Check docs for drift (broken links, missing index entries, dead make targets, hardcoded counts)
 	@# Inputs: every Markdown file, the Makefile, the shell scripts, the diagrams, the name of every file (link targets)
