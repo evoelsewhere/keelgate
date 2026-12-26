@@ -41,6 +41,7 @@ type Controller struct {
 	images            *ConsoleImages
 	graders           *ConsoleGraders
 	memories          *MemoryService
+	evals             *EvalService
 	services          *TeamServices
 	suggestions       *SuggestionService
 	repositoryImports *RepositoryImportService
@@ -167,6 +168,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootGraderWrites(mux)
 	c.bootAgentConfigs(mux)
 	c.bootMemories(mux)
+	c.bootEvals(mux)
 	c.bootRepositoryImports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)
@@ -442,6 +444,9 @@ func (c *Controller) agentUpdateRefused(ctx context.Context, w http.ResponseWrit
 	if errors.Is(err, ErrNotFound) {
 		apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+	if c.heldBack(ctx, w, err) {
 		return
 	}
 	if errors.Is(err, ErrAttachmentDeleted) {

@@ -132,6 +132,8 @@ type UpdateAgentTypeRequest struct {
 	// immutable after creation, so any value other than the current one is
 	// rejected with ErrIdentityModeImmutable. nil/empty = untouched.
 	IdentityMode *IdentityMode `json:"identity_mode"`
+	// UntriedReason saves a version that the agent's gate holds back because no comparison tried it. Only a person may.
+	UntriedReason string `json:"untried_reason"`
 }
 
 type StartRunRequest struct {

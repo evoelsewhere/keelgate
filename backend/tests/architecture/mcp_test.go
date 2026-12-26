@@ -456,8 +456,13 @@ var writeTools = map[string]struct {
 	}},
 	"agents.update": {"agents/service.go", "UpdateAgentTypeRequest", []string{
 		"budget",
-		"identity_mode", // it cannot change
+		"identity_mode",  // it cannot change
+		"untried_reason", // a person goes past the gate in the console
 	}},
+	"evals.cases.create":          {file: "agents/eval.go", body: "CaseWrite"},
+	"evals.cases.replace":         {file: "agents/eval.go", body: "CaseChange"},
+	"evals.trials.start":          {file: "agents/eval_service.go", body: "TrialWrite"},
+	"evals.set_gate":              {file: "agents/eval_handlers.go", body: "EvalGateBody"},
 	"agents.environments.create":  {file: "agents/environments.go", body: "EnvironmentRequest"},
 	"agents.environments.replace": {file: "agents/environments.go", body: "EnvironmentRequest"},
 	"agents.environments.suggest": {"agents/suggestions.go", "SuggestionRequest", []string{"files"}},
@@ -528,6 +533,8 @@ var writeTools = map[string]struct {
 // toolsWithoutBody write through a route that reads no body.
 var toolsWithoutBody = []string{
 	"agents.versions.restore",
+	"evals.cases.prepare",
+	"evals.trials.stop",
 	"agents.sandbox_services.check", // of a saved service: POST /sandbox-services/{name}/check
 	"catalogs.sources.check",
 	"models.providers.refresh",

@@ -85,8 +85,12 @@ func newMemoryID() string {
 	return "mem-" + hex.EncodeToString(id[:6])
 }
 
-// checkMemories returns nil when the caller may do action on the notes of repositories.
-func (a *Authz) checkMemories(ctx context.Context, action string) error {
+// checkMemories returns nil when the caller may read, or write, the notes of repositories.
+func (a *Authz) checkMemories(ctx context.Context, write bool) error {
+	action := "read"
+	if write {
+		action = "write"
+	}
 	r, err := a.eval.Check(ctx, policy.CheckInput{
 		Claims: claimsFromContext(ctx), Delegation: policy.DelegationFromContext(ctx),
 		ResourceType: "agents", PathSegments: []string{"memories"}, Action: action,
@@ -102,12 +106,12 @@ func (a *Authz) checkMemories(ctx context.Context, action string) error {
 
 // checkOwner holds a caller to the owner of the notes. Those of an agent follow the agent: who may read it reads them,
 // and who may change it writes them, since a note changes how it works.
-func (s *MemoryService) checkOwner(ctx context.Context, o MemoryOwner, action string) error {
+func (s *MemoryService) checkOwner(ctx context.Context, o MemoryOwner, write bool) error {
 	if o.AgentTypeID == "" {
-		return s.authz.checkMemories(ctx, action)
+		return s.authz.checkMemories(ctx, write)
 	}
 	at, err := s.types.GetAgentType(ctx, o.AgentTypeID)
-	if err != nil || action == "read" {
+	if err != nil || !write {
 		return err
 	}
 	return s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault())
@@ -139,7 +143,7 @@ func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryLi
 	if err != nil {
 		return nil, err
 	}
-	if err = s.checkOwner(ctx, o, "read"); err != nil {
+	if err = s.checkOwner(ctx, o, false); err != nil {
 		return nil, err
 	}
 	notes, err := s.store.OwnerMemories(ctx, tenantFromContext(ctx), o)
@@ -150,7 +154,7 @@ func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryLi
 	for i := range notes {
 		s.show(ctx, &notes[i], names)
 	}
-	return &OwnerMemoryList{Memories: notes, CanWrite: isPerson(ctx) && s.checkOwner(ctx, o, "write") == nil,
+	return &OwnerMemoryList{Memories: notes, CanWrite: isPerson(ctx) && s.checkOwner(ctx, o, true) == nil,
 		MaxText: maxMemoryText, MaxActive: maxActiveMemories}, nil
 }
 
@@ -182,7 +186,7 @@ func (s *MemoryService) show(ctx context.Context, m *Memory, names map[string]st
 
 // Repositories lists the repositories that have notes.
 func (s *MemoryService) Repositories(ctx context.Context) ([]MemoryRepository, error) {
-	if err := s.authz.checkMemories(ctx, "read"); err != nil {
+	if err := s.authz.checkMemories(ctx, false); err != nil {
 		return nil, err
 	}
 	return s.store.MemoryRepositories(ctx, tenantFromContext(ctx))
@@ -197,7 +201,7 @@ func (s *MemoryService) Create(ctx context.Context, w MemoryWrite) (*Memory, err
 	if err != nil {
 		return nil, err
 	}
-	if err = s.checkOwner(ctx, o, "write"); err != nil {
+	if err = s.checkOwner(ctx, o, true); err != nil {
 		return nil, err
 	}
 	body, err := w.clean()
@@ -230,12 +234,12 @@ func (s *MemoryService) Change(ctx context.Context, id string, c MemoryChange) (
 	if err != nil {
 		return nil, err
 	}
-	if err = s.checkOwner(ctx, before.owner(), "read"); errors.Is(err, ErrForbidden) {
+	if err = s.checkOwner(ctx, before.owner(), false); errors.Is(err, ErrForbidden) {
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, err
 	}
-	if err = s.checkOwner(ctx, before.owner(), "write"); err != nil {
+	if err = s.checkOwner(ctx, before.owner(), true); err != nil {
 		return nil, err
 	}
 	m, err := s.store.ChangeMemory(ctx, tenantID, id, c.Version, callerSubject(ctx), func(m *Memory) error { return c.apply(m, s.now()) })
@@ -258,24 +262,8 @@ var decisions = map[string]struct {
 }
 
 func (c MemoryChange) apply(m *Memory, now time.Time) error {
-	written := m.Text
-	if c.Text != nil {
-		m.Text = *c.Text
-	}
-	if c.Reason != nil {
-		m.Reason = *c.Reason
-	}
-	if c.Sources != nil {
-		m.Sources = *c.Sources
-	}
-	if c.Text != nil || c.Reason != nil || c.Sources != nil {
-		body, err := m.clean()
-		if err != nil {
-			return err
-		}
-		if m.MemoryBody = body; m.Text != written {
-			m.Trust = TrustPerson
-		}
+	if err := c.edit(m); err != nil {
+		return err
 	}
 	if c.Decision != "" {
 		d, ok := decisions[c.Decision]
@@ -288,13 +276,38 @@ func (c MemoryChange) apply(m *Memory, now time.Time) error {
 		m.State = d.to
 	}
 	// A note that comes into use lasts its full time from then on, and so does one whose days are given.
-	comes := m.State == MemoryActive && c.Decision != ""
-	if comes || c.ExpiresInDays != 0 {
-		end, err := memoryEnd(now, c.ExpiresInDays)
-		if err != nil {
-			return err
-		}
-		m.ExpiresAt = end
+	if c.ExpiresInDays == 0 && (c.Decision == "" || m.State != MemoryActive) {
+		return nil
+	}
+	end, err := memoryEnd(now, c.ExpiresInDays)
+	if err != nil {
+		return err
+	}
+	m.ExpiresAt = end
+	return nil
+}
+
+// edit puts the fields of c that are given into m.
+func (c MemoryChange) edit(m *Memory) error {
+	if c.Text == nil && c.Reason == nil && c.Sources == nil {
+		return nil
+	}
+	before := m.Text
+	if c.Text != nil {
+		m.Text = *c.Text
+	}
+	if c.Reason != nil {
+		m.Reason = *c.Reason
+	}
+	if c.Sources != nil {
+		m.Sources = *c.Sources
+	}
+	body, err := m.clean()
+	if err != nil {
+		return err
+	}
+	if m.MemoryBody = body; m.Text != before {
+		m.Trust = TrustPerson
 	}
 	return nil
 }

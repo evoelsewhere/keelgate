@@ -131,10 +131,12 @@ func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memor
 }
 
 // CreateMemory stores a new note. When one that says the same is there already, that one is returned and created is false.
-func (r *PostgresRepository) CreateMemory(ctx context.Context, m Memory) (saved *Memory, created bool, err error) {
-	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		if err := r.lockMemoryOwner(ctx, m.TenantID, m.owner()); err != nil {
-			return err
+func (r *PostgresRepository) CreateMemory(ctx context.Context, m Memory) (*Memory, bool, error) {
+	var saved *Memory
+	created := false
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if lockErr := r.lockMemoryOwner(ctx, m.TenantID, m.owner()); lockErr != nil {
+			return lockErr
 		}
 		same, err := r.roomFor(ctx, m)
 		if err != nil {
@@ -205,32 +207,8 @@ func (r *PostgresRepository) ChangeMemory(ctx context.Context, tenantID, id stri
 		if err = change(&m); err != nil {
 			return err
 		}
-		edited := m.Text != before.Text || m.Reason != before.Reason || !equalStrings(m.Sources, before.Sources)
-		if m.State == MemoryActive && (edited || before.State != MemoryActive || before.Expired) {
-			same, err := r.roomFor(ctx, m)
-			if err != nil {
-				return err
-			}
-			if same != nil {
-				return fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
-			}
-		}
-		if edited {
-			m.Version++
-			if err = r.putMemoryVersion(ctx, id, m.Version, m.MemoryBody, by); err != nil {
-				return err
-			}
-		}
-		var decidedBy *string
-		var decidedAt *time.Time
-		if m.State != before.State {
-			decidedBy, decidedAt = &by, new(time.Now().UTC())
-		}
-		if _, err = r.pool.Exec(ctx, `
-			UPDATE memories SET state = $3, version = $4, trust = $5, expires_at = $6, updated_at = now(),
-			       decided_by = COALESCE($7, decided_by), decided_at = COALESCE($8, decided_at)
-			WHERE  tenant_id = $1 AND id = $2`, tenantID, id, m.State, m.Version, m.Trust, m.ExpiresAt, decidedBy, decidedAt); err != nil {
-			return fmt.Errorf("update memory: %w", err)
+		if err = r.putMemory(ctx, *before, &m, by); err != nil {
+			return err
 		}
 		if saved, err = r.Memory(ctx, tenantID, id); err != nil {
 			return err
@@ -238,6 +216,38 @@ func (r *PostgresRepository) ChangeMemory(ctx context.Context, tenantID, id stri
 		return events.Publish(ctx, r.pool, memoryEvent(events.MemoryUpdated, *saved, memoryChanges(*before, *saved)...))
 	})
 	return saved, err
+}
+
+// putMemory stores m, which was before, with a new version when its content changed.
+func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Memory, by string) error {
+	edited := m.Text != before.Text || m.Reason != before.Reason || !equalStrings(m.Sources, before.Sources)
+	if m.State == MemoryActive && (edited || before.State != MemoryActive || before.Expired) {
+		same, err := r.roomFor(ctx, *m)
+		if err != nil {
+			return err
+		}
+		if same != nil {
+			return fmt.Errorf("%w: a memory in use says the same already", ErrMemoryLimit)
+		}
+	}
+	if edited {
+		m.Version++
+		if err := r.putMemoryVersion(ctx, m.ID, m.Version, m.MemoryBody, by); err != nil {
+			return err
+		}
+	}
+	var decidedBy *string
+	var decidedAt *time.Time
+	if m.State != before.State {
+		decidedBy, decidedAt = &by, new(time.Now().UTC())
+	}
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE memories SET state = $3, version = $4, trust = $5, expires_at = $6, updated_at = now(),
+		       decided_by = COALESCE($7, decided_by), decided_at = COALESCE($8, decided_at)
+		WHERE  tenant_id = $1 AND id = $2`, m.TenantID, m.ID, m.State, m.Version, m.Trust, m.ExpiresAt, decidedBy, decidedAt); err != nil {
+		return fmt.Errorf("update memory: %w", err)
+	}
+	return nil
 }
 
 func equalStrings(a, b []string) bool {

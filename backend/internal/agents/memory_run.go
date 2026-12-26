@@ -278,11 +278,11 @@ func (s *RunService) RunMemories(ctx context.Context, runID string) (*RunMemoryL
 	if s.memories == nil {
 		return out, nil
 	}
-	ownNotes, err := allowed(s.authz.checkAgentType(ctx, *at, "read"))
+	ownNotes, err := allowed(s.authz.checkAgentType(ctx, *at))
 	if err != nil {
 		return nil, err
 	}
-	repositoryNotes, err := allowed(s.authz.checkMemories(ctx, "read"))
+	repositoryNotes, err := allowed(s.authz.checkMemories(ctx, false))
 	if err != nil {
 		return nil, err
 	}

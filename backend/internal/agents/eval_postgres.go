@@ -1,0 +1,370 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+)
+
+const caseColumns = `id, tenant_id, agent_type_id, name, message, prepare_command, check_command, questions, COALESCE(from_run_id, ''), revision,
+	seal_state, COALESCE(seal_key, ''), COALESCE(seal_run_id, ''), seal_error, sealed_at, created_by, created_at, updated_at`
+
+func scanCase(row pgx.CollectableRow) (EvalCase, error) {
+	var c EvalCase
+	err := row.Scan(&c.ID, &c.TenantID, &c.AgentTypeID, &c.Name, &c.Message, &c.PrepareCommand, &c.CheckCommand, &c.Questions, &c.FromRunID,
+		&c.Revision, &c.Folder, &c.SealKey, &c.FolderRunID, &c.FolderError, &c.PreparedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+	return c, err
+}
+
+func (r *PostgresRepository) queryCases(ctx context.Context, where string, args ...any) ([]EvalCase, error) {
+	rows, err := r.pool.Query(ctx, `SELECT `+caseColumns+` FROM eval_cases WHERE archived_at IS NULL AND `+where+` ORDER BY created_at, id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query eval cases: %w", err)
+	}
+	return pgx.CollectRows(rows, scanCase)
+}
+
+// EvalCases are the cases of an agent, oldest first.
+func (r *PostgresRepository) EvalCases(ctx context.Context, tenantID, agentTypeID string) ([]EvalCase, error) {
+	return r.queryCases(ctx, `tenant_id = $1 AND agent_type_id = $2`, tenantID, agentTypeID)
+}
+
+func (r *PostgresRepository) EvalCase(ctx context.Context, tenantID, id string) (*EvalCase, error) {
+	found, err := r.queryCases(ctx, `tenant_id = $1 AND id = $2`, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, ErrNotFound
+	}
+	return &found[0], nil
+}
+
+// UnpreparedCases are the cases of every tenant whose folder is to be made or is being made.
+func (r *PostgresRepository) UnpreparedCases(ctx context.Context) ([]EvalCase, error) {
+	return r.queryCases(ctx, `seal_state IN ('waiting', 'running')`)
+}
+
+func (r *PostgresRepository) CreateEvalCase(ctx context.Context, c EvalCase) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if _, err := r.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "eval_cases/"+c.AgentTypeID); err != nil {
+			return fmt.Errorf("lock the cases of an agent: %w", err)
+		}
+		tag, err := r.pool.Exec(ctx, `
+			INSERT INTO eval_cases (id, tenant_id, agent_type_id, name, message, prepare_command, check_command, questions, from_run_id, created_by)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+			WHERE (SELECT COUNT(*) FROM eval_cases WHERE agent_type_id = $3 AND archived_at IS NULL) < $11`,
+			c.ID, c.TenantID, c.AgentTypeID, c.Name, c.Message, c.PrepareCommand, c.CheckCommand, c.Questions, storage.NullIfZero(c.FromRunID), c.CreatedBy, maxEvalCases)
+		if err != nil {
+			return fmt.Errorf("insert eval case: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: an agent has at most %d cases", ErrInvalidEval, maxEvalCases)
+		}
+		return nil
+	})
+}
+
+// PutEvalCase writes the content of a case in the revision after the one the caller saw. again makes its folder anew.
+func (r *PostgresRepository) PutEvalCase(ctx context.Context, c EvalCase, saw int, again bool) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE eval_cases SET name = $3, message = $4, prepare_command = $5, check_command = $6, questions = $7, revision = $8, updated_at = now(),
+		       seal_state = CASE WHEN $9 THEN 'waiting' ELSE seal_state END, seal_error = CASE WHEN $9 THEN '' ELSE seal_error END,
+		       seal_run_id = CASE WHEN $9 THEN NULL ELSE seal_run_id END
+		WHERE  tenant_id = $1 AND id = $2 AND revision = $10 AND archived_at IS NULL AND seal_state <> 'running'
+		AND    NOT EXISTS (SELECT 1 FROM eval_trials t WHERE t.agent_type_id = eval_cases.agent_type_id AND t.state IN ('queued', 'running'))`,
+		c.TenantID, c.ID, c.Name, c.Message, c.PrepareCommand, c.CheckCommand, c.Questions, c.Revision, again, saw)
+	if err != nil {
+		return fmt.Errorf("update eval case: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: the case changed since it was read, or a comparison or its preparation runs", ErrEvalConflict)
+	}
+	return nil
+}
+
+func (r *PostgresRepository) ArchiveEvalCase(ctx context.Context, tenantID, id string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE eval_cases SET archived_at = now() WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL
+		AND    NOT EXISTS (SELECT 1 FROM eval_trials t WHERE t.agent_type_id = eval_cases.agent_type_id AND t.state IN ('queued', 'running'))`, tenantID, id)
+	if err != nil {
+		return fmt.Errorf("archive eval case: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: the case is gone, or a comparison runs", ErrEvalConflict)
+	}
+	return nil
+}
+
+// BeginSeal records the run that prepares a case, and reports false when another worker did.
+func (r *PostgresRepository) BeginSeal(ctx context.Context, caseID, runID, key string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE eval_cases SET seal_state = 'running', seal_run_id = $2, seal_key = $3, seal_error = '' WHERE id = $1 AND seal_state = 'waiting'`, caseID, runID, key)
+	if err != nil {
+		return false, fmt.Errorf("begin the folder of a case: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *PostgresRepository) SealKept(ctx context.Context, runID string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE eval_cases SET seal_state = 'ready', sealed_at = now() WHERE seal_run_id = $1 AND seal_state = 'running'`, runID)
+	if err != nil {
+		return fmt.Errorf("record the folder of a case: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// FailSeal records why the folder of a case is not kept.
+func (r *PostgresRepository) FailSeal(ctx context.Context, caseID, message string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE eval_cases SET seal_state = 'failed', seal_error = $2 WHERE id = $1 AND seal_state IN ('waiting', 'running')`, caseID, message)
+	if err != nil {
+		return fmt.Errorf("record a folder that failed: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRepository) SealKeyOf(ctx context.Context, runID string) (string, error) {
+	var key string
+	err := r.pool.QueryRow(ctx, `SELECT seal_key FROM eval_cases WHERE seal_run_id = $1 AND seal_state = 'running'`, runID).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the case that a run prepares: %w", err)
+	}
+	return key, nil
+}
+
+// SealOutcome is the state of the run that prepares a case, and why it failed.
+func (r *PostgresRepository) SealOutcome(ctx context.Context, runID string) (state RunState, message string, err error) {
+	err = r.pool.QueryRow(ctx, `
+		SELECT r.state, COALESCE((SELECT e.payload->>'message' FROM run_events e WHERE e.run_id = r.id AND e.event_type = 'run_error' ORDER BY e.sequence_no DESC LIMIT 1), '')
+		FROM   runs r WHERE r.id = $1`, runID).Scan(&state, &message)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("read the run that prepares a case: %w", err)
+	}
+	return state, message, nil
+}
+
+const trialColumns = `t.id, t.tenant_id, t.agent_type_id, t.before, t.after, t.before_key, t.after_key, t.cases, t.grader_model, t.limit_usd::float8, t.state, t.verdict,
+	t.case_verdicts, t.stop_reason, t.created_by, t.created_at, t.ended_at,
+	COALESCE((SELECT SUM(e.cost_usd) FROM eval_results e WHERE e.trial_id = t.id), 0)::float8, (SELECT COUNT(*) FROM eval_results e WHERE e.trial_id = t.id)`
+
+func (r *PostgresRepository) queryTrials(ctx context.Context, rest string, args ...any) ([]EvalTrial, error) {
+	rows, err := r.pool.Query(ctx, `SELECT `+trialColumns+` FROM eval_trials t `+rest, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query eval trials: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (EvalTrial, error) {
+		var t EvalTrial
+		err := row.Scan(&t.ID, &t.TenantID, &t.AgentTypeID, &t.Before, &t.After, &t.BeforeKey, &t.AfterKey, &t.Cases, &t.GraderModel, &t.LimitUSD, &t.State,
+			&t.Verdict, &t.Verdicts, &t.StopReason, &t.CreatedBy, &t.CreatedAt, &t.EndedAt, &t.SpentUSD, &t.Runs)
+		return t, err
+	})
+}
+
+// EvalTrials are the latest comparisons of an agent.
+func (r *PostgresRepository) EvalTrials(ctx context.Context, tenantID, agentTypeID string, limit int) ([]EvalTrial, error) {
+	return r.queryTrials(ctx, `WHERE t.tenant_id = $1 AND t.agent_type_id = $2 ORDER BY t.created_at DESC, t.id LIMIT $3`, tenantID, agentTypeID, limit)
+}
+
+func (r *PostgresRepository) EvalTrial(ctx context.Context, tenantID, id string) (*EvalTrial, error) {
+	found, err := r.queryTrials(ctx, `WHERE t.tenant_id = $1 AND t.id = $2`, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, ErrNotFound
+	}
+	return &found[0], nil
+}
+
+// OpenEvalTrials are the comparisons of every tenant that have not ended, or whose last run has not, the oldest first.
+func (r *PostgresRepository) OpenEvalTrials(ctx context.Context) ([]EvalTrial, error) {
+	return r.queryTrials(ctx, `
+		WHERE t.state IN ('queued', 'running') OR EXISTS (SELECT 1 FROM eval_results e WHERE e.trial_id = t.id AND e.state IN ('running', 'checking'))
+		ORDER BY t.created_at, t.id`)
+}
+
+func (r *PostgresRepository) CreateEvalTrial(ctx context.Context, t EvalTrial) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO eval_trials (id, tenant_id, agent_type_id, before, after, before_key, after_key, cases, grader_model, limit_usd, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		t.ID, t.TenantID, t.AgentTypeID, t.Before, t.After, t.BeforeKey, t.AfterKey, t.Cases, t.GraderModel, t.LimitUSD, t.CreatedBy)
+	if isUniqueViolation(err) {
+		return fmt.Errorf("%w: a comparison of this agent runs already", ErrEvalConflict)
+	}
+	if err != nil {
+		return fmt.Errorf("insert eval trial: %w", err)
+	}
+	return nil
+}
+
+// EndEvalTrial ends an open comparison, and reports false for one that ended before.
+func (r *PostgresRepository) EndEvalTrial(ctx context.Context, t EvalTrial) (bool, error) {
+	verdicts := t.Verdicts
+	if verdicts == nil {
+		verdicts = map[string]CaseVerdict{}
+	}
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE eval_trials SET state = $2, verdict = $3, case_verdicts = $4, stop_reason = $5, ended_at = now() WHERE id = $1 AND state IN ('queued', 'running')`,
+		t.ID, string(t.State), string(t.Verdict), verdicts, t.StopReason)
+	if err != nil {
+		return false, fmt.Errorf("end eval trial: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+const resultColumns = `id, tenant_id, trial_id, case_id, revision, version_key, side, round, run_id, state, passed, output, answers, cost_usd::float8, started_at, ended_at`
+
+// EvalResults are the results of a comparison in the order of their runs.
+func (r *PostgresRepository) EvalResults(ctx context.Context, trialID string) ([]EvalResult, error) {
+	rows, err := r.pool.Query(ctx, `SELECT `+resultColumns+` FROM eval_results WHERE trial_id = $1 ORDER BY started_at, id`, trialID)
+	if err != nil {
+		return nil, fmt.Errorf("query eval results: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (EvalResult, error) {
+		var e EvalResult
+		err := row.Scan(&e.ID, &e.TenantID, &e.TrialID, &e.CaseID, &e.Revision, &e.VersionKey, &e.Side, &e.Round, &e.RunID, &e.State, &e.Passed, &e.Output,
+			&e.Answers, &e.CostUSD, &e.StartedAt, &e.EndedAt)
+		return e, err
+	})
+}
+
+// EarlierResults are the latest results of a version on a revision of a case from other comparisons since a time, three
+// at most.
+func (r *PostgresRepository) EarlierResults(ctx context.Context, caseID string, revision int, versionKey, exceptTrial string, since time.Time) ([]bool, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT passed FROM eval_results
+		WHERE  case_id = $1 AND revision = $2 AND version_key = $3 AND trial_id <> $4 AND state = 'done' AND ended_at > $5
+		ORDER  BY ended_at DESC LIMIT $6`, caseID, revision, versionKey, exceptTrial, since, evalTries)
+	if err != nil {
+		return nil, fmt.Errorf("query earlier eval results: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[bool])
+}
+
+// BeginEvalResult records a run that is about to start. It reports false when another run of any comparison is open, or
+// this one has ended.
+func (r *PostgresRepository) BeginEvalResult(ctx context.Context, e EvalResult) (bool, error) {
+	begun := false
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if _, err := r.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('eval_results', 0))`); err != nil {
+			return fmt.Errorf("lock the runs of comparisons: %w", err)
+		}
+		tag, err := r.pool.Exec(ctx, `
+			INSERT INTO eval_results (id, tenant_id, trial_id, case_id, revision, version_key, side, round, run_id)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9
+			WHERE  NOT EXISTS (SELECT 1 FROM eval_results WHERE state IN ('running', 'checking'))
+			AND    EXISTS (SELECT 1 FROM eval_trials WHERE id = $3 AND state IN ('queued', 'running'))`,
+			e.ID, e.TenantID, e.TrialID, e.CaseID, e.Revision, e.VersionKey, string(e.Side), string(e.Round), e.RunID)
+		if err != nil {
+			return fmt.Errorf("insert eval result: %w", err)
+		}
+		if begun = tag.RowsAffected() > 0; !begun {
+			return nil
+		}
+		if _, err = r.pool.Exec(ctx, `UPDATE eval_trials SET state = 'running' WHERE id = $1 AND state = 'queued'`, e.TrialID); err != nil {
+			return fmt.Errorf("start eval trial: %w", err)
+		}
+		return nil
+	})
+	return begun, err
+}
+
+// ClaimEvalResult takes a run that finished for its check, and reports false when another worker did.
+func (r *PostgresRepository) ClaimEvalResult(ctx context.Context, id string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE eval_results SET state = 'checking', ended_at = now() WHERE id = $1 AND state = 'running'`, id)
+	if err != nil {
+		return false, fmt.Errorf("claim eval result: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *PostgresRepository) EndEvalResult(ctx context.Context, e EvalResult) error {
+	answers := e.Answers
+	if answers == nil {
+		answers = []CaseAnswer{}
+	}
+	_, err := r.pool.Exec(ctx, `
+		UPDATE eval_results SET state = $2, passed = $3, output = $4, answers = $5, cost_usd = $6, ended_at = now() WHERE id = $1 AND state IN ('running', 'checking')`,
+		e.ID, string(e.State), e.Passed, e.Output, answers, e.CostUSD)
+	if err != nil {
+		return fmt.Errorf("end eval result: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRepository) TriedRun(ctx context.Context, runID string) (triedRun, error) {
+	var out triedRun
+	err := r.pool.QueryRow(ctx, `
+		SELECT CASE e.side WHEN 'before' THEN t.before ELSE t.after END, COALESCE(c.seal_key, '')
+		FROM   eval_results e JOIN eval_trials t ON t.id = e.trial_id JOIN eval_cases c ON c.id = e.case_id
+		WHERE  e.run_id = $1`, runID).Scan(&out.Version, &out.SealKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, fmt.Errorf("%w: no comparison has this run", ErrNotFound)
+	}
+	if err != nil {
+		return out, fmt.Errorf("read what a run tries: %w", err)
+	}
+	return out, nil
+}
+
+// WorkWaits reports whether a run of an agent at work waits for its start.
+func (r *PostgresRepository) WorkWaits(ctx context.Context) (bool, error) {
+	var waits bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM runs r JOIN agent_types a ON a.id = r.agent_type_id
+		               WHERE r.state = 'pending' AND r.deleted_at IS NULL AND r.not_before IS NOT NULL AND a.trial_of IS NULL)`).Scan(&waits)
+	if err != nil {
+		return false, fmt.Errorf("look for work that waits: %w", err)
+	}
+	return waits, nil
+}
+
+// EvalGateOf is the gate of an agent, off when none is set.
+func (r *PostgresRepository) EvalGateOf(ctx context.Context, agentTypeID string) (EvalGate, error) {
+	gate := GateOff
+	err := r.pool.QueryRow(ctx, `SELECT gate FROM eval_gates WHERE agent_type_id = $1`, agentTypeID).Scan(&gate)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("read eval gate: %w", err)
+	}
+	return gate, nil
+}
+
+func (r *PostgresRepository) SetEvalGate(ctx context.Context, tenantID, agentTypeID string, gate EvalGate, by string) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO eval_gates (agent_type_id, tenant_id, gate, updated_by) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (agent_type_id) DO UPDATE SET gate = EXCLUDED.gate, updated_by = EXCLUDED.updated_by, updated_at = now()`, agentTypeID, tenantID, string(gate), by)
+	if err != nil {
+		return fmt.Errorf("write eval gate: %w", err)
+	}
+	return nil
+}
+
+// VerdictOn is the verdict of the latest finished comparison that tried a version of an agent, "" for none.
+func (r *PostgresRepository) VerdictOn(ctx context.Context, agentTypeID, versionKey string) (TrialVerdict, error) {
+	var v TrialVerdict
+	err := r.pool.QueryRow(ctx, `
+		SELECT verdict FROM eval_trials WHERE agent_type_id = $1 AND after_key = $2 AND state = 'done' ORDER BY ended_at DESC LIMIT 1`, agentTypeID, versionKey).Scan(&v)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("read the verdict on a version: %w", err)
+	}
+	return v, nil
+}
+
+// GetTrialAgent is the hidden agent that tries versions of another one.
+func (r *PostgresRepository) GetTrialAgent(ctx context.Context, parentID string) (*AgentType, error) {
+	return scanAgentType(r.pool.QueryRow(ctx, `SELECT `+agentTypeColumns+` FROM agent_types WHERE trial_of = $1 AND deleted_at IS NULL`, parentID))
+}

@@ -40,6 +40,11 @@ func digestGuardrails(at AgentType) sessionmanager.RunGuardrails {
 	return runGuardrails(SandboxGuardrails{ProvisionAttempts: 3}, at.Guardrails)
 }
 
+func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string, skills []string) string {
+	digest, _ := encodeAgentConfig(at, access, guardrails, sandboxMount, product, skills)
+	return digest
+}
+
 func TestAgentConfigDigest_StableAndOrderFree(t *testing.T) {
 	want := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Keelgate", nil)
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(want) {

@@ -341,6 +341,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	runSvc.SetConfigStore(repo)
 	atSvc.SetConfigStore(repo)
 	runSvc.SetMemories(repo)
+	runSvc.SetEvals(repo)
+	atSvc.SetGates(repo)
+	controller.SetEvals(agents.NewEvalService(repo, atSvc, runSvc, authz, logger))
 	controller.SetMemories(agents.NewMemoryService(repo, atSvc, authz, repo, logger))
 	runSvc.SetTicketTimes(repo)
 	controller.SetTeamServices(teamServices)
@@ -633,6 +636,12 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "GET", RequiredScope: "agents:types:read"},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "DELETE", RequiredScope: ""},
+		// Handler-owned: the evals of an agent follow the right to that agent.
+		{PathPrefix: "/api/v1/eval-cases/", Method: "PUT", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-cases/", Method: "DELETE", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-cases/", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-trials/", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/eval-trials/", Method: "POST", RequiredScope: ""},
 		// Handler-owned: the notes of an agent follow the right to the agent, those of a repository take agents:memories.
 		{PathPrefix: "/api/v1/memories", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/memories", Method: "POST", RequiredScope: ""},

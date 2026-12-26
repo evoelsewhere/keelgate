@@ -81,7 +81,21 @@ type storedCheck struct {
 	RunCheck
 	State   checkState
 	Message humanMessagePayload
+	// Purpose is checkForWork when empty.
+	Purpose checkPurpose
 }
+
+// checkPurpose is what a command that runs first is for.
+type checkPurpose string
+
+const (
+	// checkForWork starts the agent when the command printed something.
+	checkForWork checkPurpose = "work"
+	// checkSeal prepares the folder of a case, which is kept. No agent starts.
+	checkSeal checkPurpose = "seal"
+	// checkTrial puts the folder of a case into the workspace. The agent starts and is told nothing of it.
+	checkTrial checkPurpose = "trial"
+)
 
 // checkStore is the storage of commands that run first.
 type checkStore interface {
@@ -204,15 +218,21 @@ func (s *RunService) runCheck(ctx context.Context, run Run, claimedAt time.Time,
 		s.deprovisionSandbox(ctx, &run)
 		return
 	}
+	if failure == nil && check.Purpose == checkSeal {
+		failure = s.keepSeal(ctx, run)
+		output.Stdout = ""
+	}
 	switch {
 	case failure != nil:
 		observability.RecordFailure(span, errors.New(failure.message), errCheckFailed)
 		s.failCheck(ctx, run.ID, *failure)
-	case output.Stdout == "":
+	case output.Stdout == "" && check.Purpose != checkTrial:
 		s.endWithoutWork(ctx, run)
 	default:
 		message := check.Message
-		message.Content = withCheckOutput(message.Content, output)
+		if check.Purpose != checkTrial {
+			message.Content = withCheckOutput(message.Content, output)
+		}
 		if err := s.checks.store.EndRunCheck(ctx, run.ID, checkWork, message.Content); err != nil {
 			s.logger.Error(ctx, "recording the work a command found failed", runFields(run, err)...)
 			s.failCheck(ctx, run.ID, *checkFailedWith("What the command that runs first printed could not be stored.", ""))

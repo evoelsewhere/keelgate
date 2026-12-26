@@ -111,6 +111,8 @@ type AgentTypeService struct {
 	deletionRetries deletionRetries
 	// configs reads the versions of an agent; nil = none are listed
 	configs configStore
+	// gates holds back versions that no comparison tried; nil = none is held
+	gates gateStore
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -200,7 +202,7 @@ func (s *AgentTypeService) GetEffectiveAccess(ctx context.Context, id string) (*
 	if at.TenantID != tenantFromContext(ctx) {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentType(ctx, *at, "read"); err != nil {
+	if err := s.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil, ErrNotFound
 		}
@@ -769,7 +771,7 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	if at.TenantID != tenantFromContext(ctx) {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentType(ctx, *at, "read"); err != nil {
+	if err := s.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil, ErrNotFound
 		}
@@ -953,11 +955,9 @@ func (s *AgentTypeService) updateLocked(ctx context.Context, span trace.Span, re
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
 	}
-	if err = s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+	if err = s.applyThroughGate(ctx, at, req); err != nil {
 		return nil, err
 	}
-
-	applyAgentTypeUpdates(at, req)
 	if d, ok := declaredFromContext(ctx); ok {
 		at.ResourceGeneration, at.Repository = d.generation, d.repository
 	}

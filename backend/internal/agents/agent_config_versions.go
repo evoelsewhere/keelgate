@@ -210,7 +210,7 @@ func (s *RunService) RunConfiguration(ctx context.Context, runID string) (*RunCo
 	if err != nil {
 		return nil, err
 	}
-	if err = s.authz.checkAgentType(ctx, *at, "read"); errors.Is(err, ErrForbidden) {
+	if err = s.authz.checkAgentType(ctx, *at); errors.Is(err, ErrForbidden) {
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, err

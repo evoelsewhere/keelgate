@@ -104,9 +104,9 @@ func (r *PostgresRepository) UnusedSetups(ctx context.Context, before time.Time)
 		   OR NOT EXISTS (SELECT 1 FROM environments e WHERE e.id::text = s.environment_id AND e.tenant_id = s.tenant_id)`, before)
 }
 
-// AllSetupKeys are the keys of every tenant that have an outcome.
+// AllSetupKeys are the keys of every tenant whose home folder is kept: those of setup scripts and those of cases.
 func (r *PostgresRepository) AllSetupKeys(ctx context.Context) ([]string, error) {
-	rows, err := r.pool.Query(ctx, `SELECT key FROM environment_setups`)
+	rows, err := r.pool.Query(ctx, `SELECT key FROM environment_setups UNION SELECT seal_key FROM eval_cases WHERE seal_key IS NOT NULL AND archived_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("query setup keys: %w", err)
 	}

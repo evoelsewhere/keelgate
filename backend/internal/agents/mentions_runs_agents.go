@@ -117,7 +117,7 @@ func (m *agentMentions) resolve(ctx context.Context, q *mentionQuery, id string)
 	if at.TenantID != q.at.TenantID || at.IsDeleted() {
 		return taggedThing{}, errMentionNotFound
 	}
-	if err = m.runs.authz.checkAgentType(ctx, *at, "read"); err != nil {
+	if err = m.runs.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return taggedThing{}, errMentionNotFound
 		}
