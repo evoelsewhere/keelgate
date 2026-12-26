@@ -265,6 +265,26 @@ func TestPostgres_EvalGateAndWaits(t *testing.T) {
 	if waits, _ := b.r.WorkWaits(ctx); !waits {
 		t.Error("a run of the agent at work does not hold trials back")
 	}
+	// A run that waits behind the other runs of its own agent holds nobody else up.
+	if room, err := b.r.AgentHasRoom(ctx, b.agent.ID); err != nil || !room {
+		t.Errorf("an agent without live runs has room: %t, %v", room, err)
+	}
+	if _, err := b.r.pool.Exec(ctx, `UPDATE agent_types SET max_concurrent_runs = 1 WHERE id = $1`, b.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	live := uuid.NewString()
+	if _, _, err := b.r.CreateRun(ctx, Run{ID: live, TenantID: b.tenant, AgentTypeID: b.agent.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.r.pool.Exec(ctx, `UPDATE runs SET state = 'idle' WHERE id = $1`, live); err != nil {
+		t.Fatal(err)
+	}
+	if room, err := b.r.AgentHasRoom(ctx, b.agent.ID); err != nil || room {
+		t.Errorf("a full agent has room: %t, %v", room, err)
+	}
+	if waits, err := b.r.WorkWaits(ctx); err != nil || waits {
+		t.Errorf("a run behind its own agent's runs holds everybody up: %t, %v", waits, err)
+	}
 }
 
 // Why a person saved a version past the gate stands in the event of the update, and nowhere else.
@@ -288,5 +308,61 @@ func TestPostgres_UntriedReasonInEvent(t *testing.T) {
 		if storage.Deref(got) != want {
 			t.Errorf("the event says %q, want %q", storage.Deref(got), want)
 		}
+	}
+}
+
+// An agent that is deleted takes its evals along, and its hidden agent keeps no environment from being deleted.
+func TestPostgres_EndEvals(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	env := testEnvironment(t, b.r, b.tenant, "go")
+	tryout, err := b.r.GetAgentType(ctx, b.tryout.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tryout.Environments = []AgentEnvironment{{EnvironmentID: env.ID, IsDefault: true}}
+	if err = b.r.UpdateAgentType(ctx, *tryout); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.r.ListAgentTypesByEnvironment(ctx, b.tenant, env.ID); err != nil || len(got) != 0 {
+		t.Errorf("the environment names its hidden agents: %d, %v", len(got), err)
+	}
+	trial := b.begin()
+	if err = b.r.DeleteEnvironment(ctx, b.tenant, env.ID); !errors.Is(err, ErrEnvironmentInUse) {
+		t.Errorf("an environment left while a comparison works in it: %v", err)
+	}
+	if err = b.r.EndEvalsOf(ctx, b.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.DeleteEnvironment(ctx, b.tenant, env.ID); err != nil {
+		t.Errorf("a hidden agent holds an environment: %v", err)
+	}
+	if got, err := b.r.EvalTrial(ctx, b.tenant, trial.ID); err != nil || got.State != TrialStopped || got.EndedAt == nil {
+		t.Errorf("the comparison is %+v, %v", got, err)
+	}
+	if got, err := b.r.EvalCases(ctx, b.tenant, b.agent.ID); err != nil || len(got) != 0 {
+		t.Errorf("%d cases are left, %v", len(got), err)
+	}
+}
+
+func TestPostgres_WorksSince(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	run := uuid.NewString()
+	if _, _, err := b.r.CreateRun(ctx, Run{ID: run, TenantID: b.tenant, AgentTypeID: b.tryout.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.PutRunCheck(ctx, run, storedCheck{RunCheck: RunCheck{Command: "true", TimeoutSeconds: 5}, State: checkWaiting, Purpose: checkTrial}); err != nil {
+		t.Fatal(err)
+	}
+	if since, err := b.r.WorksSince(ctx, run); err != nil || since != nil {
+		t.Errorf("a trial that waits for its sandbox works since %v, %v", since, err)
+	}
+	if _, err := b.r.BeginRunCheck(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.EndRunCheck(ctx, run, checkWork, "m"); err != nil {
+		t.Fatal(err)
+	}
+	if since, err := b.r.WorksSince(ctx, run); err != nil || since == nil || time.Since(*since) > time.Minute {
+		t.Errorf("works since %v, %v", since, err)
 	}
 }

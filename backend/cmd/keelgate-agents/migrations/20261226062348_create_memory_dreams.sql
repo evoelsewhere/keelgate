@@ -29,15 +29,26 @@ CREATE TABLE memory_dreams (
     CONSTRAINT memory_dreams_night_key UNIQUE (tenant_id, night)
 );
 
--- The notes that a proposal stands for. They retire when a person accepts it.
-ALTER TABLE memories ADD COLUMN replaces JSONB NOT NULL DEFAULT '[]';
+-- When the tidying last looked at the notes of an agent or a repository. One that a night did not reach is first in the next.
+CREATE TABLE memory_dream_owners (
+    tenant_id     TEXT        NOT NULL,
+    agent_type_id TEXT        NOT NULL DEFAULT '',
+    repository    TEXT        NOT NULL DEFAULT '',
+    looked_at     TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (tenant_id, agent_type_id, repository)
+);
+
+-- The notes that a proposal stands for, and the versions of them that it was written from. They retire when a person
+-- accepts it.
+ALTER TABLE memories ADD COLUMN replaces JSONB NOT NULL DEFAULT '[]', ADD COLUMN replaces_versions JSONB NOT NULL DEFAULT '{}';
 -- Why the tidying thinks that a note in use should retire. A person decides.
 ALTER TABLE memories ADD COLUMN advice TEXT NOT NULL DEFAULT '';
 -- +goose StatementEnd
 
 -- +goose Down
 -- +goose StatementBegin
-ALTER TABLE memories DROP COLUMN advice, DROP COLUMN replaces;
+ALTER TABLE memories DROP COLUMN advice, DROP COLUMN replaces_versions, DROP COLUMN replaces;
+DROP TABLE memory_dream_owners;
 DROP TABLE memory_dreams;
 DROP TABLE memory_dream_settings;
 -- +goose StatementEnd

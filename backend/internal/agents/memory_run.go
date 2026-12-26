@@ -246,6 +246,10 @@ func (s *RunService) MemoryFeedback(ctx context.Context, runID string, f MemoryF
 	if s.memories == nil {
 		return ErrNotFound
 	}
+	run, err := s.repo.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
 	f.Reason = strings.TrimSpace(f.Reason)
 	switch {
 	case f.Feedback != FeedbackHelped && f.Feedback != FeedbackWrong:
@@ -257,7 +261,11 @@ func (s *RunService) MemoryFeedback(ctx context.Context, runID string, f MemoryF
 	if err != nil {
 		return err
 	}
-	return s.memories.PutFeedback(ctx, runID, strings.Trim(strings.TrimSpace(f.Memory), "[]"), f.Feedback, body.Reason)
+	trust, err := s.trustOf(ctx, *run)
+	if err != nil {
+		return err
+	}
+	return s.memories.PutFeedback(ctx, runID, strings.Trim(strings.TrimSpace(f.Memory), "[]"), f.Feedback, body.Reason, trust == TrustOutside)
 }
 
 // RunMemoryList is the answer of the notes of one run.

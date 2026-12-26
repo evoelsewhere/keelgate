@@ -212,16 +212,20 @@ func checkFailedWith(message, output string) *checkFailure {
 func (s *RunService) runCheck(ctx context.Context, run Run, claimedAt time.Time, placed placement, check storedCheck) {
 	ctx, span := agentsTracer.Start(ctx, "agents.runCheck")
 	defer span.End()
-	output, failure := s.executeCheck(ctx, run, *placed.at, check)
+	vouched, stopVouching := s.vouchFor(ctx, run)
+	defer stopVouching()
+	output, failure := s.executeCheck(vouched, run, *placed.at, check)
 	if s.runEnded(ctx, run) {
 		// A person stopped it. The sandbox can have been made after that.
 		s.deprovisionSandbox(ctx, &run)
 		return
 	}
 	if failure == nil && check.Purpose == checkSeal {
+		// Copying a large folder takes minutes, in which the run must not look abandoned.
 		failure = s.keepSeal(ctx, run)
 		output.Stdout = ""
 	}
+	stopVouching()
 	switch {
 	case failure != nil:
 		observability.RecordFailure(span, errors.New(failure.message), errCheckFailed)
@@ -248,10 +252,10 @@ func (s *RunService) runCheck(ctx context.Context, run Run, claimedAt time.Time,
 
 var errCheckFailed = errors.New("the command that runs first failed")
 
-// executeCheck runs the command in the run's sandbox, which it makes as the agent's own first command would.
-func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, check storedCheck) (splitOutput, *checkFailure) {
+// vouchFor says at each beat that the command of the run is in hand, until stop is called or the process ends. The ctx it
+// returns ends then too.
+func (s *RunService) vouchFor(ctx context.Context, run Run) (vouched context.Context, stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	go func(stopping <-chan struct{}) {
 		tick := time.NewTicker(s.checks.beat)
 		defer tick.Stop()
@@ -269,7 +273,11 @@ func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, ch
 			}
 		}
 	}(s.stopping)
+	return ctx, cancel
+}
 
+// executeCheck runs the command in the run's sandbox, which it makes as the agent's own first command would.
+func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, check storedCheck) (splitOutput, *checkFailure) {
 	sandbox, err := s.sandboxForCheck(ctx, run.ID, check.Purpose)
 	if ctx.Err() != nil {
 		return splitOutput{}, &cutOffCheck
@@ -300,8 +308,9 @@ func (s *RunService) executeCheck(ctx context.Context, run Run, at AgentType, ch
 
 // evalSandboxWait is how long a run of evals waits for a host without memory for its sandbox, and evalSandboxPoll how
 // often it asks. Nobody waits in front of it, and a trial that fails for the host's sake would say nothing of the agent.
+// ReapStaleRuns ends a run that starts for half an hour, so the wait is shorter.
 const (
-	evalSandboxWait = time.Hour
+	evalSandboxWait = 25 * time.Minute
 	evalSandboxPoll = 15 * time.Second
 )
 

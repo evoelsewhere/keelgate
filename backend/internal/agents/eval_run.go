@@ -64,6 +64,8 @@ type evalRuns interface {
 	SealKeyOf(ctx context.Context, runID string) (string, error)
 	// SealKept records that it is.
 	SealKept(ctx context.Context, runID string) error
+	// WorksSince is when the run of a trial got its first message, nil before.
+	WorksSince(ctx context.Context, runID string) (*time.Time, error)
 }
 
 // SetEvals lets comparisons run.

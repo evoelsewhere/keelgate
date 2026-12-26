@@ -26,7 +26,7 @@ type memoryStore interface {
 	UsableMemories(ctx context.Context, tenantID, agentTypeID string, repositories []string) ([]Memory, error)
 	GiveMemories(ctx context.Context, runID, given string, notes []Memory) error
 	GivenMemories(ctx context.Context, runID string) ([]GivenMemory, error)
-	PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string) error
+	PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string, outside bool) error
 	ProposalOf(ctx context.Context, runID string) (*Memory, error)
 	CauseBefore(ctx context.Context, run Run) (cause Run, found bool, err error)
 }

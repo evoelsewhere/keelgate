@@ -124,6 +124,7 @@ type memNotes struct {
 	cause    *Run
 	readErr  error
 	feedback map[string]MemoryFeedback
+	outside  bool
 }
 
 func (s *memNotes) UsableMemories(_ context.Context, _, agentTypeID string, repositories []string) ([]Memory, error) {
@@ -160,14 +161,14 @@ func (s *memNotes) CauseBefore(context.Context, Run) (Run, bool, error) {
 	return *s.cause, true, nil
 }
 
-func (s *memNotes) PutFeedback(_ context.Context, _, id string, f MemoryFeedback, _ string) error {
+func (s *memNotes) PutFeedback(_ context.Context, _, id string, f MemoryFeedback, _ string, outside bool) error {
 	if !slices.ContainsFunc(s.given, func(g GivenMemory) bool { return g.ID == id }) {
 		return ErrNotFound
 	}
 	if s.feedback == nil {
 		s.feedback = map[string]MemoryFeedback{}
 	}
-	s.feedback[id] = f
+	s.feedback[id], s.outside = f, outside
 	return nil
 }
 
@@ -290,9 +291,17 @@ func TestRemember(t *testing.T) {
 }
 
 func TestMemoryFeedback(t *testing.T) {
-	f, _, _, _ := newTestService(t)
+	f, repo, _, _ := newTestService(t)
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive, CreatedBy: "user-1"})
+	seedRun(t, repo, Run{ID: "run-2", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive, CreatedBy: "agent:t-1:other"})
 	store := &memNotes{given: []GivenMemory{{ID: "mem-1"}}}
 	f.run.SetMemories(store)
+	// Whose words a report may be is the platform's to say.
+	for run, want := range map[string]bool{"run-1": false, "run-2": true} {
+		if err := f.run.MemoryFeedback(t.Context(), run, MemoryFeedbackBody{Memory: "mem-1", Feedback: FeedbackHelped}); err != nil || store.outside != want {
+			t.Errorf("%s: from outside %t, %v, want %t", run, store.outside, err, want)
+		}
+	}
 	for name, tc := range map[string]struct {
 		body MemoryFeedbackBody
 		want error

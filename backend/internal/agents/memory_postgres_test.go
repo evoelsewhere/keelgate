@@ -97,14 +97,14 @@ func TestPostgres_MemoryLife(t *testing.T) {
 	if err = b.r.GiveMemories(ctx, reader, givenByRecall, []Memory{*accepted}); err != nil {
 		t.Fatal(err)
 	}
-	if err = b.r.PutFeedback(ctx, reader, m.ID, FeedbackWrong, "The flag is gone."); err != nil {
+	if err = b.r.PutFeedback(ctx, reader, m.ID, FeedbackWrong, "The flag is gone.", true); err != nil {
 		t.Fatal(err)
 	}
-	if err = b.r.PutFeedback(ctx, b.run(), m.ID, FeedbackWrong, "x"); !errors.Is(err, ErrNotFound) {
+	if err = b.r.PutFeedback(ctx, b.run(), m.ID, FeedbackWrong, "x", false); !errors.Is(err, ErrNotFound) {
 		t.Errorf("feedback on a note the run did not get: %v", err)
 	}
 	seen, _ := b.r.Memory(ctx, b.tenant, m.ID)
-	if seen.Runs != 1 || seen.Wrong != 1 || !slices.Equal(seen.Wrongs, []string{"The flag is gone."}) {
+	if seen.Runs != 1 || seen.Wrong != 1 || !seen.wrongOutside || !slices.Equal(seen.Wrongs, []string{"The flag is gone."}) {
 		t.Errorf("counts %d runs, %d wrong, %v", seen.Runs, seen.Wrong, seen.Wrongs)
 	}
 	edited, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 2, "user-2", func(m *Memory) error { m.Text = "Run them one at a time."; return nil })

@@ -40,6 +40,7 @@ type evalStore interface {
 	ClaimEvalResult(ctx context.Context, id string) (bool, error)
 	EndEvalResult(ctx context.Context, e EvalResult) error
 	WorkWaits(ctx context.Context) (bool, error)
+	AgentHasRoom(ctx context.Context, agentTypeID string) (bool, error)
 
 	EvalGateOf(ctx context.Context, agentTypeID string) (EvalGate, error)
 	SetEvalGate(ctx context.Context, tenantID, agentTypeID string, gate EvalGate, by string) error
@@ -78,6 +79,9 @@ func (s *EvalService) writable(ctx context.Context, agentTypeID string) (*AgentT
 	}
 	if err = s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
 		return nil, err
+	}
+	if at.State == AgentTypeStateDeleting {
+		return nil, fmt.Errorf("%w: the agent is being deleted", ErrEvalConflict)
 	}
 	if at.IsDelegated() {
 		return nil, fmt.Errorf("%w: an agent that works with a person's access cannot be tried without that person", ErrInvalidEval)
@@ -283,17 +287,7 @@ func (s *EvalService) Compare(ctx context.Context, agentTypeID string, w TrialWr
 	before := versionOfAgent(*at)
 	t := EvalTrial{ID: newEvalID("trial"), TenantID: at.TenantID, AgentTypeID: at.ID, Before: before, After: after,
 		BeforeKey: before.key(*at), AfterKey: after.key(*at), GraderModel: strings.TrimSpace(w.GraderModel), LimitUSD: w.LimitUSD, CreatedBy: callerSubject(ctx)}
-	if err = s.prepareTrial(ctx, *at, &t); err != nil {
-		return nil, err
-	}
-	perRun := w.LimitUSD
-	if at.Budget != nil && at.Budget.PerRunLimitUSD > 0 {
-		perRun = min(perRun, at.Budget.PerRunLimitUSD)
-	}
-	if _, err = s.types.EnsureTrialAgent(ctx, *at, []string{before.Model, after.Model}, perRun); err != nil {
-		return nil, err
-	}
-	if err = s.store.CreateEvalTrial(ctx, t); err != nil {
+	if err = s.begin(ctx, *at, &t); err != nil {
 		return nil, err
 	}
 	if t.GraderModel != "" {
@@ -303,6 +297,33 @@ func (s *EvalService) Compare(ctx context.Context, agentTypeID string, w TrialWr
 		}
 	}
 	return s.Trial(ctx, t.ID)
+}
+
+// begin records a comparison once its trial agent may call the models of both versions. Two requests at once take turns: the
+// second would change the models of the first.
+func (s *EvalService) begin(ctx context.Context, at AgentType, t *EvalTrial) error {
+	if s.types.deletionLocks != nil {
+		held, release, ok, err := s.types.deletionLocks.TryLock(ctx, "evals/"+at.ID)
+		if err != nil {
+			return fmt.Errorf("take the lock of an agent's comparisons: %w", err)
+		}
+		if !ok {
+			return fmt.Errorf("%w: another request begins a comparison of this agent", ErrEvalConflict)
+		}
+		defer release()
+		ctx = held
+	}
+	if err := s.prepareTrial(ctx, at, t); err != nil {
+		return err
+	}
+	perRun := t.LimitUSD
+	if at.Budget != nil && at.Budget.PerRunLimitUSD > 0 {
+		perRun = min(perRun, at.Budget.PerRunLimitUSD)
+	}
+	if _, err := s.types.EnsureTrialAgent(ctx, at, []string{t.Before.Model, t.After.Model}, perRun); err != nil {
+		return err
+	}
+	return s.store.CreateEvalTrial(ctx, *t)
 }
 
 // prepareTrial refuses a comparison that cannot run and gives it its cases.
@@ -416,8 +437,8 @@ func (e *heldVersion) Error() string {
 var errHeldNeedsPerson = errors.New("only a person may save a version that the gate holds back")
 
 // checkGate holds back an edit that changes how the agent works when its gate is hold and no comparison of exactly that
-// version ended well. A file or a repository is not held: whoever merged it decided there. Neither is a version that the
-// agent worked by before, which is the way back from a bad one.
+// version ended well. A file or a repository is not held: whoever merged it decided there. Neither is a person who
+// goes back to a version that the agent worked by before, which is the way out of a bad one.
 func (s *AgentTypeService) checkGate(ctx context.Context, before AgentType, after *AgentType, req UpdateAgentTypeRequest) error {
 	if _, declared := declaredFromContext(ctx); declared || s.gates == nil || req.restores || versionOfAgent(before) == versionOfAgent(*after) {
 		return nil
@@ -453,8 +474,10 @@ func (s *AgentTypeService) applyThroughGate(ctx context.Context, at *AgentType, 
 	return s.checkGate(ctx, before, at, req)
 }
 
-// gateStore is the part of evalStore that an edit reads.
+// gateStore is what an edit reads of the evals of an agent, and what the deletion of an agent ends of them.
 type gateStore interface {
+	GetTrialAgent(ctx context.Context, parentID string) (*AgentType, error)
+	EndEvalsOf(ctx context.Context, agentTypeID string) error
 	EvalGateOf(ctx context.Context, agentTypeID string) (EvalGate, error)
 	VerdictOn(ctx context.Context, agentTypeID, versionKey string) (TrialVerdict, error)
 }
@@ -489,7 +512,7 @@ func (s *AgentTypeService) syncModelGrant(ctx context.Context, tenantID string) 
 	return s.modelGrant(ctx, tenantID)
 }
 
-// SetGates makes edits respect the gates of agents.
+// SetGates makes edits respect the gates of agents, and deletions end their evals.
 func (s *AgentTypeService) SetGates(g gateStore) { s.gates = g }
 
 // withReason is at with why it was saved past its gate.

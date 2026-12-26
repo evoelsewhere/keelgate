@@ -74,6 +74,8 @@ var (
 	ErrMemoryNeedsPerson = errors.New("only a person may write, accept or retire a memory; a run proposes one with its remember tool")
 	// ErrMemoryChanged is returned when the note is not in the version or state the caller saw.
 	ErrMemoryChanged = errors.New("the memory changed since it was read; reload it and try again")
+	// ErrMemoryOutdated is returned for a proposal in place of a note that somebody changed after it was written.
+	ErrMemoryOutdated = errors.New("a memory that this proposal replaces was changed after the proposal was written; reject the proposal, or edit that memory yourself")
 )
 
 // MemoryOwner is an agent or a repository, host/owner/name in lower case.
@@ -127,7 +129,9 @@ type Memory struct {
 	// Replaces are the notes that retire when a person accepts this proposal, and Advice why the tidying thinks that a
 	// note in use should retire.
 	Replaces []string `json:"replaces"`
-	Advice   string   `json:"advice,omitempty"`
+	// replacesVersions are the versions of those notes that the proposal was written from.
+	replacesVersions map[string]int
+	Advice           string `json:"advice,omitempty"`
 	// Author wrote the current version, and DecidedBy accepted, rejected or retired the note. Both are names of people
 	// or agents as far as they are known.
 	Author    string     `json:"author"`
@@ -143,6 +147,8 @@ type Memory struct {
 	Helped int      `json:"helped"`
 	Wrong  int      `json:"wrong"`
 	Wrongs []string `json:"wrongs"`
+	// wrongOutside is true when somebody outside caused one of the runs that called it wrong.
+	wrongOutside bool
 
 	TenantID string `json:"-"`
 }

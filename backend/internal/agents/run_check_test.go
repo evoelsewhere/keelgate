@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -16,6 +17,7 @@ type memoryChecks struct {
 	repo   *mockRepository
 	checks map[string]*storedCheck
 	stale  []string
+	beats  atomic.Int64
 	// ended lists the runs without work.
 	ended []string
 }
@@ -47,7 +49,7 @@ func (m *memoryChecks) BeginRunCheck(_ context.Context, runID string) (bool, err
 	return true, nil
 }
 
-func (m *memoryChecks) BeatRunCheck(context.Context, string) error { return nil }
+func (m *memoryChecks) BeatRunCheck(context.Context, string) error { m.beats.Add(1); return nil }
 
 func (m *memoryChecks) EndRunCheck(_ context.Context, runID string, state checkState, message string) error {
 	m.mu.Lock()

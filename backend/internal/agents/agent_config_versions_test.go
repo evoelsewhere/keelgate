@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // memConfigs is a configStore in memory. Versions are those of every agent it is asked for by id.
@@ -48,7 +49,7 @@ func (m *memConfigs) ConfigBefore(context.Context, string, string, string, time.
 
 func configVersionOf(digest string, day int, c *agentConfig) configVersion {
 	at := time.Date(2026, 12, day, 9, 0, 0, 0, time.UTC)
-	return configVersion{storedConfig: storedConfig{Digest: digest, Config: c}, FirstRunAt: at, LastRunAt: at.Add(time.Hour), Runs: day}
+	return configVersion{storedConfig: storedConfig{Digest: digest, Config: c}, FirstRunAt: at, LastRunAt: at.Add(time.Hour), Runs: day, Own: true}
 }
 
 func TestStartClaimed_KeepsTheConfigurationBehindTheDigest(t *testing.T) {
@@ -175,10 +176,23 @@ func TestRestoreConfiguration(t *testing.T) {
 
 	// The way back stays open past a gate that holds new versions.
 	svc.SetGates(fixedGate{gate: GateHold, verdict: TrialWorse})
-	if _, err = svc.RestoreConfiguration(ctx, at.ID, "d2"); err != nil {
+	person := withPrincipalCtx(ctx, "t-1", token.PrincipalTypeHuman, "user-1")
+	if _, err = svc.RestoreConfiguration(person, at.ID, "d2"); err != nil {
 		t.Errorf("the gate holds the way back: %v", err)
 	}
-	if _, err = svc.RestoreConfiguration(ctx, at.ID, "d1"); err != nil {
+	// It is for a person, and for a version that the agent itself worked by.
+	var held *heldVersion
+	if _, err = svc.RestoreConfiguration(withPrincipalCtx(ctx, "t-1", token.PrincipalTypeAgent, "agent:t-1:x"), at.ID, "d1"); !errors.As(err, &held) {
+		t.Errorf("an agent went past the gate: %v", err)
+	}
+	versions := svc.configs.(*memConfigs).versions[at.ID]
+	i := slices.IndexFunc(versions, func(v configVersion) bool { return v.Digest == "d1" })
+	versions[i].Own = false
+	if _, err = svc.RestoreConfiguration(person, at.ID, "d1"); !errors.As(err, &held) {
+		t.Errorf("a version of a run with a chosen model went past the gate: %v", err)
+	}
+	versions[i].Own = true
+	if _, err = svc.RestoreConfiguration(person, at.ID, "d1"); err != nil {
 		t.Fatal(err)
 	}
 	again, err := svc.RestoreConfiguration(ctx, at.ID, "d1")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -46,10 +47,8 @@ func (r *PostgresRepository) Dreams(ctx context.Context, tenantID string, limit 
 
 func (r *PostgresRepository) DueDreams(ctx context.Context, now time.Time) (map[string]DreamSettings, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT s.tenant_id, s.model, s.hour, s.limit_usd::float8 FROM memory_dream_settings s
-		WHERE  s.enabled AND s.hour <= $1 AND s.hour > $1 - $2::int
-		AND    NOT EXISTS (SELECT 1 FROM memory_dreams d WHERE d.tenant_id = s.tenant_id AND d.night = $3::date)`,
-		now.Hour(), int(dreamWaits.Hours()), now.Format(time.DateOnly))
+		SELECT s.tenant_id, s.model, s.hour, s.limit_usd::float8, ARRAY(SELECT d.night::text FROM memory_dreams d WHERE d.tenant_id = s.tenant_id AND d.night > $1::date - 3)
+		FROM   memory_dream_settings s WHERE s.enabled`, now.UTC().Format(time.DateOnly))
 	if err != nil {
 		return nil, fmt.Errorf("query dreams that are due: %w", err)
 	}
@@ -58,10 +57,13 @@ func (r *PostgresRepository) DueDreams(ctx context.Context, now time.Time) (map[
 	for rows.Next() {
 		s := DreamSettings{Enabled: true}
 		var tenantID string
-		if err = rows.Scan(&tenantID, &s.Model, &s.Hour, &s.LimitUSD); err != nil {
+		var had []string
+		if err = rows.Scan(&tenantID, &s.Model, &s.Hour, &s.LimitUSD, &had); err != nil {
 			return nil, fmt.Errorf("read a dream that is due: %w", err)
 		}
-		out[tenantID] = s
+		if night, due := s.nightAt(now); due && !slices.Contains(had, night) {
+			out[tenantID] = s
+		}
 	}
 	return out, rows.Err()
 }
@@ -85,21 +87,44 @@ func (r *PostgresRepository) EndDream(ctx context.Context, d Dream) error {
 	return nil
 }
 
-func (r *PostgresRepository) DreamOwners(ctx context.Context, tenantID, dreamID string, limit int) ([]MemoryOwner, error) {
+// FailCutDreams ends the nights that began before before and whose process is gone.
+func (r *PostgresRepository) FailCutDreams(ctx context.Context, before time.Time) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE memory_dreams SET state = 'failed', message = 'The platform stopped while it ran.', ended_at = now() WHERE state = 'running' AND started_at < $1`, before)
+	if err != nil {
+		return fmt.Errorf("end dreams that were cut short: %w", err)
+	}
+	return nil
+}
+
+// LookedAt notes that the tidying looked at an owner, at the time it began to.
+func (r *PostgresRepository) LookedAt(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO memory_dream_owners (tenant_id, agent_type_id, repository, looked_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET looked_at = EXCLUDED.looked_at`, tenantID, o.AgentTypeID, o.Repository, at)
+	if err != nil {
+		return fmt.Errorf("note what a dream looked at: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRepository) DreamOwners(ctx context.Context, tenantID string, limit int) ([]MemoryOwner, error) {
 	rows, err := r.pool.Query(ctx, `
-		WITH last AS (SELECT COALESCE(MAX(started_at), '-infinity') AS at FROM memory_dreams WHERE tenant_id = $1 AND id <> $2 AND state = 'done'),
-		news AS (
-		    SELECT m.agent_type_id, m.repository, m.updated_at AS at FROM memories m, last
-		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now() AND m.updated_at > last.at
+		WITH news AS (
+		    SELECT m.agent_type_id, m.repository, m.updated_at AS at FROM memories m
+		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now()
 		    UNION ALL
-		    SELECT m.agent_type_id, m.repository, rm.given_at FROM run_memories rm JOIN memories m ON m.id = rm.memory_id, last
-		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now() AND rm.feedback = 'wrong' AND rm.given_at > last.at
+		    SELECT m.agent_type_id, m.repository, rm.feedback_at FROM run_memories rm JOIN memories m ON m.id = rm.memory_id
+		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now() AND rm.feedback = 'wrong'
 		    UNION ALL
-		    SELECT r.agent_type_id, NULL, MAX(e.created_at) FROM run_events e JOIN runs r ON r.id = e.run_id JOIN agent_types a ON a.id = r.agent_type_id, last
-		    WHERE  r.tenant_id = $1 AND e.event_type = 'run_error' AND e.created_at > GREATEST(last.at, now() - interval '7 days')
-		    AND    a.trial_of IS NULL AND a.deleted_at IS NULL AND r.created_at > now() - interval '8 days'
-		    GROUP  BY r.agent_type_id HAVING COUNT(DISTINCT r.id) >= $4)
-		SELECT COALESCE(agent_type_id, ''), COALESCE(repository, '') FROM news GROUP BY 1, 2 ORDER BY MAX(at) DESC LIMIT $3`, tenantID, dreamID, limit, minDreamErrors)
+		    SELECT r.agent_type_id, NULL, MAX(e.created_at) FROM run_events e JOIN runs r ON r.id = e.run_id JOIN agent_types a ON a.id = r.agent_type_id
+		    WHERE  r.tenant_id = $1 AND e.event_type = 'run_error' AND r.created_at > $4
+		    AND    a.trial_of IS NULL AND a.deleted_at IS NULL
+		    GROUP  BY r.agent_type_id HAVING COUNT(DISTINCT r.id) >= $3),
+		latest AS (SELECT COALESCE(agent_type_id, '') AS agent, COALESCE(repository, '') AS repo, MAX(at) AS at FROM news GROUP BY 1, 2)
+		SELECT l.agent, l.repo FROM latest l LEFT JOIN memory_dream_owners o ON o.tenant_id = $1 AND o.agent_type_id = l.agent AND o.repository = l.repo
+		WHERE  o.looked_at IS NULL OR l.at > o.looked_at
+		ORDER  BY o.looked_at NULLS FIRST, l.at DESC LIMIT $2`, tenantID, limit, minDreamErrors, time.Now().Add(-dreamErrorsSince))
 	if err != nil {
 		return nil, fmt.Errorf("query what a dream looks at: %w", err)
 	}

@@ -27,6 +27,10 @@ const (
 	listedTrials       = 20
 	maxRunsOfOneCase   = 4 * evalTries
 	staleCheckingAfter = 3 * maxCheckTimeout
+	// startingFor is how long a run that is recorded may not exist yet: the process that recorded it is about to create it.
+	startingFor = time.Minute
+	// maxSealWait is how long the run that prepares a folder may wait for its agent, which is busy.
+	maxSealWait = time.Hour
 )
 
 // SealState is how far the folder of a case is.
@@ -53,9 +57,11 @@ type EvalCase struct {
 	FolderRunID string     `json:"folder_run_id,omitempty"`
 	FolderError string     `json:"folder_error,omitempty"`
 	PreparedAt  *time.Time `json:"prepared_at,omitempty"`
-	CreatedBy   string     `json:"created_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// folderBegan is when the run that makes the folder was recorded.
+	folderBegan *time.Time
+	CreatedBy   string    `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 
 	TenantID string `json:"-"`
 	SealKey  string `json:"-"`

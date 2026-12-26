@@ -164,7 +164,7 @@ func (r *PostgresRepository) ListAgentTypesByBundle(ctx context.Context, tenantI
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+agentTypeColumns+`
 		FROM agent_types
-		WHERE tenant_id = $1 AND deleted_at IS NULL
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND trial_of IS NULL
 		  AND id IN (SELECT agent_type_id FROM agent_bundles WHERE bundle_slug = $2)
 		ORDER BY created_at DESC`, tenantID, slug)
 	if err != nil {

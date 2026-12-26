@@ -29,6 +29,8 @@ type configVersion struct {
 	FirstRunAt time.Time
 	LastRunAt  time.Time
 	Runs       int
+	// Own is false when a starter chose the model of every run of it: the agent itself never worked by it.
+	Own bool
 }
 
 // configStore keeps configurations. *PostgresRepository implements it.
@@ -81,8 +83,8 @@ func (r *PostgresRepository) AgentConfig(ctx context.Context, tenantID, digest s
 
 func (r *PostgresRepository) AgentConfigVersions(ctx context.Context, tenantID, agentTypeID string, limit int) ([]configVersion, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT v.agent_config, v.first_at, v.last_at, v.n, c.config
-		FROM  (SELECT agent_config, MIN(created_at) AS first_at, MAX(created_at) AS last_at, COUNT(*) AS n
+		SELECT v.agent_config, v.first_at, v.last_at, v.n, v.own, c.config
+		FROM  (SELECT agent_config, MIN(created_at) AS first_at, MAX(created_at) AS last_at, COUNT(*) AS n, BOOL_OR(model_choice IS NULL) AS own
 		       FROM   runs WHERE tenant_id = $1 AND agent_type_id = $2 AND agent_config IS NOT NULL
 		       GROUP  BY agent_config ORDER BY MAX(created_at) DESC, agent_config LIMIT $3) v
 		LEFT   JOIN agent_configs c ON c.tenant_id = $1 AND c.digest = v.agent_config
@@ -93,7 +95,7 @@ func (r *PostgresRepository) AgentConfigVersions(ctx context.Context, tenantID, 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (configVersion, error) {
 		var v configVersion
 		var raw []byte
-		if err := row.Scan(&v.Digest, &v.FirstRunAt, &v.LastRunAt, &v.Runs, &raw); err != nil {
+		if err := row.Scan(&v.Digest, &v.FirstRunAt, &v.LastRunAt, &v.Runs, &v.Own, &raw); err != nil {
 			return v, err
 		}
 		var err error

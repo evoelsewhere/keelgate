@@ -66,7 +66,8 @@ func (w *EvalWorker) Start(ctx context.Context) {
 
 // Step looks once at every case and comparison that is not finished.
 func (w *EvalWorker) Step(ctx context.Context) {
-	if err := w.prepareCases(ctx); err != nil {
+	preparing, err := w.prepareCases(ctx)
+	if err != nil {
 		w.logger.Error(ctx, "preparing the cases of evals failed", logging.Field{Key: "error", Value: err.Error()})
 	}
 	trials, err := w.store.OpenEvalTrials(ctx)
@@ -75,51 +76,83 @@ func (w *EvalWorker) Step(ctx context.Context) {
 		return
 	}
 	for _, t := range trials {
-		if err := w.advance(ctx, t); err != nil {
+		if err := w.advance(ctx, t, preparing); err != nil {
 			w.logger.Error(ctx, "moving a comparison on failed", logging.Field{Key: "trial_id", Value: t.ID}, logging.Field{Key: "error", Value: err.Error()})
 		}
 	}
 }
 
-// prepareCases starts the runs that make folders, and records why one failed. The run itself records one that is kept.
-func (w *EvalWorker) prepareCases(ctx context.Context) error {
+// prepareCases starts the runs that make folders, and records why one failed. The run itself records one that is kept. It
+// reports whether one works now: no trial starts beside it.
+func (w *EvalWorker) prepareCases(ctx context.Context) (preparing bool, err error) {
 	cases, err := w.store.UnpreparedCases(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var errs []error
-	var next *EvalCase
-	running := false
-	for i, c := range cases {
+	for _, c := range cases {
 		if c.Folder == SealWaiting {
-			if next == nil {
-				next = &cases[i]
-			}
 			continue
 		}
-		running = true
-		state, message, err := w.store.SealOutcome(ctx, c.FolderRunID)
-		switch {
-		case errors.Is(err, ErrNotFound):
-			errs = append(errs, w.store.FailSeal(ctx, c.ID, "The run that prepared the folder is gone."))
-		case err != nil:
-			errs = append(errs, err)
-		case state.Terminal():
-			// One that kept the folder set the case to ready before it ended.
-			if message == "" {
-				message = "The run that prepared the folder ended before it was kept."
-			}
-			errs = append(errs, w.store.FailSeal(ctx, c.ID, message))
+		works, workErr := w.settleSeal(ctx, c)
+		preparing, errs = preparing || works, append(errs, workErr)
+	}
+	if preparing {
+		return true, errors.Join(errs...)
+	}
+	next, err := w.nextToPrepare(ctx, cases)
+	if err != nil || next == nil {
+		return false, errors.Join(append(errs, err)...)
+	}
+	return true, errors.Join(append(errs, w.beginSeal(ctx, *next))...)
+}
+
+// settleSeal records why the run that prepares a case failed, and reports whether it works now.
+func (w *EvalWorker) settleSeal(ctx context.Context, c EvalCase) (works bool, err error) {
+	age := startingFor
+	if c.folderBegan != nil {
+		age = w.now().Sub(*c.folderBegan)
+	}
+	state, message, err := w.store.SealOutcome(ctx, c.FolderRunID)
+	switch {
+	case errors.Is(err, ErrNotFound) && age < startingFor:
+		return true, nil
+	case errors.Is(err, ErrNotFound):
+		return false, w.store.FailSeal(ctx, c.ID, "The run that prepared the folder is gone.")
+	case err != nil:
+		return true, err
+	case state == RunStatePending && age > maxSealWait:
+		return false, errors.Join(w.runs.stopTrialRun(ctx, c.FolderRunID),
+			w.store.FailSeal(ctx, c.ID, "The agent had no free place for an hour. Prepare the folder again when it is less busy."))
+	case state == RunStatePending:
+		// It waits behind other runs of its agent, which must not hold up the evals of everybody.
+		return age < startingFor, nil
+	case !state.Terminal():
+		return true, nil
+	}
+	// One that kept the folder set the case to ready before it ended.
+	if message == "" {
+		message = "The run that prepared the folder ended before it was kept."
+	}
+	return false, w.store.FailSeal(ctx, c.ID, message)
+}
+
+// nextToPrepare is the first case that waits for its folder and whose agent has a place free, nil while a run of an agent
+// waits. Folders are made one at a time and after the work of agents, as the trials: a small host has room for one
+// sandbox more.
+func (w *EvalWorker) nextToPrepare(ctx context.Context, cases []EvalCase) (*EvalCase, error) {
+	for i, c := range cases {
+		if c.Folder != SealWaiting {
+			continue
+		}
+		if waits, err := w.store.WorkWaits(ctx); err != nil || waits {
+			return nil, err
+		}
+		if room, err := w.store.AgentHasRoom(ctx, c.AgentTypeID); err != nil || room {
+			return &cases[i], err
 		}
 	}
-	if next == nil || running {
-		return errors.Join(errs...)
-	}
-	// One at a time and after the work of agents, as the trials: a small host has room for one sandbox more.
-	if waits, err := w.store.WorkWaits(ctx); err != nil || waits {
-		return errors.Join(append(errs, err)...)
-	}
-	return errors.Join(append(errs, w.beginSeal(ctx, *next))...)
+	return nil, nil
 }
 
 func (w *EvalWorker) beginSeal(ctx context.Context, c EvalCase) error {
@@ -145,7 +178,7 @@ func (w *EvalWorker) beginSeal(ctx context.Context, c EvalCase) error {
 }
 
 // advance settles the run of a comparison that finished, and starts the next one or ends the comparison.
-func (w *EvalWorker) advance(ctx context.Context, t EvalTrial) error {
+func (w *EvalWorker) advance(ctx context.Context, t EvalTrial, preparing bool) error {
 	results, err := w.store.EvalResults(ctx, t.ID)
 	if err != nil {
 		return err
@@ -181,6 +214,8 @@ func (w *EvalWorker) advance(ctx context.Context, t EvalTrial) error {
 		t.State, t.Verdict = TrialDone, trialVerdict(slices.Collect(maps.Values(verdicts)))
 	case spent >= t.LimitUSD:
 		t.State, t.StopReason = TrialStopped, fmt.Sprintf("It reached its limit of %.2f USD.", t.LimitUSD)
+	case preparing:
+		return nil
 	default:
 		return w.begin(ctx, t, cases[next.CaseID], *next)
 	}
@@ -214,16 +249,38 @@ func (w *EvalWorker) plan(ctx context.Context, t EvalTrial, cases map[string]Eva
 func (w *EvalWorker) dropRuns(ctx context.Context, results []EvalResult) error {
 	var errs []error
 	for i := range results {
-		if r := &results[i]; r.State == ResultRunning {
-			if err := w.runs.stopTrialRun(ctx, r.RunID); err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrConflict) {
-				errs = append(errs, err)
-				continue
-			}
-			_, err := w.finish(ctx, r, ResultError, false, "The comparison was stopped.")
-			errs = append(errs, err)
+		r := &results[i]
+		if r.State != ResultRunning && !w.abandoned(r) {
+			continue
 		}
+		err := w.runs.stopTrialRun(ctx, r.RunID)
+		if errors.Is(err, ErrNotFound) && w.starting(r) {
+			continue
+		}
+		if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrConflict) {
+			errs = append(errs, err)
+			continue
+		}
+		w.readCost(ctx, r)
+		_, err = w.finish(ctx, r, ResultError, false, "The comparison was stopped.")
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// starting is true for a result whose run may be about to be created: the process that recorded it does that next.
+func (w *EvalWorker) starting(r *EvalResult) bool { return w.now().Sub(r.StartedAt) < startingFor }
+
+// abandoned is true for a result whose check nobody can still be running.
+func (w *EvalWorker) abandoned(r *EvalResult) bool {
+	return r.State == ResultChecking && (r.EndedAt == nil || w.now().Sub(*r.EndedAt) >= staleCheckingAfter)
+}
+
+// readCost notes what a run cost that ends without a result. The limit of the comparison counts it.
+func (w *EvalWorker) readCost(ctx context.Context, r *EvalResult) {
+	if _, cost, _, err := w.runs.readTrialRun(ctx, r.RunID); err == nil {
+		r.CostUSD = cost
+	}
 }
 
 // nextOf is the next step of one case, or its verdict.
@@ -247,10 +304,11 @@ func (w *EvalWorker) begin(ctx context.Context, t EvalTrial, c EvalCase, next Ev
 	if waits, err := w.store.WorkWaits(ctx); err != nil || waits {
 		return err
 	}
-	if preparing, err := w.store.UnpreparedCases(ctx); err != nil || len(preparing) > 0 {
-		return err
+	_, err := w.agents.GetAgentType(ctx, t.AgentTypeID)
+	var at *AgentType
+	if err == nil {
+		at, err = w.agents.GetTrialAgent(ctx, t.AgentTypeID)
 	}
-	at, err := w.agents.GetTrialAgent(ctx, t.AgentTypeID)
 	if errors.Is(err, ErrNotFound) {
 		t.State, t.StopReason = TrialStopped, "The agent is gone."
 		_, err = w.store.EndEvalTrial(ctx, t)
@@ -275,12 +333,16 @@ func (w *EvalWorker) begin(ctx context.Context, t EvalTrial, c EvalCase, next Ev
 func (w *EvalWorker) settle(ctx context.Context, t EvalTrial, c EvalCase, r *EvalResult) (bool, error) {
 	if r.State == ResultChecking {
 		// Another replica checks it, or one that is gone did.
-		if r.EndedAt != nil && w.now().Sub(*r.EndedAt) < staleCheckingAfter {
+		if !w.abandoned(r) {
 			return false, nil
 		}
+		w.readCost(ctx, r)
 		return w.finish(ctx, r, ResultError, false, "The check was cut short.")
 	}
 	run, cost, message, err := w.runs.readTrialRun(ctx, r.RunID)
+	if errors.Is(err, ErrNotFound) && w.starting(r) {
+		return false, nil
+	}
 	if errors.Is(err, ErrNotFound) {
 		return w.finish(ctx, r, ResultError, false, "The run is gone.")
 	}
@@ -333,12 +395,13 @@ func (w *EvalWorker) check(ctx context.Context, t EvalTrial, c EvalCase, run Run
 	return w.finish(ctx, r, ResultDone, out.passed, out.output)
 }
 
+// finish writes the end of a result. It does so also while the process ends: a result left open holds up every comparison.
 func (w *EvalWorker) finish(ctx context.Context, r *EvalResult, state ResultState, passed bool, output string) (bool, error) {
 	r.State, r.Output = state, endOf(output, maxCaseOutput)
 	if state == ResultDone {
 		r.Passed = &passed
 	}
-	if err := w.store.EndEvalResult(ctx, *r); err != nil {
+	if err := w.store.EndEvalResult(context.WithoutCancel(ctx), *r); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -352,7 +415,7 @@ func endOf(s string, n int) string {
 	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
 }
 
-// readTrialRun returns the run of a trial, what it cost so far and the last error it reported.
+// readTrialRun returns the run of a trial, started when it got its first message, what it cost so far and the last error it reported.
 func (s *RunService) readTrialRun(ctx context.Context, runID string) (*Run, float64, string, error) {
 	run, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
@@ -361,6 +424,12 @@ func (s *RunService) readTrialRun(ctx context.Context, runID string) (*Run, floa
 	usage, err := s.repo.RunUsageTotals(ctx, run.TenantID, []string{runID})
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("read what a trial cost: %w", err)
+	}
+	// The time of a trial counts from its first message. Before it, the run may have waited for a host without memory.
+	if s.evals != nil {
+		if run.StartedAt, err = s.evals.WorksSince(ctx, runID); err != nil {
+			return nil, 0, "", err
+		}
 	}
 	_, message, err := s.evalOutcome(ctx, runID)
 	return run, usage[runID].CostUSD, message, err

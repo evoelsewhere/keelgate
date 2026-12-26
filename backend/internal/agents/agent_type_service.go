@@ -201,7 +201,8 @@ func (s *AgentTypeService) GetEffectiveAccess(ctx context.Context, id string) (*
 		}
 		return nil, err
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	// The hidden agent of a comparison is shown and changed through the agent that it tries.
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
 	if err := s.authz.checkAgentType(ctx, *at); err != nil {
@@ -770,7 +771,7 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 		}
 		return nil, err
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
 	if err := s.authz.checkAgentType(ctx, *at); err != nil {
@@ -1017,7 +1018,7 @@ func (s *AgentTypeService) loadAgentTypeForWrite(ctx context.Context, id string,
 		observability.RecordFailure(span, err, errSpanGetAgentType)
 		return nil, fmt.Errorf("get agent type: %w", err)
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
 	if err := s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
@@ -1118,7 +1119,7 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		observability.RecordFailure(span, err, errSpanGetAgentType)
 		return fmt.Errorf("get agent type: %w", err)
 	}
-	if at.TenantID != tenantFromContext(ctx) {
+	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return ErrNotFound
 	}
 	if err = s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {

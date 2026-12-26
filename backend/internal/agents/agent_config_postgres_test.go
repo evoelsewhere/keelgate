@@ -196,14 +196,18 @@ func TestPostgres_AgentConfigVersions(t *testing.T) {
 	run(at.ID, "", 4)
 	run(other.ID, "three", 2)
 
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET model_choice = 'model' WHERE agent_type_id = $1 AND agent_config = 'one'`, at.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	got, err := r.AgentConfigVersions(ctx, tenant, at.ID, 10)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("versions %+v, %v, want two", got, err)
 	}
-	if v := got[0]; v.Digest != "two" || v.Runs != 2 || !v.FirstRunAt.Equal(start.AddDate(0, 0, 1)) || !v.LastRunAt.Equal(start.AddDate(0, 0, 3)) || v.Config == nil || v.Config.SystemPrompt != "Two." {
+	if v := got[0]; v.Digest != "two" || v.Runs != 2 || !v.Own || !v.FirstRunAt.Equal(start.AddDate(0, 0, 1)) || !v.LastRunAt.Equal(start.AddDate(0, 0, 3)) || v.Config == nil || v.Config.SystemPrompt != "Two." {
 		t.Errorf("latest version %+v", v)
 	}
-	if v := got[1]; v.Digest != "one" || v.Config != nil {
+	if v := got[1]; v.Digest != "one" || v.Config != nil || v.Own {
 		t.Errorf("a version without content came back as %+v", v)
 	}
 	if got, err = r.AgentConfigVersions(ctx, tenant, at.ID, 1); err != nil || len(got) != 1 || got[0].Digest != "two" {

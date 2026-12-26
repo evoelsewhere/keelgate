@@ -15,9 +15,9 @@ import (
 // memorySQL reads notes in their current version, with what runs said about that version.
 const memorySQL = `
 	SELECT m.id, m.tenant_id, COALESCE(m.agent_type_id, ''), COALESCE(m.repository, ''), m.state, m.version, m.trust,
-	       COALESCE(m.run_id, ''), COALESCE((SELECT a.slug FROM runs r JOIN agent_types a ON a.id = r.agent_type_id WHERE r.id = m.run_id), ''), COALESCE(m.dream_id, ''), m.replaces, m.advice, v.author, COALESCE(m.decided_by, ''), m.decided_at, m.expires_at,
+	       COALESCE(m.run_id, ''), COALESCE((SELECT a.slug FROM runs r JOIN agent_types a ON a.id = r.agent_type_id WHERE r.id = m.run_id), ''), COALESCE(m.dream_id, ''), m.replaces, m.replaces_versions, m.advice, v.author, COALESCE(m.decided_by, ''), m.decided_at, m.expires_at,
 	       m.expires_at <= now(), m.created_at, m.updated_at, v.text, v.reason, v.sources, COALESCE(f.runs, 0), COALESCE(f.helped, 0),
-	       COALESCE(f.wrong, 0), COALESCE(f.wrongs, '{}')
+	       COALESCE(f.wrong, 0), COALESCE(f.wrongs, '{}'), COALESCE(f.outside, false)
 	FROM   memories m
 	JOIN   memory_versions v ON v.memory_id = m.id AND v.version = m.version
 	LEFT   JOIN LATERAL (
@@ -25,14 +25,15 @@ const memorySQL = `
 	              COUNT(*) FILTER (WHERE rm.version = m.version AND rm.feedback = 'helped') AS helped,
 	              COUNT(*) FILTER (WHERE rm.version = m.version AND rm.feedback = 'wrong')  AS wrong,
 	              (array_agg(rm.feedback_reason ORDER BY rm.given_at DESC)
-	                  FILTER (WHERE rm.version = m.version AND rm.feedback = 'wrong'))[1:3] AS wrongs
+	                  FILTER (WHERE rm.version = m.version AND rm.feedback = 'wrong'))[1:3] AS wrongs,
+	              BOOL_OR(rm.feedback_outside) FILTER (WHERE rm.version = m.version AND rm.feedback = 'wrong') AS outside
 	       FROM   run_memories rm WHERE rm.memory_id = m.id) f ON true`
 
 func scanMemory(row pgx.CollectableRow) (Memory, error) {
 	var m Memory
-	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.RunAgent, &m.DreamID, &m.Replaces, &m.Advice, &m.Author,
+	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.RunAgent, &m.DreamID, &m.Replaces, &m.replacesVersions, &m.Advice, &m.Author,
 		&m.DecidedBy, &m.DecidedAt, &m.ExpiresAt, &m.Expired, &m.CreatedAt, &m.UpdatedAt, &m.Text, &m.Reason, &m.Sources,
-		&m.Runs, &m.Helped, &m.Wrong, &m.Wrongs)
+		&m.Runs, &m.Helped, &m.Wrong, &m.Wrongs, &m.wrongOutside)
 	return m, err
 }
 
@@ -152,10 +153,10 @@ func (r *PostgresRepository) CreateMemory(ctx context.Context, m Memory) (*Memor
 			decidedBy, decidedAt = &m.Author, new(time.Now().UTC())
 		}
 		_, err = r.pool.Exec(ctx, `
-			INSERT INTO memories (id, tenant_id, agent_type_id, repository, state, trust, run_id, dream_id, decided_by, decided_at, expires_at, replaces)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			INSERT INTO memories (id, tenant_id, agent_type_id, repository, state, trust, run_id, dream_id, decided_by, decided_at, expires_at, replaces, replaces_versions)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			m.ID, m.TenantID, storage.NullIfZero(m.AgentTypeID), storage.NullIfZero(m.Repository), m.State, m.Trust,
-			storage.NullIfZero(m.RunID), storage.NullIfZero(m.DreamID), decidedBy, decidedAt, m.ExpiresAt, append([]string{}, m.Replaces...))
+			storage.NullIfZero(m.RunID), storage.NullIfZero(m.DreamID), decidedBy, decidedAt, m.ExpiresAt, append([]string{}, m.Replaces...), versionsOrNone(m.replacesVersions))
 		if isUniqueViolation(err) {
 			return errRunProposed
 		}
@@ -264,14 +265,42 @@ func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memor
 	if before.State != MemoryProposed || m.State != MemoryActive || len(m.Replaces) == 0 {
 		return nil
 	}
-	_, err := r.pool.Exec(ctx, `
-		UPDATE memories SET state = 'retired', decided_by = $5, decided_at = now(), updated_at = now(), advice = ''
-		WHERE  tenant_id = $1 AND id = ANY($2) AND state = 'active' AND COALESCE(agent_type_id, '') = $3 AND COALESCE(repository, '') = $4`,
-		m.TenantID, m.Replaces, m.AgentTypeID, m.Repository, by)
-	if err != nil {
-		return fmt.Errorf("retire the memories that one replaces: %w", err)
+	for _, id := range m.Replaces {
+		old, err := r.Memory(ctx, m.TenantID, id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if old.State != MemoryActive || old.owner() != m.owner() {
+			continue
+		}
+		// A person corrected it since, and the proposal was written from what it said before.
+		if version, known := m.replacesVersions[id]; known && version != old.Version {
+			return ErrMemoryOutdated
+		}
+		if _, err = r.pool.Exec(ctx, `
+			UPDATE memories SET state = 'retired', decided_by = $3, decided_at = now(), updated_at = now(), advice = ''
+			WHERE  tenant_id = $1 AND id = $2`, m.TenantID, id, by); err != nil {
+			return fmt.Errorf("retire a memory that another replaces: %w", err)
+		}
+		retired, err := r.Memory(ctx, m.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if err = events.Publish(ctx, r.pool, memoryEvent(events.MemoryUpdated, *retired, memoryChanges(*old, *retired)...)); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func versionsOrNone(v map[string]int) map[string]int {
+	if v == nil {
+		return map[string]int{}
+	}
+	return v
 }
 
 func equalStrings(a, b []string) bool {
@@ -294,10 +323,12 @@ func (r *PostgresRepository) GiveMemories(ctx context.Context, runID, given stri
 	return nil
 }
 
-// PutFeedback records what a run says about a note it got. ErrNotFound is returned for one it did not get.
-func (r *PostgresRepository) PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE run_memories SET feedback = $3, feedback_reason = $4 WHERE run_id = $1 AND memory_id = $2`,
-		runID, memoryID, f, reason)
+// PutFeedback records what a run says about a note it got, and whether somebody outside caused the run. ErrNotFound is
+// returned for a note it did not get.
+func (r *PostgresRepository) PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string, outside bool) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE run_memories SET feedback = $3, feedback_reason = $4, feedback_at = now(), feedback_outside = $5 WHERE run_id = $1 AND memory_id = $2`,
+		runID, memoryID, f, reason, outside)
 	if err != nil {
 		return fmt.Errorf("record memory feedback: %w", err)
 	}

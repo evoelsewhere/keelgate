@@ -196,16 +196,18 @@ to read or change that agent, and a note of a repository takes `agents:memories:
 
 ### The nightly tidying
 
-`memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, and only while no run waits
-for its start, it takes the agents and repositories whose notes changed or were called wrong since the last night, and the
-agents of which three runs or more ended with the same error in a week. For each it makes one chat completion without tools:
+`memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, for six hours, and only while no
+run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked at
+them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first, so
+one that a night did not reach is among the first of the next. For each it makes one chat completion without tools:
 the notes, what runs said about them, and those errors. It reads no transcript.
 
 It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
-notes in use, which retire when a person accepts it, `retire` leaves an advice on a note that a run called wrong, and `add`
+notes in use, which retire when a person accepts it and are not retired when somebody changed one of them meanwhile, `retire` leaves an advice on a note that a run called wrong, and `add`
 is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
 and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's grading principal,
-whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else.
+whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else. What it proposes has the
+trust `outside` when the model was shown an error, or a report or a proposal of a run that somebody outside caused.
 
 ## Evals
 
@@ -234,14 +236,18 @@ session closes. One trial runs at a time on the install, and only while no other
 In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a version that did not change in 1 to 6% of the
 comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
 
-A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. A model without a
+A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. It is looked at between
+two runs, and each run may cost that much by itself, so the last one can go over it. A model without a
 price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
 without a result.
 
 **The gate** of an agent is `off`, `warn` or `hold`. With `hold`, an edit in the console or over the API that changes how the
 agent works is refused (`untried_version`) until a comparison of exactly that version ended with `no_difference`, or a person
 gives a reason, which the event of the update keeps. A file or a repository is not held: whoever merged it decided there. A
-version that the agent worked by before is not held either, so that the way back stays open.
+person may always go back to a version that the agent worked by before, so that the way back stays open. A change of its
+skills or environments alone is not held, and a verdict from before it does not count any more.
+
+Deleting an agent stops its comparison, deletes its hidden agent and takes its cases away.
 
 Only a person begins a comparison or changes a case, since a case runs commands with the agent's access. An agent that works
 with a person's access cannot be tried.

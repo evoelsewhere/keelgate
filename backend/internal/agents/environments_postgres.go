@@ -238,6 +238,13 @@ func (r *PostgresRepository) DeleteEnvironment(ctx context.Context, tenantID, id
 		if err != nil {
 			return err
 		}
+		// The hidden agent of a comparison keeps the environments of its last one. Nobody can detach them from it.
+		if _, err := r.pool.Exec(ctx, `
+			DELETE FROM agent_environments e USING agent_types a
+			WHERE  e.environment_id = $1 AND a.id = e.agent_type_id AND a.tenant_id = $2 AND a.trial_of IS NOT NULL
+			AND    NOT EXISTS (SELECT 1 FROM eval_trials t WHERE t.agent_type_id = a.trial_of AND t.state IN ('queued', 'running'))`, id, tenantID); err != nil {
+			return fmt.Errorf("detach the environment from trial agents: %w", err)
+		}
 		if _, err := r.pool.Exec(ctx, `DELETE FROM environments WHERE tenant_id=$1 AND id=$2`, tenantID, id); err != nil {
 			if isForeignKeyViolation(err) {
 				return ErrEnvironmentInUse
@@ -253,7 +260,7 @@ func (r *PostgresRepository) ListAgentTypesByEnvironment(ctx context.Context, te
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+agentTypeColumns+`
 		FROM agent_types
-		WHERE tenant_id = $1 AND deleted_at IS NULL
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND trial_of IS NULL
 		  AND id IN (SELECT agent_type_id FROM agent_environments WHERE environment_id = $2)
 		ORDER BY created_at DESC`, tenantID, environmentID)
 	if err != nil {

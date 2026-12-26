@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ func TestPostgres_Dreams(t *testing.T) {
 	b, ctx := newMemoryBoard(t), context.Background()
 	t.Cleanup(func() {
 		_, _ = b.r.pool.Exec(ctx, `DELETE FROM memory_dreams WHERE tenant_id=$1`, b.tenant)
+		_, _ = b.r.pool.Exec(ctx, `DELETE FROM memory_dream_owners WHERE tenant_id=$1`, b.tenant)
 		_, _ = b.r.pool.Exec(ctx, `DELETE FROM memory_dream_settings WHERE tenant_id=$1`, b.tenant)
 	})
 	if s, err := b.r.DreamSettings(ctx, b.tenant); err != nil || s.Enabled || s.LimitUSD != defaultDreamUSD {
@@ -32,7 +34,7 @@ func TestPostgres_Dreams(t *testing.T) {
 		_, ok := got[b.tenant]
 		return ok
 	}
-	for hour, want := range map[int]bool{17: false, 18: true, 23: true, 5: false} {
+	for hour, want := range map[int]bool{17: false, 18: true, 23: true, 0: false} {
 		if got := due(hour); got != want {
 			t.Errorf("due at %d: %t, want %t", hour, got, want)
 		}
@@ -49,15 +51,15 @@ func TestPostgres_Dreams(t *testing.T) {
 	if due(18) {
 		t.Error("a second night of one date")
 	}
-	owners := func(id string) []MemoryOwner {
+	owners := func() []MemoryOwner {
 		t.Helper()
-		got, err := b.r.DreamOwners(ctx, b.tenant, id, 10)
+		got, err := b.r.DreamOwners(ctx, b.tenant, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	if got := owners(night.ID); !slices.Equal(got, []MemoryOwner{own}) {
+	if got := owners(); !slices.Equal(got, []MemoryOwner{own}) {
 		t.Errorf("it looks at %+v", got)
 	}
 
@@ -86,14 +88,47 @@ func TestPostgres_Dreams(t *testing.T) {
 		t.Errorf("nights %+v, %v", got, err)
 	}
 
-	// The errors that several runs ended with, on the night after.
-	if _, err = b.r.pool.Exec(ctx, `UPDATE memory_dreams SET started_at = now() - interval '1 hour' WHERE id = $1`, night.ID); err != nil {
+	// What was corrected after a proposal was written does not retire with it, and what retires says so in an event.
+	late := b.memory(own, MemoryProposed, "Lint, then run all the tests.", "")
+	late.Trust, late.DreamID, late.Replaces, late.replacesVersions, late.Author = TrustAgent, night.ID, []string{proposal.ID}, map[string]int{proposal.ID: 1}, dreamAuthor
+	waits := b.add(late)
+	if _, err = b.r.ChangeMemory(ctx, b.tenant, proposal.ID, 1, "user-2", func(m *Memory) error { m.Text = "Lint, then test."; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.r.pool.Exec(ctx, `UPDATE memories SET updated_at = now() - interval '2 hours' WHERE tenant_id = $1`, b.tenant); err != nil {
+	if _, err = b.r.ChangeMemory(ctx, b.tenant, waits.ID, 1, "user-2", func(m *Memory) error { m.State = MemoryActive; return nil }); !errors.Is(err, ErrMemoryOutdated) {
+		t.Errorf("a proposal from an old text was accepted: %v", err)
+	}
+	var retired int
+	if err = b.r.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM event_outbox WHERE tenant_id = $1 AND type = 'agents.memory.updated.v1' AND envelope #>> '{data,entity,state}' = 'retired'`, b.tenant).Scan(&retired); err != nil || retired != 2 {
+		t.Errorf("%d events of retired notes, %v, want 2", retired, err)
+	}
+
+	// The errors that several runs ended with, on the night after. A report counts from when it was given.
+	if err = b.r.LookedAt(ctx, b.tenant, own, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if got := owners("next"); len(got) != 0 {
+	reader := b.run()
+	kept, err := b.r.Memory(ctx, b.tenant, proposal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.GiveMemories(ctx, reader, givenAtStart, []Memory{*kept}); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.LookedAt(ctx, b.tenant, own, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.PutFeedback(ctx, reader, kept.ID, FeedbackWrong, "It is gone.", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := owners(); !slices.Equal(got, []MemoryOwner{own}) {
+		t.Errorf("a late report is not seen: %+v", got)
+	}
+	if err = b.r.LookedAt(ctx, b.tenant, own, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := owners(); len(got) != 0 {
 		t.Errorf("nothing is new and it looks at %+v", got)
 	}
 	for i := range 3 {
@@ -101,12 +136,30 @@ func TestPostgres_Dreams(t *testing.T) {
 		if _, err = b.r.AppendRunEvent(ctx, RunEvent{RunID: id, EventType: "run_error", Payload: []byte(`{"code":"x","message":"The prompt is too long."}`), CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
-		if got := owners("next"); (len(got) == 1) != (i == 2) {
+		if got := owners(); (len(got) == 1) != (i == 2) {
 			t.Errorf("after %d runs it looks at %+v", i+1, got)
 		}
 	}
 	repeated, err := b.r.RepeatedErrors(ctx, b.tenant, b.agent.ID, time.Now().Add(-time.Hour), 3)
 	if err != nil || len(repeated) != 1 || repeated[0].Runs != 3 || len(repeated[0].RunIDs) != 3 || repeated[0].Message != "The prompt is too long." {
 		t.Errorf("repeated %+v, %v", repeated, err)
+	}
+
+	// A night whose process is gone ends, and one that may still run does not.
+	cut := Dream{ID: newEvalID("dream"), TenantID: b.tenant, Night: "2026-12-27", Model: "m/a"}
+	if _, err = b.r.BeginDream(ctx, cut); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.r.FailCutDreams(ctx, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := b.r.Dreams(ctx, b.tenant, 1); got[0].State != "running" {
+		t.Errorf("a night that runs is %s", got[0].State)
+	}
+	if err = b.r.FailCutDreams(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := b.r.Dreams(ctx, b.tenant, 1); got[0].State != "failed" || got[0].EndedAt == nil {
+		t.Errorf("a night whose process is gone is %+v", got[0])
 	}
 }

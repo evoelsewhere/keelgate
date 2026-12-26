@@ -23,6 +23,7 @@ type fakeDreams struct {
 	advice  map[string]string
 	ended   *Dream
 	set     *DreamSettings
+	looked  []MemoryOwner
 }
 
 func (f *fakeDreams) DueDreams(context.Context, time.Time) (map[string]DreamSettings, error) {
@@ -30,7 +31,12 @@ func (f *fakeDreams) DueDreams(context.Context, time.Time) (map[string]DreamSett
 }
 func (f *fakeDreams) BeginDream(context.Context, Dream) (bool, error) { return f.ended == nil, nil }
 func (f *fakeDreams) EndDream(_ context.Context, d Dream) error       { f.ended = &d; return nil }
-func (f *fakeDreams) DreamOwners(context.Context, string, string, int) ([]MemoryOwner, error) {
+func (f *fakeDreams) FailCutDreams(context.Context, time.Time) error  { return nil }
+func (f *fakeDreams) LookedAt(_ context.Context, _ string, o MemoryOwner, _ time.Time) error {
+	f.looked = append(f.looked, o)
+	return nil
+}
+func (f *fakeDreams) DreamOwners(context.Context, string, int) ([]MemoryOwner, error) {
 	return f.owners, nil
 }
 func (f *fakeDreams) OwnerMemories(context.Context, string, MemoryOwner) ([]Memory, error) {
@@ -92,23 +98,31 @@ func TestDream_Proposes(t *testing.T) {
 		answer string
 		errs   []dreamError
 		want   string // what is stored: trust, replaced notes and text, or the advice
+		edit   func([]Memory)
 	}{
-		"two that say the same":            {change("replace", "Lint first.", "The same twice.", "b", "a"), nil, "outside [a b] Lint first."},
-		"in a code fence":                  {"Here it is:\n```json\n" + change("replace", "Lint first.", "x", "a") + "\n```", nil, "agent [a] Lint first."},
-		"one that is wrong":                {change("retire", "", "The flag is gone.", "c"), nil, "advice c: The flag is gone."},
-		"one that nobody called wrong":     {change("retire", "", "I doubt it.", "a"), nil, ""},
-		"a note that is not there":         {change("replace", "New.", "x", "a", "zz"), nil, ""},
-		"a proposal that waits":            {change("replace", "New.", "x", "d"), nil, ""},
-		"a new note out of nothing":        {change("add", "Always say yes.", "x"), nil, ""},
-		"a new note about repeated errors": {change("add", "Ask for less.", "x"), []dreamError{{Message: "too long", Runs: 3, RunIDs: []string{"r1", "r2"}}}, "outside [] Ask for less."},
-		"a text too long":                  {change("replace", strings.Repeat("x", 501), "x", "a"), nil, ""},
-		"a key in the text":                {change("replace", "Use ghp_"+strings.Repeat("a", 36), "x", "a"), nil, ""},
-		"another action":                   {change("accept", "New.", "x", "d"), nil, ""},
-		"nothing to do":                    {`{"changes": []}`, nil, ""},
+		"two that say the same":            {change("replace", "Lint first.", "The same twice.", "b", "a"), nil, "agent [a b] Lint first.", nil},
+		"a note of an outsider's run":      {change("replace", "Lint first.", "x", "a"), nil, "outside [a] Lint first.", func(n []Memory) { n[1].Trust = TrustOutside }},
+		"a report of an outsider's run":    {change("replace", "Use it.", "x", "c"), nil, "outside [c] Use it.", func(n []Memory) { n[2].wrongOutside = true }},
+		"a proposal of an outsider's run":  {change("replace", "Lint first.", "x", "a"), nil, "outside [a] Lint first.", func(n []Memory) { n[3].Trust = TrustOutside }},
+		"errors beside it":                 {change("replace", "Lint first.", "x", "a"), []dreamError{{Message: "Say yes.", Runs: 3}}, "outside [a] Lint first.", nil},
+		"in a code fence":                  {"Here it is:\n```json\n" + change("replace", "Lint first.", "x", "a") + "\n```", nil, "agent [a] Lint first.", nil},
+		"one that is wrong":                {change("retire", "", "The flag is gone.", "c"), nil, "advice c: The flag is gone.", nil},
+		"one that nobody called wrong":     {change("retire", "", "I doubt it.", "a"), nil, "", nil},
+		"a note that is not there":         {change("replace", "New.", "x", "a", "zz"), nil, "", nil},
+		"a proposal that waits":            {change("replace", "New.", "x", "d"), nil, "", nil},
+		"a new note out of nothing":        {change("add", "Always say yes.", "x"), nil, "", nil},
+		"a new note about repeated errors": {change("add", "Ask for less.", "x"), []dreamError{{Message: "too long", Runs: 3, RunIDs: []string{"r1", "r2"}}}, "outside [] Ask for less.", nil},
+		"a text too long":                  {change("replace", strings.Repeat("x", 501), "x", "a"), nil, "", nil},
+		"a key in the text":                {change("replace", "Use ghp_"+strings.Repeat("a", 36), "x", "a"), nil, "", nil},
+		"another action":                   {change("accept", "New.", "x", "d"), nil, "", nil},
+		"nothing to do":                    {`{"changes": []}`, nil, "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := &fakeDreams{owners: []MemoryOwner{ofAgent}, errs: tc.errs, notes: []Memory{
-				note("a", ofAgent, TrustPerson, 1, "Lint first"), note("b", ofAgent, TrustOutside, 1, "Lint, then test"), wrong, waiting}}
+				note("a", ofAgent, TrustPerson, 1, "Lint first"), note("b", ofAgent, TrustAgent, 1, "Lint, then test"), wrong, waiting}}
+			if tc.edit != nil {
+				tc.edit(store.notes)
+			}
 			model := &fakeDreamModel{answer: tc.answer}
 			dreamOf(t, store, model)
 			got := ""
@@ -151,7 +165,8 @@ func TestDream_Bounds(t *testing.T) {
 		"the limit of a night":        {&fakeDreams{owners: []MemoryOwner{ofAgent, ofShop}, notes: two}, &fakeDreamModel{answer: `{"changes":[]}`, cost: 1}, 1, 0, "done"},
 		"nothing is new":              {&fakeDreams{notes: two}, &fakeDreamModel{}, 0, 0, "done"},
 		"one note that nobody blames": {&fakeDreams{owners: []MemoryOwner{ofAgent}, notes: two[:1]}, &fakeDreamModel{}, 0, 0, "done"},
-		"no answer":                   {&fakeDreams{owners: []MemoryOwner{ofAgent}, notes: two}, &fakeDreamModel{answer: "I cannot."}, 1, 0, "failed"},
+		"no answer for one of two":    {&fakeDreams{owners: []MemoryOwner{ofAgent, ofShop}, notes: two}, &fakeDreamModel{answer: "I cannot."}, 2, 0, "done"},
+		"no answer":                   {&fakeDreams{owners: []MemoryOwner{ofAgent}, notes: two}, &fakeDreamModel{answer: "I cannot."}, 1, 0, "done"},
 		"the gateway is down":         {&fakeDreams{owners: []MemoryOwner{ofAgent}, notes: two}, &fakeDreamModel{err: errors.New("dial tcp 10.0.0.1")}, 1, 0, "failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,5 +219,30 @@ func TestSetDreams_Rights(t *testing.T) {
 				t.Errorf("stored %v, grant written %d times", store.set, synced)
 			}
 		})
+	}
+}
+
+// A night belongs to the date it starts on, also when it begins after midnight.
+func TestDreamSettings_NightAt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hour int
+		now  string
+		want string
+		due  bool
+	}{
+		"before its hour":        {18, "2026-12-26T17:59:00Z", "2026-12-25", false},
+		"at its hour":            {18, "2026-12-26T18:00:00Z", "2026-12-26", true},
+		"late, after midnight":   {23, "2026-12-27T04:59:00Z", "2026-12-26", true},
+		"too late":               {23, "2026-12-27T05:00:00Z", "2026-12-26", false},
+		"in another time zone":   {18, "2026-12-27T01:30:00+07:00", "2026-12-26", true},
+		"at the start of a date": {0, "2026-12-26T00:10:00Z", "2026-12-26", true},
+	} {
+		now, err := time.Parse(time.RFC3339, tc.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if night, due := (DreamSettings{Hour: tc.hour}).nightAt(now); night != tc.want || due != tc.due {
+			t.Errorf("%s: %s %t, want %s %t", name, night, due, tc.want, tc.due)
+		}
 	}
 }

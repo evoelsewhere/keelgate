@@ -49,9 +49,12 @@ CREATE TABLE run_memories (
     given_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     feedback  TEXT        CHECK (feedback IN ('helped', 'wrong')),
     feedback_reason TEXT  NOT NULL DEFAULT '',
+    feedback_at TIMESTAMPTZ,
+    -- Whether somebody outside of the tenant caused the run, so that its words are not the tenant's own.
+    feedback_outside BOOLEAN NOT NULL DEFAULT false,
     PRIMARY KEY (run_id, memory_id)
 );
-CREATE INDEX run_memories_memory_idx ON run_memories (memory_id) WHERE feedback IS NOT NULL;
+CREATE INDEX run_memories_memory_idx ON run_memories (memory_id);
 -- +goose StatementEnd
 
 -- +goose Down

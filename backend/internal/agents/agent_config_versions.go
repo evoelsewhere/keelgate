@@ -304,7 +304,8 @@ func (s *AgentTypeService) RestoreConfiguration(ctx context.Context, id, digest 
 	}
 	c := *versions[i].Config
 	out := &RestoredConfiguration{Digest: digest, Restored: []string{}, NotRestored: notRestored(versions, c)}
-	req := UpdateAgentTypeRequest{ID: id, restores: true}
+	// A run whose starter chose its model is a version that the agent itself never worked by.
+	req := UpdateAgentTypeRequest{ID: id, restores: versions[i].Own && isPerson(ctx)}
 	if at.SystemPrompt != c.SystemPrompt {
 		req.SystemPrompt, out.Restored = &c.SystemPrompt, append(out.Restored, fieldInstructions)
 	}

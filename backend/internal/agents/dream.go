@@ -86,9 +86,12 @@ type dreamStore interface {
 	DueDreams(ctx context.Context, now time.Time) (map[string]DreamSettings, error)
 	BeginDream(ctx context.Context, d Dream) (bool, error)
 	EndDream(ctx context.Context, d Dream) error
-	// DreamOwners are the owners with notes in use that changed, or that a run reported on, since the last night, and
-	// the agents that have repeated errors.
-	DreamOwners(ctx context.Context, tenantID, dreamID string, limit int) ([]MemoryOwner, error)
+	// FailCutDreams ends the nights that began before a time and whose process is gone.
+	FailCutDreams(ctx context.Context, before time.Time) error
+	// DreamOwners are the owners with notes in use that changed, or that a run called wrong, and the agents with
+	// repeated errors, since the tidying last looked at each. The one it did not look at for longest is first.
+	DreamOwners(ctx context.Context, tenantID string, limit int) ([]MemoryOwner, error)
+	LookedAt(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error
 	RepeatedErrors(ctx context.Context, tenantID, agentTypeID string, since time.Time, least int) ([]dreamError, error)
 	OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error)
 	CreateMemory(ctx context.Context, m Memory) (saved *Memory, created bool, err error)
@@ -130,8 +133,21 @@ func (d *Dreamer) Start(ctx context.Context) {
 	}
 }
 
+// nightAt is the night, by the date of its start, that may begin at now, and whether one may.
+func (s DreamSettings) nightAt(now time.Time) (night string, due bool) {
+	now = now.UTC()
+	start := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
+	if start.After(now) {
+		start = start.AddDate(0, 0, -1)
+	}
+	return start.Format(time.DateOnly), now.Sub(start) < dreamWaits
+}
+
 // Step begins the nights that are due, unless a run of an agent waits.
 func (d *Dreamer) Step(ctx context.Context) {
+	if err := d.store.FailCutDreams(ctx, d.now().Add(-dreamWaits)); err != nil {
+		d.logger.Error(ctx, "ending the tidying of memories that was cut short failed", logging.Field{Key: "error", Value: err.Error()})
+	}
 	due, err := d.store.DueDreams(ctx, d.now().UTC())
 	if err != nil {
 		d.logger.Error(ctx, "looking for the tidying of memories that is due failed", logging.Field{Key: "error", Value: err.Error()})
@@ -151,7 +167,8 @@ func (d *Dreamer) Step(ctx context.Context) {
 }
 
 func (d *Dreamer) night(ctx context.Context, tenantID string, s DreamSettings) error {
-	n := Dream{ID: newEvalID("dream"), TenantID: tenantID, Night: d.now().UTC().Format(time.DateOnly), Model: s.Model}
+	date, _ := s.nightAt(d.now())
+	n := Dream{ID: newEvalID("dream"), TenantID: tenantID, Night: date, Model: s.Model}
 	begun, err := d.store.BeginDream(ctx, n)
 	if err != nil || !begun {
 		return err
@@ -161,15 +178,12 @@ func (d *Dreamer) night(ctx context.Context, tenantID string, s DreamSettings) e
 	if err != nil {
 		// The message is shown to people. What the gateway said may name addresses, so it goes to the log alone.
 		n.State, n.Message = "failed", "It could not finish. The model or the store did not answer."
-		if errors.Is(err, errDreamAnswer) {
-			n.Message = "The model gave no usable answer."
-		}
 	}
 	return errors.Join(err, d.store.EndDream(context.WithoutCancel(ctx), n))
 }
 
 func (d *Dreamer) tidy(ctx context.Context, s DreamSettings, n *Dream) error {
-	owners, err := d.store.DreamOwners(ctx, n.TenantID, n.ID, maxDreamOwners)
+	owners, err := d.store.DreamOwners(ctx, n.TenantID, maxDreamOwners)
 	if err != nil {
 		return err
 	}
@@ -182,7 +196,14 @@ func (d *Dreamer) tidy(ctx context.Context, s DreamSettings, n *Dream) error {
 			n.Message = "It reached its limit."
 			return nil
 		}
-		if err = d.tidyOwner(ctx, s, n, o); err != nil {
+		began := d.now()
+		if err = d.tidyOwner(ctx, s, n, o); errors.Is(err, errDreamAnswer) {
+			// The next night has the same notes for it. The owners behind this one get their turn.
+			n.Dropped, n.Message = n.Dropped+1, "The model gave no usable answer about some of the notes."
+		} else if err != nil {
+			return err
+		}
+		if err = d.store.LookedAt(ctx, n.TenantID, o, began); err != nil {
 			return err
 		}
 	}
@@ -263,6 +284,9 @@ type dreamView struct {
 	notes  map[string]Memory
 	shown  []dreamNote
 	errors []dreamError
+	// outside is true when something it was shown may be the words of a stranger: a report or a proposal of a run that
+	// somebody outside caused, or what runs ended with. What the model writes then may be their words too.
+	outside bool
 }
 
 func (d *Dreamer) view(ctx context.Context, tenantID string, o MemoryOwner) (dreamView, error) {
@@ -274,11 +298,13 @@ func (d *Dreamer) view(ctx context.Context, tenantID string, o MemoryOwner) (dre
 	for _, m := range stored {
 		if m.State == MemoryActive && !m.Expired || m.State == MemoryProposed {
 			v.notes[m.ID] = m
+			v.outside = v.outside || m.wrongOutside || m.Trust == TrustOutside
 			v.shown = append(v.shown, dreamNote{ID: m.ID, State: string(m.State), Text: m.Text, Reason: m.Reason, Helped: m.Helped, Wrong: m.Wrong, Reports: m.Wrongs})
 		}
 	}
 	if o.AgentTypeID != "" {
 		v.errors, err = d.store.RepeatedErrors(ctx, tenantID, o.AgentTypeID, d.now().Add(-dreamErrorsSince), minDreamErrors)
+		v.outside = v.outside || len(v.errors) > 0
 	}
 	return v, err
 }
@@ -372,13 +398,16 @@ func (v dreamView) inUse(notes []string) bool {
 	return !slices.ContainsFunc(notes, func(id string) bool { m, ok := v.notes[id]; return !ok || m.State != MemoryActive })
 }
 
-// replacing makes m stand for notes. It takes the lowest trust and the earliest end of them, and never a person's trust: a
-// model wrote these words, also when people wrote the notes before.
+// replacing makes m stand for notes. It takes the earliest end of them, and never a person's trust: a model wrote these
+// words, also when people wrote the notes before.
 func (v dreamView) replacing(m *Memory, notes []string) {
-	m.Replaces, m.Sources, m.Trust = notes, notes, TrustAgent
+	m.Replaces, m.Sources, m.Trust, m.replacesVersions = notes, notes, TrustAgent, map[string]int{}
+	if v.outside {
+		m.Trust = TrustOutside
+	}
 	for _, id := range notes {
 		old := v.notes[id]
-		m.Trust = lowerTrust(m.Trust, old.Trust)
+		m.replacesVersions[id] = old.Version
 		if m.ExpiresAt.IsZero() || old.ExpiresAt.Before(m.ExpiresAt) {
 			m.ExpiresAt = old.ExpiresAt
 		}
@@ -396,9 +425,4 @@ func (v dreamView) errorRuns() []string {
 		}
 	}
 	return out
-}
-
-func lowerTrust(a, b MemoryTrust) MemoryTrust {
-	order := []MemoryTrust{TrustOutside, TrustAgent, TrustPerson}
-	return order[min(slices.Index(order, a), slices.Index(order, b))]
 }

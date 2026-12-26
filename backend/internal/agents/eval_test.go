@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -146,6 +147,9 @@ type evalBench struct {
 	ends    []RunState
 	cost    float64
 	waits   bool
+	full    string // an agent with no place free
+	seal    RunState
+	gone    bool // no run exists
 	started int
 	stopped int
 	sealed  int
@@ -171,7 +175,7 @@ func (b *evalBench) BeginSeal(_ context.Context, id, runID, _ string) (bool, err
 	return true, nil
 }
 func (b *evalBench) SealOutcome(context.Context, string) (RunState, string, error) {
-	return RunStateActive, "", nil
+	return cmp.Or(b.seal, RunStateActive), "", nil
 }
 func (b *evalBench) OpenEvalTrials(context.Context) ([]EvalTrial, error) {
 	if !b.trial.open() && !slices.ContainsFunc(b.results, func(r EvalResult) bool { return r.State == ResultRunning }) {
@@ -189,6 +193,9 @@ func (b *evalBench) EarlierResults(context.Context, string, int, string, string,
 	return nil, nil
 }
 func (b *evalBench) WorkWaits(context.Context) (bool, error) { return b.waits, nil }
+func (b *evalBench) AgentHasRoom(_ context.Context, id string) (bool, error) {
+	return id == "" || id != b.full, nil
+}
 func (b *evalBench) BeginEvalResult(_ context.Context, e EvalResult) (bool, error) {
 	if slices.ContainsFunc(b.results, func(r EvalResult) bool { return r.State == ResultRunning || r.State == ResultChecking }) {
 		b.t.Error("two trials at once")
@@ -226,6 +233,9 @@ func (b *evalBench) startEvalRun(_ context.Context, e evalRun) error {
 	return nil
 }
 func (b *evalBench) readTrialRun(_ context.Context, id string) (*Run, float64, string, error) {
+	if b.gone {
+		return nil, 0, "", ErrNotFound
+	}
 	state := RunStateIdle
 	if len(b.ends) > 0 {
 		state, b.ends = b.ends[0], b.ends[1:]
@@ -236,8 +246,18 @@ func (b *evalBench) checkTrialRun(_ context.Context, runID, _ string) (caseCheck
 	r := b.results[slices.IndexFunc(b.results, func(r EvalResult) bool { return r.RunID == runID })]
 	return caseCheck{passed: b.r.Float64() < b.pass[r.Side][r.CaseID]}, nil
 }
-func (b *evalBench) endTrialRun(context.Context, Run)           {}
-func (b *evalBench) stopTrialRun(context.Context, string) error { b.stopped++; return nil }
+func (b *evalBench) endTrialRun(context.Context, Run) {}
+func (b *evalBench) stopTrialRun(context.Context, string) error {
+	if b.gone {
+		return ErrNotFound
+	}
+	b.stopped++
+	return nil
+}
+func (b *evalBench) FailSeal(_ context.Context, id, _ string) error {
+	b.cases[slices.IndexFunc(b.cases, func(c EvalCase) bool { return c.ID == id })].Folder = SealFailed
+	return nil
+}
 
 func (b *evalBench) play() {
 	types, _ := newModeTestService(b.t)
@@ -333,6 +353,7 @@ func TestEvalWorker_PreparesOneCaseAtATime(t *testing.T) {
 }
 
 type fixedGate struct {
+	gateStore
 	gate    EvalGate
 	verdict TrialVerdict
 }
@@ -353,9 +374,9 @@ func TestUpdateAgentType_Gate(t *testing.T) {
 		"off":                      {fixedGate{gate: GateOff}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, false, nil},
 		"warn":                     {fixedGate{gate: GateWarn}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, false, nil},
 		"hold, untried":            {fixedGate{gate: GateHold}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, true, nil},
-		"hold, worse":              {fixedGate{GateHold, TrialWorse}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, true, nil},
-		"hold, not sure":           {fixedGate{GateHold, TrialUnsure}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, true, nil},
-		"hold, tried":              {fixedGate{GateHold, TrialNoDifference}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, false, nil},
+		"hold, worse":              {fixedGate{gate: GateHold, verdict: TrialWorse}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, true, nil},
+		"hold, not sure":           {fixedGate{gate: GateHold, verdict: TrialUnsure}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, true, nil},
+		"hold, tried":              {fixedGate{gate: GateHold, verdict: TrialNoDifference}, UpdateAgentTypeRequest{SystemPrompt: new("New.")}, true, false, nil},
 		"hold, another name":       {fixedGate{gate: GateHold}, UpdateAgentTypeRequest{Name: new("Other")}, true, false, nil},
 		"hold, a right taken away": {fixedGate{gate: GateHold}, UpdateAgentTypeRequest{MCPTools: []string{}}, true, false, nil},
 		"hold, a person goes on":   {fixedGate{gate: GateHold}, UpdateAgentTypeRequest{SystemPrompt: new("New."), UntriedReason: "Urgent."}, true, false, nil},
@@ -390,5 +411,135 @@ func TestUpdateRoute_HeldVersion(t *testing.T) {
 	(&Controller{agentTypes: svc, logger: svc.logger}).handleUpdateAgentType(w, r)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"untried_version"`) || !strings.Contains(w.Body.String(), `"verdict":"worse"`) {
 		t.Errorf("status %d, body %s", w.Code, w.Body)
+	}
+}
+
+// What a process that died left behind must not hold up the comparisons of everybody.
+func TestEvalWorker_LeftBehind(t *testing.T) {
+	ago := func(d time.Duration) *time.Time { return new(time.Now().Add(-d)) }
+	for name, tc := range map[string]struct {
+		state   ResultState
+		started *time.Time
+		ended   *time.Time
+		gone    bool
+		want    ResultState
+	}{
+		"a check of a process that is gone":      {ResultChecking, ago(2 * time.Hour), ago(time.Hour), false, ResultError},
+		"a check that may still run":             {ResultChecking, ago(time.Hour), ago(time.Minute), false, ResultChecking},
+		"a run that another process just begins": {ResultRunning, ago(time.Second), nil, true, ResultRunning},
+		"a run that never came to be":            {ResultRunning, ago(time.Hour), nil, true, ResultError},
+	} {
+		for _, state := range []TrialState{TrialStopped, TrialRunning} {
+			b := newEvalBench(t, "a")
+			b.trial.State, b.gone = state, tc.gone
+			b.results = []EvalResult{{ID: "r", CaseID: "a", Revision: 1, RunID: "run-1", Side: sideBefore, Round: roundBase, State: tc.state, StartedAt: *tc.started, EndedAt: tc.ended}}
+			types, _ := newModeTestService(t)
+			w := &EvalWorker{store: b, runs: b, agents: b, logger: types.logger, now: time.Now}
+			if err := w.advance(t.Context(), b.trial, true); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.results[0]; got.State != tc.want || !tc.gone && tc.want == ResultError && got.CostUSD != b.cost {
+				t.Errorf("%s, comparison %s: %s, cost %v, want %s", name, state, got.State, got.CostUSD, tc.want)
+			}
+		}
+	}
+}
+
+// A preparation that waits behind the runs of its own agent holds up nobody else.
+func TestEvalWorker_BusyAgent(t *testing.T) {
+	b := newEvalBench(t, "a", "b", "c")
+	b.cases[0].Folder, b.cases[0].AgentTypeID = SealWaiting, "busy"
+	b.cases[1].Folder, b.cases[1].AgentTypeID = SealWaiting, "free"
+	b.full = "busy"
+	b.trial.Cases = b.trial.Cases[2:]
+	types, _ := newModeTestService(t)
+	now := time.Now()
+	w := &EvalWorker{store: b, runs: b, agents: b, logger: types.logger, now: func() time.Time { return now }}
+	w.Step(t.Context())
+	if b.cases[0].Folder != SealWaiting || b.cases[1].Folder != SealRunning || b.started != 0 {
+		t.Fatalf("folders %s and %s, %d trials", b.cases[0].Folder, b.cases[1].Folder, b.started)
+	}
+	b.cases[1].folderBegan, b.seal = &now, RunStatePending
+	w.now = func() time.Time { return now.Add(5 * time.Minute) }
+	if w.Step(t.Context()); b.started != 1 {
+		t.Error("a preparation that waits for its agent holds up a trial")
+	}
+	w.now = func() time.Time { return now.Add(2 * time.Hour) }
+	if w.Step(t.Context()); b.cases[1].Folder != SealFailed || b.stopped != 1 {
+		t.Errorf("after two hours the folder is %s", b.cases[1].Folder)
+	}
+}
+
+// evalEnds is the store of the evals of an agent that is deleted.
+type evalEnds struct {
+	gateStore
+	repo  *mockRepository
+	ended []string
+}
+
+func (e *evalEnds) EndEvalsOf(_ context.Context, id string) error {
+	e.ended = append(e.ended, id)
+	return nil
+}
+func (e *evalEnds) GetTrialAgent(_ context.Context, id string) (*AgentType, error) {
+	for _, at := range e.repo.agentTypes {
+		if at.TrialOf == id && at.State != AgentTypeStateDeleted {
+			return at, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func TestDeleteAgentType_EndsItsEvals(t *testing.T) {
+	repo := newMockRepository()
+	seedDeleting(repo, "parent")
+	repo.agentTypes["trial"] = &AgentType{ID: "trial", TenantID: "acme", Slug: "trial-parent", TrialOf: "parent", State: AgentTypeStateActive}
+	svc := newGrantService(repo, &mockRuntime{})
+	ends := &evalEnds{repo: repo}
+	svc.SetGates(ends)
+	svc.SetDeletionLocker(&memoryLocks{})
+	svc.syncGrants(context.Background(), repo)
+	awaitDeletions(svc)
+	if !isGone(repo, "parent")() || !isGone(repo, "trial")() || !slices.Equal(ends.ended, []string{"parent", "trial"}) {
+		t.Errorf("ended %v, the trial agent is gone: %t", ends.ended, isGone(repo, "trial")())
+	}
+}
+
+// slowSeal takes its time to copy a folder.
+type slowSeal struct {
+	*setupSandboxes
+	copying func()
+}
+
+func (s slowSeal) SaveSetup(ctx context.Context, runID, tenantID, key string, most int64) (int64, error) {
+	s.copying()
+	return s.setupSandboxes.SaveSetup(ctx, runID, tenantID, key, most)
+}
+
+type sealStore struct{ evalRuns }
+
+func (sealStore) SealKeyOf(context.Context, string) (string, error) { return "key-1", nil }
+func (sealStore) SealKept(context.Context, string) error            { return nil }
+
+// Copying a large folder takes longer than a run may go without a sign of life.
+func TestCheckFirst_VouchesWhileTheFolderIsKept(t *testing.T) {
+	c := newCheckFixture(t, splitOutput{})
+	check := c.store.checks[c.run.ID]
+	check.Purpose = checkSeal
+	beats := 0
+	c.f.run.checks.beat = time.Millisecond
+	c.f.run.setups = &setups{runtime: slowSeal{c.box, func() {
+		before := c.store.beats.Load()
+		for range 1000 {
+			if c.store.beats.Load() > before+2 {
+				beats++
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}}}
+	c.f.run.SetEvals(sealStore{})
+	if state := c.start(t); state != RunStateCompleted || beats != 1 || !c.box.volumes["key-1"] {
+		t.Errorf("state %s, vouched for %d, kept %v: %v", state, beats, c.box.volumes, c.runErrors())
 	}
 }

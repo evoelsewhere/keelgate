@@ -12,12 +12,12 @@ import (
 )
 
 const caseColumns = `id, tenant_id, agent_type_id, name, message, prepare_command, check_command, questions, COALESCE(from_run_id, ''), revision,
-	seal_state, COALESCE(seal_key, ''), COALESCE(seal_run_id, ''), seal_error, sealed_at, created_by, created_at, updated_at`
+	seal_state, COALESCE(seal_key, ''), COALESCE(seal_run_id, ''), seal_error, sealed_at, seal_began_at, created_by, created_at, updated_at`
 
 func scanCase(row pgx.CollectableRow) (EvalCase, error) {
 	var c EvalCase
 	err := row.Scan(&c.ID, &c.TenantID, &c.AgentTypeID, &c.Name, &c.Message, &c.PrepareCommand, &c.CheckCommand, &c.Questions, &c.FromRunID,
-		&c.Revision, &c.Folder, &c.SealKey, &c.FolderRunID, &c.FolderError, &c.PreparedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+		&c.Revision, &c.Folder, &c.SealKey, &c.FolderRunID, &c.FolderError, &c.PreparedAt, &c.folderBegan, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
@@ -104,7 +104,7 @@ func (r *PostgresRepository) ArchiveEvalCase(ctx context.Context, tenantID, id s
 // BeginSeal records the run that prepares a case, and reports false when another worker did.
 func (r *PostgresRepository) BeginSeal(ctx context.Context, caseID, runID, key string) (bool, error) {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE eval_cases SET seal_state = 'running', seal_run_id = $2, seal_key = $3, seal_error = '' WHERE id = $1 AND seal_state = 'waiting'`, caseID, runID, key)
+		UPDATE eval_cases SET seal_state = 'running', seal_run_id = $2, seal_key = $3, seal_error = '', seal_began_at = now() WHERE id = $1 AND seal_state = 'waiting'`, caseID, runID, key)
 	if err != nil {
 		return false, fmt.Errorf("begin the folder of a case: %w", err)
 	}
@@ -321,12 +321,14 @@ func (r *PostgresRepository) TriedRun(ctx context.Context, runID string) (triedR
 	return out, nil
 }
 
-// WorkWaits reports whether a run of an agent at work waits for its start.
+// WorkWaits reports whether a run of an agent at work waits for its start. A run that waits behind other runs of its own
+// agent does not count: it could not start on an empty host either.
 func (r *PostgresRepository) WorkWaits(ctx context.Context) (bool, error) {
 	var waits bool
 	err := r.pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM runs r JOIN agent_types a ON a.id = r.agent_type_id
-		               WHERE r.state = 'pending' AND r.deleted_at IS NULL AND r.not_before IS NOT NULL AND a.trial_of IS NULL)`).Scan(&waits)
+		               WHERE r.state = 'pending' AND r.deleted_at IS NULL AND r.not_before IS NOT NULL AND a.trial_of IS NULL
+		               AND   (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = a.id AND o.state IN (`+liveRunSQLList()+`)) < a.max_concurrent_runs)`).Scan(&waits)
 	if err != nil {
 		return false, fmt.Errorf("look for work that waits: %w", err)
 	}
@@ -367,4 +369,46 @@ func (r *PostgresRepository) VerdictOn(ctx context.Context, agentTypeID, version
 // GetTrialAgent is the hidden agent that tries versions of another one.
 func (r *PostgresRepository) GetTrialAgent(ctx context.Context, parentID string) (*AgentType, error) {
 	return scanAgentType(r.pool.QueryRow(ctx, `SELECT `+agentTypeColumns+` FROM agent_types WHERE trial_of = $1 AND deleted_at IS NULL`, parentID))
+}
+
+// AgentHasRoom is false for an agent with as many live runs as it may have. The run of a preparation would wait behind them.
+func (r *PostgresRepository) AgentHasRoom(ctx context.Context, agentTypeID string) (bool, error) {
+	var room bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT NOT EXISTS (SELECT 1 FROM agent_types a WHERE a.id = $1 AND a.deleted_at IS NULL
+		                   AND (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = a.id AND o.state IN (`+liveRunSQLList()+`)) >= a.max_concurrent_runs)`, agentTypeID).Scan(&room)
+	if err != nil {
+		return false, fmt.Errorf("look for room in an agent: %w", err)
+	}
+	return room, nil
+}
+
+// WorksSince is when a run got its first message after the command before it, nil while that has not ended.
+func (r *PostgresRepository) WorksSince(ctx context.Context, runID string) (*time.Time, error) {
+	var since time.Time
+	err := r.pool.QueryRow(ctx, `SELECT beat_at FROM run_checks WHERE run_id = $1 AND state = $2`, runID, string(checkWork)).Scan(&since)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read since when a trial works: %w", err)
+	}
+	return &since, nil
+}
+
+// EndEvalsOf stops the open comparison of an agent that is deleted and takes its cases away, whose folders the sweep then
+// removes. What the comparisons found stays.
+func (r *PostgresRepository) EndEvalsOf(ctx context.Context, agentTypeID string) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		for _, q := range []string{
+			`UPDATE eval_trials SET state = 'stopped', stop_reason = 'The agent was deleted.', ended_at = now() WHERE agent_type_id = $1 AND state IN ('queued', 'running')`,
+			`UPDATE eval_cases SET archived_at = now() WHERE agent_type_id = $1 AND archived_at IS NULL`,
+			`DELETE FROM eval_gates WHERE agent_type_id = $1`,
+		} {
+			if _, err := r.pool.Exec(ctx, q, agentTypeID); err != nil {
+				return fmt.Errorf("end the evals of an agent: %w", err)
+			}
+		}
+		return nil
+	})
 }
