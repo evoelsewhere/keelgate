@@ -404,3 +404,51 @@ func TestPostgres_PricingReasoningEfforts(t *testing.T) {
 		t.Errorf("undescribed = %#v, overridden = %#v, want nil", got["undescribed"], got["overridden"])
 	}
 }
+
+// The fingerprint the other gateway replicas poll: it holds still while nothing
+// changes and moves on every write, including one that leaves the row count
+// alone and one that removes a row.
+func TestPostgres_VersionFollowsEveryPriceWrite(t *testing.T) {
+	repo, provider := testPricingRepo(t)
+	ctx := context.Background()
+
+	version := func(t *testing.T) string {
+		t.Helper()
+		v, err := repo.Version(ctx)
+		if err != nil {
+			t.Fatalf("version: %v", err)
+		}
+		return v
+	}
+
+	// Twice with nothing written between: a poll must not look like a change.
+	before := version(t)
+	if again := version(t); again != before {
+		t.Fatalf("version = %q then %q with no write between", before, again)
+	}
+
+	price := 3.0
+	if err := repo.SetOverride(ctx, provider, "vendor/model", PricingOverrideChange{Input: setTo(price)}); err != nil {
+		t.Fatalf("set override: %v", err)
+	}
+	created := version(t)
+	if created == before {
+		t.Error("the version did not move when a price was set")
+	}
+
+	raised := 4.0
+	if err := repo.SetOverride(ctx, provider, "vendor/model", PricingOverrideChange{Input: setTo(raised)}); err != nil {
+		t.Fatalf("raise override: %v", err)
+	}
+	updated := version(t)
+	if updated == created {
+		t.Error("the version did not move when a price was changed, though the row count stayed")
+	}
+
+	if err := repo.ClearOverride(ctx, provider, "vendor/model"); err != nil {
+		t.Fatalf("clear override: %v", err)
+	}
+	if cleared := version(t); cleared == updated {
+		t.Error("the version did not move when the last price of a model was cleared and its row deleted")
+	}
+}

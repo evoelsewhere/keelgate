@@ -9,22 +9,45 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
+// pricingSource is what the price cache reads: every price row, and a
+// fingerprint of the table that changes whenever any of them does. Declared
+// here, next to the one component that calls it.
+type pricingSource interface {
+	LoadAll(ctx context.Context) ([]PricingCatalogEntry, error)
+	Version(ctx context.Context) (string, error)
+}
+
 // pricingSnapshot is the immutable in-memory projection of model_pricing.
 // It is rebuilt on every refresh and swapped atomically.
 type pricingSnapshot struct {
 	index   *pricingIndex[ModelPricing]
 	efforts *pricingIndex[ModelPricing]
+	// version is the fingerprint of model_pricing the rows were read at, so the
+	// next poll can tell whether another replica changed one.
+	version string
 }
 
+// DefaultPricingPollInterval is how often another replica's change to a price,
+// or a price a discovery or a sync stored, is looked for. The provider
+// registry polls the provider store on the same interval.
+const DefaultPricingPollInterval = 15 * time.Second
+
+// unreadPricingVersion is the fingerprint recorded when the table did not
+// answer, so the next poll that does answer reads as a change.
+const unreadPricingVersion = "unread"
+
 // DatabasePricingCache implements PricingCache backed by the model_pricing
-// table. The cache is loaded at startup and refreshed in the background on a
-// fixed interval. All inference request path reads are served from the in-memory
-// snapshot with no database I/O.
+// table. The cache is loaded at startup, reloaded when a price changes in the
+// database, and refreshed on a fixed interval regardless. All inference request
+// path reads are served from the in-memory snapshot with no database I/O.
 type DatabasePricingCache struct {
-	catalog  PricingCatalogRepository
+	source   pricingSource
 	interval time.Duration
-	logger   logging.Logger
-	snap     atomic.Pointer[pricingSnapshot]
+	// poll is how often the fingerprint of model_pricing is read, which is what
+	// tells this replica about a price another one changed.
+	poll   time.Duration
+	logger logging.Logger
+	snap   atomic.Pointer[pricingSnapshot]
 	// warned holds the provider/model pairs already logged as priced by a
 	// fallback row, so a hot route logs once rather than once per request.
 	warned sync.Map
@@ -33,16 +56,17 @@ type DatabasePricingCache struct {
 }
 
 // NewDatabasePricingCache constructs a DatabasePricingCache.
-// The catalog is used for initial load and background refreshes.
+// The source is used for the initial load, the change poll and the refreshes.
 // interval is the background refresh period (e.g. 5 * time.Minute).
-func NewDatabasePricingCache(catalog PricingCatalogRepository, interval time.Duration, logger logging.Logger) *DatabasePricingCache {
+func NewDatabasePricingCache(source pricingSource, interval time.Duration, logger logging.Logger) *DatabasePricingCache {
 	c := &DatabasePricingCache{
-		catalog:  catalog,
+		source:   source,
 		interval: interval,
+		poll:     DefaultPricingPollInterval,
 		logger:   logger,
 	}
 	// Seed with an empty snapshot so Price() never panics before Start().
-	c.snap.Store(&pricingSnapshot{index: newModelPricingIndex(nil), efforts: newEffortIndex(nil)})
+	c.snap.Store(&pricingSnapshot{index: newModelPricingIndex(nil), efforts: newEffortIndex(nil), version: unreadPricingVersion})
 	return c
 }
 
@@ -53,7 +77,8 @@ func (c *DatabasePricingCache) SetVendorLookup(vendorOf func(ProviderName) Provi
 }
 
 // Start loads the cache immediately and then spawns a background goroutine that
-// refreshes it on the configured interval. Runs until ctx is canceled.
+// reloads it when the prices changed in the database and on the configured
+// interval regardless. Runs until ctx is canceled.
 func (c *DatabasePricingCache) Start(ctx context.Context) {
 	if err := c.Refresh(ctx); err != nil {
 		c.logger.Warn(ctx, "pricing cache initial load failed — pricing data unavailable until next refresh",
@@ -64,6 +89,8 @@ func (c *DatabasePricingCache) Start(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(c.interval)
 		defer ticker.Stop()
+		poll := time.NewTicker(c.poll)
+		defer poll.Stop()
 		for {
 			select {
 			case <-ticker.C:
@@ -72,11 +99,35 @@ func (c *DatabasePricingCache) Start(ctx context.Context) {
 						logging.Field{Key: "error", Value: err.Error()},
 					)
 				}
+			case <-poll.C:
+				c.reloadIfChanged(ctx)
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
+}
+
+// reloadIfChanged reloads the prices when a row changed since this snapshot was
+// built: an override an admin saved on another gateway replica, a discovery or
+// a sync. Reading the fingerprint is one small query, so a replica that nothing
+// changed on still never reads the whole table between intervals.
+func (c *DatabasePricingCache) reloadIfChanged(ctx context.Context) {
+	version, err := c.source.Version(ctx)
+	if err != nil {
+		c.logger.Warn(ctx, "pricing version not read — retaining the prices in memory",
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return
+	}
+	if version == c.snap.Load().version {
+		return
+	}
+	if err := c.Refresh(ctx); err != nil {
+		c.logger.Warn(ctx, "pricing cache refresh failed — retaining previous prices",
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }
 
 // Price returns the effective pricing for a provider+model pair.
@@ -116,7 +167,10 @@ func (c *DatabasePricingCache) warnFallbackPrice(provider ProviderName, modelID 
 // Refresh reloads the pricing catalog from the database and atomically replaces
 // the in-memory snapshot. If the load fails the previous snapshot is retained.
 func (c *DatabasePricingCache) Refresh(ctx context.Context) error {
-	catalog, err := c.catalog.LoadAll(ctx)
+	// The fingerprint is read before the rows, so a price written during the
+	// load reads as a newer version on the next poll rather than being lost.
+	version, versionErr := c.source.Version(ctx)
+	catalog, err := c.source.LoadAll(ctx)
 	if err != nil {
 		return err
 	}
@@ -148,6 +202,11 @@ func (c *DatabasePricingCache) Refresh(ctx context.Context) error {
 	index.vendorOf = c.vendorOf
 	efforts := newEffortIndex(priced)
 	efforts.vendorOf = c.vendorOf
-	c.snap.Store(&pricingSnapshot{index: index, efforts: efforts})
+	// A fingerprint that could not be read leaves the snapshot unread, so the
+	// next poll that can read one reloads rather than trusting it.
+	if versionErr != nil {
+		version = unreadPricingVersion
+	}
+	c.snap.Store(&pricingSnapshot{index: index, efforts: efforts, version: version})
 	return nil
 }

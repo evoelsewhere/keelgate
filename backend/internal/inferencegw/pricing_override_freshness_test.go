@@ -3,10 +3,12 @@ package inferencegw
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +25,12 @@ var pricingEpoch = time.Unix(0, 0).UTC()
 // to move together.
 type storedPricingRepo struct {
 	mockPricingCatalogRepository
+	// mu stands in for the database's own isolation: one gateway's admin API
+	// writes while another's cache reads.
+	mu   sync.Mutex
 	rows map[string]PricingCatalogEntry
+	// writes moves on every change, as updated_at does in Postgres.
+	writes int
 }
 
 func newStoredPricingRepo(rows ...PricingCatalogEntry) *storedPricingRepo {
@@ -35,6 +42,8 @@ func newStoredPricingRepo(rows ...PricingCatalogEntry) *storedPricingRepo {
 }
 
 func (r *storedPricingRepo) SetOverride(_ context.Context, provider ProviderName, modelID string, change PricingOverrideChange) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	e := r.rows[string(provider)+"/"+modelID]
 	e.Provider, e.ModelID = provider, modelID
 	if change.Input.Set {
@@ -50,10 +59,13 @@ func (r *storedPricingRepo) SetOverride(_ context.Context, provider ProviderName
 		e.OverrideCacheWrite = change.CacheWrite.Value
 	}
 	r.rows[string(provider)+"/"+modelID] = e
+	r.writes++
 	return nil
 }
 
 func (r *storedPricingRepo) ClearOverride(_ context.Context, provider ProviderName, modelID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	key := string(provider) + "/" + modelID
 	e, ok := r.rows[key]
 	if !ok {
@@ -63,14 +75,26 @@ func (r *storedPricingRepo) ClearOverride(_ context.Context, provider ProviderNa
 	// its overrides are gone, so it is deleted rather than left at zero.
 	if e.LastSyncedAt.Equal(pricingEpoch) {
 		delete(r.rows, key)
+		r.writes++
 		return nil
 	}
 	e.OverrideInput, e.OverrideOutput, e.OverrideCacheRead, e.OverrideCacheWrite = nil, nil, nil, nil
 	r.rows[key] = e
+	r.writes++
 	return nil
 }
 
+// Version is the fingerprint of the table, as Postgres computes it from the row
+// count and updated_at.
+func (r *storedPricingRepo) Version(context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fmt.Sprintf("%d/%d", len(r.rows), r.writes), nil
+}
+
 func (r *storedPricingRepo) LoadAll(_ context.Context) ([]PricingCatalogEntry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	out := make([]PricingCatalogEntry, 0, len(r.rows))
 	for _, e := range r.rows {
 		out = append(out, e)
@@ -89,8 +113,13 @@ type pricedWorld struct {
 
 func newPricedWorld(t *testing.T, rows ...PricingCatalogEntry) *pricedWorld {
 	t.Helper()
-	logger := logging.NewLoggerWithOutput(io.Discard)
-	repo := newStoredPricingRepo(rows...)
+	return newPricedWorldOn(t, newStoredPricingRepo(rows...), logging.NewLoggerWithOutput(io.Discard))
+}
+
+// newPricedWorldOn is a gateway whose prices live in a repository another
+// gateway may be reading too.
+func newPricedWorldOn(t *testing.T, repo *storedPricingRepo, logger logging.Logger) *pricedWorld {
+	t.Helper()
 	// An hour, as the Compose bundle sets it: the timer cannot be what makes
 	// the price appear.
 	cache := NewDatabasePricingCache(repo, time.Hour, logger)
@@ -229,5 +258,70 @@ func TestRefusedOverrideDoesNotReloadPrices(t *testing.T) {
 	}
 	if cache.calls != 0 {
 		t.Errorf("price reloads = %d, want 0: the write failed, no row changed", cache.calls)
+	}
+}
+
+// A second replica bills from its own cache, and the override was written
+// through another one: it must not wait an hour either.
+func TestAnotherGatewayPicksUpASavedPrice(t *testing.T) {
+	t.Parallel()
+	repo := newStoredPricingRepo()
+	logger := logging.NewLoggerWithOutput(io.Discard)
+
+	// The gateway the admin called.
+	here := newPricedWorldOn(t, repo, logger)
+	// Another replica of the same deployment, on the same database.
+	there := NewDatabasePricingCache(repo, time.Hour, logger)
+	if err := there.Refresh(context.Background()); err != nil {
+		t.Fatalf("seed the second cache: %v", err)
+	}
+	if _, ok := there.Price(ProviderName("compatible:x"), "gpt-4o"); ok {
+		t.Fatal("the second replica knows a price nobody set")
+	}
+
+	rec := here.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
+	}
+
+	there.reloadIfChanged(context.Background())
+
+	got, ok := there.Price(ProviderName("compatible:x"), "gpt-4o")
+	if !ok {
+		t.Fatal("another replica still has no price a moment after the price was saved on the first")
+	}
+	if got.InputCostPerMillion != 1.5 || got.OutputCostPerMillion != 6 {
+		t.Errorf("the second replica bills %v in / %v out, want 1.5 / 6", got.InputCostPerMillion, got.OutputCostPerMillion)
+	}
+}
+
+// What a running gateway does, rather than what one call does: Start polls, so
+// the replica that did not serve the admin's request has the price a moment
+// later without anything calling into it.
+func TestARunningGatewayPicksUpAPriceSavedElsewhere(t *testing.T) {
+	t.Parallel()
+	repo := newStoredPricingRepo()
+	logger := logging.NewLoggerWithOutput(io.Discard)
+
+	there := NewDatabasePricingCache(repo, time.Hour, logger)
+	there.poll = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	there.Start(ctx)
+
+	here := newPricedWorldOn(t, repo, logger)
+	if rec := here.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if p, ok := there.Price(ProviderName("compatible:x"), "gpt-4o"); ok && p.InputCostPerMillion == 1.5 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a running gateway still has no price five seconds after another one saved it")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
