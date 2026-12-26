@@ -6,6 +6,7 @@
  * way to raise it.
  */
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Button, Icon, Stack, Text } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
@@ -20,6 +21,7 @@ export function EndLine({
   canRaiseBudget,
   canRun,
   canRunAgain,
+  saveCase,
 }: {
   run: RunView;
   canRaiseBudget: boolean;
@@ -27,6 +29,8 @@ export function EndLine({
   canRun: boolean;
   /** Offers to run a failed run again. A delegated run is its starter's alone. */
   canRunAgain: boolean;
+  /** Saves the run's work as a case of its agent, where the viewer may. */
+  saveCase?: ReactNode;
 }) {
   const { runAgain, starting, error } = useRunAgain(run.agent.slug, run.id);
   const newRun = canRun && (
@@ -69,6 +73,7 @@ export function EndLine({
             <Link href={APP_ROUTES.modelGateway.budgets}>Raise budget</Link>
           </Button>
         )}
+        {saveCase}
         {newRun}
       </Stack>
     );
@@ -96,6 +101,7 @@ export function EndLine({
       {canRunAgain && run.state === 'failed' && (
         <RunAgainButton starting={starting} onClick={() => void runAgain()} />
       )}
+      {saveCase}
       {newRun}
       {error && (
         <Text size="supporting" color="status-error" role="alert" style={{ flexBasis: '100%' }}>

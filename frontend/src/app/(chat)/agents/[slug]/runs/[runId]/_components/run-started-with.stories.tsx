@@ -49,6 +49,7 @@ const CONFIGURATION: RunConfiguration = {
 const startedWith = (id: string, over: Partial<MockRun>): MockRun => {
   const run = { ...doneRun(), ...over };
   run.body.data.id = id;
+  run.body.agent_type = { ...run.body.agent_type, can_edit: true };
   return run;
 };
 
@@ -86,6 +87,15 @@ export const Memories: Story = { ...Page, play: press(/^Started with/) };
 
 /** What is different from the version before. */
 export const Changes: Story = { ...Page, play: press('Show what changed') };
+
+/** "Save as case": the form with the run's first message, for the person to edit. */
+export const SaveAsCase: Story = {
+  ...Page,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Save as case' }));
+  },
+};
 
 const STATES = [
   {
