@@ -78,20 +78,23 @@ const openAIHost = "api.openai.com"
 // OpenAI's own address, "" for every other.
 func (r *RoutingEngine) PriceVendor(provider ProviderName) ProviderName {
 	for _, info := range r.providers.Load().infos {
-		if info.Name != provider {
-			continue
+		if info.Name == provider {
+			return priceVendorOf(info)
 		}
-		switch info.Preset {
-		case PresetAnthropic:
-			return priceVendorAnthropic
-		case PresetOpenAI:
+	}
+	return ""
+}
+
+func priceVendorOf(info ProviderInfo) ProviderName {
+	switch info.Preset {
+	case PresetAnthropic:
+		return priceVendorAnthropic
+	case PresetOpenAI:
+		return priceVendorOpenAI
+	case PresetCompatible:
+		if factsKey(info) == openAIHost {
 			return priceVendorOpenAI
-		case PresetCompatible:
-			if factsKey(info) == openAIHost {
-				return priceVendorOpenAI
-			}
 		}
-		break
 	}
 	return ""
 }

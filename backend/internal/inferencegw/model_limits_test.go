@@ -48,6 +48,38 @@ func TestModelFactsAreFoundByAddressAndByCloud(t *testing.T) {
 	}
 }
 
+func TestListedModelsHaveTheirPrices(t *testing.T) {
+	at := func(name ProviderName, preset, address string) ProviderInfo {
+		return ProviderInfo{Name: name, Type: "compatible", Preset: preset, Location: address}
+	}
+	infos := []ProviderInfo{
+		at("compatible:xiaomi", PresetCompatible, "https://api.xiaomimimo.com/v1"),
+		at("compatible:plan", PresetCompatible, "https://token-plan-cn.xiaomimimo.com/v1"),
+		at("compatible:openai", PresetOpenAI, "https://api.openai.com/v1"),
+		at("compatible:own", PresetCompatible, "https://models.example.com/v1"),
+	}
+	priced := func(provider ProviderName, m ProviderModel) *ModelPriceEntry {
+		return withFacts(infos, provider, []ProviderModel{m})[0].Price
+	}
+	got := priced("compatible:xiaomi", chatModel("mimo-v2.6-pro"))
+	if got == nil || got.InputCostPer1M != 0.435 || got.OutputCostPer1M != 0.87 || got.CacheReadCostPer1M != 0.0036 {
+		t.Errorf("mimo-v2.6-pro = %+v, want 0.435, 0.87 and 0.0036", got)
+	}
+	// Not known, a plan paid by the month, a vendor whose prices are synced, and an endpoint nobody knows.
+	for provider, model := range map[ProviderName]string{
+		"compatible:xiaomi": "mimo-v2.5-tts", "compatible:plan": "mimo-v2.6-pro", "compatible:openai": "gpt-5.2", "compatible:own": "mimo-v2.6-pro",
+	} {
+		if got := priced(provider, chatModel(model)); got != nil {
+			t.Errorf("%s %s = %+v, want no price", provider, model, got)
+		}
+	}
+	own := chatModel("mimo-v2.6-pro")
+	own.Price = &ModelPriceEntry{InputCostPer1M: 9}
+	if got := priced("compatible:xiaomi", own); got.InputCostPer1M != 9 {
+		t.Errorf("price = %+v, want the one the provider published", got)
+	}
+}
+
 func TestVirtualModelHasTheSmallestKnownLimits(t *testing.T) {
 	models := map[pmKey]*ProviderModel{
 		{"a", "big"}:   {ContextWindow: 1000, MaxOutputTokens: 100},

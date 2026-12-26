@@ -62,19 +62,31 @@ type ProviderModelChange struct {
 //go:embed model_facts.json
 var modelFactsJSON []byte
 
-// modelFacts are the facts by host and model: context window, most output
-// tokens, and 1 for a model that sees pictures.
-var modelFacts = sync.OnceValue(func() map[string]map[string][3]int64 {
+// facts are what models.dev says of a model: context window, most output
+// tokens, 1 for a model that sees pictures, and the prices in USD per 1M tokens
+// of input, output, cache read and cache write, which many lack.
+type facts [7]float64
+
+// price is the price of a model, nil when it is not known.
+func (f facts) price() *ModelPriceEntry {
+	if f[3] == 0 && f[4] == 0 {
+		return nil
+	}
+	return &ModelPriceEntry{InputCostPer1M: f[3], OutputCostPer1M: f[4], CacheReadCostPer1M: f[5], CacheWriteCostPer1M: f[6]}
+}
+
+// modelFacts are the facts by host and model.
+var modelFacts = sync.OnceValue(func() map[string]map[string]facts {
 	var file struct {
 		Providers []struct {
-			Host   string              `json:"host"`
-			Models map[string][3]int64 `json:"models"`
+			Host   string           `json:"host"`
+			Models map[string]facts `json:"models"`
 		} `json:"providers"`
 	}
 	if err := json.Unmarshal(modelFactsJSON, &file); err != nil {
 		panic("inferencegw: model_facts.json cannot be read")
 	}
-	out := make(map[string]map[string][3]int64, len(file.Providers))
+	out := make(map[string]map[string]facts, len(file.Providers))
 	for _, p := range file.Providers {
 		out[p.Host] = p.Models
 	}
@@ -95,20 +107,21 @@ func factsKey(info ProviderInfo) string {
 
 // factsOf finds a model by its id, and then by the id without what a cloud puts
 // around it: a region, a publisher or a version.
-func factsOf(models map[string][3]int64, id string) ([3]int64, bool) {
+func factsOf(models map[string]facts, id string) (facts, bool) {
 	bare, _, _ := strings.Cut(id, "@")
 	_, last, _ := strings.Cut(bare, "/")
 	_, unprefixed, _ := strings.Cut(bare, ".")
 	for _, candidate := range []string{id, bare, last, unprefixed, bare + "@default"} {
-		if facts, ok := models[candidate]; ok && candidate != "" {
-			return facts, true
+		if f, ok := models[candidate]; ok && candidate != "" {
+			return f, true
 		}
 	}
-	return [3]int64{}, false
+	return facts{}, false
 }
 
 // withFacts completes the models a provider listed with what models.dev says of
-// them. What the provider said itself counts first.
+// them. What the provider said itself counts first. A provider with a price
+// vendor keeps that vendor's prices, which are synced every day.
 func withFacts(infos []ProviderInfo, provider ProviderName, models []ProviderModel) []ProviderModel {
 	i := slices.IndexFunc(infos, func(info ProviderInfo) bool { return info.Name == provider })
 	if i < 0 {
@@ -119,15 +132,18 @@ func withFacts(infos []ProviderInfo, provider ProviderName, models []ProviderMod
 		return models
 	}
 	out := slices.Clone(models)
-	for i := range out {
-		m := &out[i]
-		facts, ok := factsOf(known, m.ModelID)
+	for j := range out {
+		m := &out[j]
+		f, ok := factsOf(known, m.ModelID)
 		if !ok {
 			continue
 		}
-		limits := ModelLimits{m.ContextWindow, m.MaxOutputTokens}.or(ModelLimits{facts[0], facts[1]})
+		limits := ModelLimits{m.ContextWindow, m.MaxOutputTokens}.or(ModelLimits{int64(f[0]), int64(f[1])})
 		m.ContextWindow, m.MaxOutputTokens = limits.ContextWindow, limits.MaxOutputTokens
-		if facts[2] == 1 && slices.Contains(m.Capabilities, CapabilityChat) && !slices.Contains(m.InputModalities, ModalityImage) {
+		if m.Price == nil && priceVendorOf(infos[i]) == "" {
+			m.Price = f.price()
+		}
+		if f[2] == 1 && slices.Contains(m.Capabilities, CapabilityChat) && !slices.Contains(m.InputModalities, ModalityImage) {
 			m.InputModalities = append(slices.Clone(m.InputModalities), ModalityImage)
 		}
 	}
