@@ -35,6 +35,8 @@ export interface RunPanesPreferences {
 /** The periods the dashboard's figures over time can cover. */
 export type DashboardPeriod = '24h' | '7d' | '30d' | '90d';
 export type WidgetSize = 'half' | 'full';
+/** The arrangements the dashboard comes with. */
+export type DashboardPreset = 'overview' | 'operations';
 
 /** One widget a person placed, by its id in the dashboard's catalogue. */
 export interface PlacedWidget {
@@ -44,8 +46,12 @@ export interface PlacedWidget {
 
 export interface DashboardPreferences {
   period: DashboardPeriod;
-  /** The widgets in order, or null while the person keeps the default. An empty list is a choice. */
+  /** The arrangement that is shown while `widgets` is null. */
+  preset: DashboardPreset;
+  /** The widgets in order, or null while the person keeps the preset. An empty list is a choice. */
   widgets: PlacedWidget[] | null;
+  /** The last set of new widgets that a person who arranged their own was told about. */
+  toldOf: number;
 }
 
 export interface UserPreferences {
@@ -104,7 +110,12 @@ export const RUN_PANES_DEFAULTS: RunPanesPreferences = {
   details: RUN_PANE_WIDTH.details.default,
 };
 
-export const DASHBOARD_DEFAULTS: DashboardPreferences = { period: '7d', widgets: null };
+export const DASHBOARD_DEFAULTS: DashboardPreferences = {
+  period: '7d',
+  preset: 'overview',
+  widgets: null,
+  toldOf: 0,
+};
 
 export const PREFERENCE_DEFAULTS: UserPreferences = {
   sidebar: SIDEBAR_DEFAULTS,
@@ -226,10 +237,11 @@ function mergeRunPanes(raw: unknown): RunPanesPreferences {
 /** Reads the stored dashboard section, dropping what is not the right shape. */
 function mergeDashboard(raw: unknown): DashboardPreferences {
   const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const { period, widgets } = stored;
+  const { period, preset, widgets, toldOf } = stored;
   const seen = new Set<string>();
   return {
     period: isDashboardPeriod(period) ? period : DASHBOARD_DEFAULTS.period,
+    preset: preset === 'operations' ? 'operations' : DASHBOARD_DEFAULTS.preset,
     widgets: Array.isArray(widgets)
       ? widgets.flatMap((entry: unknown): PlacedWidget[] => {
           if (typeof entry !== 'object' || entry === null) return [];
@@ -239,6 +251,7 @@ function mergeDashboard(raw: unknown): DashboardPreferences {
           return [{ id, size: size === 'full' ? 'full' : 'half' }];
         })
       : null,
+    toldOf: Number.isInteger(toldOf) ? (toldOf as number) : DASHBOARD_DEFAULTS.toldOf,
   };
 }
 
@@ -264,7 +277,13 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
   if (prefs.dashboard.period !== DASHBOARD_DEFAULTS.period) {
     dashboard.period = prefs.dashboard.period;
   }
+  if (prefs.dashboard.preset !== DASHBOARD_DEFAULTS.preset) {
+    dashboard.preset = prefs.dashboard.preset;
+  }
   if (prefs.dashboard.widgets !== null) dashboard.widgets = prefs.dashboard.widgets;
+  if (prefs.dashboard.toldOf !== DASHBOARD_DEFAULTS.toldOf) {
+    dashboard.toldOf = prefs.dashboard.toldOf;
+  }
   if (Object.keys(dashboard).length > 0) doc.dashboard = dashboard;
 
   const tables: Record<string, unknown> = {};

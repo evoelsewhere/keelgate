@@ -671,6 +671,8 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/sandbox-services", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "DELETE", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
+		// The figures of the host, which the sizes hold too, and what of them the caller's agents hold.
+		{PathPrefix: "/api/v1/runtime-capacity", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environment-software", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "POST", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},

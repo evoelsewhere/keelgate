@@ -324,6 +324,8 @@ func TestHandleStreamRuns_RefusesBadFilters(t *testing.T) {
 		{"state=bogus", "", "state"},
 		{"grader=quality", "", "grader"},
 		{"grader=quality&verdict=pass", "", "grader"},
+		{"error=out_of_memory", "", "error"},
+		{"ended_after=yesterday", "", "ended_after"},
 		{"", "abc", ""},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/stream?"+tt.query, nil)

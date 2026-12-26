@@ -5,6 +5,7 @@ import {
   runFiltersFromUrl,
   runFiltersToUrl,
   runCount,
+  runsHref,
   type RunFilters,
 } from '.';
 import type { AgentRunStats } from '@keelgate/shared/api';
@@ -17,10 +18,13 @@ describe('Runs page URL', () => {
       agentTypeId: 'agt_1',
       source: 'scheduled',
       query: 'retry',
+      endedAfter: '2026-12-20T00:00:00.000Z',
+      endedBefore: '2026-12-21T00:00:00.000Z',
+      error: 'out_of_memory',
     };
     const url = runFiltersToUrl(filters);
     expect(url.toString()).toBe(
-      'quick=failed&mine=true&agent_type_id=agt_1&trigger_kind=scheduled&q=retry',
+      'quick=failed&mine=true&agent_type_id=agt_1&trigger_kind=scheduled&q=retry&ended_after=2026-12-20T00%3A00%3A00.000Z&ended_before=2026-12-21T00%3A00%3A00.000Z&error=out_of_memory',
     );
     expect(runFiltersFromUrl(url)).toEqual(filters);
   });
@@ -33,8 +37,19 @@ describe('Runs page URL', () => {
 
   it('writes nothing for the defaults and reads unknown values as the defaults', () => {
     expect(runFiltersToUrl(DEFAULT_RUN_FILTERS).toString()).toBe('');
-    expect(runFiltersFromUrl(new URLSearchParams('quick=nope&trigger_kind=nope'))).toEqual(
-      DEFAULT_RUN_FILTERS,
+    expect(
+      runFiltersFromUrl(
+        new URLSearchParams('quick=nope&trigger_kind=nope&ended_after=soon&error=bad+luck'),
+      ),
+    ).toEqual(DEFAULT_RUN_FILTERS);
+  });
+});
+
+describe('runsHref', () => {
+  it('names only the filters that are set', () => {
+    expect(runsHref({})).toBe('/runs');
+    expect(runsHref({ quick: 'failed', error: 'start_failed' })).toBe(
+      '/runs?quick=failed&error=start_failed',
     );
   });
 });

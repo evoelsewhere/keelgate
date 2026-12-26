@@ -118,6 +118,24 @@ func (r *PostgresRepository) EnvironmentSetups(ctx context.Context, tenantID, en
 	return r.querySetups(ctx, `SELECT `+scriptColumns+` FROM environment_setups WHERE tenant_id = $1 AND environment_id = $2 ORDER BY ran_at DESC`, tenantID, environmentID)
 }
 
+// FailedSetups counts the failed results of each environment that has some, by its id.
+func (r *PostgresRepository) FailedSetups(ctx context.Context, tenantID string, environmentIDs []string) (map[string]int, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT environment_id, COUNT(*) FROM environment_setups
+		WHERE  tenant_id = $1 AND environment_id = ANY($2) AND status = $3
+		GROUP  BY environment_id`, tenantID, environmentIDs, string(SetupFailed))
+	if err != nil {
+		return nil, fmt.Errorf("count failed setups: %w", err)
+	}
+	out := map[string]int{}
+	var id string
+	var n int
+	if _, err = pgx.ForEachRow(rows, []any{&id, &n}, func() error { out[id] = n; return nil }); err != nil {
+		return nil, fmt.Errorf("count failed setups: %w", err)
+	}
+	return out, nil
+}
+
 // ClearEnvironmentSetups forgets every outcome of env and returns their keys. It records the event when there were any.
 func (r *PostgresRepository) ClearEnvironmentSetups(ctx context.Context, env Environment) ([]string, error) {
 	var keys []string

@@ -1,5 +1,7 @@
 // The Runs page's filters and how they become the run list's query.
 
+import { isRunErrorCode, type RunErrorCode } from '@keelgate/lib/run-errors';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentRunStats, RunState } from '@keelgate/shared/api';
 
 /** Runs per page; keelgate-agents serves at most 200. */
@@ -55,6 +57,11 @@ export interface RunFilters {
   source: RunSourceFilter | null;
   /** Search text, matched on the server against title, agent and starter. */
   query: string;
+  /** Only runs that ended from this time on and before the other. Links to the page set them. */
+  endedAfter: string | null;
+  endedBefore: string | null;
+  /** Only runs that failed for this reason. Links to the page set it. */
+  error: RunErrorCode | null;
 }
 
 export const DEFAULT_RUN_FILTERS: RunFilters = {
@@ -63,7 +70,14 @@ export const DEFAULT_RUN_FILTERS: RunFilters = {
   agentTypeId: null,
   source: null,
   query: '',
+  endedAfter: null,
+  endedBefore: null,
+  error: null,
 };
+
+/** The filters no control of the page sets: they come with a link and can only be taken away. */
+export const isPastOnly = ({ endedAfter, endedBefore, error }: RunFilters): boolean =>
+  endedAfter !== null || endedBefore !== null || error !== null;
 
 /** The run list and stream query for the filters, without page params. */
 export function runFilterParams(filters: RunFilters): URLSearchParams {
@@ -75,11 +89,28 @@ export function runFilterParams(filters: RunFilters): URLSearchParams {
   if (filters.source) params.set('trigger_kind', filters.source);
   const q = filters.query.trim();
   if (q) params.set('q', q);
+  setPastOnly(params, filters);
   return params;
 }
 
+/** The API and the page's address name these filters the same. */
+function setPastOnly(params: URLSearchParams, { endedAfter, endedBefore, error }: RunFilters) {
+  if (endedAfter) params.set('ended_after', endedAfter);
+  if (endedBefore) params.set('ended_before', endedBefore);
+  if (error) params.set('error', error);
+}
+
 /** The query keys the Runs page owns. */
-export const RUN_URL_KEYS = ['quick', 'mine', 'agent_type_id', 'trigger_kind', 'q'] as const;
+export const RUN_URL_KEYS = [
+  'quick',
+  'mine',
+  'agent_type_id',
+  'trigger_kind',
+  'q',
+  'ended_after',
+  'ended_before',
+  'error',
+] as const;
 
 /** The filters as the Runs page's own query, with the API's names where they map. */
 export function runFiltersToUrl(filters: RunFilters): URLSearchParams {
@@ -89,8 +120,19 @@ export function runFiltersToUrl(filters: RunFilters): URLSearchParams {
   if (filters.agentTypeId) params.set('agent_type_id', filters.agentTypeId);
   if (filters.source) params.set('trigger_kind', filters.source);
   if (filters.query) params.set('q', filters.query);
+  setPastOnly(params, filters);
   return params;
 }
+
+/** The address of the Runs page with these filters. */
+export function runsHref(filters: Partial<RunFilters>): string {
+  const query = runFiltersToUrl({ ...DEFAULT_RUN_FILTERS, ...filters }).toString();
+  return query ? `${APP_ROUTES.runs}?${query}` : APP_ROUTES.runs;
+}
+
+/** A time of the address, null for none and for one that is no time. */
+const timeIn = (raw: string | null) =>
+  raw !== null && !Number.isNaN(Date.parse(raw)) ? new Date(raw).toISOString() : null;
 
 /** The filters a Runs page query holds; an unknown quick filter or source reads as the default. */
 export function runFiltersFromUrl(params: URLSearchParams): RunFilters {
@@ -103,5 +145,8 @@ export function runFiltersFromUrl(params: URLSearchParams): RunFilters {
     agentTypeId: params.get('agent_type_id') || null,
     source: source ?? null,
     query: params.get('q') ?? '',
+    endedAfter: timeIn(params.get('ended_after')),
+    endedBefore: timeIn(params.get('ended_before')),
+    error: isRunErrorCode(params.get('error')) ? (params.get('error') as RunErrorCode) : null,
   };
 }

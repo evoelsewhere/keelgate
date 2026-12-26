@@ -25,6 +25,9 @@ type mockInferenceUsageRepository struct {
 	createErr         error
 	listErr           error
 	getErr            error
+	healthErr         error
+	healthTenant      string
+	healthWindow      usagewindow.Window
 	statsResult       []TokenUsageStat
 	statsErr          error
 	analyticsResp     AnalyticsResponse
@@ -132,6 +135,11 @@ func (m *mockInferenceUsageRepository) Get(_ context.Context, tenantID, id strin
 		}
 	}
 	return InferenceUsageRecord{}, ErrUsageRecordNotFound
+}
+
+func (m *mockInferenceUsageRepository) ModelHealth(_ context.Context, tenantID string, w usagewindow.Window) (ModelHealth, error) {
+	m.healthTenant, m.healthWindow = tenantID, w
+	return newModelHealth(w), m.healthErr
 }
 
 func (m *mockInferenceUsageRepository) GetAnalytics(_ context.Context, filter AnalyticsFilter) (AnalyticsResponse, error) {

@@ -171,10 +171,13 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootEvals(mux)
 	c.bootRepositoryImports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
+	mux.Handle("GET /api/v1/runtime-capacity", c.handleCapacity)
 	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)
 	mux.Handle("POST /api/v1/runs", c.handleStartRun)
 	mux.Handle("GET /api/v1/runs", c.handleListRuns)
 	mux.Handle("GET /api/v1/runs/stats", c.handleTenantRunStats)
+	mux.Handle("GET /api/v1/runs/activity", c.handleRunActivity)
+	mux.Handle("GET /api/v1/runs/failures", c.handleRunFailures)
 	mux.Handle("GET /api/v1/runs/stream", c.handleStreamRuns)
 	mux.Handle("GET /api/v1/runs/skill-usage", c.handleSkillUsage)
 	mux.Handle("GET /api/v1/runs/queue", c.handleRunQueue)
@@ -609,7 +612,7 @@ func startRunRequestError(err error) *api.APIError {
 	return nil
 }
 
-// handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&mine=&started_by_user=&trigger_kind=&q=&created_after=&created_before=&limit=&cursor=, clamping limit to maxRunsLimit.
+// handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&mine=&started_by_user=&trigger_kind=&q=&created_after=&created_before=&ended_after=&ended_before=&error=&limit=&cursor=, clamping limit to maxRunsLimit.
 // agent_type_id, state and trigger_kind may repeat; started_by=trigger keeps runs a trigger started, mine=true keeps runs the caller created or whose sender was matched to the caller, and started_by_user keeps runs whose sender was matched to that user id, or to the caller for me.
 func (c *Controller) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

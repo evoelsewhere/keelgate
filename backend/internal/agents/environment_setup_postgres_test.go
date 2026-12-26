@@ -2,6 +2,8 @@ package agents
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -177,5 +179,27 @@ func TestPostgres_SandboxUsage(t *testing.T) {
 	}
 	if got, err = r.SandboxUsages(ctx, tenant, []string{"env"}, time.Now().Add(-time.Hour)); err != nil || len(got) != 0 {
 		t.Errorf("after prune = %+v, %v", got, err)
+	}
+}
+
+func TestPostgres_FailedSetups(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `DELETE FROM environment_setups WHERE tenant_id = ANY($1)`, []string{tenant, tenant + "-other"})
+	})
+	for i, s := range []struct {
+		tenant, env string
+		status      SetupStatus
+	}{{tenant, "a", SetupFailed}, {tenant, "a", SetupFailed}, {tenant, "a", SetupReady}, {tenant, "b", SetupReady}, {tenant, "c", SetupFailed}, {tenant + "-other", "b", SetupFailed}} {
+		if _, err := r.pool.Exec(ctx, `
+			INSERT INTO environment_setups (tenant_id, key, environment_id, agent_type_id, run_id, status, ran_at, used_at)
+			VALUES ($1, $2, $3, 'agent', 'run', $4, now(), now())`, s.tenant, fmt.Sprint("key-", i), s.env, string(s.status)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := r.FailedSetups(ctx, tenant, []string{"a", "b"})
+	if err != nil || !maps.Equal(got, map[string]int{"a": 2}) {
+		t.Errorf("failed setups = %v, %v; want two of a", got, err)
 	}
 }

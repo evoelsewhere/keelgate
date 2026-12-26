@@ -32,7 +32,7 @@ describe('GET /api/agents/runs/queue', () => {
     server.use(
       http.get(QUEUE_URL, ({ request }) => {
         asked.push(new URL(request.url).searchParams.getAll('run_id'));
-        return HttpResponse.json({ runs: [{ run_id: 'a&b', reason: 'turn' }] });
+        return HttpResponse.json({ runs: [{ run_id: 'a&b', reason: 'turn' }], total: 1 });
       }),
     );
 
@@ -40,7 +40,7 @@ describe('GET /api/agents/runs/queue', () => {
     await get();
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: [{ run_id: 'a&b', reason: 'turn' }] });
+    expect(await res.json()).toEqual({ data: [{ run_id: 'a&b', reason: 'turn' }], total: 1 });
     expect(asked).toEqual([['a&b', 'c'], []]);
   });
 

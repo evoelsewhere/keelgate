@@ -24,18 +24,27 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { PERIOD_OPTIONS, isPeriod } from '../../agents/_lib/spend';
 import { usePermissions } from '../../_components/permissions-provider';
 import { usePreferences } from '../../_preferences/preferences-context';
-import type { DashboardPreferences, PlacedWidget } from '../../_preferences/preferences.schema';
+import {
+  DASHBOARD_DEFAULTS,
+  type DashboardPreferences,
+  type DashboardPreset,
+  type PlacedWidget,
+} from '../../_preferences/preferences.schema';
 import { ResourceProvider } from '../_hooks/use-resource';
 import {
-  DEFAULT_WIDGETS,
+  NEWEST_SET,
+  PRESETS,
   addWidget,
   availableWidgets,
   moveWidget,
+  presetWidgets,
   removeWidget,
   resizeWidget,
   shownWidgets,
+  untoldWidgets,
   type WidgetInfo,
 } from '../_lib/widgets';
+import { LiveSign } from './live-sign';
 import { SetupSteps } from './setup-steps';
 import { WidgetCard, moveButtonId, type MoveDirection } from './widget-card';
 
@@ -117,12 +126,40 @@ function AddWidgets({
   );
 }
 
+/** Told once to a person who arranged their own dashboard, where nothing changes by itself. */
+function NewWidgets({
+  widgets,
+  onShow,
+  onDismiss,
+}: {
+  widgets: WidgetInfo[];
+  onShow: () => void;
+  onDismiss: () => void;
+}) {
+  const names = widgets.slice(0, 2).map((w) => w.title);
+  return (
+    <Stack direction="horizontal" align="center" gap="snug" wrap role="note">
+      <Text size="caption" color="muted">
+        {widgets.length === 1
+          ? `There is a new widget: ${names[0]}.`
+          : `There are ${widgets.length} new widgets, such as ${names.join(' and ')}.`}
+      </Text>
+      <Button size="xs" variant="outline" onClick={onShow}>
+        Look at them
+      </Button>
+      <Button size="xs" variant="ghost" onClick={onDismiss}>
+        Dismiss
+      </Button>
+    </Stack>
+  );
+}
+
 export function DashboardPage() {
   const { preferences, updatePreferences } = usePreferences();
   const { scopes, loaded } = usePermissions();
-  const { period, widgets: saved } = preferences.dashboard;
-  /** The arrangement being made; null while none is. Its own null list is the default. */
-  const [draft, setDraft] = useState<{ widgets: PlacedWidget[] | null } | null>(null);
+  const { period, preset, widgets: saved, toldOf } = preferences.dashboard;
+  /** The arrangement being made; null while none is. Its own null list is the preset as it comes. */
+  const [draft, setDraft] = useState<Pick<DashboardPreferences, 'preset' | 'widgets'> | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [moved, setMoved] = useState<{ id: string; direction: MoveDirection } | null>(null);
@@ -131,12 +168,20 @@ export function DashboardPage() {
 
   const wide = useIsWide();
   const arranging = draft !== null;
-  const placed = (draft ? draft.widgets : saved) ?? DEFAULT_WIDGETS;
+  const current = draft ?? { preset, widgets: saved };
+  const placed = current.widgets ?? presetWidgets(current.preset);
   const shown = shownWidgets(placed, scopes);
 
   const saveDashboard = (change: Partial<DashboardPreferences>) =>
     updatePreferences((prev) => ({ ...prev, dashboard: { ...prev.dashboard, ...change } }));
-  const arrange = (widgets: PlacedWidget[]) => setDraft({ widgets });
+  const arrange = (widgets: PlacedWidget[]) => setDraft({ preset: current.preset, widgets });
+  const startArranging = () => {
+    setDraft({ preset, widgets: saved });
+    // The list to add widgets from shows the new ones.
+    if (toldOf < NEWEST_SET && saved !== null) saveDashboard({ toldOf: NEWEST_SET });
+  };
+  // Who keeps a preset sees new widgets in it, and is told nothing.
+  const news = saved === null || arranging ? [] : untoldWidgets(saved, toldOf, scopes);
 
   const stop = () => {
     setDraft(null);
@@ -192,10 +237,15 @@ export function DashboardPage() {
               ? 'Drag a widget, or use its buttons. Nothing changes until you save.'
               : 'What needs you, what your agents are doing and what it costs.'
           }
+          {...(!arranging && loaded && shown.length > 0 && { status: <LiveSign /> })}
           actions={
             arranging ? (
               <>
-                <Button size="sm" variant="ghost" onClick={() => setDraft({ widgets: null })}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setDraft({ preset: DASHBOARD_DEFAULTS.preset, widgets: null })}
+                >
                   Reset to default
                 </Button>
                 <Button size="sm" variant="outline" onClick={stop}>
@@ -210,7 +260,7 @@ export function DashboardPage() {
                   size="sm"
                   variant="outline"
                   disabled={!loaded}
-                  onClick={() => setDraft({ widgets: saved })}
+                  onClick={startArranging}
                 >
                   <Icon name="sliders-horizontal" size="xs" />
                   Customize
@@ -223,7 +273,10 @@ export function DashboardPage() {
               <Button
                 size="sm"
                 onClick={() => {
-                  saveDashboard({ widgets: draft.widgets });
+                  saveDashboard({
+                    ...draft,
+                    ...(draft.widgets !== null && { toldOf: NEWEST_SET }),
+                  });
                   stop();
                 }}
               >
@@ -244,6 +297,31 @@ export function DashboardPage() {
         <Text as="span" aria-live="polite" style={UNSEEN}>
           {said}
         </Text>
+        {news.length > 0 && (
+          <NewWidgets
+            widgets={news}
+            onShow={startArranging}
+            onDismiss={() => saveDashboard({ toldOf: NEWEST_SET })}
+          />
+        )}
+        {arranging && (
+          <Stack direction="horizontal" align="center" gap="snug" wrap>
+            <Text size="caption" color="muted">
+              Start from
+            </Text>
+            <SegmentedControl
+              aria-label="Start from"
+              // Once it is changed, the arrangement is the person's own and neither of the two.
+              value={current.widgets === null ? current.preset : ''}
+              onChange={(value) => {
+                setDraft({ preset: value as DashboardPreset, widgets: null });
+                const label = PRESETS.find((p) => p.value === value)!.label;
+                setSaid(`${label}, ${presetWidgets(value as DashboardPreset).length} widgets`);
+              }}
+              options={[...PRESETS]}
+            />
+          </Stack>
+        )}
         {arranging ? (
           <AddWidgets
             offered={availableWidgets(placed, scopes)}
@@ -264,7 +342,7 @@ export function DashboardPage() {
             description="Add the widgets you want to see first."
             {...(!arranging && {
               action: (
-                <Button size="sm" variant="outline" onClick={() => setDraft({ widgets: saved })}>
+                <Button size="sm" variant="outline" onClick={startArranging}>
                   Customize
                 </Button>
               ),

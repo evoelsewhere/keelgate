@@ -725,20 +725,30 @@ func (s *RunService) listRuns(ctx context.Context, tenantID string, agentTypeIDs
 // readableRunScope is every agent type in the tenant whose runs the caller may
 // read, plus the caller's own runs (readsOwnRuns), under the caller's delegated-run visibility.
 func (s *RunService) readableRunScope(ctx context.Context, tenantID string) (RunScope, error) {
+	scope, _, err := s.readableAgents(ctx, tenantID)
+	return scope, err
+}
+
+// readableAgents is readableRunScope with the names of the tenant's agents, deleted ones included, by id.
+func (s *RunService) readableAgents(ctx context.Context, tenantID string) (RunScope, map[string]RunAgentRef, error) {
 	// Deleted agents stay in scope so their runs remain readable.
 	ats, err := s.atRepo.ListAgentTypesWithDeleted(ctx, tenantID)
 	if err != nil {
-		return RunScope{}, fmt.Errorf("list agent types: %w", err)
+		return RunScope{}, nil, fmt.Errorf("list agent types: %w", err)
+	}
+	refs := make(map[string]RunAgentRef, len(ats))
+	for _, at := range ats {
+		refs[at.ID] = RunAgentRef{ID: at.ID, Slug: at.Slug, Name: at.Name}
 	}
 	ids, err := s.authz.readableRunAgentTypes(ctx, ats)
 	if err != nil {
-		return RunScope{}, err
+		return RunScope{}, nil, err
 	}
 	vis, err := s.runVisibility(ctx)
 	if err != nil {
-		return RunScope{}, err
+		return RunScope{}, nil, err
 	}
-	return RunScope{AgentTypeIDs: ids, Vis: vis, Own: readsOwnRuns(ctx)}, nil
+	return RunScope{AgentTypeIDs: ids, Vis: vis, Own: readsOwnRuns(ctx)}, refs, nil
 }
 
 // RunOutcomes counts the caller's visible completed and failed runs in [from, to).

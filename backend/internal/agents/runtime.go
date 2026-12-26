@@ -536,5 +536,6 @@ func (p *RuntimeProvisioner) Server() ServerFigures {
 	return ServerFigures{
 		CPUs: f.CPUs, Memory: f.MemoryBytes, AgentMemory: budget, Used: f.Used,
 		AgentContainer: p.cfg.SessionManagerMemory, DiskLimit: string(f.DiskLimit),
+		Holdings: f.Holdings, ReadAt: f.ReadAt,
 	}
 }

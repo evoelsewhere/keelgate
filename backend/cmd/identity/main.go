@@ -22,6 +22,7 @@ import (
 	planeclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/plane"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/servicehealth"
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -283,7 +284,9 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	return []api.Controller{
 		controller, identity.NewLinkController(controller, links, logger),
 		identity.NewPlatformSettingsController(controller, settings,
-			identity.NewRunPauses(identity.NewPostgresRunPauseRepository(pool), settings)),
+			identity.NewRunPauses(identity.NewPostgresRunPauseRepository(pool), settings)).
+			WithHealth(identity.NewPlatformHealth(ic.Current.HealthChecks, servicehealth.NewClient(identity.HealthCheckTimeout, logger),
+				identity.NewPostgresHealthStore(pool), redis, settings, logger)),
 	}, nil
 }
 

@@ -25,6 +25,7 @@ import type {
   AgentInsightsResponse,
   AgentRunStats,
   Integration,
+  RunActivity,
   RunsPageResponse,
   RunWithAttribution,
   TriggerList,
@@ -36,6 +37,7 @@ import { usePermissions } from '../../_components/permissions-provider';
 import { isEntryVisible } from '../../_utils/nav-layout';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
 import { attentionItems } from '../_lib/attention';
+import { changeWords } from '../_lib/monitoring';
 import { triggerWindow } from '../_lib/widgets';
 import type { Resource } from '../_lib/resource-store';
 import { useResource } from '../_hooks/use-resource';
@@ -89,6 +91,10 @@ function spendHint(insights: AgentInsightsResponse): string {
   );
 }
 
+/** "up 12%, 93% completed": the change on the previous period, where there is one, then the fact. */
+const withChange = (change: string | null, fact: string) =>
+  change === null ? fact : `${change}, ${fact}`;
+
 export function OverviewWidget({ period }: { period: DashboardPeriod }) {
   const maySpend = useMayRead('agents:usage:read', true);
   const { resource, retry } = useResource<{ data: AgentRunStats | null }>(
@@ -97,11 +103,14 @@ export function OverviewWidget({ period }: { period: DashboardPeriod }) {
   const spend = useResource<AgentInsightsResponse>(
     maySpend ? ApiRoute.agentInsights.window(period) : null,
   ).resource;
+  const activity = useResource<{ data: RunActivity }>(ApiRoute.runs.activity(period)).resource;
   if (resource.status === 'failed')
     return <WidgetFailed what="The run figures" code={resource.code} onRetry={retry} />;
 
   const stats = dataOf(resource)?.data ?? null;
   const insights = dataOf(spend);
+  // The comparison is an extra: without it the figures stand alone.
+  const previous = dataOf(activity)?.data.previous;
   const waiting = stats?.current.by_state.idle ?? 0;
   const live = stats?.current.live ?? 0;
   const finished = stats ? stats.completed + stats.failed : 0;
@@ -126,14 +135,23 @@ export function OverviewWidget({ period }: { period: DashboardPeriod }) {
       value: stats ? finished.toLocaleString('en-US') : '–',
       hint:
         finished > 0
-          ? `${Math.round((stats!.completed / finished) * 100)}% completed`
+          ? withChange(
+              changeWords(finished, previous && previous.completed + previous.failed),
+              `${Math.round((stats!.completed / finished) * 100)}% completed`,
+            )
           : 'none in this period',
     },
     {
       id: 'median',
       label: 'Median run',
       value: finished > 0 ? formatDuration(stats!.durations.median_ms) : '–',
-      hint: finished > 0 ? `95% within ${minutes(stats!.durations.p95_ms)}` : ' ',
+      hint:
+        finished > 0
+          ? withChange(
+              changeWords(stats!.durations.median_ms, previous?.median_ms),
+              `95% within ${minutes(stats!.durations.p95_ms)}`,
+            )
+          : ' ',
     },
     ...(maySpend
       ? [
