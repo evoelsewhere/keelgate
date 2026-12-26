@@ -1317,6 +1317,192 @@ export interface GraderDetail extends GraderSummary {
   questions: GraderQuestion[];
 }
 
+// ── What a run was started with ──────────────────────────────────────────────
+
+/** The parts of an agent's configuration that a change names. */
+export type ConfigField =
+  | 'instructions'
+  | 'model'
+  | 'reasoning_effort'
+  | 'framework'
+  | 'skills'
+  | 'mcp_tools'
+  | 'connectors'
+  | 'environments'
+  | 'hosts'
+  | 'scopes'
+  | 'software'
+  | 'repository_content'
+  | 'other';
+
+/**
+ * One difference between two configurations. A text has `before` and `after`, absent when empty, and
+ * a list `added` and `removed`. Mirrors Go: agents.ConfigChange.
+ */
+export interface ConfigChange {
+  field: ConfigField;
+  before?: string;
+  after?: string;
+  added?: string[];
+  removed?: string[];
+}
+
+/** What a run was started with. Mirrors Go: agents.RunConfiguration. */
+export interface RunConfiguration {
+  digest: string;
+  /** False for a run from before configurations were kept: only the digest is known. */
+  kept: boolean;
+  instructions: string;
+  model: string;
+  reasoning_effort: ReasoningEffort | '';
+  framework: string;
+  skills: string[] | null;
+  /** The version the agent's runs had before this one, and what changed after it. */
+  before: {
+    digest: string;
+    last_run_at: string;
+    /** False when the content of one of the two was not kept. */
+    comparable: boolean;
+    changes: ConfigChange[];
+  } | null;
+}
+
+/** One version of an agent, as its runs had it. Mirrors Go: agents.AgentConfiguration. */
+export interface AgentConfiguration {
+  digest: string;
+  kept: boolean;
+  first_run_at: string;
+  last_run_at: string;
+  runs: number;
+  /** Empty when the content was not kept. */
+  model: string;
+  /** False for the first version too, which has none before it. */
+  comparable: boolean;
+  /** What is different from the version whose runs began before this one's. */
+  changes: ConfigChange[];
+  /** The agent has the instructions, model, effort and harness of this version now. */
+  in_use: boolean;
+}
+
+/** GET /api/agents/types/{typeId}/configurations, the version used last first. */
+export interface AgentConfigurationsResponse {
+  configurations: AgentConfiguration[];
+  can_restore: boolean;
+  limit: number;
+}
+
+/** POST /api/agents/types/{typeId}/configurations/{digest}/restore */
+export interface RestoredConfiguration {
+  digest: string;
+  /** The fields that changed. */
+  restored: ConfigField[];
+  /** The fields that differ from the version and stay as they are. */
+  not_restored: ConfigField[];
+}
+
+// ── Memories ─────────────────────────────────────────────────────────────────
+
+export type MemoryState = 'proposed' | 'active' | 'retired' | 'rejected';
+
+/**
+ * Where a memory comes from: a person, a run that a member or a schedule started, or a run that
+ * somebody started whom the platform does not know.
+ */
+export type MemoryTrust = 'person' | 'agent' | 'outside';
+
+/** The one agent or repository a memory belongs to. A repository is host/owner/name. */
+export type MemoryOwner = { agent_type_id: string } | { repository: string };
+
+export interface MemoryBody {
+  text: string;
+  reason: string;
+  sources: string[];
+}
+
+/** A memory in its current version. Mirrors Go: agents.Memory. */
+export interface Memory extends MemoryBody {
+  id: string;
+  agent_type_id?: string;
+  repository?: string;
+  state: MemoryState;
+  version: number;
+  trust: MemoryTrust;
+  /** The run that proposed it. */
+  run_id?: string;
+  /** The nightly tidying that proposed it. */
+  dream_id?: string;
+  /** Who wrote the current version: a person's name, an agent's principal id or `dream`. */
+  author: string;
+  decided_by?: string;
+  decided_at?: string;
+  expires_at: string;
+  expired: boolean;
+  created_at: string;
+  updated_at: string;
+  runs: number;
+  /** How many runs said so of the current version. */
+  helped: number;
+  wrong: number;
+  /** The latest reasons given for `wrong`, three at most. */
+  wrongs: string[];
+}
+
+/** GET /api/agents/memories?agent_type_id= or ?repository= */
+export interface MemoryListResponse {
+  memories: Memory[];
+  can_write: boolean;
+  max_text: number;
+  max_active: number;
+}
+
+/** POST /api/agents/memories */
+export type MemoryWrite = MemoryOwner & MemoryBody & { expires_in_days?: number };
+
+/** PATCH /api/agents/memories/{id}. A field left out stays as it is. */
+export interface MemoryChange extends Partial<MemoryBody> {
+  /** The version the caller saw. */
+  version: number;
+  decision?: 'accept' | 'reject' | 'retire' | 'restore';
+  /** Counts from now. */
+  expires_in_days?: number;
+}
+
+/** A repository with memories. */
+export interface MemoryRepository {
+  repository: string;
+  active: number;
+  waiting: number;
+}
+
+/** GET /api/agents/memories/repositories */
+export interface MemoryRepositoriesResponse {
+  repositories: MemoryRepository[];
+}
+
+/** A memory as a run got it. Mirrors Go: agents.GivenMemory. */
+export interface GivenMemory extends MemoryBody {
+  id: string;
+  agent_type_id?: string;
+  repository?: string;
+  version: number;
+  /** It has a newer version now. */
+  changed_since: boolean;
+  /** Where it stands now. */
+  state: MemoryState;
+  trust: MemoryTrust;
+  given: 'start' | 'recall';
+  given_at: string;
+  feedback: 'helped' | 'wrong' | '';
+  feedback_reason: string;
+}
+
+/** GET /api/agents/runs/{runId}/memories */
+export interface RunMemoriesResponse {
+  memories: GivenMemory[];
+  /** What the run proposed. */
+  proposal: Memory | null;
+}
+
 /**
  * GET /api/agents/types/overview/{slug}?period=24h|7d|30d|90d
  *
