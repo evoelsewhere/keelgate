@@ -92,7 +92,7 @@ func TestGenericConfig_Validation(t *testing.T) {
 		"bad header name":       hmacConfig("X Signature", "", ""),
 		"prefix too long":       hmacConfig("X-Signature", strings.Repeat("p", maxGenericPrefixBytes+1), ""),
 		"bad encoding":          hmacConfig("X-Signature", "", "base32"),
-		"header on bearer":      {"verification": map[string]any{"method": genericBearer, "header": "X-Signature"}},
+		"encoding on bearer":    {"verification": map[string]any{"method": genericBearer, "encoding": "hex"}},
 		"encoding on standard":  {"verification": map[string]any{"method": genericStandardWebhooks, "encoding": "hex"}},
 		"event type both":       {"verification": map[string]any{"method": genericBearer}, "event_type": map[string]any{"header": "X-E", "path": "type"}},
 		"event type neither":    {"verification": map[string]any{"method": genericBearer}, "event_type": map[string]any{}},

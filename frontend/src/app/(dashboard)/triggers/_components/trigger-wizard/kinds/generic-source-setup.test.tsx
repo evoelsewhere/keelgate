@@ -90,3 +90,30 @@ describe('the event id setting on a new generic source', () => {
     );
   });
 });
+
+describe('the fields of the chosen verification method', () => {
+  const labels = ['Signature header', 'Token header', 'User name', 'Timestamp header'];
+  const shown = () => labels.filter((l) => screen.queryByLabelText(new RegExp(l)) !== null);
+
+  it.each([
+    ['bearer', { method: 'bearer' as const }, ['Token header']],
+    ['basic', { method: 'basic' as const }, ['User name']],
+    ['hmac_sha256', { method: 'hmac_sha256' as const }, ['Signature header']],
+    [
+      'hmac_sha256 with a signed timestamp',
+      { method: 'hmac_sha256' as const, signsTimestamp: true },
+      ['Signature header', 'Timestamp header'],
+    ],
+    ['standard_webhooks', { method: 'standard_webhooks' as const }, []],
+  ])('shows only those of %s', (_, patch, expected) => {
+    renderSetup({ ...EMPTY_GENERIC_DRAFT, ...patch });
+    expect(shown()).toEqual(expected);
+  });
+
+  it('switches the signed timestamp on', async () => {
+    const onChange = renderSetup({ ...EMPTY_GENERIC_DRAFT, method: 'hmac_sha256' });
+    const group = screen.getByRole('group', { name: 'Signed timestamp' });
+    await userEvent.click(within(group).getByRole('button', { name: 'In a header' }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ signsTimestamp: true }));
+  });
+});

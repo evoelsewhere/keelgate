@@ -11,7 +11,7 @@ export const GENERIC_PROVIDER = 'generic';
 /** The event type of every delivery to a generic source with no event type location. */
 export const GENERIC_EVENT_TYPE = 'webhook';
 
-export type VerificationMethod = 'bearer' | 'hmac_sha256' | 'standard_webhooks';
+export type VerificationMethod = 'bearer' | 'basic' | 'hmac_sha256' | 'standard_webhooks';
 export type SignatureEncoding = 'hex' | 'base64';
 /** Whether the platform generates the secret or the admin pastes the sender's. */
 export type SecretChoice = 'generate' | 'paste';
@@ -39,7 +39,12 @@ export const VERIFICATION_METHODS: {
   {
     value: 'bearer',
     title: 'Bearer token',
-    description: 'A token in the Authorization header. Always generated.',
+    description: 'A token in the Authorization header, or in one you name. Always generated.',
+  },
+  {
+    value: 'basic',
+    title: 'Basic auth',
+    description: 'A user name you choose and a password. The password is always generated.',
   },
 ];
 
@@ -90,6 +95,16 @@ export interface GenericSourceDraft {
   header: string;
   prefix: string;
   encoding: SignatureEncoding;
+  /** Whether the signature covers a time as well, for `hmac_sha256`. */
+  signsTimestamp: boolean;
+  timestampHeader: string;
+  /** What the signature covers, with `{timestamp}` and `{body}`. */
+  signedText: string;
+  /** The header and the prefix of the token, for `bearer`. Both empty means `Authorization: Bearer`. */
+  tokenHeader: string;
+  tokenPrefix: string;
+  /** The user name, for `basic`. */
+  username: string;
   secretChoice: SecretChoice;
   eventLocation: EventTypeLocation;
   /** The header name or payload path the event type is read from. */
@@ -105,6 +120,12 @@ export const EMPTY_GENERIC_DRAFT: GenericSourceDraft = {
   header: '',
   prefix: '',
   encoding: 'hex',
+  signsTimestamp: false,
+  timestampHeader: '',
+  signedText: '{timestamp}:{body}',
+  tokenHeader: '',
+  tokenPrefix: '',
+  username: '',
   secretChoice: 'generate',
   eventLocation: 'none',
   eventKey: '',
@@ -130,8 +151,18 @@ function eventHeaderAllowed(name: string, signatureHeader: string): boolean {
   return !RESERVED_EVENT_HEADERS.includes(lower) && lower !== signatureHeader.trim().toLowerCase();
 }
 
-/** The backend refuses a longer prefix. */
+/** The header that carries the draft's credential or signature, which must not become an event type or id. */
+function credentialHeader(draft: GenericSourceDraft): string {
+  if (draft.method === 'hmac_sha256') return draft.header;
+  return draft.method === 'bearer' ? draft.tokenHeader : '';
+}
+
+/** The backend refuses a longer prefix, user name or signed text. */
 const MAX_PREFIX_BYTES = 32;
+const MAX_USERNAME_BYTES = 128;
+const MAX_SIGNED_TEXT_BYTES = 64;
+
+const byteLength = (value: string) => new TextEncoder().encode(value).length;
 
 /** Whether the method lets the admin paste a secret the sender issued. */
 export function takesPastedSecret(method: VerificationMethod | ''): boolean {
@@ -143,14 +174,36 @@ export function pastesSecret(draft: GenericSourceDraft): boolean {
   return takesPastedSecret(draft.method) && draft.secretChoice === 'paste';
 }
 
+/** The `verification` block for the draft, with the keys its method takes. */
+function verificationFrom(draft: GenericSourceDraft): Record<string, unknown> {
+  const { method } = draft;
+  switch (method) {
+    case 'hmac_sha256':
+      return {
+        method,
+        header: draft.header.trim(),
+        ...(draft.prefix !== '' && { prefix: draft.prefix }),
+        encoding: draft.encoding,
+        ...(draft.signsTimestamp && {
+          timestamp: { header: draft.timestampHeader.trim(), signed_text: draft.signedText },
+        }),
+      };
+    case 'bearer':
+      return {
+        method,
+        ...(draft.tokenHeader.trim() !== '' && { header: draft.tokenHeader.trim() }),
+        ...(draft.tokenPrefix !== '' && { prefix: draft.tokenPrefix }),
+      };
+    case 'basic':
+      return { method, username: draft.username.trim() };
+    default:
+      return { method };
+  }
+}
+
 /** The config the API stores for the draft. */
 export function genericConfigFrom(draft: GenericSourceDraft): Record<string, unknown> {
-  const verification: Record<string, string> = { method: draft.method };
-  if (draft.method === 'hmac_sha256') {
-    verification.header = draft.header.trim();
-    if (draft.prefix !== '') verification.prefix = draft.prefix;
-    verification.encoding = draft.encoding;
-  }
+  const verification = verificationFrom(draft);
   const key = draft.eventKey.trim();
   const idKey = draft.eventIdKey.trim();
   const attribution = attributionFrom(draft.attribution);
@@ -170,7 +223,7 @@ export function eventIdNote(method: VerificationMethod | ''): string {
   const named =
     'With one, a retry that arrives late is a repeat of the first, not a second event. ';
   const without =
-    method === 'bearer'
+    method === 'bearer' || method === 'basic'
       ? 'Without one, the same body counts as the same event for thirty seconds only, so a sender that retries later starts a second run.'
       : 'Without one, the same body counts as the same event for a day, so an alert that comes back word for word starts nothing.';
   return named + without;
@@ -297,18 +350,13 @@ export function attributionHint(draft: AttributionDraft): string | undefined {
 /** Why the draft cannot be created yet, or undefined when it can. */
 export function genericDraftHint(draft: GenericSourceDraft, secret: string): string | undefined {
   if (draft.method === '') return 'Choose how deliveries are verified.';
-  if (draft.method === 'hmac_sha256') {
-    if (!draft.header.trim()) return 'Name the header that carries the signature.';
-    if (!HEADER_NAME.test(draft.header.trim()))
-      return 'The signature header must be a valid HTTP header name.';
-    if (new TextEncoder().encode(draft.prefix).length > MAX_PREFIX_BYTES)
-      return 'The signature prefix can be at most 32 bytes.';
-  }
+  const verification = verificationHint(draft);
+  if (verification !== undefined) return verification;
   if (pastesSecret(draft) && !secret.trim()) return "Paste the sender's signing secret.";
   if (draft.eventLocation === 'header') {
     const header = draft.eventKey.trim();
     if (!HEADER_NAME.test(header)) return 'Name a valid HTTP header for the event type.';
-    if (!eventHeaderAllowed(header, draft.method === 'hmac_sha256' ? draft.header : ''))
+    if (!eventHeaderAllowed(header, credentialHeader(draft)))
       return 'The event type header cannot be a credential or signature header.';
   } else if (draft.eventLocation === 'path') {
     if (!FIELD_PATH.test(draft.eventKey.trim()))
@@ -319,6 +367,48 @@ export function genericDraftHint(draft: GenericSourceDraft, secret: string): str
   return attributionHint(draft.attribution);
 }
 
+/** Why the fields of the chosen method cannot be saved, or undefined when they can. */
+function verificationHint(draft: GenericSourceDraft): string | undefined {
+  switch (draft.method) {
+    case 'hmac_sha256':
+      if (!draft.header.trim()) return 'Name the header that carries the signature.';
+      if (!HEADER_NAME.test(draft.header.trim()))
+        return 'The signature header must be a valid HTTP header name.';
+      if (byteLength(draft.prefix) > MAX_PREFIX_BYTES)
+        return 'The signature prefix can be at most 32 bytes.';
+      return draft.signsTimestamp ? timestampHint(draft) : undefined;
+    case 'bearer':
+      if (draft.tokenHeader.trim() && !HEADER_NAME.test(draft.tokenHeader.trim()))
+        return 'The token header must be a valid HTTP header name.';
+      if (byteLength(draft.tokenPrefix) > MAX_PREFIX_BYTES)
+        return 'The token prefix can be at most 32 bytes.';
+      return undefined;
+    case 'basic': {
+      const username = draft.username.trim();
+      if (!username) return 'Choose the user name your sender uses.';
+      if (/[:\p{Cc}]/u.test(username)) return 'The user name cannot hold a colon.';
+      if (byteLength(username) > MAX_USERNAME_BYTES)
+        return 'The user name can be at most 128 bytes.';
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function timestampHint(draft: GenericSourceDraft): string | undefined {
+  const header = draft.timestampHeader.trim();
+  if (!HEADER_NAME.test(header)) return 'Name the header that carries the timestamp.';
+  if (header.toLowerCase() === draft.header.trim().toLowerCase())
+    return 'The timestamp and the signature need a header each.';
+  const once = (slot: string) => draft.signedText.split(slot).length === 2;
+  if (!once('{timestamp}') || !once('{body}'))
+    return 'Write {timestamp} and {body} once each in the signed text.';
+  if (byteLength(draft.signedText) > MAX_SIGNED_TEXT_BYTES)
+    return 'The signed text can be at most 64 bytes.';
+  return undefined;
+}
+
 /** Why the event id setting cannot be saved, or undefined when it can. */
 function eventIdHint(draft: GenericSourceDraft): string | undefined {
   if (draft.eventIdLocation === 'none') return undefined;
@@ -327,7 +417,7 @@ function eventIdHint(draft: GenericSourceDraft): string | undefined {
   if (draft.eventIdLocation === 'header') {
     const header = draft.eventIdKey.trim();
     if (!HEADER_NAME.test(header)) return 'Name a valid HTTP header for the event id.';
-    if (!eventHeaderAllowed(header, draft.method === 'hmac_sha256' ? draft.header : ''))
+    if (!eventHeaderAllowed(header, credentialHeader(draft)))
       return 'The event id header cannot be a credential or signature header.';
   } else if (!FIELD_PATH.test(draft.eventIdKey.trim())) {
     return 'Name the event id field as a dotted path, such as id or event.id.';
@@ -373,13 +463,23 @@ const COUNTED =
   'are rejected before any run starts, and are counted on the source rather than recorded as deliveries.';
 
 /** How the drawer describes a generic source's verification. */
-export function verificationNote(method: VerificationMethod): string {
+export function verificationNote(
+  method: VerificationMethod,
+  config?: Record<string, unknown>,
+): string {
+  const verification = objectAt(config, 'verification');
   switch (method) {
-    case 'bearer':
-      return `Deliveries are verified by the bearer token in the Authorization header. Requests without it ${COUNTED}`;
+    case 'bearer': {
+      const header = text(verification?.header) || 'Authorization';
+      return `Deliveries are verified by the bearer token in the ${header} header. Requests without it ${COUNTED}`;
+    }
+    case 'basic':
+      return `Deliveries are verified by basic auth, with the user name ${text(verification?.username)} and the secret as the password. Requests without them ${COUNTED}`;
     case 'standard_webhooks':
       return `Deliveries are verified with a Standard Webhooks signature. Unsigned requests and requests more than five minutes old ${COUNTED}`;
     case 'hmac_sha256':
-      return `Deliveries are verified with an HMAC-SHA256 signature over the raw body. Unsigned requests ${COUNTED}`;
+      return objectAt(verification, 'timestamp') === undefined
+        ? `Deliveries are verified with an HMAC-SHA256 signature over the raw body. Unsigned requests ${COUNTED}`
+        : `Deliveries are verified with an HMAC-SHA256 signature over a timestamp and the raw body. Unsigned requests and requests more than five minutes old ${COUNTED}`;
   }
 }

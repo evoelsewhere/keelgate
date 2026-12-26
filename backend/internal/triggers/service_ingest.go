@@ -415,6 +415,9 @@ func verifyRejection(err error) string {
 	if errors.Is(err, integrations.ErrOutsideAccount) {
 		return integrations.ErrOutsideAccount.Error()
 	}
+	if errors.Is(err, errTimestampOutsideWindow) {
+		return "the timestamp of the signature is too old or too new"
+	}
 	return "invalid signature"
 }
 

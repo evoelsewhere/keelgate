@@ -393,6 +393,52 @@ export const WizardGenericSource: Story = {
   },
 };
 
+/** Opens the settings of a new generic source with one verification method chosen. */
+async function openGenericMethod(canvasElement: HTMLElement, method: RegExp) {
+  await openKind(canvasElement, /Webhook/);
+  const body = within(document.body);
+  await userEvent.click(await body.findByRole('radio', { name: /New source/ }));
+  await userEvent.click(await body.findByRole('radio', { name: /Generic webhook/ }));
+  await userEvent.click(await body.findByRole('radio', { name: method }));
+  return body;
+}
+
+/** A sender that signs a timestamp with the body, as Grafana does. */
+export const WizardGenericSourceTimestamp: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const body = await openGenericMethod(canvasElement, /HMAC-SHA256/);
+    await userEvent.type(
+      await body.findByLabelText(/Signature header/),
+      'X-Grafana-Alerting-Signature',
+    );
+    await userEvent.click(
+      within(await body.findByRole('group', { name: 'Signed timestamp' })).getByRole('button', {
+        name: 'In a header',
+      }),
+    );
+    await userEvent.type(await body.findByLabelText(/Timestamp header/), 'X-Grafana-Timestamp');
+  },
+};
+
+/** A sender that logs in with a user name and a password, as Azure DevOps does. */
+export const WizardGenericSourceBasic: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const body = await openGenericMethod(canvasElement, /Basic auth/);
+    await userEvent.type(await body.findByLabelText(/User name/), 'azure-devops');
+  },
+};
+
+/** A sender that puts a token in a header of its own. */
+export const WizardGenericSourceToken: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const body = await openGenericMethod(canvasElement, /Bearer token/);
+    await userEvent.type(await body.findByLabelText(/Token header/), 'X-Api-Key');
+  },
+};
+
 /** A new generic webhook source whose events are named by a field of the body, so a late retry is a repeat. */
 export const WizardGenericSourceEventId: Story = {
   decorators: frame,

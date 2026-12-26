@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
@@ -24,6 +26,7 @@ import (
 // Verification methods a generic source can use.
 const (
 	genericBearer           = "bearer"
+	genericBasic            = "basic"
 	genericHMACSHA256       = "hmac_sha256"
 	genericStandardWebhooks = "standard_webhooks"
 )
@@ -37,8 +40,33 @@ const (
 // genericEventTypeDefault is the event type of every delivery on a source with no event_type config.
 const genericEventTypeDefault = "webhook"
 
-// maxGenericPrefixBytes bounds the signature prefix an hmac_sha256 source strips.
-const maxGenericPrefixBytes = 32
+// Bounds of the verification settings.
+const (
+	maxGenericPrefixBytes   = 32
+	maxGenericUsernameBytes = 128
+	maxSignedTextBytes      = 64
+)
+
+const authorizationHeader = "Authorization"
+
+// The slots of a signed text.
+const (
+	timestampSlot = "{timestamp}"
+	bodySlot      = "{body}"
+)
+
+const (
+	// signedTimestampWindow is how far a signed time may be from now.
+	signedTimestampWindow = 5 * time.Minute
+	// firstMillisecondTimestamp separates Unix seconds from milliseconds: as
+	// seconds it lies in the year 5138, as milliseconds in 1973.
+	firstMillisecondTimestamp = 100_000_000_000
+)
+
+// errTimestampOutsideWindow is returned by Verify for a right signature over an
+// old time. The sender gets the answer of a wrong one; the source keeps the reason.
+var errTimestampOutsideWindow = fmt.Errorf("the signature is right, but its timestamp is more than %d minutes away: %w",
+	int(signedTimestampWindow.Minutes()), ErrSignatureInvalid)
 
 // maxEventIDBytes bounds the id a sender may give an event. The id is stored on
 // the delivery row and read back through its unique index, whose entries
@@ -83,10 +111,23 @@ type genericObject struct {
 }
 
 type genericVerification struct {
-	Method   string `json:"method"`
+	Method string `json:"method"`
+	// Header carries the signature of an hmac_sha256 source or the token of a
+	// bearer source, where it defaults to Authorization.
 	Header   string `json:"header"`
 	Prefix   string `json:"prefix"`
 	Encoding string `json:"encoding"`
+	// Username is the user name of a basic source. The secret is its password.
+	Username  string            `json:"username"`
+	Timestamp *genericTimestamp `json:"timestamp"`
+}
+
+// genericTimestamp is a time that an hmac_sha256 sender signs with the body. A
+// delivery whose time is more than signedTimestampWindow away is refused.
+type genericTimestamp struct {
+	Header string `json:"header"`
+	// SignedText is what the signature covers, with one {timestamp} and one {body}.
+	SignedText string `json:"signed_text"`
 }
 
 type genericEventType struct {
@@ -112,7 +153,8 @@ type genericAdapter struct {
 }
 
 // genericSuppliedAdapter is a generic adapter whose method accepts a secret the
-// admin supplies. A bearer source is a plain genericAdapter.
+// admin supplies. A bearer or basic source is a plain genericAdapter: whoever
+// knows its secret can send, so keelgate makes a strong one.
 type genericSuppliedAdapter struct {
 	*genericAdapter
 }
@@ -132,7 +174,7 @@ func (a *genericAdapter) ForSource(config map[string]any) (SourceAdapter, error)
 		return nil, err
 	}
 	configured := &genericAdapter{cfg: cfg, now: a.now}
-	if cfg.Verification.Method == genericBearer {
+	if m := cfg.Verification.Method; m == genericBearer || m == genericBasic {
 		return configured, nil
 	}
 	return &genericSuppliedAdapter{configured}, nil
@@ -172,8 +214,11 @@ func parseGenericConfig(config map[string]any) (genericConfig, error) {
 // decoder matches keys without case, and the stored config must read as it runs.
 // An object with no entry, such as attribution.verbs, takes any key.
 var genericKeys = map[string][]string{
-	"":                   {"verification", "event_type", "event_id", "attribution"},
-	"verification":       {"method", "header", "prefix", "encoding"},
+	"":             {"verification", "event_type", "event_id", "attribution"},
+	"verification": {"method", "header", "prefix", "encoding", "username", "timestamp"},
+
+	"verification.timestamp": {"header", "signed_text"},
+
 	"event_type":         {"header", "path"},
 	"event_id":           {"header", "path"},
 	"attribution":        {"links", "actor", "object", "verbs"},
@@ -303,28 +348,80 @@ func renderAttribution(tmpl string, doc any) string {
 }
 
 // reservedEventTypeHeaders carry credentials or signatures and must not become a stored event type.
-var reservedEventTypeHeaders = []string{"Authorization", "Webhook-Id", "Webhook-Timestamp", "Webhook-Signature"}
+var reservedEventTypeHeaders = []string{authorizationHeader, "Webhook-Id", "Webhook-Timestamp", "Webhook-Signature"}
 
 func validateGenericVerification(v *genericVerification) error {
 	if v == nil {
 		return fmt.Errorf("%w: config.verification is required", ErrValidation)
 	}
-	switch v.Method {
-	case genericBearer, genericStandardWebhooks:
-		if v.Header != "" || v.Prefix != "" || v.Encoding != "" {
-			return fmt.Errorf("%w: config.verification.header, prefix and encoding apply only to %s", ErrValidation, genericHMACSHA256)
+	takes, ok := verificationKeys[v.Method]
+	if !ok {
+		return fmt.Errorf("%w: config.verification.method must be one of %s, %s, %s or %s",
+			ErrValidation, genericBearer, genericBasic, genericHMACSHA256, genericStandardWebhooks)
+	}
+	for _, k := range []struct {
+		key string
+		set bool
+	}{
+		{"header", v.Header != ""},
+		{"prefix", v.Prefix != ""},
+		{"encoding", v.Encoding != ""},
+		{"username", v.Username != ""},
+		{"timestamp", v.Timestamp != nil},
+	} {
+		if k.set && !slices.Contains(takes, k.key) {
+			return fmt.Errorf("%w: config.verification.%s does not apply to %s", ErrValidation, k.key, v.Method)
 		}
-		return nil
+	}
+	if len(v.Prefix) > maxGenericPrefixBytes {
+		return fmt.Errorf("%w: config.verification.prefix must be at most %d bytes", ErrValidation, maxGenericPrefixBytes)
+	}
+	switch v.Method {
+	case genericBearer:
+		return validateGenericToken(v)
+	case genericBasic:
+		return validateGenericUsername(v.Username)
 	case genericHMACSHA256:
-	default:
-		return fmt.Errorf("%w: config.verification.method must be one of %s, %s or %s",
-			ErrValidation, genericBearer, genericHMACSHA256, genericStandardWebhooks)
+		return validateGenericHMAC(v)
+	}
+	return nil
+}
+
+// verificationKeys are the keys each method takes beside method.
+var verificationKeys = map[string][]string{
+	genericBearer:           {"header", "prefix"},
+	genericBasic:            {"username"},
+	genericHMACSHA256:       {"header", "prefix", "encoding", "timestamp"},
+	genericStandardWebhooks: {},
+}
+
+// validateGenericToken fills the defaults of a bearer source: the Authorization
+// header, and there the prefix "Bearer ".
+func validateGenericToken(v *genericVerification) error {
+	if v.Header == "" {
+		v.Header = authorizationHeader
+		if v.Prefix == "" {
+			v.Prefix = "Bearer "
+		}
 	}
 	if !headerNamePattern.MatchString(v.Header) {
 		return fmt.Errorf("%w: config.verification.header must be an HTTP header name", ErrValidation)
 	}
-	if len(v.Prefix) > maxGenericPrefixBytes {
-		return fmt.Errorf("%w: config.verification.prefix must be at most %d bytes", ErrValidation, maxGenericPrefixBytes)
+	return nil
+}
+
+// validateGenericUsername refuses a name that basic auth cannot carry: a colon
+// ends the name there.
+func validateGenericUsername(name string) error {
+	if name == "" || len(name) > maxGenericUsernameBytes || strings.ContainsFunc(name, func(r rune) bool { return r == ':' || unicode.IsControl(r) }) {
+		return fmt.Errorf("%w: config.verification.username must be 1 to %d bytes without a colon or a control character", ErrValidation, maxGenericUsernameBytes)
+	}
+	return nil
+}
+
+func validateGenericHMAC(v *genericVerification) error {
+	if !headerNamePattern.MatchString(v.Header) {
+		return fmt.Errorf("%w: config.verification.header must be an HTTP header name", ErrValidation)
 	}
 	switch v.Encoding {
 	case "":
@@ -332,6 +429,17 @@ func validateGenericVerification(v *genericVerification) error {
 	case encodingHex, encodingBase64:
 	default:
 		return fmt.Errorf("%w: config.verification.encoding must be %s or %s", ErrValidation, encodingHex, encodingBase64)
+	}
+	ts := v.Timestamp
+	if ts == nil {
+		return nil
+	}
+	if !headerNamePattern.MatchString(ts.Header) || http.CanonicalHeaderKey(ts.Header) == http.CanonicalHeaderKey(v.Header) {
+		return fmt.Errorf("%w: config.verification.timestamp.header must be an HTTP header name, and not the signature header", ErrValidation)
+	}
+	if len(ts.SignedText) > maxSignedTextBytes || strings.Count(ts.SignedText, timestampSlot) != 1 || strings.Count(ts.SignedText, bodySlot) != 1 {
+		return fmt.Errorf("%w: config.verification.timestamp.signed_text must hold %s and %s once each, in at most %d bytes",
+			ErrValidation, timestampSlot, bodySlot, maxSignedTextBytes)
 	}
 	return nil
 }
@@ -382,7 +490,9 @@ func (a *genericAdapter) Verify(secret string, headers http.Header, body []byte)
 	}
 	switch a.cfg.Verification.Method {
 	case genericBearer:
-		return verifyBearer(secret, headers)
+		return a.verifyToken(secret, headers)
+	case genericBasic:
+		return a.verifyBasic(secret, headers)
 	case genericHMACSHA256:
 		return a.verifyHMAC(secret, headers, body)
 	case genericStandardWebhooks:
@@ -391,45 +501,114 @@ func (a *genericAdapter) Verify(secret string, headers http.Header, body []byte)
 	return ErrSignatureInvalid
 }
 
-func verifyBearer(secret string, headers http.Header) error {
-	token, ok := strings.CutPrefix(headers.Get("Authorization"), "Bearer ")
+// verifyToken checks the token of a bearer source.
+func (a *genericAdapter) verifyToken(secret string, headers http.Header) error {
+	v := a.cfg.Verification
+	token, ok := strings.CutPrefix(headers.Get(v.Header), v.Prefix)
 	if !ok || !hmac.Equal([]byte(token), []byte(secret)) {
 		return ErrSignatureInvalid
 	}
 	return nil
 }
 
-func (a *genericAdapter) verifyHMAC(secret string, headers http.Header, body []byte) error {
-	v := a.cfg.Verification
-	encoded, ok := strings.CutPrefix(headers.Get(v.Header), v.Prefix)
-	if !ok || encoded == "" {
-		return ErrSignatureInvalid
-	}
-	var got []byte
-	var err error
-	if v.Encoding == encodingBase64 {
-		got, err = base64.StdEncoding.DecodeString(encoded)
-	} else {
-		got, err = hex.DecodeString(encoded)
-	}
-	if err != nil {
-		return ErrSignatureInvalid
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	if !hmac.Equal(got, mac.Sum(nil)) {
+// verifyBasic checks the name and the password of a basic source. Both are
+// compared whatever the first one says.
+func (a *genericAdapter) verifyBasic(secret string, headers http.Header) error {
+	name, password, ok := (&http.Request{Header: headers}).BasicAuth()
+	nameOK := hmac.Equal([]byte(name), []byte(a.cfg.Verification.Username))
+	passwordOK := hmac.Equal([]byte(password), []byte(secret))
+	if !ok || !nameOK || !passwordOK {
 		return ErrSignatureInvalid
 	}
 	return nil
 }
 
+// verifyHMAC checks the signatures in the header: one that is right is enough,
+// so a sender may sign with the old and the new secret while it changes them.
+// The time is judged only after the signature that covers it.
+func (a *genericAdapter) verifyHMAC(secret string, headers http.Header, body []byte) error {
+	v := a.cfg.Verification
+	mac := hmac.New(sha256.New, []byte(secret))
+	var timestamp string
+	if v.Timestamp == nil {
+		mac.Write(body)
+	} else {
+		if timestamp = headers.Get(v.Timestamp.Header); timestamp == "" {
+			return ErrSignatureInvalid
+		}
+		// One pass over the template: a body may hold the name of a slot.
+		slots := strings.NewReplacer(timestampSlot, timestamp, bodySlot, string(body))
+		_, _ = slots.WriteString(mac, v.Timestamp.SignedText)
+	}
+	if !a.anySignature(headers.Values(v.Header), mac.Sum(nil)) {
+		return ErrSignatureInvalid
+	}
+	if v.Timestamp != nil && !a.recent(timestamp) {
+		return errTimestampOutsideWindow
+	}
+	return nil
+}
+
+// anySignature reports whether one of the signatures in the header's values is
+// want. A value is one signature, or several separated by commas.
+func (a *genericAdapter) anySignature(values []string, want []byte) bool {
+	found := false
+	for _, value := range values {
+		if a.isSignature(value, want) {
+			found = true
+		}
+		for one := range strings.SplitSeq(value, ",") {
+			if a.isSignature(strings.TrimSpace(one), want) {
+				found = true
+			}
+		}
+	}
+	return found
+}
+
+func (a *genericAdapter) isSignature(value string, want []byte) bool {
+	encoded, ok := strings.CutPrefix(value, a.cfg.Verification.Prefix)
+	if !ok || encoded == "" {
+		return false
+	}
+	var got []byte
+	var err error
+	if a.cfg.Verification.Encoding == encodingBase64 {
+		got, err = base64.StdEncoding.DecodeString(encoded)
+	} else {
+		got, err = hex.DecodeString(encoded)
+	}
+	return err == nil && hmac.Equal(got, want)
+}
+
+// recent reports whether a signed time is within signedTimestampWindow of now.
+// It is read as Unix seconds, Unix milliseconds or RFC 3339.
+func (a *genericAdapter) recent(timestamp string) bool {
+	at, err := time.Parse(time.RFC3339, timestamp)
+	if err != nil {
+		n, err := strconv.ParseInt(timestamp, 10, 64)
+		if err != nil {
+			return false
+		}
+		if at = time.Unix(n, 0); n >= firstMillisecondTimestamp {
+			at = time.UnixMilli(n)
+		}
+	}
+	age := a.clock().Sub(at)
+	return age <= signedTimestampWindow && age >= -signedTimestampWindow
+}
+
+// clock is the time a signed timestamp is held against.
+func (a *genericAdapter) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
+}
+
 // verifyStandardWebhooks checks the Standard Webhooks v1 signature over "{id}.{timestamp}.{body}".
 func (a *genericAdapter) verifyStandardWebhooks(secret string, headers http.Header, body []byte) error {
-	now := time.Now
-	if a.now != nil {
-		now = a.now
-	}
-	return integrations.VerifyStandardWebhooks(secret, headers, body, now())
+	return integrations.VerifyStandardWebhooks(secret, headers, body, a.clock())
 }
 
 // DeliveryID is what the event is known by: the configured event_id when the
@@ -524,7 +703,7 @@ func (a *genericAdapter) IDDistinguishesEvents() bool {
 		return true
 	case a.cfg.EventID == nil:
 		return false
-	case a.cfg.Verification.Method == genericBearer:
+	case a.cfg.Verification.Method == genericBearer, a.cfg.Verification.Method == genericBasic:
 		return true
 	default:
 		return a.cfg.EventID.Path != ""
@@ -564,7 +743,7 @@ func (a *genericAdapter) RepeatWindow() time.Duration {
 	switch a.cfg.Verification.Method {
 	case genericStandardWebhooks:
 		return 0
-	case genericBearer:
+	case genericBearer, genericBasic:
 		return bearerRepeatWindow
 	default:
 		return replayWindow
