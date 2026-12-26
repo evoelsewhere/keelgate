@@ -191,6 +191,9 @@ func (a *Authz) checkModelUse(ctx context.Context, family, name string) (bool, e
 
 // Models lists the models a Grader of the agent can ask: those that can grade and that the caller may use.
 func (s *ConsoleGraders) Models(ctx context.Context, agentTypeID string) ([]GraderModel, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.GraderModels")
+	defer span.End()
+
 	if _, err := s.agents.loadAgentForGraderWrite(ctx, agentTypeID); err != nil {
 		return nil, err
 	}

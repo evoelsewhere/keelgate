@@ -213,6 +213,9 @@ func (s *EvalService) PrepareCase(ctx context.Context, id string) (*EvalCase, er
 
 // RemoveCase takes a case out of the set. The comparisons that used it keep their results.
 func (s *EvalService) RemoveCase(ctx context.Context, id string) error {
+	ctx, span := agentsTracer.Start(ctx, "agents.RemoveEvalCase")
+	defer span.End()
+
 	c, err := s.caseFor(ctx, id)
 	if err != nil {
 		return err
@@ -270,6 +273,9 @@ func (s *EvalService) version(ctx context.Context, at AgentType, w TrialWrite) (
 
 // Compare begins a comparison of the agent as it works now with another version, over all its cases.
 func (s *EvalService) Compare(ctx context.Context, agentTypeID string, w TrialWrite) (*EvalTrial, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.CompareVersions")
+	defer span.End()
+
 	at, err := s.writable(ctx, agentTypeID)
 	if err != nil {
 		return nil, err

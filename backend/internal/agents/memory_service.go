@@ -190,6 +190,9 @@ func cleanOwner(o MemoryOwner) (MemoryOwner, error) {
 
 // List returns the notes of one owner.
 func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryList, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.ListMemories")
+	defer span.End()
+
 	o, err := cleanOwner(o)
 	if err != nil {
 		return nil, err
@@ -245,6 +248,9 @@ func (s *MemoryService) Repositories(ctx context.Context) ([]MemoryRepository, e
 
 // Create stores a note that a person wrote. It is in use at once.
 func (s *MemoryService) Create(ctx context.Context, w MemoryWrite) (*Memory, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.CreateMemory")
+	defer span.End()
+
 	if !isPerson(ctx) {
 		return nil, ErrMemoryNeedsPerson
 	}
@@ -277,6 +283,9 @@ func (s *MemoryService) Create(ctx context.Context, w MemoryWrite) (*Memory, err
 
 // Change edits a note or decides on it. Whoever edits the text of a note vouches for it: its trust becomes a person's.
 func (s *MemoryService) Change(ctx context.Context, id string, c MemoryChange) (*Memory, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.ChangeMemory")
+	defer span.End()
+
 	if !isPerson(ctx) {
 		return nil, ErrMemoryNeedsPerson
 	}
