@@ -384,7 +384,22 @@ type loopFinding struct {
 // loopGuard spots an agent that is stuck: the same tool call over and over, or
 // waits re-armed with no progress in between. The zero value is ready to use.
 type loopGuard struct {
-	mu       sync.Mutex
+	mu sync.Mutex
+	// calls are the agent's own calls and those of its subagents. inPrograms are
+	// the calls that Evo's run_code programs make, counted apart: they come
+	// between two calls of run_code, and must not hide that these are the same.
+	calls, inPrograms callStreak
+	// programs are the ids of the run_code calls that have not ended.
+	programs map[string]bool
+	waits    int
+	// warnedWait holds the warning about waits to once per streak.
+	warnedWait bool
+	// kinds maps an open tool_use id to whether its result can count as progress.
+	kinds map[string]bool
+}
+
+// callStreak counts identical calls in a row.
+type callStreak struct {
 	lastCall string
 	// lastID and lastResult identify the latest call and its result, so a
 	// repeated call whose result changed (polling that sees progress) restarts
@@ -395,11 +410,8 @@ type loopGuard struct {
 	// id) changes every time without meaning progress.
 	lastWait bool
 	repeats  int
-	waits    int
-	// warnedRepeat and warnedWait hold each warning to once per streak.
-	warnedRepeat, warnedWait bool
-	// kinds maps an open tool_use id to whether its result can count as progress.
-	kinds map[string]bool
+	// warnedRepeat holds the warning to once per streak.
+	warnedRepeat bool
 }
 
 // reset clears every count. A user message resets it: the user is back in the
@@ -407,8 +419,9 @@ type loopGuard struct {
 func (g *loopGuard) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.lastCall, g.lastID, g.lastResult, g.lastWait = "", "", "", false
-	g.repeats, g.waits, g.warnedRepeat, g.warnedWait, g.kinds = 0, 0, false, false, nil
+	// programs stays: a message can come while a program runs.
+	g.calls, g.inPrograms = callStreak{}, callStreak{}
+	g.waits, g.warnedWait, g.kinds = 0, false, nil
 }
 
 // observe folds one event into the counts and returns the verdict. A warning
@@ -429,13 +442,12 @@ func (g *loopGuard) observe(ev Event, limits Guardrails, product string) (loopVe
 		if json.Unmarshal(ev.Payload, &p) != nil {
 			return loopOK, loopFinding{}
 		}
-		if p.ToolUseID == g.lastID {
-			result := fmt.Sprint(p.IsError, "\x00", p.Content)
-			if g.repeats > 1 && result != g.lastResult && !g.lastWait {
-				g.repeats, g.warnedRepeat = 1, false
-			}
-			g.lastResult = result
+		if g.programs[p.ToolUseID] {
+			p.Content = evoWallTime.ReplaceAllString(p.Content, "")
 		}
+		g.calls.result(p)
+		g.inPrograms.result(p)
+		delete(g.programs, p.ToolUseID)
 		progress, known := g.kinds[p.ToolUseID]
 		delete(g.kinds, p.ToolUseID)
 		if known && progress && !p.IsError {
@@ -448,23 +460,27 @@ func (g *loopGuard) observe(ev Event, limits Guardrails, product string) (loopVe
 func (g *loopGuard) observeCall(p ToolUsePayload, limits Guardrails, product string) (loopVerdict, loopFinding) {
 	call := normaliseCall(p)
 	wait := waitTools[call.name] || (call.shell && isSleepCommand(call.command))
-	g.countRepeat(p.ID, call, wait)
+	streak := &g.calls
+	if g.programs[p.ParentToolUseID] {
+		streak = &g.inPrograms
+	}
+	streak.count(p.ID, call, wait)
 	g.trackCall(p.ID, call, wait)
 
-	repeated := loopFinding{kind: events.GuardrailRepeatedCall, count: g.repeats, tool: p.Name}
+	repeated := loopFinding{kind: events.GuardrailRepeatedCall, count: streak.repeats, tool: p.Name}
 	waiting := loopFinding{kind: events.GuardrailWaitRearm, count: g.waits, tool: p.Name}
 	// At or above, not equal: when both counts cross a threshold on one call,
 	// the other still fires on the next.
 	switch {
-	case g.repeats >= limits.RepeatedCallPause:
-		repeated.text, repeated.note = pauseTexts(product, fmt.Sprintf("made the same %s call %d times in a row", p.Name, g.repeats))
+	case streak.repeats >= limits.RepeatedCallPause:
+		repeated.text, repeated.note = pauseTexts(product, fmt.Sprintf("made the same %s call %d times in a row", p.Name, streak.repeats))
 		return loopPause, repeated
 	case wait && g.waits >= limits.WaitRearmPause:
 		waiting.text, waiting.note = pauseTexts(product, fmt.Sprintf("re-armed a wait (Monitor, Cron or sleep) %d times with no progress", g.waits))
 		return loopPause, waiting
-	case g.repeats >= limits.RepeatedCallWarn && !g.warnedRepeat:
-		g.warnedRepeat = true
-		repeated.text = fmt.Sprintf("%s guardrail: your last %d tool calls were the same %s call with the same input. Repeating it will not change the result. Try a different approach, or stop and tell the user what is blocking you. If the repetition continues, %s will pause this run for the user.", product, g.repeats, p.Name, product)
+	case streak.repeats >= limits.RepeatedCallWarn && !streak.warnedRepeat:
+		streak.warnedRepeat = true
+		repeated.text = fmt.Sprintf("%s guardrail: your last %d tool calls were the same %s call with the same input. Repeating it will not change the result. Try a different approach, or stop and tell the user what is blocking you. If the repetition continues, %s will pause this run for the user.", product, streak.repeats, p.Name, product)
 		return loopWarn, repeated
 	case wait && g.waits >= limits.WaitRearmWarn && !g.warnedWait:
 		g.warnedWait = true
@@ -490,16 +506,35 @@ func (g *loopGuard) trackCall(id string, call toolCall, wait bool) {
 	if wait {
 		g.waits++
 	}
+	if call.name == evoProgramTool {
+		if g.programs == nil {
+			g.programs = make(map[string]bool)
+		}
+		g.programs[id] = true
+	}
 }
 
-// countRepeat extends the repeated-call streak when call matches the last one.
-func (g *loopGuard) countRepeat(id string, call toolCall, wait bool) {
-	if call.key == g.lastCall {
-		g.repeats++
+// count extends the streak when call matches the last one.
+func (s *callStreak) count(id string, call toolCall, wait bool) {
+	if call.key == s.lastCall {
+		s.repeats++
 	} else {
-		g.lastCall, g.lastResult, g.repeats, g.warnedRepeat = call.key, "", 1, false
+		s.lastCall, s.lastResult, s.repeats, s.warnedRepeat = call.key, "", 1, false
 	}
-	g.lastID, g.lastWait = id, wait
+	s.lastID, s.lastWait = id, wait
+}
+
+// result starts the streak again when the latest call has another result than
+// the one before it.
+func (s *callStreak) result(p ToolResultPayload) {
+	if p.ToolUseID != s.lastID {
+		return
+	}
+	result := fmt.Sprint(p.IsError, "\x00", p.Content)
+	if s.repeats > 1 && result != s.lastResult && !s.lastWait {
+		s.repeats, s.warnedRepeat = 1, false
+	}
+	s.lastResult = result
 }
 
 // applyLoopGuard acts on the guard's verdict for one event. A warning is

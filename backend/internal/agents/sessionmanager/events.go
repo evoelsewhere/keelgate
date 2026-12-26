@@ -66,7 +66,8 @@ type TextBlockPayload struct {
 }
 
 // ToolUsePayload carries a completed tool call (id, name, and full input).
-// ParentToolUseID names the Agent call a subagent's call belongs to.
+// ParentToolUseID names the Agent call a subagent's call belongs to, or the
+// run_code call whose program made it.
 type ToolUsePayload struct {
 	ID              string          `json:"id"`
 	Name            string          `json:"name"`

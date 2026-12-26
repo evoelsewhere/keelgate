@@ -18,7 +18,7 @@ import {
   waitingRun,
 } from '../_lib/run-page-mock-data';
 import { ChatFrame } from '../../../../../_components/chat-frame';
-import { builderRun, longRun } from '../_lib/run-work-mock-data';
+import { builderRun, longRun, programRun } from '../_lib/run-work-mock-data';
 import { RunShell } from './run-shell';
 
 /**
@@ -73,6 +73,17 @@ export const Changes: Story = { ...Result, parameters: place({ tab: 'changes' })
 export const Stopped: Story = {
   args: args(builderRun({ state: 'terminated' })),
   decorators: runStory([builderRun({ state: 'terminated' })]),
+};
+
+/** A program that Evo ran opens to its code and to the calls it made. */
+export const Program: Story = {
+  args: args(programRun()),
+  decorators: runStory([programRun()]),
+  parameters: place({ tab: 'activity' }),
+  play: async ({ canvasElement }) => {
+    const line = await within(canvasElement).findByRole('button', { name: /Program Replace/ });
+    await userEvent.click(line);
+  },
 };
 
 /** A thousand calls: a run that is over shows the outline of its groups. */

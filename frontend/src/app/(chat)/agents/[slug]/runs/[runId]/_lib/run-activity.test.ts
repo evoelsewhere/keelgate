@@ -12,6 +12,7 @@ import {
   titleOf,
   type Block,
 } from './run-activity';
+import { acpCallOf } from './to-run-view';
 import { stepOf, type AcpToolCall, type Entry, type Plan } from './run-view';
 
 const call = (id: string, over: Partial<AcpToolCall> = {}): Entry => ({
@@ -275,5 +276,35 @@ describe('lastError', () => {
       detail: 'why',
     });
     expect(lastError([{ type: 'notice', id: 'n', text: 'Paused' }])).toBeNull();
+  });
+});
+
+describe('a program of Evo', () => {
+  const tool = (id: string, name: string, input: Record<string, unknown>, parentId?: string) =>
+    ({
+      type: 'call',
+      id,
+      call: acpCallOf({ id, name, input, status: 'done', result: 'ok', parentId }),
+    }) as unknown as Entry;
+
+  it('has its calls inside it, and those of a program that a subagent ran inside the subagent', () => {
+    const [group] = blocksOf([
+      tool('c1', 'run_code', { code: 'await read("a.txt")', description: 'Look around' }),
+      tool('c1/tp-1', 'read', { path: 'a.txt' }, 'c1'),
+      tool('c2', 'agent', { description: 'Check' }),
+      tool('a_1/c1', 'run_code', { code: 'await $`ls`' }, 'c2'),
+      tool('a_1/c1/tp-2', 'bash', { command: 'ls' }, 'a_1/c1'),
+    ]);
+    const lines = group?.type === 'group' ? group.lines : [];
+    const inside = lines.map((l) =>
+      l.type === 'call' ? [l.step.id, ...l.nested.map((s) => s.id)] : [],
+    );
+    expect(inside).toEqual([
+      ['c1', 'c1/tp-1'],
+      ['c2', 'a_1/c1', 'a_1/c1/tp-2'],
+    ]);
+    const program = lines[0]?.type === 'call' ? lines[0].step : undefined;
+    expect(program?.target).toBe('Program Look around');
+    expect(program?.command).toBe('await read("a.txt")');
   });
 });

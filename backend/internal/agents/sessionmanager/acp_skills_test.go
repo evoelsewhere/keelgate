@@ -26,6 +26,9 @@ func TestACPSkillLoads(t *testing.T) {
 	failed := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed"}`
 	ev := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"review","rawInput":{"name":"review"},"_meta":{"evo":{"toolName":"skill"}}}`
 	evOut := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","_meta":{"evo":{"toolName":"skill","skill":{"name":"review","path":"` + manifest + `"}}}}`
+	inProgram := func(update string) string {
+		return strings.Replace(update, `"toolName":"skill"`, `"toolName":"skill","parentToolCallId":"p"`, 1)
+	}
 	cx, cc, eo := &codexProfile{}, &claudeProfile{}, &evoProfile{}
 	for _, tt := range []struct {
 		name    string
@@ -38,6 +41,7 @@ func TestACPSkillLoads(t *testing.T) {
 		{"claude different skill", cc, []string{claude, strings.Replace(input, "review", "other", 1), done}, ""},
 		{"title alone", cc, []string{`{"sessionUpdate":"tool_call","toolCallId":"c","title":"Skill"}`, input, done}, ""},
 		{"evo", eo, []string{ev, evOut}, `{"name":"review","harness":"evo","kind":"native"}`},
+		{"evo in a program", eo, []string{inProgram(ev), inProgram(evOut)}, `{"name":"review","harness":"evo","kind":"native"}`},
 		{"evo checkout", eo, []string{ev, strings.Replace(evOut, dir, work+"/.agents/skills/review", 1)}, ""},
 		{"evo different name", eo, []string{ev, strings.Replace(evOut, `"name":"review"`, `"name":"other"`, 1)}, ""},
 		{"evo other file", eo, []string{ev, strings.Replace(evOut, "SKILL.md", "notes.md", 1)}, ""},

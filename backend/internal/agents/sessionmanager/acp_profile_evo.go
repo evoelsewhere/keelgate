@@ -70,6 +70,11 @@ type EvoRunnerConfig struct {
 // the acpRunner. Its config folder carries the model and the run's skills, and
 // session/new declares the MCP servers. The build itself never trusts the
 // workspace, calls no other host and asks for no approval.
+//
+// The agent can also write a program that calls its tools (evoProgramTool). Evo runs
+// it in a process of its own with no environment, files or network. Each call of
+// a program is one of Evo's tool calls, with the same hooks and limits, and comes
+// here as a call below the program's.
 type evoProfile struct {
 	cfg EvoRunnerConfig
 }

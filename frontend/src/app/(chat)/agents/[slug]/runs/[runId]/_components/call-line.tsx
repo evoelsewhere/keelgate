@@ -106,7 +106,11 @@ function CallDetail({ step, nested }: { step: Step; nested: Step[] }) {
         </Text>
       )}
       {nested.length > 0 && (
-        <Stack gap="none" role="group" aria-label="Calls of the subagent">
+        <Stack
+          gap="none"
+          role="group"
+          aria-label={step.kind === 'subagent' ? 'Calls of the subagent' : 'Calls of the program'}
+        >
           {nested.map((s) => (
             <CallLine key={s.id} step={s} />
           ))}
@@ -161,7 +165,7 @@ function Target({ step }: { step: Step }) {
   );
 }
 
-/** "12 calls, 2 problems", of the calls a subagent made. */
+/** "12 calls, 2 problems", of the calls a subagent or a program made. */
 function nestedWords(nested: Step[]): string {
   const { calls, problems } = factsOf(nested.map((step) => ({ type: 'call', step, nested: [] })));
   return [plural(calls, 'call', 'calls'), problems > 0 && plural(problems, 'problem', 'problems')]

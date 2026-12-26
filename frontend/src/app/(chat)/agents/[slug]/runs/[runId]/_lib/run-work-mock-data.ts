@@ -90,7 +90,7 @@ function script() {
     const id = `c${++n}`;
     const by = parent ? { parent_tool_use_id: parent } : {};
     events.push(event(++clock, 'tool_use', { id, name, input, ...by }));
-    if (name === 'Task') return id;
+    if (name === 'Task' || name === 'run_code') return id;
     clock += seconds;
     events.push(event(clock, 'tool_result', { tool_use_id: id, content, is_error: failed, ...by }));
     return id;
@@ -338,6 +338,44 @@ export function builderRun(over: Partial<RunWithAttribution> = {}): MockRun {
       },
     },
   };
+}
+
+const PROGRAM = `const files = (await $\`git ls-files 'internal/*.go'\`).output.trim().split('\\n');
+let changed = 0;
+for (const path of files) {
+  const source = await read(path);
+  if (!source.includes('ioutil.')) continue;
+  await write(path, source.replaceAll('ioutil.ReadAll', 'io.ReadAll'));
+  changed++;
+}
+await $\`go test ./internal/...\`;
+\`\${changed} of \${files.length} files changed\``;
+
+/** An Evo run that did most of its work in one program, whose calls are below it. */
+export function programRun(): MockRun {
+  const s = script();
+  s.push('run_state', { state: 'active' });
+  s.push('human_message', {
+    content: 'Replace ioutil in every package.',
+    sender: { type: 'USER', id: 'usr_9d51a3', name: 'Maya Chen' },
+  });
+  s.say('The change is the same in every file, so I write one program for it.');
+  const code = { description: 'Replace ioutil.ReadAll in every package', code: PROGRAM };
+  const program = s.call('run_code', code, 0);
+  const inside = (name: string, input: Record<string, unknown>, seconds = 0, content?: string) =>
+    s.call(name, input, seconds, content, content === FAIL, program);
+  inside('bash', { command: "git ls-files 'internal/*.go'" }, 0, 'internal/api/body.go');
+  for (const file of ['api/body.go', 'store/blob.go', 'queue/worker.go']) {
+    inside('read', { path: `/workspaces/r1/internal/${file}` }, 0, 'package x');
+    inside('write', { path: `/workspaces/r1/internal/${file}`, content: 'package x\n' });
+  }
+  inside('bash', { command: 'go test ./internal/...' }, 41, FAIL);
+  s.result(program, 'Script completed\nWall time 42.1 seconds\nOutput:\n3 of 48 files changed');
+  s.push('message_complete', { text: 'Three files changed. One test still fails.' });
+  s.push('run_state', { state: 'completed' });
+  const base = longRun(0);
+  const data = { ...base.body.data, summary: 'Replace ioutil in every package' };
+  return { ...base, body: { ...base.body, data }, events: s.events };
 }
 
 /** A run of `calls` calls with no plan: what the agent says now and then opens its groups. */

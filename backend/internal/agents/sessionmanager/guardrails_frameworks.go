@@ -2,6 +2,7 @@ package sessionmanager
 
 import (
 	"encoding/json"
+	"regexp"
 )
 
 // The loop guard compares tool calls from Claude Code, Codex and Evo Harness. Each
@@ -16,6 +17,14 @@ var shellTools = map[string]bool{"Bash": true, "commandExecution": true, "bash":
 // have none of their own; their waits are shell sleeps.
 var waitTools = map[string]bool{"Monitor": true, "CronCreate": true, "ScheduleWakeup": true}
 
+// evoProgramTool is Evo's tool that runs a program of the agent. The program's own
+// calls are recorded below it, each as a call like any other.
+const evoProgramTool = "run_code"
+
+// evoWallTime is what differs between two results of the same program: how long
+// it ran, and how long a command of it did.
+var evoWallTime = regexp.MustCompile(`(?m)^Wall time [0-9.]+ seconds$|"wall_time_seconds":[0-9.]+`)
+
 // observeTools only look or keep notes. Their results are not progress, so a
 // loop of reading the same monitor output and re-arming still counts as a loop.
 var observeTools = map[string]bool{
@@ -23,8 +32,8 @@ var observeTools = map[string]bool{
 	"Read": true, "Glob": true, "Grep": true, "BashOutput": true, "TaskOutput": true,
 	"TaskList": true, "TaskGet": true, "TaskStop": true, "CronList": true, "CronDelete": true,
 	"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true,
-	// Evo
-	"read": true, "update_todos": true,
+	// Evo. What a program did is in its own calls.
+	"read": true, "update_todos": true, evoProgramTool: true,
 }
 
 // toolCall is one tool call as the loop guard sees it.

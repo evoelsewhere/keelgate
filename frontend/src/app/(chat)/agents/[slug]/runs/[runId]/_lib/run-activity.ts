@@ -10,7 +10,7 @@ type TextEntry = Of<'text'>;
 
 /** One line of the activity. */
 export type Line =
-  /** A call, or a finished thought, with the calls a subagent made inside it. */
+  /** A call, or a finished thought, with the calls that its subagent or program made. */
   | { type: 'call'; step: Step; nested: Step[] }
   /** What the agent is thinking now. */
   | { type: 'thinking'; step: Step }
@@ -45,7 +45,7 @@ export const blockKey = (block: Block) =>
 /** A thought is no call: it is not counted, and no filter but "all" shows it. */
 const isCall = (step: Step) => step.kind !== 'think';
 
-/** The calls of some lines, those made inside a subagent included. */
+/** The calls of some lines, those made inside a subagent or a program included. */
 const callsIn = (lines: Line[]): Step[] =>
   lines.flatMap((l) => (l.type === 'call' ? [l.step, ...l.nested] : [])).filter(isCall);
 
@@ -303,7 +303,7 @@ const stepText = (s: Step) =>
     ...(s.diffs ?? []).flatMap((d) => [d.path, ...(d.lines ?? []).map((l) => l.text)]),
   ]);
 
-/** The blocks a filter and a search leave. A call inside a subagent is then a line of its own. */
+/** The blocks a filter and a search leave. A call inside another is then a line of its own. */
 export function filterBlocks(blocks: Block[], filter: Filter, search: string): Block[] {
   const query = search.trim().toLowerCase();
   if (filter === 'all' && !query) return blocks;
