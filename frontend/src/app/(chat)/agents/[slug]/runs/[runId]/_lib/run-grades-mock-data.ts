@@ -95,6 +95,24 @@ const TOO_LARGE: Partial<RunGrade> = {
 
 /** The run's grades per state. */
 export const RUN_GRADES = {
+  /** Graded by a chat model, which states its confidence and a reason. */
+  stated: [
+    outcome(
+      [
+        {
+          ...yes('posted-review', 0.95),
+          stated_confidence: 'high',
+          reason: 'It posted a review with two inline comments.',
+        },
+        {
+          ...yes('read-callers', 0.5),
+          stated_confidence: 'low',
+          reason: 'It searched for callers, and the search was cut off.',
+        },
+      ],
+      { model: 'anthropic/claude-haiku-4-5', model_served: 'anthropic/claude-haiku-4-5' },
+    ),
+  ],
   pass: [
     outcome([yes('posted-review', 0.98), yes('read-callers', 0.91), recommendation(0.12, 0.84)]),
     safety(),

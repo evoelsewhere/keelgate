@@ -2,7 +2,8 @@
 
 /**
  * @tier 3 — run-page-scoped. The run rail's Grades section: each Grader's verdict and one line per
- * question with its verdict and p, the question text on hover.
+ * question with its verdict and p, or a chat model's stated confidence and reason. The question text is
+ * on hover.
  */
 
 import { Badge, Icon, Stack, Text, Tooltip, TooltipContent, TooltipTrigger } from '@keelgate/hades';
@@ -14,6 +15,7 @@ import {
   VERDICT_LABEL,
 } from '@keelgate/app/(dashboard)/agents/_lib/grades';
 import type { GradeAnswer, RunGrade } from '@keelgate/shared/api';
+import { visible } from '@keelgate/app/(dashboard)/catalogs/_utils/visible';
 import type { RunGrades } from '../_hooks/use-run-grades';
 
 /** The stored option probabilities, shown on an uncertain choice or scale answer. */
@@ -98,13 +100,23 @@ function RailQuestion({ a }: { a: GradeAnswer }) {
               </Text>
             </Stack>
             <Text size="caption" color="muted" tabular>
-              {a.p === null ? VERDICT_LABEL.skipped : a.p.toFixed(2)}
+              {/* A chat model gives no probability, so its own word stands in place of the number. */}
+              {a.p === null
+                ? VERDICT_LABEL.skipped
+                : a.stated_confidence
+                  ? `States ${a.stated_confidence} confidence`
+                  : a.p.toFixed(2)}
             </Text>
           </Stack>
         </TooltipTrigger>
         <TooltipContent>{a.text}</TooltipContent>
       </Tooltip>
-      {a.verdict === 'uncertain' && a.probabilities && (
+      {a.reason && (
+        <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere', lineHeight: 1.5 }}>
+          {visible(a.reason)}
+        </Text>
+      )}
+      {a.verdict === 'uncertain' && a.probabilities && !a.stated_confidence && (
         <Text size="caption" color="muted" tabular>
           {distribution(a)}
         </Text>
