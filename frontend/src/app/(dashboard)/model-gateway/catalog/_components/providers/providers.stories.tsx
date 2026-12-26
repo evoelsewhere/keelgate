@@ -196,6 +196,17 @@ export const ManagedInFilesOnly: Story = {
 
 export const AddConnection: Story = { decorators: page(), play: openAdd };
 
+/** OpenAI has a card of its own, and asks for its key only. */
+export const AddOpenAI: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await openAdd(context);
+    await userEvent.click(
+      await screenOf(context.canvasElement).findByRole('radio', { name: 'OpenAI' }),
+    );
+  },
+};
+
 async function openList(context: Parameters<Play>[0]) {
   await openAdd(context);
   const body = screenOf(context.canvasElement);

@@ -390,15 +390,41 @@ describe('the providers of Evo Harness', () => {
   }
   const options = () => screen.getAllByRole('option').map((o) => o.textContent);
 
-  it('offers Claude and Evo Harness, and no more', async () => {
+  it('offers Claude, OpenAI and Evo Harness', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
     await user.click(screen.getByRole('button', { name: /Add provider/ }));
     expect(screen.getAllByRole('radio').map((r) => r.getAttribute('aria-label'))).toEqual([
       'Claude',
+      'OpenAI',
       'Evo Harness',
     ]);
     expect(screen.getByRole('radio', { name: 'Claude' })).toBeChecked();
+  });
+
+  it.each([
+    [
+      'its card',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('radio', { name: 'OpenAI' })),
+    ],
+    ['the list', (user: ReturnType<typeof userEvent.setup>) => choose(user, 'api.openai.com')],
+  ])('saves OpenAI from %s as OpenAI, which is what prices it', async (_, pick) => {
+    const user = userEvent.setup();
+    const openai = provider({ name: 'compatible:openai', resource: 'openai', preset: 'openai' });
+    const created = answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: openai }, { status: 201 }),
+    );
+    discovered([openai], [model('gpt-5.4', { provider: openai.name })]);
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await pick(user);
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('Step 2 of 2: Models')).toBeInTheDocument();
+    expect(created).toEqual([
+      { name: 'openai', display_name: 'OpenAI', preset: 'openai', api_key: KEY },
+    ]);
   });
 
   it('finds a provider with the keyboard and asks for its key only', async () => {
