@@ -36,51 +36,6 @@ Triggers for these platforms are built in. Any other system can start an agent t
 
 keelgate runs the harness itself, so an agent works the way you know it. Install a plugin once and its skills, commands, subagents, rules and MCP servers work in all three. Its hooks run in Claude Code and Evo Harness, after you accept them.
 
-## An example
-
-This agent reviews every new pull request. It reaches GitHub and its model, nothing else, and stops when it has spent $5 in a month.
-
-```yaml
-kind: Environment
-metadata: {name: gitops-base}
-spec:
-  sandboxImage: keelgate-base
-  egressHosts: [github.com, api.github.com]
----
-kind: Agent
-metadata: {name: gitops-reviewer}
-spec:
-  framework: claude-code
-  model: {family: gitops, name: sonnet}
-  systemPrompt: Review the pull request. Report correctness problems first, then style.
-  environments: [{name: gitops-base, default: true}]
-  budget: {limitUSD: 5, resetCadence: monthly}
----
-kind: Trigger
-metadata: {name: gitops-review-pr}
-spec:
-  kind: webhook
-  integration: github-example-org
-  eventType: pull_request
-  match: {action: [opened]}
-  agent: gitops-reviewer
-  promptTemplate: "Review {{ pull_request.html_url }}"
-```
-
-The files are shortened here. The [complete ones](deploy/local/declarative) come with the local setup, and you can build the same agent in the console without writing any.
-
-When someone opens a pull request:
-
-1. GitHub tells keelgate, and the trigger starts a run.
-2. The agent gets a fresh sandbox. It holds no GitHub token and no model key.
-3. Each request it makes passes one gateway, which checks it against policy and adds the credential.
-4. You watch it work, answer when it asks, or stop it. What it did and what it cost stay on record.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/runs-dark.png">
-  <img src=".github/assets/runs-light.png" alt="The Runs page: runs in progress as cards, and finished runs by day with their time, tool calls and cost." width="100%">
-</picture>
-
 ## How it works
 
 <picture>
@@ -93,6 +48,13 @@ The gateway answers three questions about every request:
 - **Who is calling?** Each agent has its own identity. It works with its own access, or for the person who started it and never beyond what that person may do.
 - **What is it allowed to do?** You decide by host, by model and by single tool. Everything else is refused.
 - **How does it connect?** The gateway adds the credential on the way out, so a prompt that tricks the agent finds no key to steal.
+
+You watch each run as it works, answer when it asks, or stop it. What it did and what it cost stay on record.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/runs-dark.png">
+  <img src=".github/assets/runs-light.png" alt="The Runs page: runs in progress as cards, and finished runs by day with their time, tool calls and cost." width="100%">
+</picture>
 
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts.
 
