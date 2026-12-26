@@ -22,6 +22,7 @@ export type SolarName =
   | 'place-dashboard'
   | 'place-environments'
   | 'place-events'
+  | 'place-factories'
   | 'place-integrations'
   | 'place-models'
   | 'place-policy'
@@ -159,6 +160,19 @@ export const SOLAR_SHAPES: Record<SolarName, readonly SolarShape[]> = {
         d: 'M12 22C7.29 22 4.93 22 3.46 20.54C2 19.07 2 16.71 2 12C2 7.29 2 4.93 3.46 3.46C4.93 2 7.29 2 12 2C16.71 2 19.07 2 20.54 3.46C22 4.93 22 7.29 22 12C22 16.71 22 19.07 20.54 20.54C19.07 22 16.71 22 12 22Z',
       },
     },
+  ],
+  // Drawn here in the manner of the others, which have no factory: a chimney, a saw-tooth roof and windows.
+  'place-factories': [
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M3 18V5C3 3.9 3.9 3 5 3H7C8.1 3 9 3.9 9 5V10.6L14.2 7.4C14.55 7.18 15 7.43 15 7.84V10.6L20.2 7.4C20.55 7.18 21 7.43 21 7.84V18C21 19.66 19.66 21 18 21H6C4.34 21 3 19.66 3 18Z',
+      },
+    },
+    { tag: 'path', faint: true, attrs: { d: 'M3 7H9' } },
+    { tag: 'path', faint: true, attrs: { d: 'M7.5 14.25V17' } },
+    { tag: 'path', faint: true, attrs: { d: 'M12 14.25V17' } },
+    { tag: 'path', faint: true, attrs: { d: 'M16.5 14.25V17' } },
   ],
   // solar:plug-line-duotone
   'place-integrations': [

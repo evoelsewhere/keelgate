@@ -40,10 +40,11 @@ export const GROUPS: readonly GroupDeclaration[] = [
   { id: 'strategies', label: 'Strategies', order: 9 },
   { id: 'charts', label: 'Chart series', order: 10 },
   { id: 'avatars', label: 'Agent avatars', order: 11 },
-  { id: 'radius', label: 'Radius', order: 12 },
-  { id: 'shadows', label: 'Shadows', order: 13 },
-  { id: 'fonts', label: 'Fonts', order: 14 },
-  { id: 'motion', label: 'Motion', order: 15 },
+  { id: 'flow', label: 'Factory diagrams', order: 12 },
+  { id: 'radius', label: 'Radius', order: 13 },
+  { id: 'shadows', label: 'Shadows', order: 14 },
+  { id: 'fonts', label: 'Fonts', order: 15 },
+  { id: 'motion', label: 'Motion', order: 16 },
 ];
 
 /** Where a token or semantic name is listed, and what it is called there. */
@@ -120,6 +121,11 @@ export const TOKENS: Readonly<Record<string, TokenDeclaration>> = {
   '--hades-raw-avatar-5': raw('color', 'avatars', 'violet'),
   '--hades-raw-avatar-6': raw('color', 'avatars', 'slate'),
   '--hades-raw-avatar-ink': raw('color', 'avatars', 'ink'),
+
+  // Factory diagrams
+  '--hades-raw-flow-work': raw('color', 'flow', 'work'),
+  '--hades-raw-flow-check': raw('color', 'flow', 'check'),
+  '--hades-raw-flow-decide': raw('color', 'flow', 'decide'),
 
   // Overlay
   '--hades-raw-overlay': raw('color', 'overlays', 'overlay'),
@@ -205,6 +211,9 @@ export const SEMANTIC: Readonly<Record<string, Placement>> = {
   '--color-avatar-5': at('avatars', 'violet'),
   '--color-avatar-6': at('avatars', 'slate'),
   '--color-avatar-ink': at('avatars', 'ink'),
+  '--color-flow-work': at('flow', 'work'),
+  '--color-flow-check': at('flow', 'check'),
+  '--color-flow-decide': at('flow', 'decide'),
 
   '--radius-sm': at('radius', 'small'),
   '--radius-md': at('radius', 'medium'),

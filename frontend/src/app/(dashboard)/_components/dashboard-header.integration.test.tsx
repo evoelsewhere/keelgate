@@ -111,6 +111,7 @@ describe('the pages of a place', () => {
 
 describe('a page beneath another', () => {
   it.each([
+    [APP_ROUTES.factories.detail('4f1c9a27'), 'Factories', '/factories', 'Factory'],
     [APP_ROUTES.agents.detail('pr-summariser'), 'Agents', '/agents', 'pr-summariser'],
     [APP_ROUTES.integrations.detail('github-acme'), 'Integrations', '/integrations', 'github-acme'],
     [APP_ROUTES.mcpGateway.server('acme'), 'MCP servers', '/integrations?tab=mcp-servers', 'acme'],

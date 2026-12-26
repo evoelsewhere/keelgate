@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @tier 3 — agents-scoped. Imports the agents, environments and triggers of a repository: choose
+ * @tier 3: factories-scoped. Imports the agents, environments and triggers of a repository: choose
  * it, look at what would change, then import. Nothing is written before the last step.
  */
 
@@ -29,7 +29,7 @@ import {
   readGitHubConnections,
   readRepositories,
 } from '../../../environments/_services/suggestions-api';
-import { createImport, previewImport, readBranches } from '../../_services/repository-imports-api';
+import { createImport, previewImport, readBranches } from '../../_services/factories-api';
 import { itemKey } from '../../_lib/repository-import';
 import { FIRST_OPTIONS, ImportPlan, replaceLabel, type ImportOptions } from './import-plan';
 
@@ -179,13 +179,13 @@ export function ImportDialog({ onClose, onImported, onUnanswered }: ImportDialog
   return (
     <Modal open onClose={onClose} size="xl" dismissOnOutsideClick={false}>
       <ModalHeader
-        title="Import from repository"
+        title="Import factory"
         description="Bring in the agents, environments and triggers a GitHub repository declares."
       />
       <ModalBody>
         <Form
           id={formId}
-          aria-label="Import from repository"
+          aria-label="Import factory"
           gap="comfortable"
           noValidate
           onSubmit={(e) => {

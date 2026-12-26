@@ -19,11 +19,12 @@ type fakeTickets struct {
 	runs   []ticketRun
 	err    error
 	scope  RunScope
+	filter ticketFilter
 	limit  int
 }
 
-func (f *fakeTickets) ticketPage(_ context.Context, _ string, scope RunScope, _ *ticketPlace, limit int) ([]ticketPlace, error) {
-	f.scope, f.limit = scope, limit
+func (f *fakeTickets) ticketPage(_ context.Context, _ string, scope RunScope, filter ticketFilter, _ *ticketPlace, limit int) ([]ticketPlace, error) {
+	f.scope, f.filter, f.limit = scope, filter, limit
 	return f.places, f.err
 }
 

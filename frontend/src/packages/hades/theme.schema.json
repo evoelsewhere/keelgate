@@ -453,6 +453,42 @@
             }
           }
         },
+        "--hades-raw-flow-check": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
+        "--hades-raw-flow-decide": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
+        "--hades-raw-flow-work": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
         "--hades-raw-font-mono": {
           "type": "object",
           "additionalProperties": false,

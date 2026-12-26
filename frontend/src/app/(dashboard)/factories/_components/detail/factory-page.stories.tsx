@@ -1,0 +1,295 @@
+import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import type { MockRoutes } from '@keelgate/storybook/mock-api';
+import { PHONE, TABLET } from '@keelgate/components/story-viewports';
+import type { FactoryActivity, Flow, RepositoryImport } from '@keelgate/shared/api';
+import { FactoryPage } from './factory-page';
+import {
+  ALERT_DESK,
+  BROKEN,
+  DESK,
+  DESK_ACTIVITY,
+  DESK_AGENTS,
+  DESK_TRIGGERS,
+  DESK_WITHOUT_FLOW,
+  NO_ACTIVITY,
+  PLAIN_ACTIVITY,
+  RELEASE_NOTES,
+  agentOf,
+  applied,
+  factoryRoutes,
+  ticketOf,
+  triggerOf,
+} from '../factories-mock-data';
+
+/** One factory: the diagram of its flow, its tickets, its parts and its repository. */
+const meta: Meta<typeof FactoryPage> = {
+  title: 'Pages/Factories/Detail',
+  component: FactoryPage,
+  parameters: { layout: 'fullscreen' },
+};
+
+export default meta;
+type Story = StoryObj<typeof FactoryPage>;
+
+function story(
+  factory: RepositoryImport,
+  activity: FactoryActivity,
+  {
+    query = {},
+    routes = {},
+    ...parts
+  }: Parameters<typeof factoryRoutes>[1] & {
+    query?: Record<string, string>;
+    routes?: MockRoutes;
+  } = {},
+): Story {
+  return {
+    args: { id: factory.id },
+    decorators: [dashboardPage({ ...factoryRoutes([[factory, activity]], parts), ...routes })],
+    parameters: {
+      nextjs: {
+        appDirectory: true,
+        navigation: { pathname: `/factories/${factory.id}`, query },
+      },
+    },
+  };
+}
+
+/** The story in a frame of another size, which leaves its address as it is. */
+const inFrame = (base: Story, frame: typeof PHONE | typeof TABLET): Story => ({
+  ...base,
+  globals: frame.globals,
+  parameters: { ...base.parameters, ...frame.parameters },
+});
+
+/** A step is chosen, tickets are in work, and one of them waits for a reply. */
+export const WithFlow: Story = story(DESK, DESK_ACTIVITY(), { query: { step: 'build-check' } });
+
+export const NothingChosen: Story = story(DESK, DESK_ACTIVITY());
+
+/** The way of one ticket, which came back once. */
+export const FollowTicket: Story = story(DESK, DESK_ACTIVITY(), {
+  query: { ticket: 'ticket-168' },
+});
+
+export const Phone: Story = inFrame(NothingChosen, PHONE);
+
+export const PhoneStep: Story = {
+  ...inFrame(NothingChosen, PHONE),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: /^Build check/ }),
+    );
+    await within(document.body).findByText('Last 7 days');
+  },
+};
+
+export const Tablet: Story = inFrame(NothingChosen, TABLET);
+
+/** keelgate.yml has no flow: the agents are the steps, joined by what their runs recorded. */
+export const WithoutFlow: Story = story(DESK_WITHOUT_FLOW, PLAIN_ACTIVITY());
+
+/** The same before anything ran: only the triggers say who starts. */
+export const WithoutFlowNothingRan: Story = story(
+  DESK_WITHOUT_FLOW,
+  NO_ACTIVITY(DESK_WITHOUT_FLOW),
+);
+
+export const OneStep: Story = story(RELEASE_NOTES, NO_ACTIVITY(RELEASE_NOTES), {
+  agents: [agentOf('writer', 'Writer')],
+  triggers: [
+    triggerOf('tag-pushed', 'writer', {
+      event_type: 'release',
+      match_condition: { action: ['published'] },
+    }),
+  ],
+});
+
+const LONG = Array.from({ length: 20 }, (_, i) => i);
+const TWENTY: Flow = {
+  lanes: ['Collect', 'Write', 'Publish'],
+  starts: [
+    { title: 'Tag pushed', triggers: ['desk-assigned'], next: [{ step: 'step-1' }] },
+    { title: 'By hand', triggers: ['desk-new'], next: [{ step: 'step-9', note: 'skip ahead' }] },
+  ],
+  steps: LONG.map((i) => ({
+    id: `step-${i + 1}`,
+    title: `Station ${i + 1}`,
+    kind: (['work', 'check', 'work', 'decide', 'watch'] as const)[i % 5]!,
+    lane: ['Collect', 'Write', 'Publish'][Math.floor(i / 8)]!,
+    agents: [DESK_AGENTS[i % DESK_AGENTS.length]!.slug],
+    next: i < 19 ? [{ step: `step-${i + 2}` }] : [],
+    ...(i % 6 === 5 && { returnsTo: { step: `step-${i - 2}`, note: 'not good enough' } }),
+  })),
+};
+
+export const TwentySteps: Story = story(
+  { ...DESK, flow: TWENTY },
+  {
+    ...DESK_ACTIVITY(),
+    tickets: [ticketOf(12, 'The third release', 'working', [['step-7', 'qa', 'active', 12]])],
+  },
+);
+
+export const NothingRan: Story = story(DESK, NO_ACTIVITY(DESK), { query: { step: 'spec' } });
+
+/** The repository cannot be read. What it brought stays, and the page says why. */
+export const SyncError: Story = story(BROKEN, DESK_ACTIVITY());
+
+/** An agent asks for more than the person who imported may give, and a name is taken. */
+export const PartRefused: Story = story(ALERT_DESK, NO_ACTIVITY(ALERT_DESK), {
+  query: { tab: 'parts' },
+  agents: [agentOf('triage', 'Triage')],
+  triggers: [triggerOf('alert-fired', 'triage', { event_type: 'alert.firing' })],
+});
+
+export const Tickets: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'tickets' } });
+
+export const Parts: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'parts' } });
+
+export const Repository: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'repository' } });
+
+const WORDY = 'Checks the migration of every database';
+const LONG_NAMES: RepositoryImport = {
+  ...DESK,
+  name: 'The factory that keeps the long names of a careful author',
+  description:
+    'Reads every request that comes in, compares it with what was promised before, and passes it to the people who know the answer.',
+  repository: 'example-org-with-a-long-name/repository-of-the-factory-with-long-names',
+  flow: {
+    lanes: ['Before the change is written down', 'After the change was written down'],
+    starts: [
+      {
+        title: 'A colleague asks for a change',
+        note: 'in any of our channels',
+        triggers: ['desk-assigned'],
+        next: [{ step: 'compare', note: 'when it is new to everyone' }],
+      },
+    ],
+    steps: [
+      {
+        id: 'compare',
+        title: 'Compares it with earlier promises',
+        kind: 'work',
+        lane: 'Before the change is written down',
+        agents: ['with-long-name'],
+        next: [{ step: 'check', note: 'nothing speaks against it' }],
+      },
+      {
+        id: 'check',
+        title: WORDY,
+        kind: 'check',
+        lane: 'After the change was written down',
+        agents: ['with-long-name', 'qa'],
+        triggers: ['a-trigger-with-a-name-that-goes-on-for-a-while-and-then-some'],
+        next: [{ step: 'person' }],
+        returnsTo: { step: 'compare', note: 'something was overlooked' },
+      },
+      {
+        id: 'person',
+        title: 'Somebody of the team agrees',
+        kind: 'person',
+        lane: 'After the change was written down',
+      },
+    ],
+  },
+  items: [
+    applied('agents', 'with-long-name'),
+    applied('agents', 'qa'),
+    applied('triggers', 'desk-assigned'),
+    applied('triggers', 'a-trigger-with-a-name-that-goes-on-for-a-while-and-then-some'),
+  ],
+};
+
+export const LongNames: Story = story(
+  LONG_NAMES,
+  {
+    ...NO_ACTIVITY(LONG_NAMES),
+    tickets: [
+      ticketOf(
+        1234,
+        'A customer in the north of the country cannot open the page that lists the parcels of the last quarter',
+        'working',
+        [['check', 'qa', 'active', 12]],
+        { others_hidden: true },
+      ),
+    ],
+  },
+  {
+    query: { step: 'check' },
+    agents: [
+      agentOf('with-long-name', 'The agent that compares what was asked with what was promised'),
+      agentOf('qa'),
+    ],
+    triggers: [
+      ...DESK_TRIGGERS,
+      triggerOf('a-trigger-with-a-name-that-goes-on-for-a-while-and-then-some', 'qa', {
+        event_type: 'pull_request',
+        match_condition: {
+          action: ['labeled'],
+          'label.name': ['stage:a-label-with-a-long-name-of-its-own'],
+        },
+      }),
+    ],
+  },
+);
+
+/** The triggers are off, so the page offers to turn them on. */
+export const TurnedOff: Story = story(DESK, DESK_ACTIVITY(), {
+  triggers: DESK_TRIGGERS.map((t) => ({ ...t, enabled: false })),
+});
+
+export const Pause: Story = {
+  ...NothingChosen,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Pause' }));
+    await within(document.body).findByRole('dialog');
+  },
+};
+
+export const TurnOn: Story = {
+  ...TurnedOff,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Turn on' }));
+    await within(document.body).findByRole('dialog');
+  },
+};
+
+/** The viewer may see the agents and nothing more: no triggers, no runs of others, nothing to change. */
+export const ReadOnly: Story = story(
+  DESK,
+  { ...NO_ACTIVITY(DESK), others_hidden: true },
+  { query: { step: 'build' }, routes: sessionRoutes(['agents:types:read']) },
+);
+
+export const Loading: Story = story(DESK, DESK_ACTIVITY(), {
+  routes: { [`GET /api/agents/repository-imports/${DESK.id}`]: () => new Promise(() => {}) },
+});
+
+const refuse = (status: number, message: string) => () =>
+  new Response(JSON.stringify({ message }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+export const NotLoaded: Story = story(DESK, DESK_ACTIVITY(), {
+  routes: {
+    [`GET /api/agents/repository-imports/${DESK.id}`]: refuse(503, 'the service did not answer'),
+  },
+});
+
+export const NotFound: Story = story(DESK, DESK_ACTIVITY(), {
+  routes: { [`GET /api/agents/repository-imports/${DESK.id}`]: refuse(404, 'import not found') },
+});
+
+/** The factory is there, and what it did cannot be read. */
+export const ActivityFailed: Story = story(DESK, DESK_ACTIVITY(), {
+  routes: {
+    [`GET /api/agents/repository-imports/${DESK.id}/activity`]: refuse(
+      500,
+      'failed to read what the agents of the import did',
+    ),
+  },
+});

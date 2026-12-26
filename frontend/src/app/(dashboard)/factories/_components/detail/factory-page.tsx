@@ -1,0 +1,308 @@
+'use client';
+
+/**
+ * @tier 3: factories-scoped. One factory: its state and what can be done with it, and the tabs Flow, Tickets, Parts and
+ * Repository. The address holds the tab, the chosen step and the followed ticket.
+ */
+
+import { useMemo, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Skeleton,
+  Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+} from '@keelgate/hades';
+import { PageHeader, TimeAgo } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
+import { APP_ROUTES } from '@keelgate/lib/routing';
+import { fmtUsd, plural } from '@keelgate/utils';
+import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
+import { useFactory } from '../../_hooks/use-factory';
+import { useFactoryActions } from '../../_hooks/use-factory-actions';
+import { flowModel } from '../../_lib/flow-model';
+import { factoryState, factoryTriggers, inWork, isOff, orMore } from '../../_lib/factory-words';
+import { errorLines, refusedItems } from '../../_lib/repository-import';
+import { useCanImport } from '../use-can-import';
+import { FactoryState } from '../factory-state';
+import { FlowTab, TicketsMissing } from './flow-tab';
+import { PartsTab } from './parts-tab';
+import { PowerDialog } from './power-dialog';
+import { RepositoryTab } from './repository-tab';
+import { TicketList } from './ticket-list';
+
+const TABS = ['flow', 'tickets', 'parts', 'repository'] as const;
+type Tab = (typeof TABS)[number];
+
+function Loading() {
+  return (
+    <Stack gap="comfortable" role="status" aria-label="Loading the factory" aria-busy="true">
+      <Stack gap="snug">
+        <Skeleton shape="line" width="quarter" size="lg" />
+        <Skeleton shape="line" width="half" size="xs" />
+      </Stack>
+      <Card>
+        <Stack padding="comfortable">
+          <Skeleton shape="block" width="full" size="lg" />
+        </Stack>
+      </Card>
+    </Stack>
+  );
+}
+
+function Count({ children }: { children: ReactNode }) {
+  return (
+    <Text
+      as="span"
+      size="supporting"
+      color="subtle"
+      tabular
+      style={{ marginLeft: 6, lineHeight: 'inherit' }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+export function FactoryPage({ id }: { id: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams()?.toString() ?? '';
+  const { factory: read, activity, agents, triggers, refreshTriggers } = useFactory(id);
+  const factory = read.data;
+  const actions = useFactoryActions(id, (next) => {
+    read.replace(next);
+    activity.refresh();
+  });
+  const canWrite = useCanImport();
+  const mayTrigger = useHasScope('triggers:write');
+  const locked = useTenantLocked();
+  const [power, setPower] = useState<'on' | 'off' | null>(null);
+
+  const params = useMemo(() => new URLSearchParams(search), [search]);
+  const named = params.get('tab') as Tab;
+  const tab: Tab = TABS.includes(named) ? named : 'flow';
+
+  // The history API changes only the query, which Next passes on to useSearchParams without asking the server. Another tab
+  // is a place to come back from; a step or a ticket is not.
+  const go = (changes: Record<string, string | null>, entry = false) => {
+    const next = new URLSearchParams(window.location.search);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+    }
+    const query = next.toString();
+    window.history[entry ? 'pushState' : 'replaceState'](
+      null,
+      '',
+      query ? `${pathname}?${query}` : pathname,
+    );
+  };
+  const setTab = (next: string) => go({ tab: next === 'flow' ? null : next }, true);
+
+  const parts = useMemo(() => ({ agents, triggers }), [agents, triggers]);
+  const model = useMemo(
+    () => factory && flowModel(factory, parts, activity.data),
+    [factory, parts, activity.data],
+  );
+
+  if (!factory || !model) {
+    if (read.error === null) return <Loading />;
+    const gone = read.status === 404;
+    return (
+      <Stack role="alert">
+        <EmptyState
+          icon={gone ? 'search-x' : 'triangle-alert'}
+          title={gone ? 'Factory not found' : 'The factory did not load'}
+          description={gone ? 'Its repository may have been disconnected.' : read.error}
+          action={
+            <Stack direction="horizontal" gap="snug" wrap justify="center">
+              {!gone && <Button onClick={read.refresh}>Try again</Button>}
+              <Button variant="outline" asChild>
+                <Link href={APP_ROUTES.factories.list}>Back to factories</Link>
+              </Button>
+            </Stack>
+          }
+        />
+      </Stack>
+    );
+  }
+
+  const mine = factoryTriggers(factory, triggers);
+  const running = mine.filter((t) => t.enabled);
+  const refused = refusedItems(factory);
+  const tickets = activity.data?.tickets ?? [];
+  const working = activity.data ? inWork(activity.data) : null;
+
+  const synced = factory.checked_at ? (
+    <>
+      {factory.error ? 'checked' : 'synced'} <TimeAgo at={factory.checked_at} />
+    </>
+  ) : (
+    'not synced yet'
+  );
+
+  return (
+    <Stack gap="comfortable">
+      <PageHeader
+        title={factory.name}
+        status={<FactoryState {...factoryState(factory, mine)} />}
+        {...(factory.description && { description: factory.description })}
+        facts={[
+          {
+            label: 'Repository',
+            value: (
+              <NewTabLink href={`https://github.com/${factory.repository}`}>
+                {factory.repository}
+                {factory.branch && `@${factory.branch}`}
+              </NewTabLink>
+            ),
+            mono: true,
+          },
+          { label: 'Last sync', value: actions.busy === 'sync' ? 'syncing…' : synced },
+          ...(activity.data
+            ? [
+                {
+                  label: 'Tickets in work',
+                  value: `${plural(working!, 'ticket', 'tickets')} in work`,
+                },
+                {
+                  label: 'Spend',
+                  value: `${activity.data.capped ? 'over ' : ''}${fmtUsd(activity.data.cost_usd)} in 7 days`,
+                },
+              ]
+            : []),
+        ]}
+        actions={
+          <>
+            {canWrite && (
+              <Button
+                variant="outline"
+                disabled={actions.busy !== null}
+                onClick={() => void actions.sync()}
+              >
+                {actions.busy === 'sync' ? 'Syncing…' : 'Sync now'}
+              </Button>
+            )}
+            {mayTrigger && !locked && mine.length > 0 && (
+              <Button variant="outline" onClick={() => setPower(isOff(mine) ? 'on' : 'off')}>
+                {isOff(mine) ? 'Turn on' : 'Pause'}
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {actions.problem?.action === 'sync' && (
+        <Alert variant="error">{actions.problem.message}</Alert>
+      )}
+      {factory.error && (
+        <Alert variant="error">
+          <Stack gap="tight">
+            {errorLines(factory.error).map((line) => (
+              <Text key={line} size="supporting" style={{ overflowWrap: 'anywhere' }}>
+                {line}
+              </Text>
+            ))}
+            <Text size="caption" color="muted">
+              Everything it brought before stays as it is.
+            </Text>
+          </Stack>
+        </Alert>
+      )}
+      {refused.length > 0 && tab !== 'parts' && (
+        <Alert variant="warning">
+          <Stack direction="horizontal" align="center" gap="snug" wrap>
+            <Text size="supporting">
+              {`${plural(refused.length, 'part was', 'parts were')} not applied.`}
+            </Text>
+            <Button variant="outline" size="xs" onClick={() => setTab('parts')}>
+              See why
+            </Button>
+          </Stack>
+        </Alert>
+      )}
+      {activity.error && activity.data && (
+        <Text size="caption" color="muted" role="alert">
+          The tickets and figures may be out of date. {activity.error}
+        </Text>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="flow">Flow</TabsTrigger>
+          <TabsTrigger value="tickets">
+            Tickets
+            {activity.data && <Count>{orMore(tickets.length, activity.data.tickets_capped)}</Count>}
+          </TabsTrigger>
+          <TabsTrigger value="parts">
+            Parts
+            <Count>{factory.items.length}</Count>
+          </TabsTrigger>
+          <TabsTrigger value="repository">Repository</TabsTrigger>
+        </TabsList>
+        <TabsContent value="flow">
+          <FlowTab
+            model={model}
+            activity={activity.data}
+            activityError={activity.error}
+            selected={params.get('step')}
+            onSelect={(step) => go({ step })}
+            followed={params.get('ticket')}
+            onFollow={(ticket) => go({ ticket })}
+            onAllTickets={() => setTab('tickets')}
+          />
+        </TabsContent>
+        <TabsContent value="tickets">
+          {tickets.length > 0 ? (
+            <Stack gap="snug">
+              <TicketList
+                model={model}
+                tickets={tickets}
+                onFollow={(ticket) => go({ tab: null, ticket }, true)}
+              />
+              <Text size="caption" color="subtle">
+                {activity.data!.tickets_capped
+                  ? `The first ${tickets.length} tickets with a run in the last 30 days: those that wait for a reply, those at work, then the newest.`
+                  : 'Tickets with a run in the last 30 days.'}{' '}
+                Whether a pull request was merged is not known here.
+              </Text>
+            </Stack>
+          ) : (
+            <TicketsMissing activity={activity.data} error={activity.error} />
+          )}
+        </TabsContent>
+        <TabsContent value="parts">
+          <PartsTab factory={factory} parts={parts} actions={actions} canWrite={canWrite} />
+        </TabsContent>
+        <TabsContent value="repository">
+          <RepositoryTab
+            factory={factory}
+            actions={actions}
+            canWrite={canWrite}
+            onDisconnected={() => router.push(APP_ROUTES.factories.list)}
+          />
+        </TabsContent>
+      </Tabs>
+
+      {power && (
+        <PowerDialog
+          name={factory.name}
+          to={power}
+          triggers={power === 'off' ? running : mine}
+          newStartOn={!factory.start_disabled && factory.follow}
+          onClose={() => setPower(null)}
+          onChanged={refreshTriggers}
+        />
+      )}
+    </Stack>
+  );
+}

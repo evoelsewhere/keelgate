@@ -1,8 +1,9 @@
 'use client';
 
-/** @tier 3 — agents-scoped. What an import would do with each item, and the choices it leaves. */
+/** @tier 3: factories-scoped. What an import would do with each item, and the choices it leaves. */
 
 import { useId, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Badge,
@@ -18,6 +19,7 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { PlannedImportItem, RepositoryImportPreview } from '@keelgate/shared/api';
 import {
   ACTION_WORDS,
@@ -78,7 +80,10 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
 
       {known && (
         <Alert variant="info">
-          This repository is imported already. Sync it from the list of repositories.
+          <Text size="supporting">
+            This repository is a factory already.{' '}
+            <Link href={APP_ROUTES.factories.detail(preview.import_id!)}>Open it</Link> to sync it.
+          </Text>
         </Alert>
       )}
       {waiting.length > 0 && (
@@ -124,7 +129,7 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
           {newTriggers.length > 0 && (
             <Option
               label="Turn the new triggers on"
-              hint="Left off, no run starts until you turn a trigger on under Triggers. A sync never turns one on, and the repository can turn one off."
+              hint="Left off, no run starts until you turn them on, which the factory's page offers. A sync never turns one on, and the repository can turn one off."
               checked={options.startTriggers}
               onChange={(startTriggers) => onChange({ ...options, startTriggers })}
               disabled={disabled}

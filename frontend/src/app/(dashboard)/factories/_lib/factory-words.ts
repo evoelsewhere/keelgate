@@ -1,0 +1,108 @@
+// The words for how a factory is doing and where its tickets are. They say what the runs show and no more: whether a
+// check passed or a pull request was merged is not known.
+
+import type { FactoryActivity, FactoryTicket, RepositoryImport } from '@keelgate/shared/api';
+import { shortElapsed } from '../../agents/_types';
+import type { TriggerRow } from '../../triggers/_types';
+import type { FlowModel } from './flow-model';
+import { importState, refusedItems } from './repository-import';
+
+export interface StateWords {
+  text: string;
+  tone: 'healthy' | 'degraded' | 'error' | 'pending' | 'idle';
+}
+
+/** The triggers of the factory that the viewer may see. */
+export function factoryTriggers(
+  factory: RepositoryImport,
+  triggers: TriggerRow[] | null,
+): TriggerRow[] {
+  const ids = new Set(factory.items.flatMap((i) => (i.kind === 'triggers' && i.id ? [i.id] : [])));
+  return triggers?.filter((t) => ids.has(t.id)) ?? [];
+}
+
+/** Whether nothing starts the factory by itself. */
+export const isOff = (triggers: TriggerRow[]) =>
+  triggers.length > 0 && triggers.every((t) => !t.enabled);
+
+/** The state of a factory, the most urgent first. */
+export function factoryState(factory: RepositoryImport, triggers: TriggerRow[]): StateWords {
+  switch (importState(factory)) {
+    case 'error':
+      return { text: 'Not synced', tone: 'error' };
+    case 'refused': {
+      const n = refusedItems(factory).length;
+      return { text: `${n} of ${factory.items.length} not applied`, tone: 'degraded' };
+    }
+    case 'working':
+      return { text: 'Applying the changes', tone: 'pending' };
+    case 'synced':
+      return isOff(triggers)
+        ? { text: 'Turned off', tone: 'idle' }
+        : { text: 'In step', tone: 'healthy' };
+  }
+}
+
+export const inWork = (activity: FactoryActivity) =>
+  activity.tickets.filter((t) => t.group !== 'resting').length;
+
+export const waitsForReply = (activity: FactoryActivity) =>
+  activity.tickets.filter((t) => t.group === 'waiting').length;
+
+/** "50+" where the list was cut. */
+export const orMore = (n: number, capped: boolean) => (capped ? `${n}+` : String(n));
+
+/** "#168" of "acme/api#168", as short as a badge needs it. A longer name is cut in the badge only. */
+export function ticketRef(ticket: Pick<FactoryTicket, 'objects'>): string | null {
+  const label = ticket.objects[0]?.label;
+  if (!label) return null;
+  const at = label.lastIndexOf('#');
+  return at >= 0 ? label.slice(at) : label;
+}
+
+/** "PR #168", "#171", or the title when the ticket is no issue. */
+export function ticketName(ticket: Pick<FactoryTicket, 'objects' | 'title'>): string {
+  const ref = ticketRef(ticket);
+  if (!ref) return ticket.title || 'Ticket';
+  return ticket.objects[0]!.kind === 'pull_request' ? `PR ${ref}` : ref;
+}
+
+export interface PlaceWords {
+  text: string;
+  /** How long it is there, or how long ago the last run ended. */
+  since: string;
+  /** It waits for an answer. */
+  waits: boolean;
+}
+
+/** Where a ticket is: "Build check" for 22m, "Build waits for a reply", or "Last at Review" that ended 1h ago. */
+export function placeWords(ticket: FactoryTicket, model: FlowModel, now: number): PlaceWords {
+  const { run } = ticket;
+  const step = model.nodes.find((n) => n.id === ticket.step)?.title;
+  // Without a step the agent is what is known.
+  const place = step ?? run.agent.name;
+  const passed = shortElapsed(now - Date.parse(run.since));
+  const ago = `${passed} ago`;
+  switch (run.state) {
+    case 'idle':
+      return ticket.group === 'waiting'
+        ? { text: `${place} waits for a reply`, since: passed, waits: true }
+        : { text: `Last at ${place}, still open`, since: passed, waits: false };
+    case 'pending':
+      return { text: `Queued for ${place}`, since: passed, waits: false };
+    case 'starting':
+    case 'active':
+    case 'completing':
+      return { text: place, since: passed, waits: false };
+    case 'failed':
+      return { text: `Last at ${place}, failed`, since: ago, waits: false };
+    case 'budget_exhausted':
+      return { text: `Last at ${place}, out of budget`, since: ago, waits: false };
+    default:
+      return { text: `Last at ${place}, ended`, since: ago, waits: false };
+  }
+}
+
+/** "45m", for the time half of the runs take at most. */
+export const medianWords = (ms: number | null): string =>
+  ms === null ? 'none ended' : shortElapsed(ms);

@@ -22,13 +22,13 @@ func NewRepositoryImportStore(pool *storage.Pool) *RepositoryImportStore {
 }
 
 const repositoryImportColumns = `id, tenant_id, name, connection, repository, branch, follow, start_disabled, ceiling, approved_by,
-	approved_by_name, approved_at, commit, fingerprint, settled, items, error, checked_at, applied_at, version, created_at`
+	approved_by_name, approved_at, commit, fingerprint, settled, items, error, checked_at, applied_at, version, created_at, description, flow`
 
 func scanRepositoryImport(row pgx.CollectableRow) (RepositoryImport, error) {
 	var i RepositoryImport
 	err := row.Scan(&i.ID, &i.TenantID, &i.Name, &i.Connection, &i.Repository, &i.Branch, &i.Follow, &i.StartDisabled, &i.ceiling,
 		&i.ApprovedBy.ID, &i.ApprovedBy.Name, &i.ApprovedAt, &i.Commit, &i.fingerprint, &i.Settled, &i.Items, &i.Error,
-		&i.CheckedAt, &i.AppliedAt, &i.version, &i.CreatedAt)
+		&i.CheckedAt, &i.AppliedAt, &i.version, &i.CreatedAt, &i.Description, &i.Flow)
 	return i, err
 }
 
@@ -86,10 +86,11 @@ func (s *RepositoryImportStore) SaveRepositoryImport(ctx context.Context, i *Rep
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE repository_imports
 		SET name = $4, follow = $5, start_disabled = $6, ceiling = $7, approved_by = $8, approved_by_name = $9, approved_at = $10,
-			commit = $11, fingerprint = $12, settled = $13, items = $14, error = $15, checked_at = $16, applied_at = $17, version = version + 1
+			commit = $11, fingerprint = $12, settled = $13, items = $14, error = $15, checked_at = $16, applied_at = $17,
+			description = $18, flow = $19, version = version + 1
 		WHERE tenant_id = $1 AND id = $2 AND version = $3`,
 		i.TenantID, i.ID, i.version, i.Name, i.Follow, i.StartDisabled, i.ceiling, i.ApprovedBy.ID, i.ApprovedBy.Name, i.ApprovedAt,
-		i.Commit, i.fingerprint, i.Settled, i.Items, i.Error, i.CheckedAt, i.AppliedAt)
+		i.Commit, i.fingerprint, i.Settled, i.Items, i.Error, i.CheckedAt, i.AppliedAt, i.Description, i.Flow)
 	if err != nil {
 		return fmt.Errorf("save repository import: %w", err)
 	}

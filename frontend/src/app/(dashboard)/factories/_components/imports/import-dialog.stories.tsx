@@ -1,77 +1,52 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, within } from 'storybook/test';
-import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { PHONE } from '@keelgate/components/story-viewports';
-import { AgentsShell } from '../agents-shell';
-import {
-  AGENT_ROWS,
-  AGENT_TYPES,
-  RAW_RUNS,
-  RUN_ROWS,
-  mockRunArgs,
-  mockRunStats,
-} from '../agents-mock-data';
-import { mockInsightsResponse } from '../agents-insights-mock-data';
-import {
-  FULL_PREVIEW,
-  IMPORT_PREVIEW,
-  REFUSED_IMPORT,
-  SYNCED_IMPORT,
-  TAKEN_IMPORT,
-  UNREADABLE_IMPORT,
-} from './imports-mock-data';
-
-const SCOPES = ['agents:types:read', 'agents:types:autonomous:write', 'agents:environments:read'];
+import { FactoriesPage } from '../factories-page';
+import { DESK } from '../factories-mock-data';
+import { FULL_PREVIEW, IMPORT_PREVIEW } from './imports-mock-data';
 
 const routes = (overrides: MockRoutes = {}): MockRoutes => ({
-  ...sessionRoutes(SCOPES),
-  'GET /api/agents/types/drafts': { data: [] },
-  'GET /api/agent-defaults': { data: { repository_content: true } },
-  'GET /api/agents/types': { data: AGENT_TYPES },
-  'GET /api/agents/runs': { data: RAW_RUNS, next_cursor: null },
-  'GET /api/agents/runs/stats': { data: mockRunStats(RUN_ROWS) },
-  'GET /api/agents/insights': mockInsightsResponse('7d'),
   'GET /api/agents/repository-imports': { imports: [] },
+  'GET /api/triggers': { data: { triggers: [], stats: null } },
   'GET /api/agents/connectors': {
-    data: [{ name: 'github-acme', adapter: 'github_app', actions: [], baseline: [] }],
+    data: [{ name: 'github-example-org', adapter: 'github_app', actions: [], baseline: [] }],
   },
-  'GET /api/agents/environment-suggestions': { repositories: ['acme/agents', 'acme/shop'] },
+  'GET /api/agents/environment-suggestions': {
+    repositories: ['example-org/agents', 'example-org/shop'],
+  },
   'GET /api/agents/repository-import-branches': { branches: ['live', 'main'], default: 'main' },
   'POST /api/agents/repository-import-preview': IMPORT_PREVIEW,
-  'POST /api/agents/repository-imports': SYNCED_IMPORT,
+  'POST /api/agents/repository-imports': DESK,
   ...overrides,
 });
 
-/** The agents page with imports from repositories: choosing one, its preview, and the list. */
-const meta: Meta<typeof AgentsShell> = {
-  title: 'Pages/Agents/Import from repository',
-  component: AgentsShell,
+/** The import of a factory: choosing its repository, and what it would bring. */
+const meta: Meta<typeof FactoriesPage> = {
+  title: 'Pages/Factories/Import',
+  component: FactoriesPage,
   parameters: {
     layout: 'fullscreen',
-    nextjs: { appDirectory: true, navigation: { pathname: '/agents' } },
-  },
-  args: {
-    initialAgentTypes: AGENT_ROWS,
-    ...mockRunArgs(RUN_ROWS),
-    initialError: null,
-    initialInsights: mockInsightsResponse('7d'),
+    nextjs: { appDirectory: true, navigation: { pathname: '/factories' } },
   },
 };
 
 export default meta;
-type Story = StoryObj<typeof AgentsShell>;
+type Story = StoryObj<typeof FactoriesPage>;
 
 const openDialog = async (canvasElement: HTMLElement) => {
-  await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Import/ }));
+  await userEvent.click(
+    await within(canvasElement).findByRole('button', { name: 'Import factory' }),
+  );
   const dialog = within(await within(document.body).findByRole('dialog'));
-  await dialog.findByRole('option', { name: 'acme/agents' });
+  await dialog.findByRole('option', { name: 'example-org/agents' });
   return dialog;
 };
 
 const look = async (canvasElement: HTMLElement) => {
   const dialog = await openDialog(canvasElement);
-  await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'acme/agents');
+  await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'example-org/agents');
   await userEvent.click(dialog.getByRole('button', { name: 'Look at the changes' }));
   return dialog;
 };
@@ -106,6 +81,21 @@ export const PreviewMany: Story = {
 };
 
 export const PreviewManyPhone: Story = { ...PreviewMany, ...PHONE };
+
+/** The repository is a factory already: the dialog leads to it. */
+export const Known: Story = {
+  decorators: [
+    dashboardPage(
+      routes({
+        'POST /api/agents/repository-import-preview': { ...IMPORT_PREVIEW, import_id: DESK.id },
+      }),
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await look(canvasElement);
+    await dialog.findByRole('link', { name: 'Open it' });
+  },
+};
 
 /** The server went away while it imported: the dialog says so beside the button. */
 export const ImportFailed: Story = {
@@ -144,40 +134,5 @@ export const NotFound: Story = {
   play: async ({ canvasElement }) => {
     const dialog = await look(canvasElement);
     await dialog.findByText(/no keelgate.yml/, { selector: '[role="alert"] *, [role="alert"]' });
-  },
-};
-
-const openList = async (canvasElement: HTMLElement) => {
-  await userEvent.click(
-    await within(canvasElement).findByRole('button', { name: /^Repositories/ }),
-  );
-};
-
-export const Repositories: Story = {
-  decorators: [
-    dashboardPage(
-      routes({
-        'GET /api/agents/repository-imports': {
-          imports: [TAKEN_IMPORT, REFUSED_IMPORT, UNREADABLE_IMPORT],
-        },
-      }),
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    await openList(canvasElement);
-    await within(canvasElement).findByText('acme/agents');
-  },
-};
-
-export const RepositoriesPhone: Story = { ...Repositories, ...PHONE };
-
-export const Disconnect: Story = {
-  decorators: [
-    dashboardPage(routes({ 'GET /api/agents/repository-imports': { imports: [SYNCED_IMPORT] } })),
-  ],
-  play: async ({ canvasElement }) => {
-    await openList(canvasElement);
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Disconnect' }));
-    await within(document.body).findByRole('dialog');
   },
 };

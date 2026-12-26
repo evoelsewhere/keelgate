@@ -113,15 +113,16 @@ type RunService struct {
 	metrics *Metrics // run outcome and duration; nil = not recorded
 	budgets runBudgetReader
 	// modelFacts names what a run's model takes; see SetModelFactsReader.
-	modelFacts modelFactsReader
-	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
-	selfToken  ServiceTokenSource
-	grades     gradeReader
-	chains     linkChainReader
-	tickets    ticketReader
-	stages     stagePrefixes
-	times      ticketTimeReader
-	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	modelFacts  modelFactsReader
+	names       personNames // reads a joined message sender's display name; nil = the agent reads the outside account
+	selfToken   ServiceTokenSource
+	grades      gradeReader
+	chains      linkChainReader
+	tickets     ticketReader
+	factoryRuns factoryRunReader
+	stages      stagePrefixes
+	times       ticketTimeReader
+	skills      runSkillResolver // resolves the agent's bundles at run start; nil = no skills
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused

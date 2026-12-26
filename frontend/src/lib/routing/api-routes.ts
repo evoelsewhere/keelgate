@@ -501,6 +501,8 @@ export const ApiRoute = {
       `${API_BASE}/agents/repository-import-branches?${new URLSearchParams({ connection, repository })}`,
     detail: (id: string): `${typeof API_BASE}/agents/repository-imports/${string}` =>
       `${API_BASE}/agents/repository-imports/${encodeURIComponent(id)}`,
+    activity: (id: string): `${typeof API_BASE}/agents/repository-imports/${string}/activity` =>
+      `${API_BASE}/agents/repository-imports/${encodeURIComponent(id)}/activity`,
     apply: (id: string): `${typeof API_BASE}/agents/repository-imports/${string}/apply` =>
       `${API_BASE}/agents/repository-imports/${encodeURIComponent(id)}/apply`,
   },

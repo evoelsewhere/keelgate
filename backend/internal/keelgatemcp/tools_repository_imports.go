@@ -47,9 +47,21 @@ func registerRepositoryImportTools(srv *sdk.Server, b Backends, jc *keelgatejson
 
 	addTool(srv, "agents.imports.list",
 		"List the repositories the tenant imports environments, agents and triggers from: the branch, whether it is followed, "+
-			"the last commit applied, whose rights bound it and what happened to each item.",
+			"the last commit applied, whose rights bound it, what happened to each item, and the flow of the work when its keelgate.yml has one.",
 		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
 			return listResult(a, "imports")(jc.Get(ctx, caller(ctx), base, "", nil))
+		})
+
+	forward(srv, "agents.imports.activity",
+		"Say what the agents of an import did: the tickets of the last 30 days with the step each one is at and the way it took, "+
+			"and for each step the runs, returns, median time and cost of the last 7 days. The steps are those of flow in "+
+			"agents.imports.list, or the agents when it has none. An empty step is not known. Whether a check passed is not known "+
+			"either. Only runs the caller may read count, and others_hidden says that there are others.",
+		func(ctx context.Context, a importIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/{id}/activity", nil, a.ID)
 		})
 
 	forward(srv, "agents.imports.branches",

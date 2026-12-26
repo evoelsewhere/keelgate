@@ -546,6 +546,7 @@ export type IconName =
   | 'place-dashboard'
   | 'place-environments'
   | 'place-events'
+  | 'place-factories'
   | 'place-integrations'
   | 'place-models'
   | 'place-policy'
@@ -700,6 +701,7 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   'place-dashboard': solar('place-dashboard'),
   'place-environments': solar('place-environments'),
   'place-events': solar('place-events'),
+  'place-factories': solar('place-factories'),
   'place-integrations': solar('place-integrations'),
   'place-models': solar('place-models'),
   'place-policy': solar('place-policy'),

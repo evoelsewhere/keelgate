@@ -1,0 +1,634 @@
+// Example data for the stories and tests of the factories: invented repositories, people and tickets.
+
+import type {
+  AgentType,
+  FactoryActivity,
+  FactoryStepFigures,
+  FactoryTicket,
+  Flow,
+  RepositoryImport,
+  RepositoryImportItem,
+  RunAgentRef,
+  RunState,
+  Ticket,
+  Trigger,
+} from '@keelgate/shared/api';
+import type { MockRoutes } from '@keelgate/storybook/mock-api';
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const DAY = 24 * 60;
+
+// ── The flow of an issue desk ─────────────────────────────────────────────────
+
+export const DESK_FLOW: Flow = {
+  lanes: ['On the issue', 'On the pull request', 'People and watch'],
+  starts: [
+    {
+      title: 'Assigned',
+      note: 'issue, to the bot',
+      triggers: ['desk-assigned'],
+      next: [{ step: 'spec' }, { step: 'build', note: 'a bug, or small' }],
+    },
+    {
+      title: 'New issue',
+      note: 'of a member',
+      triggers: ['desk-new'],
+      next: [{ step: 'spec' }, { step: 'build', note: 'a bug, or small' }],
+    },
+    {
+      title: 'Review asked',
+      note: 'pull request',
+      triggers: ['desk-review-asked'],
+      next: [{ step: 'build-check' }],
+    },
+    {
+      title: 'Comment',
+      note: '@desk-bot',
+      triggers: ['desk-comment'],
+      next: [{ step: 'talk' }],
+    },
+    {
+      title: 'Every hour',
+      note: '08:00 to 22:00',
+      triggers: ['desk-heartbeat'],
+      next: [{ step: 'watch' }],
+    },
+  ],
+  steps: [
+    {
+      id: 'spec',
+      title: 'Spec',
+      kind: 'work',
+      lane: 'On the issue',
+      description: 'Writes the spec as a comment on the issue, or splits a large one.',
+      agents: ['scoper'],
+      triggers: ['desk-spec'],
+      next: [{ step: 'spec-check' }],
+    },
+    {
+      id: 'spec-check',
+      title: 'Spec check',
+      kind: 'check',
+      lane: 'On the issue',
+      description: 'Tests what the spec claims before anything is built.',
+      agents: ['spec-verifier'],
+      triggers: ['desk-spec-check'],
+      next: [{ step: 'spec-review' }],
+      returnsTo: { step: 'spec', note: 'fails, twice at most' },
+    },
+    {
+      id: 'spec-review',
+      title: 'Spec review',
+      kind: 'decide',
+      lane: 'On the issue',
+      description: 'Decides whether the spec is worth building.',
+      agents: ['product-owner'],
+      triggers: ['desk-spec-review'],
+      next: [{ step: 'build', note: 'spec approved' }],
+      returnsTo: { step: 'spec', note: 'fails, twice at most' },
+    },
+    {
+      id: 'build',
+      title: 'Build',
+      kind: 'work',
+      lane: 'On the pull request',
+      description: 'Builds the approved spec, opens the pull request and corrects it.',
+      agents: ['builder'],
+      triggers: ['desk-build', 'desk-build-again'],
+      next: [{ step: 'build-check' }],
+    },
+    {
+      id: 'build-check',
+      title: 'Build check',
+      kind: 'check',
+      lane: 'On the pull request',
+      description:
+        'Two agents run the change and look for harm. Both must pass it. The third fail asks a person.',
+      agents: ['build-verifier', 'risk-reviewer'],
+      triggers: ['desk-build-check', 'desk-build-check-risk'],
+      next: [{ step: 'qa' }],
+      returnsTo: { step: 'build', note: 'fails, twice at most' },
+    },
+    {
+      id: 'qa',
+      title: 'QA',
+      kind: 'check',
+      lane: 'On the pull request',
+      description: 'Uses the change the way a person would and shows pictures.',
+      agents: ['qa'],
+      triggers: ['desk-qa'],
+      next: [{ step: 'review' }],
+      returnsTo: { step: 'build', note: 'fails, twice at most' },
+    },
+    {
+      id: 'review',
+      title: 'Review',
+      kind: 'decide',
+      lane: 'On the pull request',
+      description: 'Decides whether the result is what was asked for.',
+      agents: ['product-owner'],
+      triggers: ['desk-review'],
+      next: [{ step: 'person', note: 'accepted' }],
+      returnsTo: { step: 'build', note: 'fails, twice at most' },
+    },
+    {
+      id: 'talk',
+      title: 'The agent it asks for',
+      kind: 'work',
+      lane: 'People and watch',
+      description: 'A model reads the comment and chooses the agent whose work it asks for.',
+      agents: [
+        'scoper',
+        'spec-verifier',
+        'product-owner',
+        'builder',
+        'build-verifier',
+        'risk-reviewer',
+        'qa',
+      ],
+    },
+    {
+      id: 'watch',
+      title: 'Watcher',
+      kind: 'watch',
+      lane: 'People and watch',
+      description:
+        'Looks for tickets that stand still, starts them again once, then asks a person.',
+      agents: ['watcher'],
+      next: [{ step: 'person', note: 'asks' }],
+    },
+    {
+      id: 'person',
+      title: 'A person',
+      kind: 'person',
+      lane: 'People and watch',
+      description: 'Merges the pull request on GitHub, and answers when an agent asks.',
+    },
+  ],
+};
+
+// ── Agents and triggers ───────────────────────────────────────────────────────
+
+const AGENT_NAMES: Record<string, string> = {
+  scoper: 'Scoper',
+  'spec-verifier': 'Spec verifier',
+  'product-owner': 'Product owner',
+  builder: 'Builder',
+  'build-verifier': 'Build verifier',
+  'risk-reviewer': 'Risk reviewer',
+  qa: 'QA',
+  watcher: 'Watcher',
+};
+
+export const agentOf = (slug: string, name = AGENT_NAMES[slug] ?? slug): AgentType => ({
+  id: `at-${slug}`,
+  tenant_id: 'tenant-1',
+  name,
+  slug,
+  description: '',
+  system_prompt: '',
+  framework: 'claude-code',
+  grant_scopes: [],
+  connectivity: { mode: 'none' },
+  max_concurrent_runs: 1,
+  state: 'active',
+  model_id: slug === 'watcher' ? 'anthropic/claude-haiku-4-5' : 'anthropic/claude-sonnet-5-6',
+  can_run: true,
+  source: 'declared',
+  repository: 'github.com/example-org/issue-desk',
+  created_at: minutesAgo(20 * DAY),
+  updated_at: minutesAgo(2 * DAY),
+});
+
+export const DESK_AGENTS: AgentType[] = Object.keys(AGENT_NAMES).map((slug) => agentOf(slug));
+
+const firedAt = (last: string | null): NonNullable<Trigger['stats']> => ({
+  last_fired_at: last,
+  deliveries: 12,
+  started: 12,
+  failed: 0,
+  status_counts: {},
+  buckets: [],
+});
+
+export const triggerOf = (
+  name: string,
+  agent: string | string[],
+  more: Partial<Trigger> = {},
+): Trigger => ({
+  id: `tr-${name}`,
+  tenant_id: 'tenant-1',
+  kind: 'webhook',
+  source_id: 'src-github',
+  source: 'declared',
+  imported: true,
+  name,
+  agent_type_id: typeof agent === 'string' ? `at-${agent}` : '',
+  agent_slug: typeof agent === 'string' ? agent : '',
+  ...(typeof agent !== 'string' && {
+    target_kind: 'routed' as const,
+    routing: {
+      candidates: agent.map((a) => `at-${a}`),
+      model: 'anthropic/claude-haiku-4-5',
+      confidence: 'balanced' as const,
+      join_runs: false,
+      fallback_agent_type_id: null,
+    },
+  }),
+  prompt_template: 'Do the work of your station.',
+  enabled: true,
+  created_at: minutesAgo(20 * DAY),
+  updated_at: minutesAgo(2 * DAY),
+  can_fire: true,
+  stats: firedAt(minutesAgo(50)),
+  ...more,
+});
+
+const labelled = (thing: 'issues' | 'pull_request', label: string): Partial<Trigger> => ({
+  event_type: thing,
+  match_condition: {
+    action: ['labeled'],
+    'label.name': [`stage:${label}`],
+    'repository.full_name': ['example-org/shop'],
+  },
+});
+
+export const DESK_TRIGGERS: Trigger[] = [
+  triggerOf('desk-assigned', ['scoper', 'builder'], {
+    event_type: 'issues',
+    match_condition: { action: ['assigned'], 'assignee.login': ['desk-bot'] },
+  }),
+  triggerOf('desk-new', ['scoper', 'builder'], {
+    event_type: 'issues',
+    match_condition: { action: ['opened'] },
+    enabled: false,
+    stats: firedAt(null),
+  }),
+  triggerOf('desk-review-asked', 'risk-reviewer', {
+    event_type: 'pull_request',
+    match_condition: { action: ['review_requested'], 'requested_reviewer.login': ['desk-bot'] },
+  }),
+  triggerOf('desk-spec', 'scoper', labelled('issues', 'spec')),
+  triggerOf('desk-spec-check', 'spec-verifier', labelled('issues', 'spec-check')),
+  triggerOf('desk-spec-review', 'product-owner', labelled('issues', 'spec-review')),
+  triggerOf('desk-build', 'builder', labelled('issues', 'build')),
+  triggerOf('desk-build-again', 'builder', labelled('pull_request', 'build')),
+  triggerOf('desk-build-check', 'build-verifier', labelled('pull_request', 'build-check')),
+  triggerOf('desk-build-check-risk', 'risk-reviewer', labelled('pull_request', 'build-check')),
+  triggerOf('desk-qa', 'qa', labelled('pull_request', 'qa')),
+  triggerOf('desk-review', 'product-owner', labelled('pull_request', 'review')),
+  triggerOf(
+    'desk-comment',
+    [
+      'scoper',
+      'spec-verifier',
+      'product-owner',
+      'builder',
+      'build-verifier',
+      'risk-reviewer',
+      'qa',
+    ],
+    {
+      event_type: 'issue_comment',
+      match_condition: { action: ['created'] },
+      match_contains: { 'comment.body': ['@desk-bot'] },
+    },
+  ),
+  triggerOf('desk-heartbeat', 'watcher', {
+    kind: 'scheduled',
+    schedule_config: { cron_expression: '0 8-22 * * *', timezone: 'Europe/Berlin' },
+  }),
+];
+
+// ── The import ────────────────────────────────────────────────────────────────
+
+export const applied = (
+  kind: RepositoryImportItem['kind'],
+  name: string,
+  more: Partial<RepositoryImportItem> = {},
+): RepositoryImportItem => ({
+  kind,
+  name,
+  id: kind === 'agents' ? `at-${name}` : kind === 'triggers' ? `tr-${name}` : `env-${name}`,
+  outcome: 'Projected',
+  ready: true,
+  ...more,
+});
+
+export const DESK: RepositoryImport = {
+  id: 'factory-desk',
+  name: 'Issue desk',
+  description: 'Takes an issue to a pull request that is ready to merge.',
+  flow: DESK_FLOW,
+  connection: 'github-example-org',
+  repository: 'example-org/issue-desk',
+  branch: '',
+  follow: true,
+  start_disabled: true,
+  approved_by: { id: 'u-1', name: 'Sam Lee' },
+  approved_at: minutesAgo(20 * DAY),
+  commit: '4f1c9a27d0b3e5866a1f0c2d9e7b8a6543210fed',
+  settled: true,
+  items: [
+    applied('environments', 'desk-dev'),
+    applied('environments', 'desk-small'),
+    ...DESK_AGENTS.map((a) => applied('agents', a.slug)),
+    ...DESK_TRIGGERS.map((t) => applied('triggers', t.name)),
+  ],
+  checked_at: minutesAgo(6),
+  applied_at: minutesAgo(3 * 60),
+  created_at: minutesAgo(20 * DAY),
+};
+
+function withoutFlow(factory: RepositoryImport): RepositoryImport {
+  const rest = { ...factory };
+  delete rest.flow;
+  return rest;
+}
+
+/** The same repository before its author wrote down the flow. */
+export const DESK_WITHOUT_FLOW: RepositoryImport = withoutFlow({ ...DESK, id: 'factory-plain' });
+
+// ── What it did ───────────────────────────────────────────────────────────────
+
+const ref = (slug: string): RunAgentRef => ({
+  id: `at-${slug}`,
+  slug,
+  name: AGENT_NAMES[slug] ?? slug,
+});
+
+/** A stop on the way of a ticket: the step, its agent, the state of the run and since when. */
+type Stop = [step: string, agent: string, state: RunState, minutes: number];
+
+export function ticketOf(
+  number: number,
+  title: string,
+  group: Ticket['group'],
+  stops: Stop[],
+  more: Partial<FactoryTicket> = {},
+): FactoryTicket {
+  const pull = number % 2 === 0;
+  const path = stops.map(([step, agent, state, minutes], i) => ({
+    step,
+    run: { id: `run-${number}-${i}`, agent: ref(agent), state, since: minutesAgo(minutes) },
+  }));
+  const last = path.at(-1)!;
+  return {
+    id: `ticket-${number}`,
+    group,
+    title,
+    objects: [
+      {
+        key: `github:github.com/example-org/shop#${number}`,
+        kind: pull ? 'pull_request' : 'issue',
+        provider: 'github',
+        label: `example-org/shop#${number}`,
+        title,
+        url: `https://github.com/example-org/shop/${pull ? 'pull' : 'issues'}/${number}`,
+        stage: null,
+        stage_unknown: true,
+        heard_at: null,
+      },
+    ],
+    stage: null,
+    stage_unknown: true,
+    run: last.run,
+    runs: path.length,
+    cost_usd: 0,
+    others_hidden: false,
+    step: last.step,
+    path,
+    ...more,
+  };
+}
+
+export const DESK_TICKETS = (): FactoryTicket[] => [
+  ticketOf(
+    170,
+    'Say which address a parcel goes to',
+    'waiting',
+    [
+      ['spec', 'scoper', 'completed', 200],
+      ['build', 'builder', 'idle', 72],
+    ],
+    { cost_usd: 1.35 },
+  ),
+  ticketOf(
+    168,
+    'A payment tries again after a lost connection',
+    'working',
+    [
+      ['spec', 'scoper', 'completed', 900],
+      ['spec-check', 'spec-verifier', 'completed', 860],
+      ['spec-review', 'product-owner', 'completed', 840],
+      ['build', 'builder', 'completed', 700],
+      ['build-check', 'build-verifier', 'completed', 640],
+      ['build', 'builder', 'completed', 300],
+      ['build-check', 'risk-reviewer', 'active', 22],
+    ],
+    { cost_usd: 6.74 },
+  ),
+  ticketOf(
+    164,
+    'Sort the orders by price',
+    'working',
+    [
+      ['build', 'builder', 'completed', 90],
+      ['build-check', 'build-verifier', 'active', 4],
+    ],
+    { cost_usd: 0.52 },
+  ),
+  ticketOf(
+    171,
+    'Pages forget their filters',
+    'working',
+    [
+      ['spec', 'scoper', 'completed', 500],
+      ['build', 'builder', 'active', 51],
+    ],
+    { cost_usd: 0.31, others_hidden: true },
+  ),
+  ticketOf(
+    162,
+    'Show the price with tax',
+    'resting',
+    [
+      ['build', 'builder', 'completed', 400],
+      ['build-check', 'build-verifier', 'completed', 300],
+      ['qa', 'qa', 'completed', 200],
+      ['review', 'product-owner', 'completed', 64],
+    ],
+    { cost_usd: 4.1 },
+  ),
+  ticketOf(
+    159,
+    'The search finds nothing with an accent',
+    'resting',
+    [['spec', 'scoper', 'failed', 3 * DAY]],
+    { cost_usd: 0.12 },
+  ),
+  ticketOf(
+    157,
+    'Explain the delivery times',
+    'resting',
+    [['', 'product-owner', 'completed', 4 * DAY]],
+    { cost_usd: 0.08 },
+  ),
+];
+
+const figures = (
+  step: string,
+  runs: number,
+  sentBack: number | null,
+  minutes: number | null,
+  cost: number,
+): FactoryStepFigures => ({
+  step,
+  runs,
+  sent_back: sentBack,
+  median_ms: minutes === null ? null : minutes * 60_000,
+  cost_usd: cost,
+});
+
+export const DESK_ACTIVITY = (): FactoryActivity => ({
+  since: minutesAgo(7 * DAY),
+  runs: 168,
+  cost_usd: 41.2,
+  capped: false,
+  others_hidden: false,
+  steps: [
+    figures('spec', 22, null, 14, 5.1),
+    figures('spec-check', 21, 4, 9, 2.4),
+    figures('spec-review', 17, 1, 4, 0.9),
+    figures('build', 29, 0, 48, 14.3),
+    figures('build-check', 41, 11, 45, 12.6),
+    figures('qa', 14, 2, 21, 4.2),
+    figures('review', 12, 0, 5, 0.8),
+    figures('talk', 6, null, 3, 0.5),
+    figures('watch', 6, null, 1, 0.4),
+    figures('person', 0, 0, null, 0),
+  ],
+  handovers: [],
+  tickets: DESK_TICKETS(),
+  tickets_since: minutesAgo(30 * DAY),
+  tickets_capped: false,
+});
+
+/** What the runs of the desk recorded, for the factory that has no flow. Its steps are the agents. */
+export const PLAIN_ACTIVITY = (): FactoryActivity => ({
+  ...DESK_ACTIVITY(),
+  steps: DESK_AGENTS.map((a, i) => figures(a.slug, 20 - i, null, 10 + i, 4 - i / 3)),
+  handovers: [
+    { from: 'builder', to: 'build-verifier', runs: 21 },
+    { from: 'builder', to: 'risk-reviewer', runs: 20 },
+    { from: 'scoper', to: 'spec-verifier', runs: 18 },
+    { from: 'spec-verifier', to: 'product-owner', runs: 14 },
+    { from: 'product-owner', to: 'builder', runs: 12 },
+    { from: 'build-verifier', to: 'qa', runs: 11 },
+    { from: 'risk-reviewer', to: 'qa', runs: 11 },
+    { from: 'qa', to: 'product-owner', runs: 9 },
+    { from: 'build-verifier', to: 'builder', runs: 8 },
+    { from: 'spec-verifier', to: 'scoper', runs: 4 },
+  ],
+  tickets: DESK_TICKETS().map((t) => ({
+    ...t,
+    step: t.run.agent.slug,
+    path: t.path.map((p) => ({ ...p, step: p.run.agent.slug })),
+  })),
+});
+
+export const NO_ACTIVITY = (factory: RepositoryImport): FactoryActivity => ({
+  since: minutesAgo(7 * DAY),
+  runs: 0,
+  cost_usd: 0,
+  capped: false,
+  others_hidden: false,
+  steps: (
+    factory.flow?.steps.map((s) => s.id) ??
+    factory.items.filter((i) => i.kind === 'agents').map((i) => i.name)
+  ).map((id) => figures(id, 0, null, null, 0)),
+  handovers: [],
+  tickets: [],
+  tickets_since: minutesAgo(30 * DAY),
+  tickets_capped: false,
+});
+
+// ── Other factories ───────────────────────────────────────────────────────────
+
+export const RELEASE_NOTES: RepositoryImport = {
+  ...DESK,
+  id: 'factory-notes',
+  name: 'Release notes',
+  description: 'Writes the notes of a release and asks a person to publish them.',
+  repository: 'example-org/release-desk',
+  flow: {
+    steps: [
+      { id: 'write', title: 'Write', kind: 'work', agents: ['writer'], triggers: ['tag-pushed'] },
+    ],
+  },
+  items: [applied('agents', 'writer'), applied('triggers', 'tag-pushed')],
+};
+
+/** One part was refused, and its triggers are off. */
+export const ALERT_DESK: RepositoryImport = {
+  ...withoutFlow(DESK),
+  id: 'factory-alerts',
+  name: 'Alert desk',
+  description: 'Looks into an alert, writes down the cause and proposes a fix.',
+  repository: 'example-org/alert-desk',
+  branch: 'live',
+  items: [
+    applied('agents', 'triage'),
+    {
+      kind: 'agents',
+      name: 'fixer',
+      outcome: 'Invalid',
+      message:
+        'needs rights that Sam Lee does not have: connection:github-example-org:contents:write',
+      ready: false,
+    },
+    {
+      kind: 'agents',
+      name: 'reporter',
+      outcome: 'NameConflict',
+      message: 'an agent built in the console has this name',
+      ready: false,
+      replaceable: true,
+    },
+    applied('triggers', 'alert-fired'),
+  ],
+};
+
+/** The last commit has a mistake in keelgate.yml. */
+export const BROKEN: RepositoryImport = {
+  ...DESK,
+  id: 'factory-broken',
+  name: 'Docs desk',
+  description: 'Keeps the guides in step with the code.',
+  repository: 'example-org/docs-desk',
+  error:
+    'the repository cannot be imported: keelgate.yml: flow, step "check" names the agent "tester", which the repository does not hold\nkeelgate.yml: flow, step "merge" stands in the lane "Persons", which lanes does not list',
+};
+
+// ── Routes ────────────────────────────────────────────────────────────────────
+
+/** Answers what the pages of these factories read. */
+export function factoryRoutes(
+  factories: [RepositoryImport, FactoryActivity][],
+  {
+    agents = DESK_AGENTS,
+    triggers = DESK_TRIGGERS,
+  }: { agents?: AgentType[]; triggers?: Trigger[] } = {},
+): MockRoutes {
+  return {
+    'GET /api/agents/repository-imports': { imports: factories.map(([f]) => f) },
+    ...Object.fromEntries(
+      factories.flatMap(([f, activity]) => [
+        [`GET /api/agents/repository-imports/${f.id}`, f],
+        [`GET /api/agents/repository-imports/${f.id}/activity`, activity],
+      ]),
+    ),
+    'GET /api/agents/types': { data: agents },
+    'GET /api/triggers': { data: { triggers, stats: null } },
+  };
+}

@@ -1,0 +1,366 @@
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders, server } from '@keelgate/test-utils';
+import { setViewportWidth } from '@keelgate/test-utils/viewport';
+import type { FactoryActivity, RepositoryImport, Trigger } from '@keelgate/shared/api';
+
+const nav = vi.hoisted(() => ({ push: vi.fn(), listeners: new Set<() => void>() }));
+// Next passes a change by the history API on to useSearchParams.
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () =>
+    new URLSearchParams(
+      useSyncExternalStore(
+        (listen) => {
+          nav.listeners.add(listen);
+          return () => nav.listeners.delete(listen);
+        },
+        () => window.location.search,
+      ),
+    ),
+}));
+
+import { FactoryPage } from './factory-page';
+import {
+  ALERT_DESK,
+  BROKEN,
+  DESK,
+  DESK_ACTIVITY,
+  DESK_AGENTS,
+  DESK_TRIGGERS,
+  DESK_WITHOUT_FLOW,
+  NO_ACTIVITY,
+  PLAIN_ACTIVITY,
+} from '../factories-mock-data';
+
+function serve(
+  factory: RepositoryImport,
+  activity: FactoryActivity = DESK_ACTIVITY(),
+  triggers: Trigger[] = DESK_TRIGGERS,
+) {
+  server.use(
+    http.get('/api/agents/repository-imports/:id', () => HttpResponse.json(factory)),
+    http.get('/api/agents/repository-imports/:id/activity', () => HttpResponse.json(activity)),
+    http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
+    http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
+  );
+}
+
+function open(factory: RepositoryImport, query = '', scopes?: string[]) {
+  window.history.replaceState(null, '', `/factories/${factory.id}${query}`);
+  return renderWithProviders(<FactoryPage id={factory.id} />, scopes && { scopes });
+}
+
+const query = () => new URLSearchParams(window.location.search);
+const node = (name: RegExp) => screen.findByRole('button', { name });
+
+describe('FactoryPage', () => {
+  beforeEach(() => {
+    document.body.removeAttribute('style');
+    nav.push.mockClear();
+    setViewportWidth(1440);
+    // jsdom has no layout, and the diagram is drawn for the width it gets.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1160);
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const original = window.history[name].bind(window.history);
+      vi.spyOn(window.history, name).mockImplementation((...args) => {
+        original(...args);
+        nav.listeners.forEach((listen) => listen());
+      });
+    }
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('draws the flow with the tickets where they are, and says the same as text', async () => {
+    serve(DESK);
+    open(DESK);
+    expect(
+      await node(
+        /^Build check: checks\. Build verifier and Risk reviewer\. at work on PR #168, PR #164\. then QA, back to Build \(fails, twice at most\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(await node(/^New issue: trigger\. turned off/)).toBeInTheDocument();
+    const text = within(screen.getByRole('region', { name: 'The flow as text' }));
+    expect(text.getAllByRole('listitem')).toHaveLength(15);
+    expect(screen.getByText('$41.20 in 7 days')).toBeInTheDocument();
+    expect(screen.getByText('4 tickets in work')).toBeInTheDocument();
+  });
+
+  it('says where each ticket is and never more than the runs show', async () => {
+    serve(DESK);
+    open(DESK, '?tab=tickets');
+    const row = async (title: string) =>
+      (await screen.findByRole('link', { name: title })).closest('tr')!.textContent;
+    expect(await row('Say which address a parcel goes to')).toContain('Build waits for a reply1h');
+    expect(await row('Sort the orders by price')).toContain('Build check4m');
+    // The last run ended. Whether the result was accepted or merged is not known.
+    expect(await row('Show the price with tax')).toContain('Last at Review, ended1h ago');
+    expect(await row('The search finds nothing with an accent')).toContain('Last at Spec, failed');
+    // Which of its steps the agent worked at is not known, so the agent is named.
+    expect(await row('Explain the delivery times')).toContain('Last at Product owner, ended');
+    expect(screen.getByText(/Some tickets have others, which are hidden/)).toBeInTheDocument();
+  });
+
+  it('holds the tab, the step and the followed ticket in the address', async () => {
+    serve(DESK);
+    open(DESK, '?tab=parts');
+    expect(await screen.findByRole('tab', { name: /^Parts/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Flow' }));
+    expect(query().get('tab')).toBeNull();
+
+    await userEvent.click(await node(/^Build check:/));
+    expect(query().get('step')).toBe('build-check');
+    const panel = within(screen.getByRole('region', { name: 'Step Build check' }));
+    expect(panel.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
+      'A pull request gets the label stage:build-checkdesk-build-checkdesk-build-check-risk',
+    );
+    expect(panel.getByRole('link', { name: 'desk-build-check' })).toHaveAttribute(
+      'href',
+      '/triggers?trigger=tr-desk-build-check',
+    );
+    expect(panel.getByRole('group', { name: 'Last 7 days' })).toHaveTextContent(
+      'Runs41Sent back11Half takeunder 45mSpend$12.60',
+    );
+    await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
+    expect(query().get('step')).toBe('build');
+
+    await userEvent.click(screen.getByRole('button', { name: /^Follow PR .168 in the diagram/ }));
+    expect(query().get('ticket')).toBe('ticket-168');
+    expect(
+      screen.getByText(/went through Spec, Spec check, Spec review, Build, Build check, Build/),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-way]')).toHaveLength(5);
+    await userEvent.click(screen.getByRole('button', { name: /PR #168.*Stop following/ }));
+    expect(query().get('ticket')).toBeNull();
+  });
+
+  it('leads the keyboard through the steps, opens one and closes it with Escape', async () => {
+    serve(DESK);
+    open(DESK);
+    const build = await node(/^Build: works/);
+    build.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    const check = await node(/^Build check:/);
+    expect(check).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}{ArrowLeft}{Enter}');
+    expect(check).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Step Build check' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: 'Step Build check' })).not.toBeInTheDocument();
+    expect(check).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(await node(/^Spec check:/)).toHaveFocus();
+  });
+
+  it('zooms in steps and fits again', async () => {
+    serve(DESK);
+    open(DESK);
+    const zoom = within(await screen.findByRole('group', { name: 'Zoom' }));
+    const start = zoom.getByRole('status').textContent;
+    await userEvent.click(zoom.getByRole('button', { name: 'Zoom out' }));
+    expect(zoom.getByRole('status').textContent).not.toBe(start);
+    await userEvent.click(zoom.getByRole('button', { name: 'Fit' }));
+    expect(zoom.getByRole('status')).toHaveTextContent(start!);
+  });
+
+  it('is a list of steps on a phone, and opens a step in a sheet', async () => {
+    setViewportWidth(360);
+    serve(DESK);
+    open(DESK);
+    await userEvent.click(await node(/^Build check:/));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Build check' }));
+    expect(sheet.getByText('Two agents run the change', { exact: false })).toBeInTheDocument();
+    // The sheet has its own entry in the history, so the address leaves the step out.
+    expect(query().get('step')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Diagram of the flow' })).not.toBeInTheDocument();
+  });
+
+  it('draws a factory without a flow from its triggers and handovers', async () => {
+    serve(DESK_WITHOUT_FLOW, PLAIN_ACTIVITY());
+    open(DESK_WITHOUT_FLOW);
+    expect(await node(/^Build verifier: works\. .*then QA, back to Builder$/)).toBeInTheDocument();
+    expect(screen.getByText(/Drawn from the triggers and from the runs/)).toBeInTheDocument();
+  });
+
+  it('syncs now, and says why when it cannot', async () => {
+    serve(DESK);
+    let asked = 0;
+    server.use(
+      http.post('/api/agents/repository-imports/:id/apply', () => {
+        asked++;
+        return HttpResponse.json(
+          { code: 'conflict', message: 'The import changed meanwhile. Look at it again.' },
+          { status: 409 },
+        );
+      }),
+    );
+    open(DESK);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText(/changed meanwhile/)).toBeInTheDocument();
+    expect(asked).toBe(1);
+  });
+
+  it('turns the automatic sync off, and disconnects the repository', async () => {
+    serve(DESK);
+    const asked: string[] = [];
+    server.use(
+      http.patch('/api/agents/repository-imports/:id', async ({ request }) => {
+        asked.push(JSON.stringify(await request.json()));
+        return HttpResponse.json({ ...DESK, follow: false });
+      }),
+      http.delete('/api/agents/repository-imports/:id', () => {
+        asked.push('delete');
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    open(DESK, '?tab=repository');
+    const toggle = await screen.findByRole('switch', {
+      name: 'Sync example-org/issue-desk automatically',
+    });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/2 environments, 8 agents, 14 triggers from/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/factories'));
+    expect(asked).toEqual(['{"follow":false}', 'delete']);
+  });
+
+  it('says which parts were not applied, and replaces one once the person agrees', async () => {
+    serve(ALERT_DESK, NO_ACTIVITY(ALERT_DESK));
+    let sent: unknown;
+    server.use(
+      http.post('/api/agents/repository-imports/:id/apply', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({
+          ...ALERT_DESK,
+          items: ALERT_DESK.items.filter((i) => !i.replaceable),
+        });
+      }),
+    );
+    open(ALERT_DESK);
+    expect(await screen.findByText('2 parts were not applied.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'See why' }));
+    expect(screen.getByText(/^Needs rights that Sam Lee does not have/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Replace the item/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/agent reporter become those of example-org/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent).toEqual({ take_over: ['agents/reporter'] });
+  });
+
+  it('shows what is wrong with the file, one problem a line', async () => {
+    serve(BROKEN);
+    open(BROKEN);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('step "check" names the agent "tester"');
+    expect(alert).toHaveTextContent('Everything it brought before stays as it is.');
+    expect(alert).not.toHaveTextContent('cannot be imported');
+    expect(screen.getByText('Not synced')).toBeInTheDocument();
+  });
+
+  it('pauses by turning off the triggers that are on', async () => {
+    serve(DESK);
+    const sent: string[] = [];
+    server.use(
+      http.patch('/api/triggers/:id', async ({ params, request }) => {
+        const id = String(params['id']);
+        sent.push(`${id} ${JSON.stringify(await request.json())}`);
+        if (id === 'tr-desk-qa')
+          return HttpResponse.json({ message: 'not yours to change' }, { status: 403 });
+        return HttpResponse.json({ data: DESK_TRIGGERS.find((t) => t.id === id) });
+      }),
+    );
+    open(DESK);
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByText('desk-new')).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn off 13 triggers' }));
+    // One stays on, so the dialog stays too and says which.
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^desk-qa: /);
+    expect(dialog.getByRole('button', { name: 'Turn off 1 trigger' })).toBeInTheDocument();
+    expect(sent).toHaveLength(13);
+    expect(sent).toContain('tr-desk-build {"enabled":false}');
+    expect(sent.some((s) => s.startsWith('tr-desk-new'))).toBe(false);
+  });
+
+  it('turns on what a person chooses, without those that never fired', async () => {
+    serve(
+      DESK,
+      DESK_ACTIVITY(),
+      DESK_TRIGGERS.map((t) => ({ ...t, enabled: false })),
+    );
+    const sent: string[] = [];
+    server.use(
+      http.patch('/api/triggers/:id', ({ params }) => {
+        sent.push(String(params['id']));
+        return HttpResponse.json({ data: DESK_TRIGGERS[0] });
+      }),
+    );
+    open(DESK);
+    expect(await screen.findByText('Turned off')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('checkbox', { name: /^desk-new/ })).not.toBeChecked();
+    await userEvent.click(dialog.getByRole('checkbox', { name: /^desk-comment/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn on 12 triggers' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent).toHaveLength(12);
+    expect(sent).not.toContain('tr-desk-new');
+    expect(sent).not.toContain('tr-desk-comment');
+  });
+
+  it('offers no change to who may only read, and draws the flow without the triggers', async () => {
+    serve(DESK, { ...NO_ACTIVITY(DESK), others_hidden: true });
+    server.use(http.get('/api/triggers', () => HttpResponse.json({}, { status: 403 })));
+    open(DESK, '?step=build', ['agents:types:read']);
+    const panel = within(await screen.findByRole('region', { name: 'Step Build' }));
+    expect(panel.getByText('You may not see what these wait for')).toBeInTheDocument();
+    expect(panel.getByText(/Others are hidden/)).toBeInTheDocument();
+    for (const name of ['Sync now', 'Pause', 'Turn on']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('says that a factory is gone, and that one did not load', async () => {
+    serve(DESK);
+    server.use(
+      http.get('/api/agents/repository-imports/:id', () =>
+        HttpResponse.json({ message: 'import not found' }, { status: 404 }),
+      ),
+    );
+    const view = open(DESK);
+    expect(await screen.findByText('Factory not found')).toBeInTheDocument();
+    view.unmount();
+
+    server.use(
+      http.get('/api/agents/repository-imports/:id', () => HttpResponse.json({}, { status: 503 })),
+    );
+    open(DESK);
+    expect(await screen.findByText('The factory did not load')).toBeInTheDocument();
+    serve(DESK);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Issue desk' })).toBeInTheDocument();
+  });
+
+  it('keeps the flow when what it did cannot be read', async () => {
+    serve(DESK);
+    server.use(
+      http.get('/api/agents/repository-imports/:id/activity', () =>
+        HttpResponse.json({ message: 'failed to read' }, { status: 500 }),
+      ),
+    );
+    open(DESK);
+    expect(await node(/^Build check:/)).toBeInTheDocument();
+    expect(await screen.findByText(/What the agents did could not be read/)).toBeInTheDocument();
+  });
+});

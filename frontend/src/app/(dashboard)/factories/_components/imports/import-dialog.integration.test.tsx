@@ -5,62 +5,49 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { RepositoryImport } from '@keelgate/shared/api';
 
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => '/agents',
+  useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/factories',
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { AgentsShell } from '../agents-shell';
-import { AGENT_ROWS, RUN_ROWS, mockRunArgs } from '../agents-mock-data';
-import { mockInsightsResponse } from '../agents-insights-mock-data';
-import {
-  FULL_PREVIEW,
-  IMPORT_PREVIEW,
-  REFUSED_IMPORT,
-  SYNCED_IMPORT,
-  TAKEN_IMPORT,
-  UNREADABLE_IMPORT,
-} from './imports-mock-data';
+import { FactoriesPage } from '../factories-page';
+import { DESK, NO_ACTIVITY } from '../factories-mock-data';
+import { FULL_PREVIEW, IMPORT_PREVIEW } from './imports-mock-data';
 
 const WRITER = ['agents:types:read', 'agents:types:autonomous:write'];
 
-function renderPage({ scopes = WRITER, apiAuthoring = true, agents = AGENT_ROWS } = {}) {
-  return renderWithProviders(
-    <AgentsShell
-      initialAgentTypes={agents}
-      {...mockRunArgs(RUN_ROWS)}
-      initialError={null}
-      initialInsights={mockInsightsResponse('7d')}
-    />,
-    { scopes, apiAuthoring },
-  );
+function renderPage({ scopes = WRITER, apiAuthoring = true } = {}) {
+  return renderWithProviders(<FactoriesPage />, { scopes, apiAuthoring });
 }
 
 const imports = (...list: RepositoryImport[]) =>
   http.get('/api/agents/repository-imports', () => HttpResponse.json({ imports: list }));
 
 async function preview() {
-  await userEvent.click(await screen.findByRole('button', { name: /^Import/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Import factory' }));
   const dialog = within(await screen.findByRole('dialog'));
-  await dialog.findByRole('option', { name: 'acme/agents' });
-  await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'acme/agents');
+  await dialog.findByRole('option', { name: 'example-org/agents' });
+  await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'example-org/agents');
   await userEvent.click(dialog.getByRole('button', { name: 'Look at the changes' }));
   return dialog;
 }
 
-describe('imports from a repository', () => {
+describe('the import of a factory', () => {
   beforeEach(() => {
     document.body.removeAttribute('style');
+    nav.push.mockClear();
     server.use(
       imports(),
-      http.get('/api/agents/types', () => HttpResponse.json({ data: [] })),
-      http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })),
+      http.get('/api/agents/repository-imports/:id/activity', () =>
+        HttpResponse.json(NO_ACTIVITY(DESK)),
+      ),
       http.get('/api/agents/connectors', () =>
-        HttpResponse.json({ data: [{ name: 'github-acme', adapter: 'github_app' }] }),
+        HttpResponse.json({ data: [{ name: 'github-example-org', adapter: 'github_app' }] }),
       ),
       http.get('/api/agents/environment-suggestions', () =>
-        HttpResponse.json({ repositories: ['acme/agents'] }),
+        HttpResponse.json({ repositories: ['example-org/agents'] }),
       ),
       http.get('/api/agents/repository-import-branches', () =>
         HttpResponse.json({ branches: ['live', 'main'], default: 'main' }),
@@ -74,14 +61,16 @@ describe('imports from a repository', () => {
     server.use(
       http.post('/api/agents/repository-imports', async ({ request }) => {
         sent = await request.json();
-        return HttpResponse.json(SYNCED_IMPORT, { status: 201 });
+        return HttpResponse.json(DESK, { status: 201 });
       }),
     );
     renderPage();
     const dialog = await preview();
 
     expect(await dialog.findByText('Exists already')).toBeInTheDocument();
-    expect(dialog.getByText(/1 environment, 2 agents, 1 trigger in acme\/agents/)).toBeVisible();
+    expect(
+      dialog.getByText(/1 environment, 2 agents, 1 trigger in example-org\/agents/),
+    ).toBeVisible();
     const button = dialog.getByRole('button', { name: 'Import' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(
@@ -95,14 +84,14 @@ describe('imports from a repository', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(sent).toEqual({
-      connection: 'github-acme',
-      repository: 'acme/agents',
+      connection: 'github-example-org',
+      repository: 'example-org/agents',
       commit: IMPORT_PREVIEW.commit,
       follow: true,
       take_over: ['agents/factory-po'],
       start_triggers: false,
     });
-    expect(screen.getByRole('link', { name: 'acme/agents' })).toBeInTheDocument();
+    expect(nav.push).toHaveBeenCalledWith(`/factories/${DESK.id}`);
   });
 
   it('folds many items by kind and says what happens to each kind', async () => {
@@ -142,7 +131,7 @@ describe('imports from a repository', () => {
     expect(alert.closest('[data-slot=modal-body]')).toBeNull();
   });
 
-  it('reads the imports again when the platform gave no answer', async () => {
+  it('reads the factories again when the platform gave no answer', async () => {
     let landed = false;
     server.use(
       http.post('/api/agents/repository-imports', () => {
@@ -150,7 +139,7 @@ describe('imports from a repository', () => {
         return new HttpResponse('<html></html>', { status: 503 });
       }),
       http.get('/api/agents/repository-imports', () =>
-        HttpResponse.json({ imports: landed ? [SYNCED_IMPORT] : [] }),
+        HttpResponse.json({ imports: landed ? [DESK] : [] }),
       ),
     );
     renderPage();
@@ -159,7 +148,8 @@ describe('imports from a repository', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
     await dialog.findByRole('alert');
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('button', { name: /^Repositories/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Open Issue desk' })).toBeInTheDocument();
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it('offers the branches of the chosen repository', async () => {
@@ -176,19 +166,19 @@ describe('imports from a repository', () => {
       }),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /^Import/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Import factory' }));
     const dialog = within(await screen.findByRole('dialog'));
-    await dialog.findByRole('option', { name: 'acme/agents' });
+    await dialog.findByRole('option', { name: 'example-org/agents' });
     expect(dialog.getByLabelText('Branch')).toBeDisabled();
-    await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'acme/agents');
+    await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'example-org/agents');
     await dialog.findByRole('option', { name: 'Default (main)' });
     await userEvent.selectOptions(dialog.getByLabelText('Branch'), 'live');
     await userEvent.click(dialog.getByRole('button', { name: 'Look at the changes' }));
     expect(await dialog.findByText(/Each change on live is applied/)).toBeInTheDocument();
-    expect(asked).toEqual(['?connection=github-acme&repository=acme%2Fagents']);
+    expect(asked).toEqual(['?connection=github-example-org&repository=example-org%2Fagents']);
     expect(sent).toEqual({
-      connection: 'github-acme',
-      repository: 'acme/agents',
+      connection: 'github-example-org',
+      repository: 'example-org/agents',
       branch: 'live',
     });
   });
@@ -234,94 +224,21 @@ describe('imports from a repository', () => {
     );
     renderPage();
     const dialog = await preview();
-    expect(await dialog.findByText(/imported already/)).toBeInTheDocument();
+    expect(await dialog.findByRole('link', { name: 'Open it' })).toHaveAttribute(
+      'href',
+      '/factories/imp-1',
+    );
     expect(dialog.getByRole('button', { name: 'Import' })).toBeDisabled();
   });
 
-  it('lists each repository with what went wrong', async () => {
-    server.use(imports(SYNCED_IMPORT, REFUSED_IMPORT, UNREADABLE_IMPORT));
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /^Repositories/ }));
-    expect(screen.getByText('1 environment, 2 agents, 1 trigger')).toBeInTheDocument();
-    expect(screen.getByText('1 of 2 items not applied')).toBeInTheDocument();
-    expect(screen.getByText(/needs rights that An Example does not have/)).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('version 2 is not supported');
-  });
-
-  it('turns the sync off, syncs and disconnects', async () => {
-    const asked: string[] = [];
-    server.use(
-      imports(SYNCED_IMPORT),
-      http.patch('/api/agents/repository-imports/imp-1', async ({ request }) => {
-        asked.push(JSON.stringify(await request.json()));
-        return HttpResponse.json({ ...SYNCED_IMPORT, follow: false });
-      }),
-      http.post('/api/agents/repository-imports/imp-1/apply', () => {
-        asked.push('apply');
-        return HttpResponse.json(
-          { code: 'conflict', message: 'The import changed meanwhile. Look at it again.' },
-          { status: 409 },
-        );
-      }),
-      http.delete('/api/agents/repository-imports/imp-1', () => {
-        asked.push('delete');
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /^Repositories/ }));
-    await userEvent.click(screen.getByRole('switch', { name: 'Sync acme/agents automatically' }));
-    await waitFor(() => expect(asked).toEqual(['{"follow":false}']));
-    await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
-    expect(await screen.findByText(/changed meanwhile/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
-    const dialog = within(await screen.findByRole('dialog'));
-    server.use(imports());
-    await userEvent.click(dialog.getByRole('button', { name: 'Disconnect' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /^Repositories/ })).not.toBeInTheDocument(),
-    );
-    expect(asked).toEqual(['{"follow":false}', 'apply', 'delete']);
-  });
-
-  it('replaces an item whose name came later, once the person agrees', async () => {
-    let sent: unknown;
-    server.use(
-      imports(TAKEN_IMPORT),
-      http.post('/api/agents/repository-imports/imp-4/apply', async ({ request }) => {
-        sent = await request.json();
-        return HttpResponse.json({ ...SYNCED_IMPORT, id: 'imp-4' });
-      }),
-    );
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: /^Repositories/ }));
-    await userEvent.click(screen.getByRole('button', { name: /^Replace the item/ }));
-    const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/agent factory-qa become those of acme\/agents/)).toBeInTheDocument();
-    server.use(imports({ ...SYNCED_IMPORT, id: 'imp-4' }));
-    await userEvent.click(dialog.getByRole('button', { name: 'Replace' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(sent).toEqual({ take_over: ['agents/factory-qa'] });
-    expect(screen.queryByRole('button', { name: /^Replace the item/ })).not.toBeInTheDocument();
-  });
-
-  it('offers no change to a person who may not write agents, nor in a locked tenant', async () => {
-    server.use(imports(SYNCED_IMPORT));
+  it('says to whom the import belongs, and leaves it out of a locked tenant', async () => {
     const view = renderPage({ scopes: ['agents:types:read'] });
-    await userEvent.click(await screen.findByRole('button', { name: /^Repositories/ }));
-    expect(screen.getByRole('link', { name: 'acme/agents' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Import factory' })).toBeDisabled();
     view.unmount();
 
-    server.use(imports());
     renderPage({ apiAuthoring: false });
     await screen.findByText(/Agents in this tenant are managed in git/);
-    expect(screen.queryByRole('button', { name: /^Import/ })).not.toBeInTheDocument();
-  });
-
-  it('offers the import where there is no agent yet', async () => {
-    renderPage({ agents: [] });
-    await userEvent.click(await screen.findByRole('button', { name: 'Import from repository' }));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText('No factories yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Import factory' })).not.toBeInTheDocument();
   });
 });

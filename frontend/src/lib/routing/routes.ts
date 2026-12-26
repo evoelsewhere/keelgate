@@ -100,6 +100,11 @@ export const APP_ROUTES = {
     /** A run opened from the chat page: its left pane lists the viewer's own runs. */
     chatRun: (slug: string, runId: string) => `${runPath(slug, runId)}?from=chat` as const,
   },
+  /** The repositories that bring agents, and how the work goes through each. */
+  factories: {
+    list: '/factories',
+    detail: (id: string) => `/factories/${encodeURIComponent(id)}` as const,
+  },
   /** The memories of repositories. An agent's own are on its page. */
   memory: {
     list: '/memory',

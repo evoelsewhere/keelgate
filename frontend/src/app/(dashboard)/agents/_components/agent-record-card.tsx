@@ -6,17 +6,13 @@
  */
 
 import { Badge, Stack, Text } from '@keelgate/hades';
-import {
-  AgentAvatar,
-  ManagedInGitBadge,
-  RecordCard,
-  StatusBadge,
-  useIsWide,
-} from '@keelgate/components';
+import { AgentAvatar, RecordCard, StatusBadge, useIsWide } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../_types';
 import type { AgentListRow } from '../_types';
 import { StartRunButton } from './agent-actions';
+import { OriginBadge } from '../../factories/_components/factory-badge';
+import type { FactoryRef } from '../../factories/_hooks/use-factories';
 
 export interface AgentRecordCardProps {
   agent: AgentListRow;
@@ -24,11 +20,20 @@ export interface AgentRecordCardProps {
   liveRuns: number | null;
   /** Spend in the period, or null when it could not be read. */
   spend: number | null;
+  /** Where a declared agent comes from, when that is known. */
+  factory: FactoryRef | undefined;
   onOpen: (agent: AgentListRow) => void;
   onRun: (agent: AgentListRow) => void;
 }
 
-export function AgentRecordCard({ agent, liveRuns, spend, onOpen, onRun }: AgentRecordCardProps) {
+export function AgentRecordCard({
+  agent,
+  liveRuns,
+  spend,
+  factory,
+  onOpen,
+  onRun,
+}: AgentRecordCardProps) {
   // A phone has room for the icon alone, under the status; wider, the button stands beside it.
   const wide = useIsWide();
   const marked = agent.identityMode === 'delegated' || agent.declared;
@@ -69,7 +74,7 @@ export function AgentRecordCard({ agent, liveRuns, spend, onOpen, onRun }: Agent
                 Delegated
               </Badge>
             )}
-            {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
+            {agent.declared && <OriginBadge factory={factory} repository={agent.repository} />}
           </Stack>
         ),
       })}

@@ -13,6 +13,14 @@ import {
   DEFAULT_INTEGRATIONS,
   listOf,
 } from '../../integrations/_components/integrations-mock-data';
+import {
+  ALERT_DESK,
+  DESK,
+  DESK_ACTIVITY,
+  factoryRoutes,
+  NO_ACTIVITY,
+  RELEASE_NOTES,
+} from '../../factories/_components/factories-mock-data';
 import { buildRuns, runsRoutes, statsFor } from '../../runs/_components/runs-mock-data';
 import {
   mockActivity,
@@ -112,6 +120,16 @@ export function dashboardRoutes(): MockRoutes {
       data: mockFailures(periodOf(url)),
     }),
     'GET /api/runtime-capacity': () => ({ data: mockCapacity() }),
+    // Without its triggers, which would take the place of the dashboard's own.
+    ...Object.fromEntries(
+      Object.entries(
+        factoryRoutes([
+          [DESK, DESK_ACTIVITY()],
+          [RELEASE_NOTES, NO_ACTIVITY(RELEASE_NOTES)],
+          [ALERT_DESK, NO_ACTIVITY(ALERT_DESK)],
+        ]),
+      ).filter(([route]) => route.includes('repository-imports')),
+    ),
     'GET /api/analytics/model-health': ({ url }: MockRequest) => ({
       data: mockModelHealth(periodOf(url)),
     }),
@@ -168,6 +186,7 @@ const noCalls = { requests: 0, failed: 0, p95_latency_ms: null, cache_hit_rate: 
 export function quietDashboardRoutes(): MockRoutes {
   return {
     ...dashboardRoutes(),
+    'GET /api/agents/repository-imports': { imports: [] },
     'GET /api/agents/runs': { data: [], next_cursor: null },
     'GET /api/agents/runs/stats': { data: statsFor([]) },
     'GET /api/agents/runs/queue': { data: [], total: 0 },

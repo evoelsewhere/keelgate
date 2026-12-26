@@ -118,10 +118,13 @@ type ImportApprover struct {
 
 // RepositoryImport is a repository a tenant imports from.
 type RepositoryImport struct {
-	ID         string `json:"id"`
-	TenantID   string `json:"-"`
-	Name       string `json:"name"`
-	Connection string `json:"connection"`
+	ID       string `json:"id"`
+	TenantID string `json:"-"`
+	Name     string `json:"name"`
+	// Description and Flow are what keelgate.yml says about the import for people, "" and nil when it does not.
+	Description string           `json:"description,omitempty"`
+	Flow        *repoimport.Flow `json:"flow,omitempty"`
+	Connection  string           `json:"connection"`
 	// Repository is owner/name on github.com, and Branch the branch, "" for the default one.
 	Repository string `json:"repository"`
 	Branch     string `json:"branch"`
@@ -723,6 +726,7 @@ func (s *RepositoryImportService) apply(ctx context.Context, imp *RepositoryImpo
 	imp.Settled = imp.Settled && settled
 	now := time.Now().UTC()
 	imp.Name, imp.Commit, imp.fingerprint, imp.Error = importName(b, imp.Repository), sha, b.Fingerprint, ""
+	imp.Description, imp.Flow = b.Description, b.Flow
 	imp.CheckedAt, imp.AppliedAt = &now, &now
 }
 

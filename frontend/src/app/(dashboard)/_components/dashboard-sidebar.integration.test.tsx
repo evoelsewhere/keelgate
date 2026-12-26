@@ -77,6 +77,7 @@ describe('places', () => {
     renderSidebar();
     expect(placesOf('Start')).toEqual(['Dashboard', 'Runs']);
     expect(placesOf('Build')).toEqual([
+      'Factories',
       'Agents',
       'Triggers',
       'Environments',

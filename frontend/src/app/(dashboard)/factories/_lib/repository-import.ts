@@ -1,4 +1,4 @@
-// What an import from a repository says about itself, in words.
+// What a factory says about its repository and the parts it brings, in words.
 
 import type {
   ImportKind,
@@ -39,6 +39,16 @@ export const ACTION_WORDS: Record<PlannedImportItem['action'], string> = {
   conflict: 'Name taken',
   delete: 'Removed',
 };
+
+/** The server writes its messages in lower case. */
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Why a repository could not be read, one problem a line. The page says already that it could not. */
+export const errorLines = (error: string): string[] =>
+  error
+    .replace(/^the repository cannot be imported: /, '')
+    .split('\n')
+    .map((line) => (line.startsWith('keelgate.yml') ? line : sentence(line)));
 
 export const shortCommit = (commit: string) => commit.slice(0, 7);
 

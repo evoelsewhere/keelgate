@@ -3954,10 +3954,51 @@ export interface RepositoryImportItem {
   replaceable?: boolean;
 }
 
+/** What a step of a flow does. */
+export type FlowStepKind = 'work' | 'check' | 'decide' | 'watch' | 'person';
+
+/** Leads to a step. */
+export interface FlowLink {
+  step: string;
+  note?: string;
+}
+
+/** An event from outside that begins the work. */
+export interface FlowStart {
+  title: string;
+  note?: string;
+  /** The names of the triggers in the repository. */
+  triggers: string[];
+  next: FlowLink[];
+}
+
+export interface FlowStep {
+  id: string;
+  title: string;
+  kind: FlowStepKind;
+  lane?: string;
+  description?: string;
+  /** The names of the agents and triggers in the repository. */
+  agents?: string[];
+  triggers?: string[];
+  next?: FlowLink[];
+  returnsTo?: FlowLink;
+}
+
+/** How the work goes through the agents, as keelgate.yml says it. Mirrors Go: repoimport.Flow. */
+export interface Flow {
+  lanes?: string[];
+  starts?: FlowStart[];
+  steps: FlowStep[];
+}
+
 /** Mirrors Go: agents.RepositoryImport. */
 export interface RepositoryImport {
   id: string;
   name: string;
+  description?: string;
+  /** Left out when keelgate.yml has none. */
+  flow?: Flow;
   connection: string;
   /** "owner/name" */
   repository: string;
@@ -3979,6 +4020,44 @@ export interface RepositoryImport {
   checked_at?: string;
   applied_at?: string;
   created_at: string;
+}
+
+/** The figures of one step. Mirrors Go: agents.FactoryStep. */
+export interface FactoryStepFigures {
+  /** The id of the step, or the agent's name in a factory without a flow. "" are the runs whose step is not known. */
+  step: string;
+  runs: number;
+  /** How often a ticket's next run stood at an earlier step. Null when no step comes before. */
+  sent_back: number | null;
+  /** Null when no run ended. */
+  median_ms: number | null;
+  cost_usd: number;
+}
+
+/** A ticket as the runs of the factory's agents show it. Mirrors Go: agents.FactoryTicket. */
+export interface FactoryTicket extends Ticket {
+  /** Where `run` stands, "" when that is not known. */
+  step: string;
+  /** Every run with its step, oldest first. */
+  path: { step: string; run: Ticket['run'] }[];
+}
+
+/** Mirrors Go: agents.FactoryActivity, GET /api/v1/repository-imports/{id}/activity. */
+export interface FactoryActivity {
+  /** The start of the window of runs, cost_usd, steps and handovers. */
+  since: string;
+  runs: number;
+  cost_usd: number;
+  /** There are more runs in the window than were counted. */
+  capped: boolean;
+  others_hidden: boolean;
+  steps: FactoryStepFigures[];
+  /** How often an agent's work started a run of another one. Only for a factory without a flow. */
+  handovers: { from: string; to: string; runs: number }[];
+  /** Those that wait for a reply first, then those at work, then the rest. */
+  tickets: FactoryTicket[];
+  tickets_since: string;
+  tickets_capped: boolean;
 }
 
 /** Mirrors Go: agents.RepositoryBranches. */

@@ -307,6 +307,123 @@ Only the runs the caller may read count, `runs` says how many, and `others_hidde
 runs may hold one of those. A terminated run is deleted and is not counted. A read takes the newest 200 runs, and `capped`
 says that there are older ones.
 
+## Factories: `keelgate.yml`
+
+A factory is a repository that holds environments, agents and triggers. `keelgate.yml` at its root says where they are. A
+person imports it in the console under **Factories**, with **Import factory**, or with the MCP tool `agents.imports.create`.
+
+```yaml
+version: 1
+name: Issue desk
+description: Takes an issue to a pull request that is ready to merge.
+resources: [keelgate]
+```
+
+| Field | Holds |
+| --- | --- |
+| `version` | `1` |
+| `resources` | the folders and files with the resources, from the root of the repository |
+| `name` | what the factory is called, at most 80 characters. Without it, the name of the repository |
+| `description` | one sentence on what the agents do together, at most 200 characters |
+| `flow` | how the work goes through them, for the diagram on the factory's page |
+
+`description` and `flow` are for people. They start nothing and change no right.
+
+**An older keelgate refuses a file with `description` or `flow`**, since it refuses every field it does not know. An import
+that exists keeps its items and shows the error until the server is updated. Update keelgate first, then add the fields.
+
+### The flow
+
+keelgate knows which trigger starts which agent. It does not know the order of the steps, nor where a ticket goes back to.
+`flow` says that:
+
+```yaml
+flow:
+  lanes: [On the issue, On the pull request]
+  starts:
+    - title: Assigned
+      note: issue, to the bot
+      triggers: [issue-assigned]
+      next: [spec]
+  steps:
+    - id: spec
+      title: Spec
+      kind: work
+      lane: On the issue
+      agents: [writer]
+      next: [build]
+    - id: build
+      title: Build
+      kind: work
+      lane: On the pull request
+      agents: [builder]
+      triggers: [stage-build]
+      next: [check]
+    - id: check
+      title: Check
+      kind: check
+      lane: On the pull request
+      description: Runs the change and looks for harm.
+      agents: [tester, guard]
+      triggers: [stage-check]
+      next:
+        - step: merge
+          note: accepted
+      returnsTo:
+        step: build
+        note: fails, twice at most
+    - id: merge
+      title: Merge
+      kind: person
+      lane: On the pull request
+```
+
+`lanes` are the rows of the diagram from the top, at most 6. Leave them out to have one row. Each of `starts`, at most 12,
+is an event from outside. A step that nothing leads to shows its own triggers as its start:
+
+| Field of a start | Holds |
+| --- | --- |
+| `title`, `note` | what happens, and a few words more |
+| `triggers` | the triggers that it fires |
+| `next` | the steps it leads to |
+
+`steps` are in the order of the work, 1 to 30:
+
+| Field of a step | Holds |
+| --- | --- |
+| `id` | its name in the flow: small letters, digits and single hyphens |
+| `title` | its name for people |
+| `kind` | `work`, `check`, `decide`, `watch`, or `person` for what a person does outside keelgate |
+| `lane` | one of `lanes`. Needed when there are any |
+| `description` | what happens here, at most 300 characters |
+| `agents` | the agents that work here. A `person` has none, and every other kind has one at least |
+| `triggers` | the triggers that start them when the step before is done |
+| `next` | the steps that follow |
+| `returnsTo` | the step that the work goes back to |
+
+In `next` and `returnsTo` a step is its `id`, or `step` with a `note` of at most 30 characters. A title and a lane have at
+most 40. `next` may not lead back to a step before it: that is what `returnsTo` is for. A trigger stands in one place, and
+has to start an agent of the step it leads to. A flow that breaks a rule is refused with the file, as a wrong resource is.
+
+Without `flow` the console draws one step for each agent, from the triggers and from the runs that an agent's work started.
+
+### What the agents of a factory did
+
+`GET /api/v1/repository-imports/{id}/activity` says where the tickets are and how each step did. It counts the runs of the
+factory's agents that the caller may read, as the run list does, and `others_hidden` says that there are others.
+
+- **The step of a run** is the step that its trigger starts with this agent. For any other trigger, and for a run that a
+  person started, it is the only step the agent works at. When there are several, `step` is empty: it is not known.
+- **`steps`** has the figures of the last 7 days: `runs`, `median_ms` of the runs that ended, `cost_usd`, and `sent_back`, how
+  often a ticket's next run stood at a step before this one. It is `null` for a step that none comes before. A read takes
+  the newest 2000 runs, and `capped` says that there are more.
+- **`tickets`** are the link chains, and the single runs with an issue or a pull request, that have a run in the last 30 days
+  or an open one, at most 50. `step` and `run` say where a ticket is, and `path` lists its runs with their steps.
+- **`handovers`** counts the runs of one agent that the work of another one started. Only a factory without a `flow` has them.
+
+keelgate does not know whether a check passed, nor whether a pull request was merged. A ticket whose last run ended is
+`resting`, whatever became of it.
+
 ## The instance registry
 
 Every container is a row in `runtime_instances`, written before the container starts. The enforcement proxy reads it:

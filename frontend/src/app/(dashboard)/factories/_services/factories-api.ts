@@ -1,8 +1,9 @@
-// Client-side calls for imports from a repository. Never throws.
+// Client-side calls for factories, which the API calls imports from a repository. Never throws.
 
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { writeRequest } from '@keelgate/lib/write-request';
 import type {
+  FactoryActivity,
   RepositoryBranches,
   RepositoryImport,
   RepositoryImportPreview,
@@ -11,6 +12,12 @@ import type {
 
 export const listImports = () =>
   writeRequest<{ imports: RepositoryImport[] }>('GET', ApiRoute.repositoryImports.list());
+
+export const readImport = (id: string) =>
+  writeRequest<RepositoryImport>('GET', ApiRoute.repositoryImports.detail(id));
+
+export const readActivity = (id: string) =>
+  writeRequest<FactoryActivity>('GET', ApiRoute.repositoryImports.activity(id));
 
 export const readBranches = (connection: string, repository: string) =>
   writeRequest<RepositoryBranches>(

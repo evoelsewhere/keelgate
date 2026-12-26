@@ -41,6 +41,8 @@ import {
   ServicesWidget,
 } from './monitoring-platform-widgets';
 
+import { FactoriesWidget } from './factories-widget';
+
 const CONTENT: Record<
   WidgetId,
   (props: { period: DashboardPeriod; size: WidgetSize }) => ReactNode
@@ -67,6 +69,7 @@ const CONTENT: Record<
   'agent-health': AgentHealthWidget,
   sandboxes: SandboxesWidget,
   services: ServicesWidget,
+  factories: FactoriesWidget,
 };
 
 /** Where a widget's subject has its own page. */
@@ -90,6 +93,7 @@ const MORE: Partial<Record<WidgetId, { label: string; href: string }>> = {
   'agent-health': { label: 'Open agents', href: APP_ROUTES.agents.list },
   sandboxes: { label: 'Open environments', href: APP_ROUTES.environments },
   services: { label: 'Open settings', href: APP_ROUTES.platformSettings },
+  factories: { label: 'Open factories', href: APP_ROUTES.factories.list },
 };
 
 /** The widgets that show how things are at the moment, whatever the period. */
@@ -99,6 +103,7 @@ const NOW: readonly WidgetId[] = ['queue', 'capacity', 'services'];
 function coverage(id: WidgetId, period: DashboardPeriod): string | null {
   if (NOW.includes(id)) return 'now';
   if (id === 'sandboxes') return 'last 30 days';
+  if (id === 'factories') return 'last 7 days';
   if (id === 'triggers' && triggerWindow(period) !== period) return 'last 7 days';
   if (id === 'my-usage' && period === '24h') return `last ${usageDays(period)} days`;
   return null;
