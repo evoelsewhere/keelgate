@@ -261,6 +261,10 @@ func (m *mockPricingCatalogRepository) LoadAll(_ context.Context) ([]PricingCata
 	return m.loadAllResult, m.loadAllErr
 }
 
+func (m *mockPricingCatalogRepository) Version(_ context.Context) (string, error) {
+	return "", nil
+}
+
 // ── mockSpendCounter ──────────────────────────────────────────────────────────
 
 var _ SpendCounter = (*mockSpendCounter)(nil)

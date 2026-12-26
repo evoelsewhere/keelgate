@@ -336,6 +336,32 @@ func (r *PostgresPricingCatalogRepository) ClearOverride(ctx context.Context, pr
 	return nil
 }
 
+// Version changes whenever a price row is added, changed or removed. Other gateway
+// replicas poll it to find out they must reload, as they poll the provider
+// store's version.
+//
+// The sum of updated_at moves on a change whose transaction started before the
+// latest one and committed after it, which max(updated_at) alone misses. The
+// newest is scanned and printed in Go rather than by Postgres, so the fingerprint
+// of one row is the same in a session on another time zone, as the provider
+// store's version is.
+func (r *PostgresPricingCatalogRepository) Version(ctx context.Context) (string, error) {
+	var rows int64
+	var sum string
+	var latest *time.Time
+	const q = `
+		SELECT count(*), COALESCE(sum(extract(epoch FROM updated_at)), 0)::text, max(updated_at)
+		FROM model_pricing`
+	if err := r.pool.QueryRow(ctx, q).Scan(&rows, &sum, &latest); err != nil {
+		return "", fmt.Errorf("read the pricing version: %w", err)
+	}
+	var at int64
+	if latest != nil {
+		at = latest.UnixNano()
+	}
+	return fmt.Sprintf("%d/%s@%d", rows, sum, at), nil
+}
+
 // LoadAll returns the complete model_pricing table in primary-key order, so the
 // order rows load in does not depend on how Postgres happens to store them.
 func (r *PostgresPricingCatalogRepository) LoadAll(ctx context.Context) ([]PricingCatalogEntry, error) {

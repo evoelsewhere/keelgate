@@ -217,7 +217,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		inferencegw.NewController(ctx, svc, pol, inferenceRoutes(), igc.Current.Server.BasePath, jtiBlocklist,
 			agentsclient.NewClient(igc.Current.Agents.InternalURL, logger), logger),
 		inferencegw.NewCatalogController(catalog, router, console, pricingCatalogRepo, verifier, jtiBlocklist, pol, inferenceRoutes(), igc.Current.Server.BasePath,
-			igc.Current.Catalog.APIAuthoring, logger),
+			igc.Current.Catalog.APIAuthoring, logger).WithPrices(pricingCache),
 		// `keelgate apply` projects VirtualModel and InferenceProvider resources through these endpoints.
 		declarative.NewController(verifier, logger, map[string]declarative.Applier{
 			declarative.KindVirtualModels:      inferencegw.NewVirtualModelApplier(catalog),
