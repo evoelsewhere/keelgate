@@ -32,6 +32,16 @@ type storedPricingRepo struct {
 	rows map[string]PricingCatalogEntry
 	// writes moves on every change, as updated_at does in Postgres.
 	writes int
+	// afterWrite runs once a write is stored, for a test that drops the admin's
+	// request between the stored row and the reload that follows it.
+	afterWrite func()
+}
+
+// wrote calls afterWrite, which the caller read under the lock.
+func wrote(afterWrite func()) {
+	if afterWrite != nil {
+		afterWrite()
+	}
 }
 
 func newStoredPricingRepo(rows ...PricingCatalogEntry) *storedPricingRepo {
@@ -44,7 +54,6 @@ func newStoredPricingRepo(rows ...PricingCatalogEntry) *storedPricingRepo {
 
 func (r *storedPricingRepo) SetOverride(_ context.Context, provider ProviderName, modelID string, change PricingOverrideChange) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	e := r.rows[string(provider)+"/"+modelID]
 	e.Provider, e.ModelID = provider, modelID
 	if change.Input.Set {
@@ -61,38 +70,54 @@ func (r *storedPricingRepo) SetOverride(_ context.Context, provider ProviderName
 	}
 	r.rows[string(provider)+"/"+modelID] = e
 	r.writes++
+	after := r.afterWrite
+	r.mu.Unlock()
+	wrote(after)
 	return nil
 }
 
 func (r *storedPricingRepo) ClearOverride(_ context.Context, provider ProviderName, modelID string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	key := string(provider) + "/" + modelID
 	e, ok := r.rows[key]
 	if !ok {
+		r.mu.Unlock()
 		return ErrModelPricingNotFound
 	}
 	// As ClearOverride does in Postgres: an override-only row is deleted.
 	if e.LastSyncedAt.Equal(pricingEpoch) {
 		delete(r.rows, key)
 		r.writes++
+		after := r.afterWrite
+		r.mu.Unlock()
+		wrote(after)
 		return nil
 	}
 	e.OverrideInput, e.OverrideOutput, e.OverrideCacheRead, e.OverrideCacheWrite = nil, nil, nil, nil
 	r.rows[key] = e
 	r.writes++
+	after := r.afterWrite
+	r.mu.Unlock()
+	wrote(after)
 	return nil
 }
 
 // Version is the fingerprint the caches poll: how many rows there are and how
-// many times the table has been written.
-func (r *storedPricingRepo) Version(context.Context) (string, error) {
+// many times the table has been written. It refuses a caller whose context is
+// done, as the Postgres repository does.
+func (r *storedPricingRepo) Version(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return fmt.Sprintf("%d/%d", len(r.rows), r.writes), nil
 }
 
-func (r *storedPricingRepo) LoadAll(_ context.Context) ([]PricingCatalogEntry, error) {
+func (r *storedPricingRepo) LoadAll(ctx context.Context) ([]PricingCatalogEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]PricingCatalogEntry, 0, len(r.rows))
@@ -140,9 +165,9 @@ func (w *pricedWorld) controller() *CatalogController {
 	return (&CatalogController{pricingCatalog: w.repo, logger: w.logger}).WithPrices(w.cache)
 }
 
-func (w *pricedWorld) adminSetsPrice(t *testing.T, provider, modelID, body string) *httptest.ResponseRecorder {
+func (w *pricedWorld) adminSetsPrice(t *testing.T, ctx context.Context, provider, modelID, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPut, "/pricing/"+provider+"/"+modelID+"/override", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPut, "/pricing/"+provider+"/"+modelID+"/override", strings.NewReader(body)).WithContext(ctx)
 	req.SetPathValue("provider", provider)
 	req.SetPathValue("modelId", modelID)
 	rec := httptest.NewRecorder()
@@ -150,9 +175,9 @@ func (w *pricedWorld) adminSetsPrice(t *testing.T, provider, modelID, body strin
 	return rec
 }
 
-func (w *pricedWorld) adminClearsPrice(t *testing.T, provider, modelID string) *httptest.ResponseRecorder {
+func (w *pricedWorld) adminClearsPrice(t *testing.T, ctx context.Context, provider, modelID string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodDelete, "/pricing/"+provider+"/"+modelID+"/override", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/pricing/"+provider+"/"+modelID+"/override", nil).WithContext(ctx)
 	req.SetPathValue("provider", provider)
 	req.SetPathValue("modelId", modelID)
 	rec := httptest.NewRecorder()
@@ -170,7 +195,7 @@ func TestSavedOverridePricesTheNextRequest(t *testing.T) {
 		t.Fatal("the model has a price before an admin set one")
 	}
 
-	rec := w.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
+	rec := w.adminSetsPrice(t, t.Context(), "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
 	}
@@ -200,13 +225,63 @@ func TestClearedOverrideStopsPricingTheNextRequest(t *testing.T) {
 		t.Fatal("the stored override is not priced to begin with")
 	}
 
-	rec := w.adminClearsPrice(t, "compatible:x", "gpt-4o")
+	rec := w.adminClearsPrice(t, t.Context(), "compatible:x", "gpt-4o")
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
 	}
 
 	if rp := w.svc.resolvePricing(ProviderName("compatible:x"), "gpt-4o"); !rp.priceUnknown {
 		t.Errorf("a request is still billed %v in / %v out after the price was cleared", rp.inputCostPer1M, rp.outputCostPer1M)
+	}
+}
+
+// The admin's request is canceled once the row is stored and before the prices
+// are reloaded: a tab closed mid-save, a proxy that timed out, an HTTP/2 cancel.
+// The row is committed, so this replica must bill the new price on the next
+// request rather than wait for its next poll (#166).
+func TestSavedOverridePricesTheNextRequestWhenTheAdminIsGone(t *testing.T) {
+	t.Parallel()
+	w := newPricedWorld(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	w.repo.afterWrite = cancel
+
+	rec := w.adminSetsPrice(t, ctx, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
+	}
+
+	p, ok := w.cache.Price(ProviderName("compatible:x"), "gpt-4o")
+	if !ok {
+		t.Fatal("the gateway that stored the row still has no price after the admin's request was canceled")
+	}
+	if p.InputCostPerMillion != 1.5 || p.OutputCostPerMillion != 6 {
+		t.Errorf("cached price = %v in / %v out, want 1.5 / 6", p.InputCostPerMillion, p.OutputCostPerMillion)
+	}
+	if rp := w.svc.resolvePricing(ProviderName("compatible:x"), "gpt-4o"); rp.priceUnknown {
+		t.Error("a request is still billed as price-unknown after the admin's request was canceled")
+	}
+}
+
+// The same on the way down: a cleared price must stop being billed even when the
+// admin's request did not live to see the answer.
+func TestClearedOverrideStopsPricingWhenTheAdminIsGone(t *testing.T) {
+	t.Parallel()
+	input, output := 1.5, 6.0
+	w := newPricedWorld(t, PricingCatalogEntry{
+		Provider: ProviderName("compatible:x"), ModelID: "gpt-4o", LastSyncedAt: pricingEpoch,
+		OverrideInput: &input, OverrideOutput: &output,
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	w.repo.afterWrite = cancel
+
+	rec := w.adminClearsPrice(t, ctx, "compatible:x", "gpt-4o")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
+	}
+
+	if p, ok := w.cache.Price(ProviderName("compatible:x"), "gpt-4o"); ok {
+		t.Errorf("the gateway that cleared the row still bills %v in / %v out after the admin's request was canceled",
+			p.InputCostPerMillion, p.OutputCostPerMillion)
 	}
 }
 
@@ -276,7 +351,7 @@ func TestAnotherGatewayPicksUpASavedPrice(t *testing.T) {
 		t.Fatal("the second replica knows a price nobody set")
 	}
 
-	rec := writingReplica.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
+	rec := writingReplica.adminSetsPrice(t, t.Context(), "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
 	}
@@ -305,7 +380,7 @@ func TestARunningGatewayPicksUpAPriceSavedElsewhere(t *testing.T) {
 	otherReplica.Start(ctx)
 
 	writingReplica := newPricedWorldOn(t, repo, logger)
-	if rec := writingReplica.adminSetsPrice(t, "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`); rec.Code != http.StatusNoContent {
+	if rec := writingReplica.adminSetsPrice(t, t.Context(), "compatible:x", "gpt-4o", `{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
 	}
 
