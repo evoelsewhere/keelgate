@@ -42,10 +42,14 @@ type CatalogController struct {
 	providers      providerStatuses
 	admin          providerAdmin
 	pricingCatalog PricingCatalogRepository
-	verifier       *token.Verifier
-	eval           policy.Evaluator
-	routes         []routescopes.RouteScope
-	basePath       string
+	// prices is the cache requests are billed from. An override writes the row
+	// only, so without a refresh here the new price is invisible until the
+	// interval passes (or a discovery happens to reload).
+	prices   issuePriceRefresh
+	verifier *token.Verifier
+	eval     policy.Evaluator
+	routes   []routescopes.RouteScope
+	basePath string
 	// apiAuthoring is the platform switch for virtual model writes through the API.
 	apiAuthoring bool
 	logger       logging.Logger
@@ -66,6 +70,33 @@ func NewCatalogController(store *CatalogStore, providers providerStatuses, admin
 		panic("inferencegw.NewCatalogController requires the list of revoked tokens")
 	}
 	return &CatalogController{store: store, providers: providers, admin: admin, pricingCatalog: pricingCatalog, verifier: verifier, revoked: revoked, eval: eval, routes: routes, basePath: basePath, apiAuthoring: apiAuthoring, logger: logger}
+}
+
+// issuePriceRefresh is the slice of PricingCache the override handlers need: a
+// reload after the row changes, so a saved price is billed from at once.
+type issuePriceRefresh interface {
+	Refresh(ctx context.Context) error
+}
+
+// WithPriceRefresh makes pricing overrides reload prices.cache immediately.
+func (c *CatalogController) WithPriceRefresh(cache issuePriceRefresh) *CatalogController {
+	c.prices = cache
+	return c
+}
+
+// refreshPrices reloads prices after a row change and only warns: the override
+// is already stored, and the interval reload is still there as a fallback.
+func (c *CatalogController) refreshPrices(ctx context.Context, provider ProviderName, modelID string) {
+	if c.prices == nil {
+		return
+	}
+	if err := c.prices.Refresh(ctx); err != nil {
+		c.logger.Warn(ctx, "pricing override stored but prices not reloaded",
+			logging.Field{Key: "provider", Value: string(provider)},
+			logging.Field{Key: "model_id", Value: modelID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }
 
 // providerStatuses is the admin view of the configured providers.
@@ -913,6 +944,7 @@ func (c *CatalogController) handleSetPricingOverride(w http.ResponseWriter, r *h
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to set pricing override", nil), err)
 		return
 	}
+	c.refreshPrices(ctx, provider, modelID)
 
 	api.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
 }
@@ -938,6 +970,7 @@ func (c *CatalogController) handleClearPricingOverride(w http.ResponseWriter, r 
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to clear pricing override", nil), err)
 		return
 	}
+	c.refreshPrices(ctx, provider, modelID)
 
 	api.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
 }
