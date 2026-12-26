@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import type { RunView } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-view';
+import { renderWithProviders as render } from '@keelgate/test-utils';
 import { HistoryPane } from './history-pane';
 
 const run = (id: string, summary: string, agent_slug?: string) =>
@@ -18,7 +19,7 @@ const own = (runs: RunWithAttribution[]) => ({ runs, error: null, loaded: true }
 
 const open = {
   run: { id: 'run-open', summary: 'Add retries to the relay', durationMs: 0 } as RunView,
-  rows: [],
+  subagents: [],
 };
 
 describe('HistoryPane', () => {

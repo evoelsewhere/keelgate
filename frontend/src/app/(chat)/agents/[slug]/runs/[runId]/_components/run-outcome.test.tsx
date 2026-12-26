@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RunView } from '../_lib/run-view';
-import { EndLine } from './run-end-line';
-
-vi.mock('../_lib/run-layout', () => ({ useRunLayout: () => 'desktop' }));
+import { RunActions } from './run-actions';
+import { RunOutcome } from './run-outcome';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
@@ -15,35 +14,75 @@ const view = (over: Partial<RunView> = {}): RunView =>
     state: 'completed',
     durationMs: 132_000,
     spend: { usd: 0.07 },
+    entries: [],
     ...over,
   }) as RunView;
 
-const draw = (run: RunView, canRun = true) =>
-  render(<EndLine run={run} canRaiseBudget canRun={canRun} canRunAgain={canRun} />);
+const MAY = { run: true, again: true };
+const say = (run: RunView, { answered = false, may = MAY, canRaiseBudget = true } = {}) =>
+  render(<RunOutcome run={run} answered={answered} may={may} canRaiseBudget={canRaiseBudget} />);
+const draw = (run: RunView, may = true) =>
+  render(<RunActions run={run} may={{ run: may, again: may }} />);
 
-describe('EndLine', () => {
-  it('says how the run ended and leaves time and spend to the header', () => {
-    const { container } = draw(view());
+describe('RunOutcome', () => {
+  it('leaves a run with an answer to the answer, and says when there is none', () => {
+    expect(say(view(), { answered: true }).container).toBeEmptyDOMElement();
+    say(view());
+    expect(screen.getByText('The agent ended without a last message')).toBeInTheDocument();
+  });
 
-    expect(screen.getByText('Completed')).toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/2m|\$0\.07/);
+  it('says why a run failed, in the words the run recorded last, and what to do', () => {
+    const failed = view({
+      state: 'failed',
+      entries: [
+        { type: 'notice', id: 'n1', text: 'An earlier error', tone: 'error' },
+        {
+          type: 'notice',
+          id: 'n2',
+          text: 'The model did not answer.',
+          tone: 'error',
+          detail: '502',
+        },
+      ],
+    });
+    const { container } = say(failed);
+    expect(container).toHaveTextContent('This run failed');
+    expect(container).toHaveTextContent('The model did not answer.502');
+    expect(container).toHaveTextContent('Run it again');
+    expect(container).not.toHaveTextContent('An earlier error');
+  });
+
+  it('offers nothing to a person who may start nothing', () => {
+    const { container } = say(view({ state: 'failed' }), { may: { run: false, again: false } });
+    expect(container).toHaveTextContent('No reason was recorded.');
+    expect(container).not.toHaveTextContent(/Run it again|new run/);
+  });
+
+  it('says that a run was stopped', () => {
+    say(view({ state: 'terminated' }));
+    expect(screen.getByText('This run was stopped before it was done')).toBeInTheDocument();
   });
 
   it('keeps the reason, the limit and the reset of a spent budget', () => {
-    const { container } = draw(
-      view({
-        state: 'budget_exhausted',
-        budgetStop: { whose: 'the agent budget', limitUsd: 5, resets: 'on 1 January' },
-      }),
-    );
-
+    const spent = view({
+      state: 'budget_exhausted',
+      budgetStop: { whose: 'the agent budget', limitUsd: 5, resets: 'on 1 January' },
+    });
+    const { container, unmount } = say(spent);
     expect(screen.getByText('Stopped: the agent budget of $5.00 is spent')).toBeInTheDocument();
     expect(container.textContent).toContain(
       'Model calls were refused. The budget resets on 1 January.',
     );
     expect(container.textContent).not.toContain('$0.07');
+    expect(screen.getByRole('link', { name: 'Raise budget' })).toBeInTheDocument();
+    unmount();
+    say(spent, { canRaiseBudget: false });
+    expect(screen.queryByRole('link', { name: 'Raise budget' })).toBeNull();
+    expect(screen.getByText(/Someone who may change budgets can raise it/)).toBeInTheDocument();
   });
+});
 
+describe('RunActions', () => {
   it('opens a new run with the same agent', () => {
     draw(view());
 
@@ -58,9 +97,13 @@ describe('EndLine', () => {
 
     expect(screen.queryByRole('link', { name: 'New run' })).toBeNull();
   });
+
+  it('offers nothing while the run is not over', () => {
+    expect(draw(view({ state: 'idle' })).container).toBeEmptyDOMElement();
+  });
 });
 
-describe('EndLine of a failed run', () => {
+describe('RunActions of a failed run', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     push.mockReset();

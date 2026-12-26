@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithProviders as render } from '@keelgate/test-utils';
 import type { RunView } from '../_lib/run-view';
 import { SessionsPane } from './sessions-pane';
 
@@ -18,7 +20,7 @@ const earlier = [
 
 const renderPane = (query: string) => {
   search.params = new URLSearchParams(query);
-  render(<SessionsPane run={run} rows={[]} earlier={earlier} earlierError={null} />);
+  render(<SessionsPane run={run} subagents={[]} earlier={earlier} earlierError={null} />);
 };
 
 describe('SessionsPane back link', () => {
@@ -76,6 +78,8 @@ describe('SessionsPane chain', () => {
     meta: '08:00',
     running: false,
     failed: false,
+    outcome: { words: 'Completed', tone: 'good' as const, cut: false },
+    spanMs: 24 * 60_000,
     current,
     cost: '$0.42' as string | null,
   });
@@ -84,15 +88,19 @@ describe('SessionsPane chain', () => {
     search.params = new URLSearchParams();
   });
 
-  it('lists the chain with the open run in place and its label aside', () => {
+  it('lists the chain with the open run in place, and how one that was cut short ended', async () => {
     const runs = [
-      { ...chainRun('run-a', 'Classifier'), failed: true },
+      {
+        ...chainRun('run-a', 'Classifier'),
+        failed: true,
+        outcome: { words: 'Failed', tone: 'bad' as const, cut: true },
+      },
       chainRun('run-1', 'Open run', true),
     ];
     render(
       <SessionsPane
         run={run}
-        rows={[]}
+        subagents={[]}
         earlier={[
           ...earlier,
           { id: 'run-a', label: 'Same run', meta: '1h', running: false, failed: false },
@@ -101,7 +109,7 @@ describe('SessionsPane chain', () => {
         chain={{ runs, handedTo: [], linkedBy: 'CON-355', total: null, error: null }}
       />,
     );
-    expect(screen.getByText('This chain')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Runs of the chain' })).toBeInTheDocument();
     expect(screen.getByText('CON-355')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Classifier/ })).toHaveAttribute(
       'href',
@@ -110,6 +118,10 @@ describe('SessionsPane chain', () => {
     // The open run is a row, not a link, and a chain run is not repeated under other runs.
     expect(screen.getByText('Open run').closest('a')).toBeNull();
     expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Classifier 24m 08:00, failed/ })).toBeInTheDocument();
+    // Beside a chain the agent's other runs are folded away.
+    expect(screen.queryByRole('link', { name: /An earlier run/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Other runs of Code reviewer' }));
     expect(screen.queryByText('Same run')).toBeNull();
     expect(screen.getByRole('link', { name: /An earlier run/ })).toBeInTheDocument();
   });
@@ -118,7 +130,7 @@ describe('SessionsPane chain', () => {
     render(
       <SessionsPane
         run={run}
-        rows={[]}
+        subagents={[]}
         earlier={earlier}
         earlierError={null}
         chain={{
@@ -139,7 +151,7 @@ describe('SessionsPane chain', () => {
     const pane = (note: string | null) => (
       <SessionsPane
         run={run}
-        rows={[]}
+        subagents={[]}
         earlier={[]}
         earlierError={null}
         chain={{
@@ -150,7 +162,7 @@ describe('SessionsPane chain', () => {
           ],
           handedTo: [],
           linkedBy: 'CON-355',
-          total: { label: 'Total, 3 runs', cost: '$3.52', note },
+          total: { words: '3 runs, 48m, $3.52', note },
           error: null,
         }}
       />
@@ -159,11 +171,27 @@ describe('SessionsPane chain', () => {
     expect(screen.getByRole('link', { name: /Classifier.*\$0\.42$/ })).toBeInTheDocument();
     expect(screen.getByText('$3.10')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /From an older server.*08:00$/ })).toBeInTheDocument();
-    expect(screen.getByText('Total, 3 runs')).toBeInTheDocument();
-    expect(screen.getByText('$3.52')).toBeInTheDocument();
+    expect(screen.getByText('3 runs, 48m, $3.52')).toBeInTheDocument();
     expect(screen.queryByText(/hidden/)).toBeNull();
 
     rerender(pane('Of the runs you may see. Others are hidden.'));
     expect(screen.getByText('Of the runs you may see. Others are hidden.')).toBeInTheDocument();
+  });
+});
+
+describe('SessionsPane width', () => {
+  it('changes with the keys on its edge, and has no edge in a drawer', async () => {
+    const pane = (drawer: boolean) => (
+      <SessionsPane run={run} subagents={[]} earlier={[]} earlierError={null} drawer={drawer} />
+    );
+    const { rerender } = render(pane(false));
+    const edge = screen.getByRole('separator', { name: 'Width of the runs' });
+    expect(edge).toHaveAttribute('aria-valuenow', '248');
+    edge.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(edge).toHaveAttribute('aria-valuenow', '256');
+    expect(edge.parentElement).toHaveStyle({ width: '256px' });
+    rerender(pane(true));
+    expect(screen.queryByRole('separator')).toBeNull();
   });
 });

@@ -5,7 +5,7 @@
  * repositories brought, each with its parts by what became of them.
  */
 
-import { useState } from 'react';
+import { Children, useState } from 'react';
 import Link from 'next/link';
 import {
   Anchor,
@@ -203,6 +203,8 @@ export function RunCatalog({
 }) {
   const catalog = plugins.filter((v) => v.plugin.origin !== 'repository');
   const repository = plugins.filter((v) => v.plugin.origin === 'repository');
+  // A run may have nothing but what its repository brought, and a heading needs something under it.
+  const fromCatalog = catalog.length > 0 || Children.count(bundles) > 0;
   const group = (view: RunPluginView) => (
     <PluginGroup
       key={`${view.plugin.source}/${view.plugin.name}`}
@@ -212,15 +214,17 @@ export function RunCatalog({
   );
   return (
     <>
-      <Stack gap="snug" role="group" aria-label="From the catalog">
-        {repository.length > 0 && (
-          <Text size="caption" color="muted">
-            From the catalog
-          </Text>
-        )}
-        {catalog.map(group)}
-        {bundles}
-      </Stack>
+      {fromCatalog && (
+        <Stack gap="snug" role="group" aria-label="From the catalog">
+          {repository.length > 0 && (
+            <Text size="caption" color="muted">
+              From the catalog
+            </Text>
+          )}
+          {catalog.map(group)}
+          {bundles}
+        </Stack>
+      )}
       {repository.length > 0 && (
         <Stack gap="snug" role="group" aria-label="From the repository">
           <Text size="caption" color="muted">

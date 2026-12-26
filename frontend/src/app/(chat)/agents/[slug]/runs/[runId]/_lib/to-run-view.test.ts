@@ -6,7 +6,7 @@ import { triggerEventOf } from '../_components/trigger-event';
 import { elapsedMs, participantsOf, stepOf, type Entry } from './run-view';
 import { stateLabel } from '../_components/run-header';
 import { acpCallOf, earlierRunsOf, entriesOf, runBundles, toRunView } from './to-run-view';
-import { deliveredLabel, notDeliveredReason } from '../_components/run-rail';
+import { notDeliveredReason, skillsWords } from '../_components/run-rail';
 
 describe('runBundles', () => {
   const skills = {
@@ -95,8 +95,11 @@ describe('runBundles', () => {
   });
 
   it('counts a skill in two bundles once', () => {
-    expect(deliveredLabel(runBundles(skills))).toBe('1 of 2 skills');
-    expect(deliveredLabel(runBundles(skills).slice(1))).toBe('1 skill');
+    expect(skillsWords(runBundles(skills), [])).toBe('1 of 2');
+    expect(skillsWords(runBundles(skills).slice(1), [])).toBe('1');
+    const [pdf] = skills.skills;
+    const used = runBundles({ ...skills, skills: [{ ...pdf!, invocations: 2 }] });
+    expect(skillsWords(used.slice(1), [])).toBe('1, used 1');
   });
 });
 
@@ -240,6 +243,15 @@ describe('tool calls', () => {
       exitCode: 2,
       errorLine: 'boom',
     });
+  });
+
+  it('reads the exit code that Evo puts after the output', () => {
+    const call = (result: string) =>
+      acpCallOf({ id: 'c', name: 'bash', input: { command: 'make' }, status: 'error', result });
+    expect(call('boom\n\nCommand exited with code 2').exitCode).toBe(2);
+    expect(call('Command exited with code 2 is what it printed first\nmore').exitCode).toBe(
+      undefined,
+    );
   });
 
   it('reads an edit as a diff of the file', () => {

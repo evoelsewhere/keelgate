@@ -20,7 +20,6 @@ import {
 } from '@keelgate/hades';
 import { isSafeUrl } from '@keelgate/lib/safe-url';
 import { parseTriggerMessage } from '../_lib/trigger-message';
-import { useRunLayout } from '../_lib/run-layout';
 import type { Entry, TriggerEventSummary, TriggerOrigin } from '../_lib/run-view';
 import { NOWRAP, RING } from '../_lib/run-styles';
 
@@ -72,19 +71,9 @@ function ObjectLink({ object }: { object: TriggerEvent['object'] }) {
 
 /** "dev-reviewer commented on PR #6", then the trigger and the time, quieter. */
 function EventLine({ e }: { e: TriggerEvent }) {
-  const phone = useRunLayout() === 'phone';
   return (
-    <Stack direction="horizontal" align="center" gap="snug" position="relative">
-      {/* The mark hangs in the gutter so the event lines up with the blocks around it. A phone has no gutter, so it sits inline. */}
-      {phone ? (
-        <Mark actor={e.actor} />
-      ) : (
-        <Stack
-          style={{ position: 'absolute', left: -30, top: '50%', transform: 'translateY(-50%)' }}
-        >
-          <Mark actor={e.actor} />
-        </Stack>
-      )}
+    <Stack direction="horizontal" align="center" gap="snug">
+      <Mark actor={e.actor} />
       <Text size="supporting" truncate style={{ flex: 1, minWidth: 0 }}>
         <Text as="span" size="supporting" weight="emphasis">
           {e.actor.name}

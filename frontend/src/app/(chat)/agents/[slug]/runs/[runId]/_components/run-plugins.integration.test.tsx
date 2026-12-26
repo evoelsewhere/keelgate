@@ -42,6 +42,15 @@ describe('RunCatalog', () => {
     expect(screen.queryByRole('link', { name: 'Import from this repository' })).toBeNull();
   });
 
+  it('has no heading for a catalog that brought nothing', () => {
+    const fromRepository = runPlugins(RUN_SKILLS).filter((v) => v.plugin.origin === 'repository');
+    renderWithProviders(
+      <RunCatalog plugins={fromRepository} bundles={[]} renderSkill={() => null} />,
+    );
+    expect(screen.queryByText('From the catalog')).toBeNull();
+    expect(screen.getByText('From the repository')).toBeInTheDocument();
+  });
+
   it('leaves a bundle whose plugin is shown out of the bundle groups', () => {
     const skills = {
       ...RUN_SKILLS,

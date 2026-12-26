@@ -10,8 +10,8 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { earlierRunsOf } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/to-run-view';
 import {
   ENDED,
-  type Row,
   type RunView,
+  type Step,
 } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-view';
 import {
   BackLink,
@@ -21,10 +21,10 @@ import {
 } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_components/sessions-pane';
 import type { OwnRuns } from '../_hooks/use-own-runs';
 
-/** The run open beside the pane, with its rows for the subagents. */
+/** The run open beside the pane, with its subagents. */
 interface OpenRun {
   run: RunView;
-  rows: Row[];
+  subagents: Step[];
 }
 
 export function HistoryPane({
@@ -82,7 +82,7 @@ export function HistoryPane({
           <RunSessionRows
             label={open.run.summary}
             run={open.run}
-            rows={open.rows}
+            subagents={open.subagents}
             running={!ENDED.has(open.run.state ?? 'pending')}
           />
         )}

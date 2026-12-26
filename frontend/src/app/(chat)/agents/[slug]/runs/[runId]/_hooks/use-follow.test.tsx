@@ -18,8 +18,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function Thread() {
-  const { scroller, away, toLatest } = useFollow(true);
+function Thread({ tab = 'activity', follows = true }: { tab?: string; follows?: boolean }) {
+  const { scroller, away, toLatest } = useFollow(tab, follows);
   return (
     <>
       <Stack ref={scroller} data-slot="scroller">
@@ -34,7 +34,7 @@ function Thread() {
 
 /** A window of 100 px on a thread whose height the test sets; jsdom has no layout. */
 function mount() {
-  render(<Thread />);
+  const { rerender } = render(<Thread />);
   const el = document.querySelector<HTMLElement>('[data-slot=scroller]')!;
   let height = 500;
   Object.defineProperty(el, 'clientHeight', { value: 100 });
@@ -49,7 +49,7 @@ function mount() {
   };
   grow(500);
   scrollTo(400);
-  return { el, grow, scrollTo };
+  return { el, grow, scrollTo, rerender };
 }
 const latest = () => screen.queryByRole('button', { name: 'Latest' });
 
@@ -88,5 +88,22 @@ describe('useFollow', () => {
     grow(900);
     expect(el.scrollTop).toBe(400);
     expect(latest()).not.toBeNull();
+  });
+
+  it('starts another view at its top when there is nothing to follow in it', () => {
+    const { el, grow, rerender } = mount();
+    rerender(<Thread tab="result" follows={false} />);
+    expect(el.scrollTop).toBe(0);
+    grow(900);
+    expect(el.scrollTop).toBe(0);
+    rerender(<Thread />);
+    expect(el.scrollTop).toBe(900);
+  });
+
+  it('leaves the reader in place when what they follow is over', () => {
+    const { el, scrollTo, rerender } = mount();
+    scrollTo(200);
+    rerender(<Thread follows={false} />);
+    expect(el.scrollTop).toBe(200);
   });
 });
