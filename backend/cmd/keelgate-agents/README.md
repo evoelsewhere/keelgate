@@ -379,7 +379,7 @@ flow:
 ```
 
 `lanes` are the rows of the diagram from the top, at most 6. Leave them out to have one row. Each of `starts`, at most 12,
-is an event from outside:
+is an event from outside. A step that nothing leads to shows its own triggers as its start:
 
 | Field of a start | Holds |
 | --- | --- |
