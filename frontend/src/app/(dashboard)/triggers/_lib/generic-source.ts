@@ -179,7 +179,7 @@ export function eventIdNote(method: VerificationMethod | ''): string {
 /** What has to stay true of the field the admin points the setting at. Nothing is said while it is off. */
 export function eventIdReuseNote(location: EventIdLocation): string | undefined {
   if (location === 'none') return undefined;
-  return 'Give every event an id of its own, for the life of this source. An id already used is recorded as a repeat of the event that first carried it, whatever the payload says.';
+  return 'Give every event an id of its own, for the life of this source. An id already used is recorded as a repeat of the event that first carried it. A repeat that carries something else is kept, and can be replayed.';
 }
 
 /** What the chosen event id location says about where the id sits. Only a signed body makes the choice matter. */
