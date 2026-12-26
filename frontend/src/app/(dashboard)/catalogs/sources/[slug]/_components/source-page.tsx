@@ -42,7 +42,13 @@ import {
   deleteUploadedSkill,
   fetchSource,
 } from '../../../_services/sources-api';
-import { SKILLS_WRITE_SCOPE, skillHref, toBrowse, type SkillsLoadError } from '../../../_types';
+import {
+  SKILLS_WRITE_SCOPE,
+  WHOLE_LIBRARY,
+  libraryHref,
+  skillHref,
+  type SkillsLoadError,
+} from '../../../_types';
 import { githubUrl, KIND_LABEL, partLine, shortCommit } from '../../../_types/sources';
 import { dropNotice, noticeFor, type AcceptNotice } from '../../../_utils/accept-notice';
 import { EditSourceDialog } from './edit-source-dialog';
@@ -285,11 +291,7 @@ function Source({ source, onChange, reload }: SourceProps) {
           <Text size="supporting">
             Managed in files. Its skills are in the{' '}
             <Anchor asChild>
-              <Link
-                href={`${APP_ROUTES.catalogs.root}?marketplace=${encodeURIComponent(source.slug)}`}
-              >
-                catalog
-              </Link>
+              <Link href={libraryHref({ ...WHOLE_LIBRARY, source: source.slug })}>library</Link>
             </Anchor>
             .
           </Text>
@@ -503,7 +505,7 @@ function SkillRow({
               title
             ) : (
               <Anchor asChild>
-                <Link href={skillHref({ marketplace: slug, path: skill.path }, toBrowse({}))}>
+                <Link href={skillHref({ marketplace: slug, path: skill.path }, WHOLE_LIBRARY)}>
                   {title}
                 </Link>
               </Anchor>

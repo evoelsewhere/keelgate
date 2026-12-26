@@ -83,7 +83,7 @@ function mock(): MockRun {
 }
 const run = mock();
 const meta: Meta<typeof RunShell> = {
-  title: 'Pages/Catalogs/Bundle/Run',
+  title: 'Pages/Skills and plugins/Bundle/Run',
   component: RunShell,
   parameters: {
     layout: 'fullscreen',

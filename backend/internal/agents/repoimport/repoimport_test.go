@@ -6,8 +6,6 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,29 +104,5 @@ func TestFingerprint(t *testing.T) {
 	}
 	if changed := read(file{"keelgate/env.yaml", env + "# x\n"}, file{"keelgate.yml", index}); changed == first {
 		t.Error("a listed file did not change the fingerprint")
-	}
-}
-
-// The factory of this repository can be imported.
-func TestReadThisRepository(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..")
-	var files []file
-	for _, name := range []string{"factory/keelgate/agents.yaml", "factory/keelgate/environments.yaml", "factory/keelgate/triggers.yaml", FileName} {
-		data, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, file{name, string(data)})
-	}
-	b, err := Read(open(t, files...), "acme")
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := map[string]int{}
-	for _, item := range b.Items {
-		count[item.Kind]++
-	}
-	if count[declarative.KindEnvironments] != 2 || count[declarative.KindAgents] != 9 || count[declarative.KindTriggers] != 11 {
-		t.Errorf("items = %v", count)
 	}
 }

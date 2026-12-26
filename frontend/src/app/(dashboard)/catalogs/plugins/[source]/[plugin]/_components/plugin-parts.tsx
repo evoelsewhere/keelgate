@@ -173,7 +173,7 @@ export function PluginDependencies({ plugin }: { plugin: PluginDetail }) {
                 .join(', ')}
             />
             <State dot={dependency.status === 'present' ? 'healthy' : 'degraded'}>
-              {dependency.status === 'present' ? 'In the catalog' : 'Missing: import it too'}
+              {dependency.status === 'present' ? 'In the library' : 'Missing: import it too'}
             </State>
           </Stack>
         </Row>

@@ -9,6 +9,7 @@ import type {
   SkillBundle,
   SkillFile,
   SkillSourceDetail,
+  SkillSourceSummary,
   SkillsPage,
 } from '@keelgate/shared/api';
 import { agentsClient } from '@keelgate/server/agents-client';
@@ -22,6 +23,7 @@ import {
   fetchSkill,
   fetchSkillFile,
   fetchSkillSource,
+  fetchSkillSources,
   fetchSkills,
 } from '@keelgate/server/skills-client';
 import {
@@ -29,7 +31,7 @@ import {
   SHOWN_FIRST,
   type BundleAgent,
   type BundleRow,
-  type SkillsBrowse,
+  type SkillsQuery,
 } from '../_types';
 
 /**
@@ -137,33 +139,31 @@ export async function loadPlugin(
   }
 }
 
-/** skills-service takes at most 200 keys. */
-const MAX_KEYS = 200;
-
-const EMPTY_PAGE: SkillsPage = { skills: [], total: 0, offset: 0, limit: PAGE_SIZE };
-
-/**
- * One page of the overview. The Favourites view asks for the user's keys; with none it is empty,
- * since no keys would otherwise mean every skill.
- */
+/** One page of the skills of every source, for the bundle wizard's picker. */
 export async function loadSkills(
   accessToken: string,
-  browse: SkillsBrowse,
-  favourites: string[],
+  { search, page }: SkillsQuery,
 ): Promise<Loaded<SkillsPage>> {
-  const keys = favourites.filter(Boolean).slice(0, MAX_KEYS);
-  if (browse.favourites && keys.length === 0) return { ok: true, data: EMPTY_PAGE };
   try {
     const data = await fetchSkills(accessToken, {
-      marketplace: browse.marketplace,
-      keys: browse.favourites ? keys : [],
-      search: browse.search,
-      offset: (browse.page - 1) * PAGE_SIZE,
+      marketplace: '',
+      keys: [],
+      search,
+      offset: (page - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
     });
     return { ok: true, data };
   } catch (err) {
-    return failure('[loadSkills]', err, 'the skills', !!browse.marketplace);
+    return failure('[loadSkills]', err, 'the skills');
+  }
+}
+
+/** The tenant's sources: marketplaces, repositories and uploads. */
+export async function loadSources(accessToken: string): Promise<Loaded<SkillSourceSummary[]>> {
+  try {
+    return { ok: true, data: (await fetchSkillSources(accessToken)).sources };
+  } catch (err) {
+    return failure('[loadSources]', err, 'the sources');
   }
 }
 
@@ -195,15 +195,10 @@ export async function loadSkillFile(
 /** Copy for an unavailable Marketplace whose 502 carries no reason of its own. */
 const UPSTREAM_FAILURE = 'This Marketplace could not be loaded. Try again later.';
 
-/**
- * A 502 means the Marketplace is unavailable, with skills-service's reason for the user. On the
- * skills page a listed Marketplace's 404 means a missing repository or ref and reads the same.
- */
-function failure(caller: string, err: unknown, subject: string, listed = false): Loaded<never> {
+/** A 502 means the Marketplace is unavailable, with skills-service's reason for the user. */
+export function failure(caller: string, err: unknown, subject: string): Loaded<never> {
   console.error(`${caller} failed:`, err);
-  const unavailable =
-    err instanceof ApiError &&
-    (err.code === 'marketplace_unavailable' || (listed && err.status === 404));
+  const unavailable = err instanceof ApiError && err.code === 'marketplace_unavailable';
   if (unavailable) return { ok: false, status: 502, message: err.message || UPSTREAM_FAILURE };
   const failed = loadFailure(err, subject);
   return !failed.ok && failed.status >= 500 ? { ...failed, status: 500 } : failed;

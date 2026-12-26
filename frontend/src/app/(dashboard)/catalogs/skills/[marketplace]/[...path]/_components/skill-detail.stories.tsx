@@ -37,7 +37,7 @@ const MANY = Array.from({ length: 10 }, (_, i) => ({
 }));
 
 const meta: Meta<typeof SkillDetail> = {
-  title: 'Pages/Catalogs/Detail',
+  title: 'Pages/Skills and plugins/Detail',
   component: SkillDetail,
   parameters: {
     layout: 'fullscreen',
@@ -95,7 +95,7 @@ export const InNoBundle: Story = { args: { bundles: [] } };
 export const Loading: Story = { render: () => <SkillLoading /> };
 
 export const NotFound: Story = {
-  render: () => <SkillLoadState status={404} message="" overview="/catalogs" />,
+  render: () => <SkillLoadState status={404} message="" library="/catalogs" />,
 };
 
 export const DidNotLoad: Story = {
@@ -103,7 +103,7 @@ export const DidNotLoad: Story = {
     <SkillLoadState
       status={502}
       message="This marketplace could not be loaded. Try again later."
-      overview="/catalogs"
+      library="/catalogs"
     />
   ),
 };

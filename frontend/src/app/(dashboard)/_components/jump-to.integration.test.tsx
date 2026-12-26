@@ -133,6 +133,20 @@ describe('what it finds', () => {
     expect(nav.push).toHaveBeenCalledWith('/policy/grants');
   });
 
+  it('finds a place by its former name, and a page that the top bar leaves out', async () => {
+    const { user, field } = await open(['skills:read']);
+    await user.type(field, 'catalogs');
+    await waitFor(() =>
+      expect(options().slice(0, 3)).toEqual([
+        'LibrarySkills & plugins',
+        'BundlesSkills & plugins',
+        'SourcesSkills & plugins',
+      ]),
+    );
+    await user.click(screen.getByRole('option', { name: /Sources/ }));
+    expect(nav.push).toHaveBeenCalledWith('/catalogs/sources');
+  });
+
   it('passes what it does not find on to the Runs page', async () => {
     const { user, field } = await open();
     await user.type(field, 'zebra 7');

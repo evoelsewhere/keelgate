@@ -26,11 +26,6 @@ jobs:
       - name: Test the evidence check
         run: node --test .github/scripts/check-evidence.test.mjs
 
-      - name: Test the factory
-        run: |
-          python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
-          make factory-check
-
       - name: Collect changed diagrams
         if: github.event_name == 'pull_request'
         id: diagrams

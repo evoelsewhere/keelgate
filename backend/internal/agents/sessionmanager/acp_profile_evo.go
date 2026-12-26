@@ -221,12 +221,19 @@ func (p *evoProfile) SessionParams(workDir string) acpSessionParams {
 	}
 }
 
+// evoGatewayLost is in Evo's error for a request that got no answer at all. Every request of a run goes to the inference
+// gateway, so it was not there, as during a deployment. An answer with an error, also one of the provider, reads otherwise.
+const evoGatewayLost = "http transport error: error sending request"
+
 // ClassifyError reads the budget denial from Evo's internal error, which keeps
-// the gateway's text, and says in words why a model's answer ended early.
+// the gateway's text, tells a gateway that is not there from an error of the
+// agent, and says in words why a model's answer ended early.
 func (p *evoProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	switch e := turn.RPCErr; {
 	case e != nil && e.Code == acpInternalErrorCode && isBudgetExceededMessage(e.Message):
 		return acpTurnVerdict{Code: events.RunErrorBudgetExhausted}
+	case e != nil && e.Code == acpInternalErrorCode && strings.Contains(e.Message, evoGatewayLost):
+		return acpTurnVerdict{CutOff: true, Message: "The model gateway of the platform did not answer. Start a new run to continue."}
 	case e != nil:
 	case turn.StopReason == acp.StopReasonMaxTokens:
 		return acpTurnVerdict{Code: events.RunErrorAgentError, Message: "The model's answer was cut off at its output limit."}

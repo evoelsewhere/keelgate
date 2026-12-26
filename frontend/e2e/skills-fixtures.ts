@@ -2,7 +2,13 @@
  * skills-service sample data for skills-upstream.mjs, which stands in for the live Go
  * service behind both the Server Components and the /api/skills BFF routes.
  */
-import type { Marketplace, Skill, SkillSourceDetail, SkillSummary } from '@keelgate/shared/api';
+import type {
+  Marketplace,
+  PluginSummary,
+  Skill,
+  SkillSourceDetail,
+  SkillSummary,
+} from '@keelgate/shared/api';
 
 const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
 
@@ -95,7 +101,27 @@ function skill(source: Marketplace, path: string, title: string): FixtureSkill {
   };
 }
 
-/** Thirty skills in one Marketplace, two in another: three pages of ten across both. */
+/** One plugin, which stands among the skills in title order. */
+export const PLUGINS: PluginSummary[] = [
+  {
+    source: TEAM.slug,
+    sourceName: TEAM.name,
+    name: 'release-kit',
+    title: 'Release kit',
+    description: 'Cuts a release.',
+    version: '1.0.0',
+    format: 'claude',
+    repository: TEAM.repository,
+    folder: 'plugins/release-kit',
+    commit: COMMIT,
+    updateAvailable: false,
+    counts: { skill: 1, command: 2 },
+    programs: { total: 0, accepted: 0 },
+    bundles: [],
+  },
+];
+
+/** Thirty skills in one Marketplace, two in another: with the plugin four pages of ten. */
 export const SKILLS: FixtureSkill[] = [
   skill(TEAM, 'skills/pdf', 'PDF Processing Guide'),
   skill(TEAM, 'skills/docx', 'DOCX editing'),

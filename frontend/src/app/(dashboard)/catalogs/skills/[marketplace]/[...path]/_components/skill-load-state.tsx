@@ -12,22 +12,22 @@ import { LoadErrorAlert } from '../../../../_components/load-error-alert';
 export function SkillLoadState({
   status,
   message,
-  overview,
+  library,
 }: {
   status: number;
   message: string;
-  /** The catalog this page was opened from. */
-  overview: string;
+  /** The library with the filters that led here. */
+  library: string;
 }) {
   if (status !== 404) return <LoadErrorAlert error={{ status, message }} />;
   return (
     <EmptyState
       icon="box"
       title="Skill not found"
-      description="No skill in this marketplace matches this address."
+      description="No skill in this source matches this address."
       action={
         <Button asChild variant="outline">
-          <Link href={overview}>Back to skills</Link>
+          <Link href={library}>Back to the library</Link>
         </Button>
       }
     />
