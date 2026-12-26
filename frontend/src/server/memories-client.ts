@@ -4,6 +4,8 @@ import 'server-only';
 import { agentsRequest } from '@keelgate/server/agents-write';
 import { segment } from '@keelgate/server/path-segment';
 import type {
+  DreamSettings,
+  DreamsResponse,
   Memory,
   MemoryChange,
   MemoryListResponse,
@@ -29,3 +31,9 @@ export const changeMemory = (accessToken: string, id: string, body: MemoryChange
 
 export const runMemories = (accessToken: string, runId: string) =>
   agentsRequest<RunMemoriesResponse>(`/api/v1/runs/${segment(runId)}/memories`, accessToken);
+
+export const readDreams = (accessToken: string) =>
+  agentsRequest<DreamsResponse>(`${MEMORIES}/dreams`, accessToken);
+
+export const setDreams = (accessToken: string, body: DreamSettings) =>
+  agentsRequest<void>(`${MEMORIES}/dreams`, accessToken, { method: 'PUT', body });

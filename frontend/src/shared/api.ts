@@ -1443,6 +1443,8 @@ export interface AgentConfiguration {
   model: string;
   /** False for the first version too, which has none before it. */
   comparable: boolean;
+  /** The version the agent began with. */
+  first: boolean;
   /** What is different from the version whose runs began before this one's. */
   changes: ConfigChange[];
   /** The agent has the instructions, model, effort and harness of this version now. */
@@ -1494,8 +1496,14 @@ export interface Memory extends MemoryBody {
   trust: MemoryTrust;
   /** The run that proposed it. */
   run_id?: string;
+  /** The slug of that run's agent. */
+  run_agent?: string;
   /** The nightly tidying that proposed it. */
   dream_id?: string;
+  /** The memories that retire when a person accepts this proposal. */
+  replaces?: string[];
+  /** Why the nightly tidying thinks that this memory, which is in use, should retire. */
+  advice?: string;
   /** Who wrote the current version: a person's name, an agent's principal id or `dream`. */
   author: string;
   decided_by?: string;
@@ -1561,11 +1569,172 @@ export interface GivenMemory extends MemoryBody {
   feedback_reason: string;
 }
 
+/** The settings of the nightly tidying of memories. Mirrors Go: agents.DreamSettings. */
+export interface DreamSettings {
+  enabled: boolean;
+  model: string;
+  /** The hour of the day in UTC from which it may run. */
+  hour: number;
+  limit_usd: number;
+}
+
+/** One night of the tidying. Mirrors Go: agents.Dream. */
+export interface Dream {
+  id: string;
+  /** The date in UTC on which it began. */
+  night: string;
+  state: 'running' | 'done' | 'failed';
+  model: string;
+  /** How many agents and repositories it looked at. */
+  owners: number;
+  proposals: number;
+  /** Answers of the model that broke a rule. */
+  dropped: number;
+  cost_usd: number;
+  message?: string;
+  started_at: string;
+  ended_at?: string;
+}
+
+/** GET /api/agents/memories/dreams */
+export interface DreamsResponse {
+  settings: DreamSettings;
+  dreams: Dream[];
+  can_write: boolean;
+}
+
 /** GET /api/agents/runs/{runId}/memories */
 export interface RunMemoriesResponse {
   memories: GivenMemory[];
   /** What the run proposed. */
   proposal: Memory | null;
+}
+
+// ── Evals ────────────────────────────────────────────────────────────────────
+
+/** A yes or no question about a run, with the answer that is right. */
+export interface CaseQuestion {
+  question: string;
+  expect: boolean;
+}
+
+/** What a person writes of a case. Mirrors Go: agents.CaseBody. */
+export interface CaseBody {
+  name: string;
+  message: string;
+  prepare_command: string;
+  check_command: string;
+  questions: CaseQuestion[];
+}
+
+/** One piece of work that tells whether an agent does it right. Mirrors Go: agents.EvalCase. */
+export interface EvalCase extends CaseBody {
+  id: string;
+  agent_type_id: string;
+  from_run_id?: string;
+  /** Rises with each change of what its trials see. */
+  revision: number;
+  /** How far the folder is that its trials start in. */
+  folder: 'waiting' | 'running' | 'ready' | 'failed';
+  folder_run_id?: string;
+  folder_error?: string;
+  prepared_at?: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The part of an agent that a comparison may change. Mirrors Go: agents.AgentVersion. */
+export interface AgentVersion {
+  instructions: string;
+  model: string;
+  reasoning_effort: ReasoningEffort | '';
+  framework: AgentFramework;
+}
+
+/** What a comparison says about one case. */
+export type CaseVerdict = 'same' | 'worse' | 'unsure' | 'unstable' | 'broken';
+
+/** What a comparison says. Empty while it runs and when it was stopped. */
+export type TrialVerdict = 'worse' | 'no_difference' | 'unsure' | '';
+
+/** What a model said to a question about a run. It decides nothing. */
+export interface CaseAnswer {
+  question: string;
+  verdict: 'pass' | 'fail' | 'uncertain' | 'error';
+  reason?: string;
+}
+
+/** One run of one version on one case. Mirrors Go: agents.EvalResult. */
+export interface EvalResult {
+  id: string;
+  case_id: string;
+  side: 'before' | 'after';
+  round: 'base' | 'screen' | 'confirm';
+  run_id: string;
+  state: 'running' | 'checking' | 'done' | 'error';
+  passed: boolean | null;
+  /** The end of what the check wrote, or why there is no result. */
+  output: string;
+  answers: CaseAnswer[] | null;
+  cost_usd: number;
+  started_at: string;
+  ended_at?: string;
+}
+
+/** A comparison of two versions of an agent. Mirrors Go: agents.EvalTrial. */
+export interface EvalTrial {
+  id: string;
+  agent_type_id: string;
+  before: AgentVersion;
+  after: AgentVersion;
+  changes: ConfigChange[];
+  cases: { id: string; name: string; revision: number }[];
+  grader_model?: string;
+  limit_usd: number;
+  state: 'queued' | 'running' | 'done' | 'stopped';
+  verdict: TrialVerdict;
+  case_verdicts: Record<string, CaseVerdict> | null;
+  stop_reason?: string;
+  created_by: string;
+  created_at: string;
+  ended_at?: string;
+  /** Only when one comparison is read. */
+  results?: EvalResult[];
+  spent_usd: number;
+  runs: number;
+  /** Results of the present version that earlier comparisons left, by case. */
+  reused?: Record<string, number>;
+}
+
+/** What happens to a new version that no comparison tried. */
+export type EvalGate = 'off' | 'warn' | 'hold';
+
+/** GET /api/agents/types/{typeId}/evals */
+export interface EvalsResponse {
+  cases: EvalCase[];
+  trials: EvalTrial[];
+  gate: EvalGate;
+  /** How the agent works now. */
+  now: AgentVersion;
+  /** What the last comparison that tried the present version said; empty when none did. */
+  verdict: TrialVerdict;
+  can_write: boolean;
+  /** False for an agent that works with a person's access. */
+  can_try: boolean;
+  /** False for an agent that is changed in a file or a repository. */
+  can_apply: boolean;
+  max_cases: number;
+}
+
+/**
+ * POST /api/agents/types/{typeId}/evals/trials. A field of the version left out is the agent's own,
+ * and `digest` takes the version from one that the agent's runs had.
+ */
+export interface TrialWrite extends Partial<AgentVersion> {
+  digest?: string;
+  grader_model?: string;
+  limit_usd: number;
 }
 
 /**
@@ -1733,6 +1902,8 @@ export interface EffectiveAccessPreviewRequest {
 
 /** Request body for PATCH /api/agents/types/:id. */
 export interface UpdateAgentTypeRequest {
+  /** Saves a version that the agent's gate holds back because no comparison tried it. */
+  untried_reason?: string;
   /** Null takes the tenant's default. */
   repository_content?: boolean | null;
   name?: string;
