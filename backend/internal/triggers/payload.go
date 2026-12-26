@@ -15,7 +15,7 @@ import (
 )
 
 // fieldKeyPattern is the grammar for a field key in templates and match conditions.
-var fieldKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$`)
+var fieldKeyPattern = regexp.MustCompile(`^` + integrations.FieldPathPattern + `$`)
 
 // decodeBody decodes a delivery body for field resolution. It returns nil
 // unless the body is exactly one JSON value.

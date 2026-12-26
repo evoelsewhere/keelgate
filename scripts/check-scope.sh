@@ -40,6 +40,8 @@ deleted=$(git diff --name-only --no-renames --diff-filter=D "$base")
 backend="" docs="" frontend="" uncached="" every="" allvitest="" alltests="" packages=""
 while IFS= read -r path; do
   case "$path" in
+    # The console's tests read the cases of the field path grammar.
+    backend/internal/triggers/testdata/field_paths.json) backend=$path; frontend=$path; allvitest=$path ;;
     backend/* | rules/* | .golangci.yml) backend=$path ;;
     # Backend tests load the declarative examples under deploy/. The go test cache ignores files outside backend/: uncached
     # marks the tests to rerun.

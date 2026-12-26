@@ -82,8 +82,8 @@ func TestBuildCatalog_Walk(t *testing.T) {
 			t.Errorf("%s group = %q, want %q", want.path, got.Group, want.group)
 		}
 	}
-	if _, ok := f["comment.reactions.+1"]; ok {
-		t.Error("a segment outside the key grammar must be skipped")
+	if _, ok := f[`comment.reactions."+1"`]; !ok {
+		t.Error("a key that needs quotes must be listed in quotes")
 	}
 	if !slices.Equal(f["action"].Enum, []string{"created", "deleted", "true"}) {
 		t.Errorf("action enum = %v, want variants merged, null dropped, bool as text", f["action"].Enum)

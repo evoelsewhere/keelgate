@@ -3,7 +3,7 @@
  * step collects, the config the API stores, and what the console reads back.
  */
 
-import { FIELD_PATH } from './field-path';
+import { FIELD_PATH, placeholderKeys, placeholderPattern } from './field-path';
 
 /** The provider id of a generic webhook source. */
 export const GENERIC_PROVIDER = 'generic';
@@ -191,17 +191,14 @@ export function attributionDraftOf(config: Record<string, unknown> | undefined):
   };
 }
 
-/** The placeholder syntax the backend substitutes, `templateVarPattern` in template.go. */
-const PLACEHOLDER = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
-
 /** The backend's limits on a URL template, in bytes, and on every other string, in runes. */
 const MAX_URL_BYTES = 2048;
 const MAX_TEXT_RUNES = 300;
 
 /** Whether a template has a malformed path, or a `{{` left over once the placeholders are taken out. */
 const badPlaceholder = (t: string) =>
-  [...t.matchAll(PLACEHOLDER)].some((m) => !FIELD_PATH.test(m[1]!)) ||
-  t.replace(PLACEHOLDER, '').includes('{{');
+  placeholderKeys(t).some((key) => !FIELD_PATH.test(key)) ||
+  t.replace(placeholderPattern(), '').includes('{{');
 const urlTooLong = (u: string) => new TextEncoder().encode(u.trim()).length > MAX_URL_BYTES;
 export const textTooLong = (t: string) => [...t.trim()].length > MAX_TEXT_RUNES;
 

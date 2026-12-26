@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,48 @@ func VerifyHexHMACSHA256(secret, signature string, body []byte) error {
 	return nil
 }
 
+// The grammar of a field path: segments joined by dots. A segment is a bare name
+// of letters, digits, underscores and dashes, or any other key in quotes, such
+// as "incident.status". A quoted key holds no quote, backslash, brace or control
+// character. The console and Hades hold the same grammar, and one table of cases
+// (triggers/testdata/field_paths.json) is read by the tests of both sides.
+const (
+	bareSegment   = `[A-Za-z0-9_-]+`
+	quotedSegment = `"[^"\\{}\x00-\x1f\x7f]+"`
+	fieldSegment  = `(?:` + bareSegment + `|` + quotedSegment + `)`
+	// FieldPathPattern matches one field path. It is unanchored.
+	FieldPathPattern = fieldSegment + `(?:\.` + fieldSegment + `)*`
+)
+
+var (
+	bareSegmentPattern   = regexp.MustCompile(`^` + bareSegment + `$`)
+	quotedSegmentPattern = regexp.MustCompile(`^` + quotedSegment + `$`)
+	segmentPattern       = regexp.MustCompile(fieldSegment)
+)
+
+// PathSegment writes an object key as a segment of a field path, in quotes when
+// it needs them. ok is false for a key that no path can name.
+func PathSegment(key string) (segment string, ok bool) {
+	if bareSegmentPattern.MatchString(key) {
+		return key, true
+	}
+	quoted := `"` + key + `"`
+	return quoted, quotedSegmentPattern.MatchString(quoted)
+}
+
+// splitPath returns the keys a field path names. A path without quotes is split
+// at its dots, whatever it holds.
+func splitPath(path string) []string {
+	if !strings.Contains(path, `"`) {
+		return strings.Split(path, ".")
+	}
+	segments := segmentPattern.FindAllString(path, -1)
+	for i, s := range segments {
+		segments[i] = strings.Trim(s, `"`)
+	}
+	return segments
+}
+
 // ResolvePath returns the value at a dotted path as a string. A missing path resolves empty.
 func ResolvePath(doc any, key string) string {
 	return strings.ReplaceAll(StringValue(ResolveNode(doc, key)), "\x00", "")
@@ -168,7 +211,7 @@ func ResolvePath(doc any, key string) string {
 // ResolveNode returns the decoded value at a dotted path, nil when the path is missing.
 func ResolveNode(doc any, key string) any {
 	node := doc
-	for seg := range strings.SplitSeq(key, ".") {
+	for _, seg := range splitPath(key) {
 		switch n := node.(type) {
 		case map[string]any:
 			node = n[seg]

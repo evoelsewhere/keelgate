@@ -51,10 +51,17 @@ describe('completePattern', () => {
     expect(completePattern('commonLabels.<name>', 'severity')).toBe('commonLabels.severity');
   });
 
-  it('refuses a name that is not one path segment', () => {
+  it('writes a name with other signs in quotes', () => {
+    expect(completePattern('commonLabels.<name>', 'sev-1')).toBe('commonLabels.sev-1');
+    expect(completePattern('commonLabels.<name>', 'app.kubernetes.io/name')).toBe(
+      'commonLabels."app.kubernetes.io/name"',
+    );
+    expect(completePattern('commonLabels.<name>', '$&')).toBe('commonLabels."$&"');
+  });
+
+  it('refuses a name that no path can hold', () => {
     expect(completePattern('commonLabels.<name>', '')).toBe('');
-    expect(completePattern('commonLabels.<name>', 'a.b')).toBe('');
-    expect(completePattern('commonLabels.<name>', 'sev-1')).toBe('');
+    expect(completePattern('commonLabels.<name>', 'a"b')).toBe('');
   });
 });
 

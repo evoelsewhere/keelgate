@@ -22,6 +22,7 @@ export {
   modelOffsetToDom,
   domPositionToModelOffset,
   readModelFromDom,
+  PATH_PATTERN_SOURCE,
   TOKEN_PATTERN_SOURCE,
 } from './template-model';
 export type {

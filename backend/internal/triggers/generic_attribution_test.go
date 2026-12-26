@@ -80,7 +80,7 @@ func TestGenericAttribution_Validation(t *testing.T) {
 		"actor without kind":    bearer(map[string]any{"actor": map[string]any{"name": "n"}, "object": map[string]any{"label": "o"}}),
 		"unknown actor kind":    bearer(map[string]any{"actor": map[string]any{"name": "n", "kind": "robot"}, "object": map[string]any{"label": "o"}}),
 		"bad placeholder path":  bearer(map[string]any{"links": []any{map[string]any{"label": "{{ data..id }}", "url": "https://t.example"}}}),
-		"placeholder not path":  bearer(map[string]any{"links": []any{map[string]any{"label": "L", "url": "https://t.example/{{ data-id }}"}}}),
+		"placeholder not path":  bearer(map[string]any{"links": []any{map[string]any{"label": "L", "url": "https://t.example/{{ data id }}"}}}),
 		"empty placeholder":     bearer(map[string]any{"actor": map[string]any{"name": "{{ }}", "kind": actorBot}, "object": map[string]any{"label": "o"}}),
 		"url over bound":        bearer(map[string]any{"links": []any{map[string]any{"label": "L", "url": "https://t.example/" + strings.Repeat("a", agentsclient.MaxRunSourceURLBytes)}}}),
 		"text over bound":       bearer(map[string]any{"actor": map[string]any{"name": strings.Repeat("n", agentsclient.MaxEventSummaryStringRunes+1), "kind": actorBot}, "object": map[string]any{"label": "o"}}),
