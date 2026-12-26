@@ -353,6 +353,8 @@ export interface Environment {
   /** Choices whose version the catalogue no longer has. */
   /** What recent runs used; left out until enough of them were measured. */
   usage?: EnvironmentUsage;
+  /** The last results of its setup script that are a failure; left out when they could not be read. */
+  failed_setups?: number;
   outdated_software?: { name: string; version: string; runs_version: string }[];
 }
 
@@ -981,6 +983,130 @@ export interface AgentRunStats {
     overflow: number;
   };
   current: RunStateCounts;
+}
+
+/** Runs that ended, by how. Mirrors Go: agents.RunEnds. */
+export interface RunEnds {
+  completed: number;
+  failed: number;
+  budget_exhausted: number;
+}
+
+/** The runs that ended in [start, end). Mirrors Go: agents.RunBucket. */
+export interface RunBucket extends RunEnds {
+  start: string;
+  end: string;
+}
+
+/** How the runs of one agent ended. Mirrors Go: agents.AgentActivity. */
+export interface AgentActivity extends RunEnds {
+  agent: RunAgentRef;
+  /** What 95% of its completed and failed runs stayed within, 0 without any. */
+  p95_ms: number;
+  /** How many of its runs ended in each bucket. */
+  trend: number[];
+}
+
+/** How the runs the caller may read ended over a period. Mirrors Go: agents.RunActivity. */
+export interface RunActivity extends RunEnds {
+  time_zone: string;
+  buckets: RunBucket[];
+  /** The same stretch one period earlier. */
+  previous: RunEnds & { median_ms: number };
+  /** At most 100 of `agents_total`, those with the most unsuccessful runs first. */
+  agents: AgentActivity[];
+  agents_total: number;
+}
+
+/** One reason runs ended without completing. Mirrors Go: agents.FailureReason. */
+export interface RunFailureReason {
+  /** A run error code; `unknown` for a run that recorded none. */
+  error: string;
+  count: number;
+  last_at: string;
+  /** At most 5 of `agents_total`, those with the most such runs first. */
+  agents: { agent: RunAgentRef; count: number }[];
+  agents_total: number;
+}
+
+/** Why runs failed or stopped at a budget over a period. Mirrors Go: agents.RunFailures. */
+export interface RunFailures {
+  from: string;
+  to: string;
+  /** The runs that were read. `capped` says that these are the newest and there may be more. */
+  total: number;
+  capped: boolean;
+  reasons: RunFailureReason[];
+}
+
+/** What the host can give agents and what holds it. Mirrors Go: agents.CapacityReport. */
+export interface RuntimeCapacity {
+  /** False until the host was read; every other figure is empty then. */
+  known: boolean;
+  /** When the figures were read, at most once a minute. */
+  read_at?: string;
+  cpus: number;
+  budget_bytes: number;
+  reserved_bytes: number;
+  free_bytes: number;
+  /** Held by agents whose runs the caller may read. */
+  agent_bytes: number;
+  sandbox_bytes: number;
+  /** Held by any other work on the host. */
+  other_bytes: number;
+  agents: { agent: RunAgentRef; bytes: number }[];
+  agents_total: number;
+  containers: { working: number; starting: number; draining: number; spare: number };
+}
+
+/** Model calls summed up; a figure without a call to take it from is null. Mirrors Go: inferencegw.CallFigures. */
+export interface CallFigures {
+  requests: number;
+  failed: number;
+  p95_latency_ms: number | null;
+  cache_hit_rate: number | null;
+}
+
+/** How the model calls of the organization went over a period. Mirrors Go: inferencegw.ModelHealth. */
+export interface ModelHealth extends CallFigures {
+  time_zone: string;
+  /** One an hour for 24h, else as for the spend. */
+  buckets: (CallFigures & { start: string; end: string })[];
+  previous: CallFigures;
+  /** Since when `models` counts: at most the last 24 hours. */
+  models_from: string;
+  /** Those with the most failed calls first. */
+  models: (CallFigures & { model_id: string })[];
+  /** The failed calls of the period by status, the most frequent first. */
+  failures: {
+    status: string;
+    count: number;
+    /** At most 3 of `models_total`. */
+    models: { model_id: string; count: number }[];
+    models_total: number;
+  }[];
+}
+
+/** One part of the platform and how it answered. Mirrors Go: identity.PartHealth. */
+export interface PartHealth {
+  id: string;
+  /** There is no "down": a part that does not answer may only be out of reach. */
+  status: 'up' | 'slow' | 'not_ready' | 'no_answer';
+  latency_ms?: number;
+}
+
+/** Mirrors Go: identity.PlatformHealthView. */
+export interface PlatformHealth {
+  checked_at: string;
+  services: PartHealth[];
+  dependencies: PartHealth[];
+  /** Null when it could not be read. */
+  event_relay: {
+    waiting: number;
+    oldest_waiting_seconds: number;
+    dead: number;
+    counted_up_to: number;
+  } | null;
 }
 
 /**

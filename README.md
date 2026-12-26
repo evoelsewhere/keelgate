@@ -20,7 +20,7 @@ Triggers for these platforms are built in. Any other system can start an agent t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">
-  <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention and what each agent spent." width="100%">
+  <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention, how runs ended and what the queue waits for." width="100%">
 </picture>
 
 ## Everything in your harness

@@ -13,6 +13,17 @@ observability:
 console:
   url: ""
 
+# The services that the health of the platform asks for GET /health, by the id the console names them by.
+healthChecks:
+  - {id: policy, url: "http://policy-service:8083"}
+  - {id: agents, url: "http://agents:8080"}
+  - {id: triggers, url: "http://triggers:8097"}
+  - {id: models, url: "http://inference-gateway:8081"}
+  - {id: tools, url: "http://tool-gateway:8096"}
+  - {id: egress, url: "http://egress-gateway:8086"}
+  - {id: events, url: "http://events:8099"}
+  - {id: skills, url: "http://skills-service:8098"}
+
 metrics:
   port: 9464
   shutdownTimeoutSecs: 5

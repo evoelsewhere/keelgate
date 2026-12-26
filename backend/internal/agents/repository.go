@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
+
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
@@ -69,6 +71,10 @@ type RunRepository interface {
 	// [from, to): runs created in the window are counted by trigger, runs
 	// finished in it by outcome and duration, and every run by current state.
 	RunStats(ctx context.Context, tenantID string, scope RunScope, from, to time.Time) (RunStats, error)
+	// RunActivity counts the runs in scope that ended in the window, by bucket and by agent.
+	RunActivity(ctx context.Context, tenantID string, scope RunScope, w usagewindow.Window) (RunActivity, error)
+	// RunFailures groups the newest runs in scope that failed or stopped at a budget in [from, to) by why.
+	RunFailures(ctx context.Context, tenantID string, scope RunScope, from, to time.Time) (RunFailures, error)
 	// SetRunState does a compare-and-swap on runs.state.
 	SetRunState(ctx context.Context, id string, from, to RunState) error
 	// RunLine reads the tenant's queued runs in line, and what holds the host's memory.

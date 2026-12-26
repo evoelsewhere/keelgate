@@ -41,6 +41,8 @@ type InferenceUsageRepository interface {
 	// When filter.PrincipalID is set the query is scoped to that principal (personal
 	// path); otherwise it returns tenant-wide data. filter.TenantID must be non-empty.
 	GetAnalytics(ctx context.Context, filter AnalyticsFilter) (AnalyticsResponse, error)
+	// ModelHealth returns how the tenant's model calls went over the window.
+	ModelHealth(ctx context.Context, tenantID string, w usagewindow.Window) (ModelHealth, error)
 
 	// ListPrincipalUsage returns per-principal aggregates (cost, tokens, requests,
 	// error rate, latency) for the tenant over the given time window, sorted by

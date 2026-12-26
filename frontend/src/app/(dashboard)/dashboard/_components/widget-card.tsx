@@ -10,7 +10,7 @@ import type { DragEvent, ReactNode } from 'react';
 import Link from 'next/link';
 import { Anchor, Button, Card, CardTitle, Grid, Icon, Stack, Text } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { DashboardPeriod } from '../../_preferences/preferences.schema';
+import type { DashboardPeriod, WidgetSize } from '../../_preferences/preferences.schema';
 import { triggerWindow, usageDays, type ShownWidget, type WidgetId } from '../_lib/widgets';
 import {
   AttentionWidget,
@@ -27,8 +27,24 @@ import {
   SpendWidget,
 } from './spend-widgets';
 import { EventsWidget, IntegrationsWidget, TriggersWidget } from './platform-widgets';
+import {
+  AgentHealthWidget,
+  FailuresWidget,
+  QueueWidget,
+  RunTrendWidget,
+} from './monitoring-run-widgets';
+import {
+  CapacityWidget,
+  ModelFailuresWidget,
+  ModelHealthWidget,
+  SandboxesWidget,
+  ServicesWidget,
+} from './monitoring-platform-widgets';
 
-const CONTENT: Record<WidgetId, (props: { period: DashboardPeriod }) => ReactNode> = {
+const CONTENT: Record<
+  WidgetId,
+  (props: { period: DashboardPeriod; size: WidgetSize }) => ReactNode
+> = {
   overview: OverviewWidget,
   attention: AttentionWidget,
   live: LiveWidget,
@@ -42,6 +58,15 @@ const CONTENT: Record<WidgetId, (props: { period: DashboardPeriod }) => ReactNod
   budgets: BudgetsWidget,
   integrations: IntegrationsWidget,
   'my-usage': MyUsageWidget,
+  'run-trend': RunTrendWidget,
+  failures: FailuresWidget,
+  queue: QueueWidget,
+  capacity: CapacityWidget,
+  'model-health': ModelHealthWidget,
+  'model-failures': ModelFailuresWidget,
+  'agent-health': AgentHealthWidget,
+  sandboxes: SandboxesWidget,
+  services: ServicesWidget,
 };
 
 /** Where a widget's subject has its own page. */
@@ -54,11 +79,26 @@ const MORE: Partial<Record<WidgetId, { label: string; href: string }>> = {
   budgets: { label: 'Open agents', href: APP_ROUTES.agents.list },
   integrations: { label: 'Open integrations', href: APP_ROUTES.integrations.list },
   'my-usage': { label: 'Open usage', href: APP_ROUTES.modelGateway.myUsage },
+  'run-trend': { label: 'Open runs', href: APP_ROUTES.runs },
+  failures: { label: 'Open failed runs', href: `${APP_ROUTES.runs}?quick=failed` },
+  queue: { label: 'Open runs', href: `${APP_ROUTES.runs}?quick=active` },
+  'model-health': { label: 'Open analytics', href: APP_ROUTES.modelGateway.analytics },
+  'model-failures': {
+    label: 'Open logs',
+    href: `${APP_ROUTES.modelGateway.logs}?status=failed`,
+  },
+  'agent-health': { label: 'Open agents', href: APP_ROUTES.agents.list },
+  sandboxes: { label: 'Open environments', href: APP_ROUTES.environments },
+  services: { label: 'Open settings', href: APP_ROUTES.platformSettings },
 };
+
+/** The widgets that show how things are at the moment, whatever the period. */
+const NOW: readonly WidgetId[] = ['queue', 'capacity', 'services'];
 
 /** What a widget covers, where that is not the period the page is set to. */
 function coverage(id: WidgetId, period: DashboardPeriod): string | null {
-  if (id === 'attention') return null;
+  if (NOW.includes(id)) return 'now';
+  if (id === 'sandboxes') return 'last 30 days';
   if (id === 'triggers' && triggerWindow(period) !== period) return 'last 7 days';
   if (id === 'my-usage' && period === '24h') return `last ${usageDays(period)} days`;
   return null;
@@ -154,7 +194,7 @@ export function WidgetCard({
   if (bare && !arranging)
     return (
       <Grid style={place} role="region" aria-label={info.title}>
-        <Content period={period} />
+        <Content period={period} size={size} />
       </Grid>
     );
 
@@ -226,10 +266,10 @@ export function WidgetCard({
       >
         {arranging ? (
           <Grid inert style={{ opacity: 0.6, minWidth: 0 }}>
-            <Content period={period} />
+            <Content period={period} size={size} />
           </Grid>
         ) : (
-          <Content period={period} />
+          <Content period={period} size={size} />
         )}
       </Stack>
     </Card>

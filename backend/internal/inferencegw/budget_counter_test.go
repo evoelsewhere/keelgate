@@ -184,6 +184,10 @@ func (s *stubUsageRepo) Get(_ context.Context, _, _ string) (InferenceUsageRecor
 func (s *stubUsageRepo) UsageStats(_ context.Context, _, _ string) ([]TokenUsageStat, error) {
 	return nil, nil
 }
+func (s *stubUsageRepo) ModelHealth(_ context.Context, _ string, w usagewindow.Window) (ModelHealth, error) {
+	return newModelHealth(w), nil
+}
+
 func (s *stubUsageRepo) GetAnalytics(_ context.Context, _ AnalyticsFilter) (AnalyticsResponse, error) {
 	return AnalyticsResponse{}, nil
 }

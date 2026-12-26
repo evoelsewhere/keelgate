@@ -661,14 +661,7 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 				AND sp.display_name <> sp.id))`, len(args))
 	}
 	query, args = appendGradeFilter(query, args, q.Grade)
-	if !q.CreatedAfter.IsZero() {
-		args = append(args, q.CreatedAfter)
-		query += fmt.Sprintf(" AND r.created_at >= $%d", len(args))
-	}
-	if !q.CreatedBefore.IsZero() {
-		args = append(args, q.CreatedBefore)
-		query += fmt.Sprintf(" AND r.created_at < $%d", len(args))
-	}
+	query, args = appendRunBounds(query, args, q)
 	if q.After != nil {
 		args = append(args, q.After.CreatedAt, q.After.ID)
 		query += fmt.Sprintf(" AND (r.created_at, r.id) < ($%d, $%d)", len(args)-1, len(args))
@@ -692,6 +685,29 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 		out = append(out, *run)
 	}
 	return out, rows.Err()
+}
+
+// appendRunBounds adds when a run was created and ended, and why it failed, to a run query (runs as r).
+func appendRunBounds(query string, args []any, q RunListQuery) (string, []any) {
+	for _, b := range []struct {
+		clause string
+		at     time.Time
+	}{
+		{"r.created_at >=", q.CreatedAfter},
+		{"r.created_at <", q.CreatedBefore},
+		{"r.completed_at >=", q.EndedAfter},
+		{"r.completed_at <", q.EndedBefore},
+	} {
+		if !b.at.IsZero() {
+			args = append(args, b.at)
+			query += fmt.Sprintf(" AND %s $%d", b.clause, len(args))
+		}
+	}
+	if q.Error != "" {
+		args = append(args, unsuccessfulStates, events.Enum("run_error"), q.Error)
+		query += fmt.Sprintf(" AND r.state = ANY($%d) AND %s = $%d", len(args)-2, runErrorSQL("r", len(args)-1), len(args))
+	}
+	return query, args
 }
 
 // PersonName returns a person's display name in identity's user_profiles, "" when

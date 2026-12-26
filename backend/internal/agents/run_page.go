@@ -13,6 +13,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/grading"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -123,7 +124,7 @@ func readsRun(tenant string, scope RunScope, run *Run) bool {
 	return scope.Vis.SeeAll || run.IdentityMode != IdentityModeDelegated || started
 }
 
-// matchesRun is the rest of the list query in Go: the live-run rule and every filter but the grade.
+// matchesRun is the rest of the list query in Go: the live-run rule and every filter but the grade and the error.
 func (q RunListQuery) matchesRun(run *Run) bool {
 	switch {
 	case run.DeletedAt != nil,
@@ -133,11 +134,19 @@ func (q RunListQuery) matchesRun(run *Run) bool {
 		q.Mine && !q.matchesMine(run),
 		q.StartedByUser != "" && !q.matchesStartedByUser(run),
 		len(q.TriggerKinds) > 0 && !q.matchesTriggerKind(run),
-		!q.CreatedAfter.IsZero() && run.CreatedAt.Before(q.CreatedAfter),
-		!q.CreatedBefore.IsZero() && !run.CreatedAt.Before(q.CreatedBefore):
+		!inBounds(&run.CreatedAt, q.CreatedAfter, q.CreatedBefore),
+		!inBounds(run.CompletedAt, q.EndedAfter, q.EndedBefore):
 		return false
 	}
 	return q.Search == "" || q.matchesSearch(run)
+}
+
+// inBounds reports whether at is in [from, to), where a zero bound is none. A time that is not set yet is in no bound.
+func inBounds(at *time.Time, from, to time.Time) bool {
+	if from.IsZero() && to.IsZero() {
+		return true
+	}
+	return at != nil && !at.Before(from) && (to.IsZero() || at.Before(to))
 }
 
 // startedByUserID is the user the started_by_user filter names: the caller for me, else the id given.
@@ -201,6 +210,11 @@ type RunListQuery struct {
 	// Zero means unbounded.
 	CreatedAfter  time.Time
 	CreatedBefore time.Time
+	// EndedAfter and EndedBefore bound when the run ended: at or after, and before. A run at work matches neither.
+	EndedAfter  time.Time
+	EndedBefore time.Time
+	// Error narrows to runs that ended for this reason, one of the codes of events.Enum("run_error").
+	Error string
 	// StartedByTrigger narrows to runs a trigger started.
 	StartedByTrigger bool
 	// Grade narrows to runs graded by a Grader's current version; nil means no grade filter.
@@ -261,6 +275,28 @@ func parseTriggerKinds(raw string) ([]string, error) {
 	return out, nil
 }
 
+// parseBounds reads when a run was created and ended, and why it failed. It returns the field that is wrong, and why.
+func (q *RunListQuery) parseBounds(values url.Values) (field, message string) {
+	for _, b := range []struct {
+		field string
+		dst   *time.Time
+	}{{"created_after", &q.CreatedAfter}, {"created_before", &q.CreatedBefore}, {"ended_after", &q.EndedAfter}, {"ended_before", &q.EndedBefore}} {
+		raw := values.Get(b.field)
+		if raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return b.field, b.field + " must be an RFC 3339 timestamp"
+		}
+		*b.dst = t
+	}
+	if q.Error = values.Get("error"); q.Error != "" && !slices.Contains(events.Enum("run_error"), q.Error) {
+		return "error", "error must be one of " + strings.Join(events.Enum("run_error"), ", ")
+	}
+	return "", ""
+}
+
 // parseRunFilters reads the run list filters, everything but limit and cursor.
 // The run list and the run stream share it, and a rejected filter is a 400 naming its field.
 func parseRunFilters(q url.Values) (RunListQuery, []string, *api.APIError) {
@@ -268,19 +304,8 @@ func parseRunFilters(q url.Values) (RunListQuery, []string, *api.APIError) {
 	invalid := func(field, message string) (RunListQuery, []string, *api.APIError) {
 		return RunListQuery{}, nil, api.ValidationError(api.ErrCodeInvalidField, message, map[string]any{"field": field})
 	}
-	for _, b := range []struct {
-		field string
-		dst   *time.Time
-	}{{"created_after", &p.CreatedAfter}, {"created_before", &p.CreatedBefore}} {
-		raw := q.Get(b.field)
-		if raw == "" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, raw)
-		if err != nil {
-			return invalid(b.field, b.field+" must be an RFC 3339 timestamp")
-		}
-		*b.dst = t
+	if field, message := p.parseBounds(q); field != "" {
+		return invalid(field, message)
 	}
 	// Repeated state and trigger_kind keys add to the list.
 	var err error

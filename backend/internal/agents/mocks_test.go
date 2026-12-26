@@ -25,6 +25,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/usagewindow"
 )
 
 // Compile-time interface checks.
@@ -109,6 +110,8 @@ type mockRepository struct {
 	// Run stats: the canned result and the arguments the service passed.
 	statsResult  RunStats
 	statsScope   RunScope
+	failures     []failedRuns
+	activityErr  error
 	usageScope   RunScope
 	usageTenant  string
 	usageReadErr error
@@ -477,6 +480,16 @@ func (m *mockRepository) CountRunOutcomes(_ context.Context, _ string, scope Run
 func (m *mockRepository) RunStats(_ context.Context, _ string, scope RunScope, _, _ time.Time) (RunStats, error) {
 	m.statsScope = scope
 	return m.statsResult, nil
+}
+
+func (m *mockRepository) RunActivity(_ context.Context, _ string, scope RunScope, w usagewindow.Window) (RunActivity, error) {
+	m.statsScope = scope
+	return newRunActivity(w), m.activityErr
+}
+
+func (m *mockRepository) RunFailures(_ context.Context, _ string, scope RunScope, from, to time.Time) (RunFailures, error) {
+	m.statsScope = scope
+	return newRunFailures(from, to, m.failures), m.activityErr
 }
 
 // scopeMatches mirrors appendScope's agent-type and own-run clauses.

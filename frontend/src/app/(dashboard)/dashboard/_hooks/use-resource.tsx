@@ -2,7 +2,8 @@
 
 /**
  * @tier 3 — dashboard-scoped. The store the widgets read through, and one URL of it. What is shown
- * is read again every half minute while the tab is visible, and when the person comes back to it.
+ * is read again every half minute while the tab is visible, and when the person comes back to it. A
+ * hidden tab reads nothing.
  */
 
 import {
@@ -14,9 +15,10 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { ResourceStore, type Resource } from '../_lib/resource-store';
+import { ResourceStore, type Freshness, type Resource } from '../_lib/resource-store';
 
-const REFRESH_MS = 30_000;
+/** How often the page looks for figures that are due. */
+const TICK_MS = 5_000;
 const LOADING: Resource<never> = { status: 'loading' };
 
 const StoreContext = createContext<ResourceStore | null>(null);
@@ -24,13 +26,10 @@ const StoreContext = createContext<ResourceStore | null>(null);
 export function ResourceProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new ResourceStore());
   useEffect(() => {
-    let last = Date.now();
     const refresh = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < REFRESH_MS) return;
-      last = Date.now();
-      store.refresh();
+      if (document.visibilityState === 'visible') store.refresh();
     };
-    const timer = window.setInterval(refresh, REFRESH_MS);
+    const timer = window.setInterval(refresh, TICK_MS);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       window.clearInterval(timer);
@@ -38,6 +37,19 @@ export function ResourceProvider({ children }: { children: ReactNode }) {
     };
   }, [store]);
   return <StoreContext value={store}>{children}</StoreContext>;
+}
+
+const NOTHING: Freshness = { readAt: null, failing: false };
+
+/** How current the figures on the page are. */
+export function useFreshness(): Freshness {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('useFreshness must be used inside <ResourceProvider>');
+  return useSyncExternalStore(
+    useCallback((watcher: () => void) => store.watch(watcher), [store]),
+    () => store.freshness(),
+    () => NOTHING,
+  );
 }
 
 /** The JSON at a BFF URL. With a null URL nothing is read, and it stays loading. */

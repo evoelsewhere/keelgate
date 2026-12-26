@@ -8,7 +8,11 @@ import {
   mockInsightsResponse,
   withoutBudgets,
 } from '../../agents/_components/agents-insights-mock-data';
-import { dashboardRoutes, failingDashboardRoutes } from './dashboard-mock-data';
+import {
+  dashboardRoutes,
+  failingDashboardRoutes,
+  quietDashboardRoutes,
+} from './dashboard-mock-data';
 import { DashboardPage } from './dashboard-page';
 
 /** The page the console opens on, made of the widgets a person chose. */
@@ -26,7 +30,7 @@ type Story = StoryObj<typeof DashboardPage>;
 
 const withWidgets = (widgets: { id: string; size: 'half' | 'full' }[]) => ({
   ...PREFERENCE_DEFAULTS,
-  dashboard: { period: '30d' as const, widgets },
+  dashboard: { ...PREFERENCE_DEFAULTS.dashboard, period: '30d' as const, widgets },
 });
 
 const customize: NonNullable<Story['play']> = async ({ canvasElement }) => {
@@ -44,6 +48,41 @@ export const FoldedSidebar: Story = {
       ...PREFERENCE_DEFAULTS,
       sidebar: { ...PREFERENCE_DEFAULTS.sidebar, collapsed: true },
     }),
+  ],
+};
+
+const operations = {
+  ...PREFERENCE_DEFAULTS,
+  dashboard: { ...PREFERENCE_DEFAULTS.dashboard, preset: 'operations' as const },
+};
+
+/** The arrangement for who keeps the platform running. */
+export const Operations: Story = {
+  decorators: [dashboardPage(dashboardRoutes(), undefined, operations)],
+};
+
+/** Every figure of the arrangement for operators fails to load. */
+export const OperationsLoadError: Story = {
+  decorators: [dashboardPage(failingDashboardRoutes(), undefined, operations)],
+};
+
+/** A new install: nothing ran, waits or was called yet. */
+export const OperationsQuiet: Story = {
+  decorators: [dashboardPage(quietDashboardRoutes(), undefined, operations)],
+};
+
+/** A person who arranged their own dashboard before there were new widgets is told once. */
+export const ToldOfNewWidgets: Story = {
+  decorators: [
+    dashboardPage(
+      dashboardRoutes(),
+      undefined,
+      withWidgets([
+        { id: 'overview', size: 'full' },
+        { id: 'recent', size: 'half' },
+        { id: 'results', size: 'half' },
+      ]),
+    ),
   ],
 };
 

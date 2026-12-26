@@ -13,12 +13,15 @@ const FILTER_PARAMS = [
   'started_by_user',
   'trigger_kind',
   'q',
+  'ended_after',
+  'ended_before',
 ] as const;
 
 /** The run list params a BFF route passes through to keelgate-agents. */
 const PAGE_PARAMS = [
   ...FILTER_PARAMS,
   'created_after',
+  'error',
   'limit',
   'cursor',
   'grader',
@@ -46,7 +49,7 @@ export function pickRunsPageParams(
   return params;
 }
 
-/** Copies the live stream's filters from a BFF request; the stream takes no page or grade params. */
+/** Copies the live stream's filters from a BFF request; the stream takes no page, grade or error params. */
 export const pickRunsStreamParams = (incoming: URLSearchParams) => pick(incoming, FILTER_PARAMS);
 
 /**

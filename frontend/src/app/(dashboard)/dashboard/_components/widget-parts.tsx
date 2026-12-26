@@ -147,29 +147,89 @@ export function RankRow({
   name,
   value,
   share,
+  href,
+  detail,
 }: {
   leading?: ReactNode;
   name: string;
   value: string;
   /** From 0 to 1, against the largest row. */
   share: number;
+  /** Makes the row a link to what it counts. */
+  href?: string;
+  /** One line of facts under the bar. */
+  detail?: string;
 }) {
   return (
     <ListItem>
-      <Stack gap="tight" paddingBlock="tight" align="stretch">
+      <Stack
+        gap="tight"
+        align="stretch"
+        paddingBlock={detail === undefined ? 'tight' : 'snug'}
+        {...(href !== undefined && { position: 'relative', paddingInline: 'snug' })}
+      >
         <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
           {leading}
           <Stack grow minWidth="none">
-            <Text size="supporting" truncate title={name}>
-              {name}
-            </Text>
+            {href === undefined ? (
+              <Text size="supporting" truncate title={name}>
+                {name}
+              </Text>
+            ) : (
+              <RowLink href={href} weight="regular">
+                {name}
+              </RowLink>
+            )}
           </Stack>
           <Text size="supporting" tabular>
             {value}
           </Text>
         </Stack>
         <Progress value={Math.round(share * 100)} label={`${name}: ${value}`} size="hairline" />
+        {detail !== undefined && (
+          <Text size="caption" color="muted" truncate title={detail}>
+            {detail}
+          </Text>
+        )}
       </Stack>
     </ListItem>
   );
+}
+
+/** The figure a widget leads with, and one line that explains it. */
+export function LeadFigure({ value, children }: { value: string; children: ReactNode }) {
+  return (
+    <Stack direction="horizontal" align="baseline" gap="snug" wrap>
+      <Text size="lead" weight="strong" tabular>
+        {value}
+      </Text>
+      <Text size="caption" color="muted">
+        {children}
+      </Text>
+    </Stack>
+  );
+}
+
+/** The key of a series: a square in its colour. */
+export function Swatch({ color }: { color: string }) {
+  return (
+    <Stack
+      shrink
+      aria-hidden
+      style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: color }}
+    />
+  );
+}
+
+/** "Builder 4, Reviewer 2 and 3 more agents" */
+export function namedCounts(
+  rows: readonly { name: string; count: number }[],
+  total: number,
+  noun: string,
+): string {
+  const named = rows.map((r) => `${r.name} ${r.count.toLocaleString('en-US')}`);
+  const more = total - rows.length;
+  return more > 0
+    ? `${named.join(', ')} and ${more} more ${noun}${more === 1 ? '' : 's'}`
+    : named.join(', ');
 }

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
@@ -42,6 +44,9 @@ type ServerFigures struct {
 	AgentContainer int64
 	// DiskLimit is "enforced", "not_enforced" or "unknown".
 	DiskLimit string
+	// Holdings are the containers that hold memory, as read at ReadAt, which is zero before the first read.
+	Holdings []dockerruntime.Holding
+	ReadAt   time.Time
 }
 
 // Known reports whether the engine's figures were read.

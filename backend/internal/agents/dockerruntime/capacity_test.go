@@ -3,6 +3,8 @@ package dockerruntime
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 )
 
@@ -72,6 +74,10 @@ func TestFiguresCountOnlyWhatAgentsHold(t *testing.T) {
 	if got := used(); got != 0 {
 		t.Errorf("used = %d with only the pool, want 0", got)
 	}
+	f := d.Figures()
+	if f.ReadAt.IsZero() || len(f.Holdings) == 0 || !f.Holdings[0].Spare || f.Holdings[0].TenantID != "acme" || f.Holdings[0].Bytes == 0 {
+		t.Errorf("holdings = %+v read at %v, want the spare instance of acme", f.Holdings, f.ReadAt)
+	}
 	boundHost(t, d)
 	if got, want := used(), d.cfg.SessionManager.Memory; got != want {
 		t.Errorf("used = %d with one bound instance, want %d", got, want)
@@ -118,5 +124,34 @@ func TestDiskLimitProbe(t *testing.T) {
 				t.Errorf("the probe left volumes: %v", eng.volumes)
 			}
 		})
+	}
+}
+
+// Each container is paired with its memory: a service with the agent of its sandbox, a row without a container left out.
+func TestHoldingsOf(t *testing.T) {
+	recs := []Record{
+		{ID: "a", TenantID: "acme", AgentTypeID: "builder", Kind: KindAgent, State: StateBound},
+		{ID: "b", TenantID: "acme", AgentTypeID: "builder", Kind: KindSandbox, State: StateReady, RunID: "run-1"},
+		{ID: "gone", TenantID: "acme", AgentTypeID: "builder", Kind: KindAgent, State: StateBound},
+		{ID: "p", TenantID: "acme", Kind: KindPool, State: StateReady},
+	}
+	container := func(id, memory string, labels map[string]string) ContainerInfo {
+		all := map[string]string{LabelMemory: memory}
+		maps.Copy(all, labels)
+		return ContainerInfo{ID: id, Labels: all}
+	}
+	infos := []ContainerInfo{
+		container("a", "10", nil), container("b", "20", nil), container("p", "40", nil),
+		container("s", "5", map[string]string{LabelTenant: "acme", LabelKind: string(KindService), LabelSandboxRun: "run-1"}),
+	}
+	held, _ := heldMemory(infos)
+	want := []Holding{
+		{TenantID: "acme", AgentTypeID: "builder", Kind: KindAgent, State: StateBound, Bytes: 10},
+		{TenantID: "acme", AgentTypeID: "builder", Kind: KindSandbox, State: StateReady, Bytes: 20},
+		{TenantID: "acme", Kind: KindPool, State: StateReady, Bytes: 40, Spare: true},
+		{TenantID: "acme", AgentTypeID: "builder", Kind: KindService, State: StateReady, Bytes: 5},
+	}
+	if got := holdingsOf(recs, infos, held); !slices.Equal(got, want) {
+		t.Errorf("holdings = %+v, want %+v", got, want)
 	}
 }

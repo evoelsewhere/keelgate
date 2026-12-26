@@ -21,7 +21,12 @@ describe('skills.favouriteSkills', () => {
 
 describe('dashboard', () => {
   it('reads a missing section as the defaults, with no widgets chosen', () => {
-    expect(mergeWithDefaults({}).dashboard).toEqual({ period: '7d', widgets: null });
+    expect(mergeWithDefaults({}).dashboard).toEqual({
+      period: '7d',
+      preset: 'overview',
+      widgets: null,
+      toldOf: 0,
+    });
   });
 
   it('drops widgets of the wrong shape and repeated ids', () => {
@@ -38,8 +43,10 @@ describe('dashboard', () => {
           ],
         },
       }).dashboard,
-    ).toEqual({
+    ).toMatchObject({
       period: '7d',
+      preset: 'overview',
+      toldOf: 0,
       widgets: [
         { id: 'events', size: 'full' },
         { id: 'live', size: 'half' },
@@ -54,10 +61,23 @@ describe('dashboard', () => {
   it('keeps an empty dashboard as a choice', () => {
     const saved = serializeSparse({
       ...PREFERENCE_DEFAULTS,
-      dashboard: { period: '30d', widgets: [] },
+      dashboard: { ...PREFERENCE_DEFAULTS.dashboard, period: '30d', widgets: [] },
     });
     expect(saved).toEqual({ dashboard: { period: '30d', widgets: [] } });
-    expect(mergeWithDefaults(saved).dashboard).toEqual({ period: '30d', widgets: [] });
+    expect(mergeWithDefaults(saved).dashboard).toMatchObject({ period: '30d', widgets: [] });
+  });
+
+  it('keeps the preset and what the person was told of', () => {
+    const dashboard = {
+      ...PREFERENCE_DEFAULTS.dashboard,
+      preset: 'operations' as const,
+      toldOf: 1,
+    };
+    const saved = serializeSparse({ ...PREFERENCE_DEFAULTS, dashboard });
+    expect(saved).toEqual({ dashboard: { preset: 'operations', toldOf: 1 } });
+    expect(mergeWithDefaults(saved).dashboard).toEqual(dashboard);
+    const bad = { dashboard: { preset: 'mine', toldOf: '1' } };
+    expect(mergeWithDefaults(bad).dashboard).toEqual(PREFERENCE_DEFAULTS.dashboard);
   });
 });
 

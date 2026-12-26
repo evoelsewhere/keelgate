@@ -3,13 +3,16 @@
 /** @tier 3 — dashboard-scoped. The widgets about what surrounds the agents: triggers, events, integrations. */
 
 import { Icon, Stack, StatusDot, Text } from '@keelgate/hades';
-import { PROVIDER_LABEL, ProviderLogo, triggerKindIcon } from '@keelgate/components';
+import { PROVIDER_LABEL, ProviderLogo, triggerKindIcon, useTimeZone } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { EventPage, Integration, Trigger, TriggerList } from '@keelgate/shared/api';
 import { eventSummary, eventTone, principalName } from '../../events/_types';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
+import { fmtDuration } from '../../model-gateway/_components/analytics/chart-format';
+import { deliveryBuckets, failingSince } from '../_lib/monitoring';
 import { triggerWindow } from '../_lib/widgets';
+import { BucketChart } from './bucket-chart';
 import { LinkRow, LinkRows, Loaded, WidgetEmpty } from './widget-parts';
 
 const count = (n: number) => n.toLocaleString('en-US');
@@ -28,17 +31,47 @@ function triggerDetail(t: Trigger): string {
     .join(', ');
 }
 
-export function TriggersWidget({ period }: { period: DashboardPeriod }) {
+/** What a delivery's way to its run took, in the middle and at worst for 95%. */
+function DispatchTimes({ stats }: { stats: NonNullable<TriggerList['stats']> }) {
+  const { dispatch_p50_ms: middle, dispatch_p95_ms: most } = stats;
+  if (middle === null || most === null) return null;
   return (
-    <Loaded<{ data: TriggerList }>
-      url={ApiRoute.triggers.list({ window: triggerWindow(period) })}
-      what="Triggers"
-    >
+    <Text size="caption" color="muted" tabular>
+      {`A run starts ${fmtDuration(middle)} after its delivery arrives, 95% within ${fmtDuration(most)}`}
+    </Text>
+  );
+}
+
+export function TriggersWidget({ period }: { period: DashboardPeriod }) {
+  const timeZone = useTimeZone();
+  const window = triggerWindow(period);
+  return (
+    <Loaded<{ data: TriggerList }> url={ApiRoute.triggers.list({ window })} what="Triggers">
       {({ data: { triggers, stats } }) => {
         if (triggers.length === 0) return <WidgetEmpty>No trigger starts work yet</WidgetEmpty>;
-        const busiest = [...triggers]
-          .sort((a, b) => (b.stats?.deliveries ?? 0) - (a.stats?.deliveries ?? 0))
+        const failing = new Map(
+          triggers.flatMap((t) => {
+            const since = failingSince(t);
+            return since === null ? [] : [[t.id, since] as const];
+          }),
+        );
+        const shown = [...triggers]
+          .sort(
+            (a, b) =>
+              Number(failing.has(b.id)) - Number(failing.has(a.id)) ||
+              (b.stats?.deliveries ?? 0) - (a.stats?.deliveries ?? 0),
+          )
           .slice(0, 6);
+        const buckets = deliveryBuckets(triggers);
+        /** "14:00", or "Dec 20, 12:00" over several days. */
+        const at = (iso: string, withDay = window === '7d') =>
+          new Date(iso).toLocaleString('en-US', {
+            ...(withDay && { month: 'short', day: 'numeric' }),
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+            timeZone,
+          });
         return (
           <Stack gap="snug">
             {stats && (
@@ -46,17 +79,52 @@ export function TriggersWidget({ period }: { period: DashboardPeriod }) {
                 {`${count(stats.deliveries)} received, ${count(stats.started)} started, ${count(stats.failed)} failed`}
               </Text>
             )}
+            {buckets.some((b) => b.started + b.failed + b.skipped > 0) && (
+              <BucketChart
+                height={120}
+                label={`Deliveries in the last ${window === '7d' ? '7 days' : '24 hours'}, by what came of them`}
+                series={[
+                  { key: 'started', label: 'Started' },
+                  { key: 'failed', label: 'Failed' },
+                  { key: 'skipped', label: 'Skipped' },
+                ]}
+                rows={buckets.map((b) => ({
+                  ...b,
+                  label:
+                    window === '7d'
+                      ? new Date(b.start).toLocaleDateString('en-US', {
+                          weekday: 'short',
+                          timeZone,
+                        })
+                      : at(b.start),
+                  title: `from ${at(b.start)}`,
+                }))}
+              />
+            )}
+            {stats && <DispatchTimes stats={stats} />}
             <LinkRows>
-              {busiest.map((t) => (
-                <LinkRow
-                  key={t.id}
-                  leading={<Icon name={triggerKindIcon(t.kind)} size="sm" color="muted" />}
-                  title={t.name}
-                  detail={triggerDetail(t)}
-                  href={APP_ROUTES.trigger(t.id)}
-                  at={t.stats?.last_fired_at ?? undefined}
-                />
-              ))}
+              {shown.map((t) => {
+                const since = failing.get(t.id);
+                return (
+                  <LinkRow
+                    key={t.id}
+                    leading={
+                      <Stack direction="horizontal" align="center" gap="snug">
+                        {since !== undefined && <StatusDot status="error" size="sm" aria-hidden />}
+                        <Icon name={triggerKindIcon(t.kind)} size="sm" color="muted" />
+                      </Stack>
+                    }
+                    title={t.name}
+                    detail={
+                      since === undefined
+                        ? triggerDetail(t)
+                        : `nothing started since ${at(since)}, ${triggerDetail(t)}`
+                    }
+                    href={APP_ROUTES.trigger(t.id)}
+                    at={t.stats?.last_fired_at ?? undefined}
+                  />
+                );
+              })}
             </LinkRows>
           </Stack>
         );

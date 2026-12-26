@@ -45,6 +45,14 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 			return jc.Delete(ctx, caller(ctx), settings, "/{key}", nil, a.Key)
 		})
 
+	forward(srv, "platform.health",
+		"Tell how the platform's own services, its database and its cache answer: up, slow, not_ready, or no_answer, which "+
+			"does not say that a service is down. event_relay has the events that wait for the event log and those that were "+
+			"set aside, and is null when it could not be read. The answer is at most 10 seconds old.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), settings, "/service-health", nil)
+		})
+
 	pause := settings + "/run-pause"
 	forward(srv, "platform.run_pause.get",
 		"Tell whether new runs of the whole install are paused, why and until when, and how many runs are still at work. A run "+

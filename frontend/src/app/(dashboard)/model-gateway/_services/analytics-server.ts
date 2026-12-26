@@ -2,6 +2,7 @@ import 'server-only';
 
 import { config } from '@keelgate/server/config';
 import type { AnalyticsResponse, PrincipalUsageSummary, StartedByUsageResponse } from '../_types';
+import type { AgentInsightsPeriod, ModelHealth } from '@keelgate/shared/api';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 
 // ── Shared params ─────────────────────────────────────────────────────────────
@@ -198,4 +199,14 @@ export async function fetchStartedByFromGateway(
     qs,
   );
   return result.ok ? { ok: true, data: { people: result.data.people ?? [] } } : result;
+}
+
+/** How the organization's model calls went over a period: over time, by model, and why some failed. */
+export function fetchModelHealthFromGateway(
+  accessToken: string,
+  period: AgentInsightsPeriod,
+  timeZone: string | undefined,
+): Promise<GatewayResult<ModelHealth>> {
+  const qs = new URLSearchParams({ period, ...(timeZone && { time_zone: timeZone }) });
+  return getFromGateway<ModelHealth>(accessToken, '/analytics/model-health', qs);
 }

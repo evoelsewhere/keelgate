@@ -307,6 +307,11 @@ function passes(r: RunWithAttribution, q: URLSearchParams): boolean {
       r.started_by?.sender?.user_id === ME.id) &&
     (q.get('created_by') !== 'me' || r.created_by === ME.id) &&
     (q.get('started_by_user') !== 'me' || r.started_by?.sender?.user_id === ME.id) &&
+    // The mock runs record no reason, so every failed one passes.
+    (!q.get('error') || r.state === 'failed') &&
+    (!q.get('ended_after') || (r.completed_at ?? '') >= q.get('ended_after')!) &&
+    (!q.get('ended_before') ||
+      (r.completed_at !== null && r.completed_at < q.get('ended_before')!)) &&
     (!q.get('agent_type_id') || r.agent_type_id === q.get('agent_type_id')) &&
     (!kind || (kind === 'none' ? !r.started_by : r.started_by?.trigger_kind === kind)) &&
     (!text ||

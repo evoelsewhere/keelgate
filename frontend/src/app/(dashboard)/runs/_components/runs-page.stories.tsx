@@ -63,6 +63,17 @@ const at = (query: Record<string, string>) => ({
   nextjs: { appDirectory: true, navigation: { pathname: '/runs', query } },
 });
 
+/** Opened from the dashboard: the runs of a week that ran out of memory. */
+export const FailedForAReason: Story = {
+  decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],
+  parameters: at({
+    quick: 'failed',
+    error: 'out_of_memory',
+    ended_after: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+    ended_before: new Date().toISOString(),
+  }),
+};
+
 /** Waiting is picked. */
 export const WaitingFilter: Story = {
   decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],

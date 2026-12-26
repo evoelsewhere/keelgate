@@ -17,7 +17,8 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { AgentAvatar, ScrollRow, useIsWide } from '@keelgate/components';
+import { AgentAvatar, ScrollRow, useIsWide, useTimeZone } from '@keelgate/components';
+import { runErrorWords } from '@keelgate/lib/run-errors';
 import type { AgentTypeRow } from '../../agents/_types';
 import type { RunCounts } from '../_hooks/use-run-counts';
 import {
@@ -65,6 +66,55 @@ export function RunSearch({ value, onChange }: { value: string; onChange: (q: st
       placeholder="Search runs…"
       aria-label="Search runs"
     />
+  );
+}
+
+/** "since Dec 20, 09:00", "Dec 20, 09:00 to 12:00", "Dec 20, 00:00 to Dec 21, 00:00" */
+export function endedWords(after: string | null, before: string | null, timeZone: string): string {
+  const at = (iso: string, options: Intl.DateTimeFormatOptions) =>
+    new Date(iso).toLocaleString('en-US', { ...options, timeZone });
+  const day = (iso: string) => at(iso, { month: 'short', day: 'numeric' });
+  const time = (iso: string) => at(iso, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const full = (iso: string) => `${day(iso)}, ${time(iso)}`;
+  if (after === null) return before === null ? '' : `before ${full(before)}`;
+  if (before === null) return `since ${full(after)}`;
+  return `${full(after)} to ${day(after) === day(before) ? time(before) : full(before)}`;
+}
+
+/** The filters a link to the page set, each with the button that takes it away. */
+export function PastOnly({ filters, onChange }: { filters: Filters; onChange: Change }) {
+  const timeZone = useTimeZone();
+  const { endedAfter, endedBefore, error } = filters;
+  const set = [
+    ...(error !== null
+      ? [{ key: 'error', words: runErrorWords(error), clear: { error: null } }]
+      : []),
+    ...(endedAfter !== null || endedBefore !== null
+      ? [
+          {
+            key: 'ended',
+            words: `Ended ${endedWords(endedAfter, endedBefore, timeZone)}`,
+            clear: { endedAfter: null, endedBefore: null },
+          },
+        ]
+      : []),
+  ];
+  return (
+    <Stack direction="horizontal" align="center" gap="snug" wrap role="group" aria-label="Only">
+      {set.map(({ key, words, clear }) => (
+        <Button
+          key={key}
+          size="xs"
+          variant="outline"
+          shape="pill"
+          aria-label={`Remove the filter: ${words}`}
+          onClick={() => onChange(clear)}
+        >
+          {words}
+          <Icon name="close" size="2xs" />
+        </Button>
+      ))}
+    </Stack>
   );
 }
 

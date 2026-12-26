@@ -42,6 +42,8 @@ var (
 	errSpanReconcileAgentGrant            = errors.New("reconcile agent grant")
 	errSpanResolveEffectiveConnectors     = errors.New("resolve effective connectors")
 	errSpanResolveEffectiveScopes         = errors.New("resolve effective scopes")
+	errSpanRunActivity                    = errors.New("run activity")
+	errSpanRunFailures                    = errors.New("run failures")
 	errSpanRunScope                       = errors.New("run scope")
 	errSpanSetAgentTypeActive             = errors.New("set agent type active")
 	errSpanSetAgentTypeDeleting           = errors.New("set agent type deleting")

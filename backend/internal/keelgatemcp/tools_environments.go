@@ -68,6 +68,14 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 			return jsonResult(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/environment-sizes", nil))
 		})
 
+	addTool(srv, "agents.capacity",
+		"Read the memory that agents may hold on the host, what is reserved and what is free, which agents hold it and how "+
+			"many containers there are. What other work on the host holds is one sum, other_bytes. The figures are the limits "+
+			"of containers, not what they use, and were read at read_at. known is false before the first read.",
+		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
+			return jsonResult(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/runtime-capacity", nil))
+		})
+
 	addTool(srv, "agents.environments.software",
 		"List the software an environment may name: services such as databases, which run beside the sandbox, and tools on "+
 			"its PATH. Each has a name, kind, versions and the memory a service takes. Pass name for one entry in full: the "+

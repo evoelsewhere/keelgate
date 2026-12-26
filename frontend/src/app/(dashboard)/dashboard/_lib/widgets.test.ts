@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_WIDGETS,
+  NEWEST_SET,
+  PRESETS,
   WIDGETS,
   addWidget,
   availableWidgets,
   moveWidget,
+  presetWidgets,
   removeWidget,
   resizeWidget,
   shownWidgets,
   triggerWindow,
+  untoldWidgets,
   usageDays,
 } from './widgets';
 import type { PlacedWidget } from '../../_preferences/preferences.schema';
@@ -32,13 +35,46 @@ describe('widgets', () => {
   });
 
   it('gives a person with no scopes a default dashboard that is not empty', () => {
-    expect(shownWidgets(DEFAULT_WIDGETS, []).map((w) => w.info.id)).toEqual([
+    expect(shownWidgets(presetWidgets('overview'), []).map((w) => w.info.id)).toEqual([
       'overview',
       'attention',
       'live',
+      'run-trend',
+      'queue',
       'recent',
       'results',
     ]);
+  });
+
+  it('places each widget of a preset once, at its own size', () => {
+    for (const { value } of PRESETS) {
+      const placed = presetWidgets(value);
+      expect(new Set(ids(placed)).size).toBe(placed.length);
+      for (const { id, size } of placed) expect(WIDGETS.find((w) => w.id === id)?.size).toBe(size);
+    }
+  });
+
+  it('has everything of before in the overview, in its order', () => {
+    const before = ['overview', 'attention', 'live', 'spend', 'spend-agents', 'recent'];
+    before.push('results', 'triggers', 'events');
+    expect(ids(presetWidgets('overview')).filter((id) => before.includes(id))).toEqual(before);
+  });
+
+  it('puts health, queue, capacity and failures first for operators', () => {
+    expect(ids(presetWidgets('operations')).slice(0, 5)).toEqual([
+      'overview',
+      'queue',
+      'capacity',
+      'run-trend',
+      'failures',
+    ]);
+  });
+
+  it('tells of new widgets the scopes cover, that are not placed, and once', () => {
+    const told = ids(untoldWidgets(placed('live', 'queue'), 0, []));
+    expect(told).toEqual(['run-trend', 'failures', 'agent-health']);
+    expect(ids(untoldWidgets(placed('live'), 0, ['platform:settings:read']))).toContain('services');
+    expect(untoldWidgets(placed('live'), NEWEST_SET, [])).toEqual([]);
   });
 
   it('offers what is not placed and what the scopes cover', () => {

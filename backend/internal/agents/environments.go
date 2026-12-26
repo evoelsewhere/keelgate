@@ -89,6 +89,9 @@ type Environment struct {
 	OutdatedSoftware []OutdatedSoftware `json:"outdated_software,omitempty"`
 	// Usage is what the runs of the last 30 days used, once there were enough of them.
 	Usage *EnvironmentUsage `json:"usage,omitempty"`
+	// FailedSetups is how many of the last outcomes of the setup script, one for each agent and person, are a failure. It is
+	// left out when they could not be read.
+	FailedSetups *int `json:"failed_setups,omitempty"`
 	// Source is declarative.SourceAPI or SourceDeclared. A declared row is read-only through the API.
 	Source string `json:"source"`
 	// ResourceUID is the UID of the Environment resource a declared row projects.
