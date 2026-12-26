@@ -1,11 +1,20 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
-  <img src=".github/assets/banner-light.svg" alt="keelgate: Put agents to work. Stay in control." width="100%">
+  <img src=".github/assets/banner-light.svg" alt="keelgate: Run your own agent factory. Stay in control." width="100%">
 </picture>
 
-**Let AI agents work on your real systems, without giving them your keys.**
+**Run a factory of AI agents on your real systems, without giving them your keys.**
 
-keelgate is an open source control plane for agents such as Claude Code, Codex and Evo Harness. It starts them when there is work, runs each one in its own sandbox on a host you own, and decides what every request may do.
+An agent factory is a team of agents that passes work along. One writes the spec, one builds, others check, and a person merges. keelgate is the open source platform you host to run it, with Claude Code, Codex and Evo Harness.
+
+It starts each agent when there is work, runs it in its own sandbox on a host you own, and decides what every request may do. A failed check sends the work back, and an agent that gets stuck asks you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/factories-dark.png">
+  <img src=".github/assets/factories-light.png" alt="A factory in the console. Triggers from GitHub and a schedule start the work. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check goes back, twice at most, and a person has the last word. Badges show where each ticket is." width="100%">
+</picture>
+
+A factory is a repository: its agents, triggers and flow are files that you review like code. Import one in the console, or start from [keelgate-factory](https://github.com/evoelsewhere/keelgate-factory).
 
 Triggers for these platforms are built in. Any other system can start an agent through a webhook.
 
@@ -17,11 +26,6 @@ Triggers for these platforms are built in. Any other system can start an agent t
     <img src=".github/assets/platforms-light.svg" alt="GitHub, GitLab, Slack, Atlassian Jira, Plane and Alertmanager." width="100%">
   </picture>
 </p>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">
-  <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention, how runs ended and what the queue waits for." width="100%">
-</picture>
 
 ## Everything in your harness
 
