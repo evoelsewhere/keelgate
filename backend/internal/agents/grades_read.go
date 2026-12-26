@@ -64,6 +64,8 @@ type storedGrader struct {
 	Revision int64
 	// Window is the newest graded runs, at most grading.PassRateWindow of them.
 	Window []windowRun
+	// Configurations is read only for the Grader detail.
+	Configurations []GraderConfiguration
 }
 
 // windowRun is one graded run of a Grader's window.
@@ -106,6 +108,10 @@ type GradeAnswer struct {
 	Verdict string   `json:"verdict"`
 	// Probabilities are a choice or scale answer's probability per option or level name.
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
+	// StatedConfidence is high, medium or low and Reason one sentence, in the words of a chat model. P then stands for
+	// that word. A decision model gives neither.
+	StatedConfidence string `json:"stated_confidence,omitempty"`
+	Reason           string `json:"reason,omitempty"`
 }
 
 // GraderSummary is a Grader's standing over its current version's latest graded runs.
@@ -134,6 +140,8 @@ type GraderDetail struct {
 	Threshold   ThresholdView    `json:"threshold"`
 	AppliesWhen string           `json:"applies_when,omitempty"`
 	Questions   []GraderQuestion `json:"questions"`
+	// Configurations are the results of the agent's latest configurations, the one that ran last first.
+	Configurations []GraderConfiguration `json:"configurations"`
 }
 
 // ThresholdView is a pass/fail band.
@@ -321,7 +329,12 @@ func runGradeOf(g storedGrade) (RunGrade, error) {
 		if err != nil {
 			return RunGrade{}, err
 		}
-		out.Answers = append(out.Answers, GradeAnswer{Question: q.Name, Type: q.Type, Text: q.Question, P: a.P, Verdict: a.Verdict, Probabilities: probs})
+		var stated statedAnswer
+		if err := json.Unmarshal(a.Raw, &stated); err != nil {
+			return RunGrade{}, fmt.Errorf("decode answer to %s: %w", q.Name, err)
+		}
+		out.Answers = append(out.Answers, GradeAnswer{Question: q.Name, Type: q.Type, Text: q.Question, P: a.P, Verdict: a.Verdict,
+			Probabilities: probs, StatedConfidence: stated.Confidence, Reason: stated.Reason})
 	}
 	return out, nil
 }
@@ -403,6 +416,7 @@ func detailOf(g storedGrader) (*GraderDetail, error) {
 		GraderSummary: summaryOf(g), Model: v.modelName(),
 		Threshold:   ThresholdView{Pass: v.Threshold.Pass, Fail: v.Threshold.Fail},
 		AppliesWhen: v.AppliesWhen, Questions: make([]GraderQuestion, len(v.Questions)),
+		Configurations: append([]GraderConfiguration{}, g.Configurations...),
 	}
 	for i, q := range v.Questions {
 		gq := GraderQuestion{Name: q.Name, Type: q.Type, Question: q.Question, Expect: q.Expect,

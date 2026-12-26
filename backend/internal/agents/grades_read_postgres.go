@@ -104,6 +104,9 @@ func (r *PostgresRepository) agentGrader(ctx context.Context, tenantID, agentTyp
 	if g.Window, err = r.graderWindow(ctx, id, g.Version, true); err != nil {
 		return nil, err
 	}
+	if g.Configurations, err = r.graderConfigurations(ctx, id, g.Version); err != nil {
+		return nil, err
+	}
 	return &g, nil
 }
 

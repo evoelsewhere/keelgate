@@ -174,6 +174,11 @@ func TestRunGradeOf(t *testing.T) {
 	if a := got.Answers[1]; a.Probabilities["core"] != 0.8 {
 		t.Errorf("choice answer = %+v", a)
 	}
+	g.Answers = []gradeAnswer{{Question: "opened-pr", P: new(0.8), Verdict: "pass",
+		Raw: json.RawMessage(`{"type":"noul","noul":0.8,"stated_confidence":"medium","reason":"It opened one."}`)}}
+	if stated, err := runGradeOf(g); err != nil || stated.Answers[0].StatedConfidence != "medium" || stated.Answers[0].Reason != "It opened one." {
+		t.Errorf("a chat model's answer = %+v, %v", stated.Answers, err)
+	}
 	if a := got.Answers[2]; a.Type != "scale" || a.Probabilities["one"] != 0.6 || a.Probabilities["no-pr"] != 0.1 || len(a.Probabilities) != 3 {
 		t.Errorf("scale answer = %+v", a)
 	}

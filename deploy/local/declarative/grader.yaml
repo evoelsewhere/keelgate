@@ -1,5 +1,5 @@
 # A decision model on the local OpenRouter provider and a Grader for the gitops-reviewer agent.
-# The provider must serve the systemone API before the Grader's questions can be answered.
+# The provider must serve the systemone API before the Grader's questions can be answered. A Grader can also ask a chat model.
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: VirtualModel
 metadata:

@@ -67,13 +67,14 @@ func (c *Controller) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	resp, err := c.svc.ChatCompletion(ctx, params)
+	result, err := c.svc.ChatCompletion(ctx, params)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return
 	}
 
-	api.JSON(ctx, w, c.logger, http.StatusOK, resp)
+	setUsageHeaders(w, result.UsageID, result.CostUSD)
+	api.JSON(ctx, w, c.logger, http.StatusOK, result.Completion)
 }
 
 // handleChatCompletionsStream writes a Server-Sent Events stream.

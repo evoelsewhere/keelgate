@@ -231,6 +231,48 @@ describe('GraderPage', () => {
     expect(screen.getByRole('button', { name: 'All graders' })).toBeInTheDocument();
   });
 
+  it('shows the pass rate by configuration, marks few runs and says it is no controlled comparison', () => {
+    setViewportWidth(VIEWPORT.desktop);
+    renderWithProviders(
+      <GraderPage
+        grader={fleet.detail['summary-accurate']!}
+        slug="code-reviewer"
+        onBack={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Pass rate by configuration')).toBeInTheDocument();
+    const few = screen.getByText('9f41c27').closest('[role="row"]') as HTMLElement;
+    expect(within(few).getByText('2 of 3')).toBeInTheDocument();
+    expect(within(few).getByText(/67%/)).toHaveTextContent('67%, few runs');
+    const many = screen.getByText('c58a661').closest('[role="row"]') as HTMLElement;
+    expect(within(many).getByText('61 of 84')).toBeInTheDocument();
+    expect(within(many).queryByText(/few runs/)).toBeNull();
+    expect(screen.getByText(/not a controlled comparison/)).toBeInTheDocument();
+  });
+
+  it('leaves the configurations out when none has graded runs', () => {
+    renderWithProviders(
+      <GraderPage grader={fleet.detail['ci-read']!} slug="code-reviewer" onBack={vi.fn()} />,
+    );
+    expect(screen.queryByText('Pass rate by configuration')).toBeNull();
+    expect(screen.queryByText(/not a controlled comparison/)).toBeNull();
+  });
+
+  it('stacks a configuration in one cell on a phone', () => {
+    setViewportWidth(VIEWPORT.phone);
+    renderWithProviders(
+      <GraderPage
+        grader={fleet.detail['summary-accurate']!}
+        slug="code-reviewer"
+        onBack={vi.fn()}
+      />,
+    );
+    const row = screen.getByText('9f41c27').closest('[role="row"]') as HTMLElement;
+    expect(within(row).getAllByRole('cell')).toHaveLength(1);
+    expect(within(row).getByText(/2 of 3 passed, first run/)).toBeInTheDocument();
+    setViewportWidth(VIEWPORT.desktop);
+  });
+
   it('stacks a run in one cell on a phone, so its title is not squeezed', () => {
     setViewportWidth(VIEWPORT.phone);
     const grader = fleet.detail['ci-read']!;

@@ -288,6 +288,33 @@ func TestSystemOne_BadBaseURLIsNotUpstreamUnavailable(t *testing.T) {
 	}
 }
 
+// A chat completion gives its text, why it ended, the model that answered, its tokens and the usage row's id and cost.
+func TestChatCompletion(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = strings.TrimSpace(string(raw))
+		w.Header().Set(HeaderUsageID, "usage-7")
+		w.Header().Set(HeaderCostUSD, "0.0025000000")
+		_, _ = w.Write([]byte(`{"model":"served","choices":[{"message":{"content":"hi"},"finish_reason":"length"}],"usage":{"prompt_tokens":40,"completion_tokens":2}}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard)).WithChatTimeout(time.Minute)
+	req := ChatRequest{Model: "acme/chat", Messages: []ChatMessage{{Role: "user", Content: "hello"}}, MaxTokens: 9}
+	got, err := c.ChatCompletion(context.Background(), "tok", req)
+	want := ChatResponse{Content: "hi", FinishReason: FinishReasonLength, Model: "served", Usage: Usage{InputTokens: 40, OutputTokens: 2},
+		UsageID: "usage-7", CostUSD: new(0.0025)}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ChatCompletion = %+v, %v; want %+v", got, err, want)
+	}
+	if body != `{"model":"acme/chat","messages":[{"role":"user","content":"hello"}],"max_completion_tokens":9}` {
+		t.Errorf("body = %s", body)
+	}
+	if text, err := c.Chat(context.Background(), "tok", req); err != nil || text != "hi" {
+		t.Errorf("Chat = %q, %v", text, err)
+	}
+}
+
 // A field the gateway does not send is not known, which an older gateway does for the limits.
 func TestModelFacts(t *testing.T) {
 	srv, cap := newTestServer(t, http.StatusOK, `{"data":[{"id":"openai/gpt"},{"id":"anthropic/claude","context_window":1000000,"max_output_tokens":64000,`+

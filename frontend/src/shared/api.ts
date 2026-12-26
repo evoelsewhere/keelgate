@@ -1087,6 +1087,9 @@ export interface GradeAnswer {
   verdict: AnswerVerdict;
   /** A choice or scale answer's probability per option or level name. */
   probabilities?: Record<string, number>;
+  /** In a chat model's own words; absent for a decision model. */
+  stated_confidence?: 'high' | 'medium' | 'low';
+  reason?: string;
 }
 
 /** A run's grade on one Grader. Mirrors Go: agents.RunGrade. */
@@ -1290,6 +1293,8 @@ export interface GraderBody {
 export interface GraderModel {
   model: string;
   display_name: string;
+  /** "decision" answers with probabilities. "chat" states its confidence: high, medium or low. */
+  kind: 'decision' | 'chat';
 }
 
 /** One rule a Grader body breaks; `question` is its position in the request. */
@@ -1360,6 +1365,21 @@ export interface GraderDetail extends GraderSummary {
   threshold: GraderThreshold;
   applies_when?: string;
   questions: GraderQuestion[];
+  /** The agent's latest configurations, the one that ran last first. Absent from older servers. */
+  configurations?: GraderConfiguration[];
+}
+
+/** How the runs of one configuration of the agent were graded. Mirrors Go: agents.GraderConfiguration. */
+export interface GraderConfiguration {
+  digest: string;
+  first_run_at: string;
+  last_run_at: string;
+  graded: number;
+  passed: number;
+  /** passed of graded, from 0 to 1. */
+  rate: number;
+  /** False while there are too few graded runs to read much into the rate. */
+  enough_runs: boolean;
 }
 
 /**

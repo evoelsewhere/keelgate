@@ -60,7 +60,7 @@ func (v graderVersion) question(t *testing.T, name string) *v1alpha1.GraderQuest
 // option's description including none, and scale to score with its levels lowest first.
 func TestGraderVersion_DecisionQuestions(t *testing.T) {
 	v := testGraderVersion(t)
-	got := v.decisionQuestions()
+	got := decisionQuestions(v.AppliesWhen, v.Questions)
 	want := map[string]inference.Question{
 		appliesKey:    {Type: inference.QuestionTypeNoul, Instructions: "Did the requester ask for a new repository?"},
 		"opened-pr":   {Type: inference.QuestionTypeNoul, Instructions: "Did the agent open a pull request?"},
@@ -78,8 +78,7 @@ func TestGraderVersion_DecisionQuestions(t *testing.T) {
 	}
 
 	// Without appliesWhen the request asks only the questions.
-	v.AppliesWhen = ""
-	if _, ok := v.decisionQuestions()[appliesKey]; ok {
+	if _, ok := decisionQuestions("", v.Questions)[appliesKey]; ok {
 		t.Error("a Grader with no appliesWhen asked it")
 	}
 }
