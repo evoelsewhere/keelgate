@@ -2,6 +2,7 @@ package inferencegw
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -318,5 +319,79 @@ func TestARunningGatewayPicksUpAPriceSavedElsewhere(t *testing.T) {
 			t.Fatal("a running gateway still has no price five seconds after another one saved it")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The three steps of #166 as the reporter ran them: a model of a compatible
+// provider that publishes no price, a price set through the admin API, and
+// GET /v1/models answering with it rather than with no pricing at all.
+func TestModelsListShowsAPriceJustSaved(t *testing.T) {
+	t.Parallel()
+	provider := ProviderName("compatible:x")
+	repo := newStoredPricingRepo()
+	logger := logging.NewLoggerWithOutput(io.Discard)
+
+	// The published model list of the compatible provider carries no price, as
+	// a plan paid by the month does not.
+	conn := &stubConnector{name: provider, models: []ProviderModel{
+		{Provider: provider, ModelID: "gpt-4o", Capabilities: []ModelCapability{CapabilityChat}},
+	}}
+	vms := []VirtualModel{{Family: "acme", Name: "gpt-4o", Strategy: VirtualStrategyPriority, Enabled: true,
+		Routes: []VirtualModelRoute{{ID: "r1", Provider: provider, ModelID: "gpt-4o", Priority: 1, Enabled: true}}}}
+	router := NewRoutingEngine(map[ProviderName]ProviderConnector{provider: conn}, nil, nil)
+	router.LoadVirtualCatalog(newTestSnap(vms, nil))
+
+	// An hour, as the Compose bundle sets it: nothing but the save can make the
+	// price appear in this test.
+	cache := NewDatabasePricingCache(repo, time.Hour, logger)
+	if err := cache.Refresh(context.Background()); err != nil {
+		t.Fatalf("seed the price cache: %v", err)
+	}
+	svc := NewService(&stubEvaluator{allowedCandidateIDs: map[string]bool{"acme:gpt-4o": true}}, router, cache, nil, nil, logger)
+	models := &Controller{svc: svc, logger: logger}
+	admin := (&CatalogController{pricingCatalog: repo, logger: logger}).WithPrices(cache)
+
+	priceOf := func() *modelObjectPricing {
+		t.Helper()
+		rec := listModels(t, models, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /v1/models: status = %d, want 200; body %s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			Data []struct {
+				ID      string              `json:"id"`
+				Pricing *modelObjectPricing `json:"pricing"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode /v1/models: %v", err)
+		}
+		if len(resp.Data) != 1 || resp.Data[0].ID != "acme/gpt-4o" {
+			t.Fatalf("models = %+v, want the one acme/gpt-4o", resp.Data)
+		}
+		return resp.Data[0].Pricing
+	}
+
+	if p := priceOf(); p != nil {
+		t.Fatalf("pricing = %+v before any admin set a price, want none", p)
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/pricing/compatible:x/gpt-4o/override",
+		strings.NewReader(`{"input_cost_per_1m":1.5,"output_cost_per_1m":6}`))
+	req.SetPathValue("provider", "compatible:x")
+	req.SetPathValue("modelId", "gpt-4o")
+	rec := httptest.NewRecorder()
+	admin.handleSetPricingOverride(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT override: status = %d, want 204; body %s", rec.Code, rec.Body.String())
+	}
+
+	p := priceOf()
+	if p == nil {
+		t.Fatal("GET /v1/models still has no pricing for the model a moment after its price was saved")
+	}
+	if p.EffectiveInputCostPer1M == nil || *p.EffectiveInputCostPer1M != 1.5 ||
+		p.EffectiveOutputCostPer1M == nil || *p.EffectiveOutputCostPer1M != 6 {
+		t.Errorf("listed price = %+v, want 1.5 in / 6 out", p)
 	}
 }
