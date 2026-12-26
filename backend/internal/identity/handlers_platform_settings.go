@@ -38,6 +38,7 @@ type PlatformSettingsController struct {
 	*Controller
 	settings *PlatformSettings
 	pauses   *RunPauses
+	health   *PlatformHealth
 	// lastBackupPath is where `migrate backup` notes the last backup of the install.
 	lastBackupPath string
 }
@@ -56,6 +57,7 @@ func NewPlatformSettingsController(c *Controller, settings *PlatformSettings, pa
 //	GET    /identity/platform-settings/run-pause  The pause of new runs and the runs at work (platform:settings:read).
 //	PUT    /identity/platform-settings/run-pause  Pause new runs (platform:settings:write).
 //	DELETE /identity/platform-settings/run-pause  End the pause (platform:settings:write).
+//	GET    /identity/platform-settings/service-health  How the services and what they stand on answer (platform:settings:read).
 //	GET    /identity/run-pause                    The pause of new runs, for everybody who is signed in.
 //	GET    /identity/appearance                   Product name and theme, for the sign-in page (no sign-in).
 //	GET    /identity/theme-assets/{name}          A stored file of the theme, for the sign-in page (no sign-in).
@@ -71,6 +73,7 @@ func (c *PlatformSettingsController) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("GET /platform-settings/run-pause", directory, c.handleRunPauseOverview)
 	mux.HandleWithMiddleware("PUT /platform-settings/run-pause", directory, c.handlePauseRuns)
 	mux.HandleWithMiddleware("DELETE /platform-settings/run-pause", directory, c.handleEndRunPause)
+	mux.HandleWithMiddleware("GET /platform-settings/service-health", directory, c.handleHealthOverview)
 	mux.HandleWithMiddleware("GET /run-pause", directory, c.handleRunPause)
 	// The ingress refuses the /api/v1/identity/internal/ prefix.
 	config := mw.MiddlewareChain(c.svc.AuthMiddleware(c.logger), mw.RequireSystemCaller(c.logger, declarative.ConfigComponent))

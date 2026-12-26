@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
 )
@@ -51,6 +52,9 @@ type Config struct {
 	// AgentsURL is the keelgate-agents base URL. The identity service reads the
 	// instance registry there when the egress gateway asks about an instance.
 	AgentsURL string `yaml:"agentsURL"`
+
+	// HealthChecks are the services that the health of the platform asks, by the id it reports them under.
+	HealthChecks []identity.HealthTarget `yaml:"healthChecks"`
 
 	Metrics platformmetrics.Config `yaml:"metrics"`
 }
