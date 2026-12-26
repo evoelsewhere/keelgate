@@ -25,11 +25,21 @@ func ticketRunAtSQL() string {
 
 // ticketPage reads the caller's runs once, folds them into tickets, sorts these and then looks from the top for the ones with
 // an issue or a pull request until the page is full. OFFSET 0 keeps the planner from looking at every ticket first.
-func (r *PostgresRepository) ticketPage(ctx context.Context, tenantID string, scope RunScope, after *ticketPlace, limit int) ([]ticketPlace, error) {
+func (r *PostgresRepository) ticketPage(ctx context.Context, tenantID string, scope RunScope, filter ticketFilter, after *ticketPlace, limit int) ([]ticketPlace, error) {
 	mine, args := appendScope(`
 		SELECT r.id, r.link_chain_id, `+ticketIDSQL+` AS ticket, r.state, r.created_at, r.delivery_id, `+ticketRunAtSQL()+` AS at
 		FROM   runs r JOIN agent_types at ON at.id = r.agent_type_id
 		WHERE  r.tenant_id = $1 AND r.deleted_at IS NULL`, []any{tenantID, limit}, scope)
+	if !filter.Since.IsZero() {
+		args = append(args, filter.Since)
+		mine += fmt.Sprintf(" AND (r.created_at >= $%d OR r.state IN (%s))", len(args), occupancySQLList())
+	}
+	// A chain links runs by an object they share, so it needs no other one.
+	ofChain := `(SELECT true FROM runs c JOIN run_objects b ON b.run_id = c.id
+		          WHERE c.tenant_id = $1 AND c.link_chain_id = o.link_chain_id AND b.kind IN ` + ticketKindsSQL + ` LIMIT 1)`
+	if filter.AnyChain {
+		ofChain = "true"
+	}
 	from := ""
 	if after != nil {
 		args = append(args, after.Group, after.At, after.ID)
@@ -54,8 +64,7 @@ func (r *PostgresRepository) ticketPage(ctx context.Context, tenantID string, sc
 		FROM   (SELECT * FROM tickets ORDER BY place, at DESC, ticket OFFSET 0) o
 		WHERE  `+from+` CASE WHEN o.link_chain_id IS NULL
 		    THEN (SELECT true FROM run_objects b WHERE b.run_id = o.ticket AND b.kind IN `+ticketKindsSQL+` LIMIT 1)
-		    ELSE (SELECT true FROM runs c JOIN run_objects b ON b.run_id = c.id
-		          WHERE c.tenant_id = $1 AND c.link_chain_id = o.link_chain_id AND b.kind IN `+ticketKindsSQL+` LIMIT 1) END
+		    ELSE `+ofChain+` END
 		ORDER  BY o.place, o.at DESC, o.ticket
 		LIMIT  $2`, args...)
 	if err != nil {
@@ -86,7 +95,7 @@ func (r *PostgresRepository) ticketRuns(ctx context.Context, tenantID string, sc
 	where, args := ticketsWhere([]any{tenantID}, tickets)
 	readable, args := appendScope("TRUE", args, scope)
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+ticketIDSQL+`, r.id, r.state, `+ticketRunAtSQL()+`, r.created_at, COALESCE(r.delivery_id, ''), at.id, at.slug, at.name, (`+readable+`)
+		SELECT `+ticketIDSQL+`, r.id, r.state, `+ticketRunAtSQL()+`, r.created_at, COALESCE(r.delivery_id, ''), COALESCE(r.trigger_id, ''), at.id, at.slug, at.name, (`+readable+`)
 		FROM   runs r JOIN agent_types at ON at.id = r.agent_type_id
 		WHERE  `+where+` AND r.deleted_at IS NULL
 		ORDER  BY r.created_at, r.id`, args...)
@@ -95,7 +104,7 @@ func (r *PostgresRepository) ticketRuns(ctx context.Context, tenantID string, sc
 	}
 	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ticketRun, error) {
 		var t ticketRun
-		scanErr := row.Scan(&t.Ticket, &t.ID, &t.State, &t.Since, &t.CreatedAt, &t.DeliveryID, &t.Agent.ID, &t.Agent.Slug, &t.Agent.Name, &t.Readable)
+		scanErr := row.Scan(&t.Ticket, &t.ID, &t.State, &t.Since, &t.CreatedAt, &t.DeliveryID, &t.TriggerID, &t.Agent.ID, &t.Agent.Slug, &t.Agent.Name, &t.Readable)
 		return t, scanErr
 	})
 	if err != nil {

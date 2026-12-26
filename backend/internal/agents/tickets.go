@@ -124,9 +124,9 @@ func decodeTicketCursor(raw string) (*ticketPlace, error) {
 // ticketRun is a run of a ticket as stored.
 type ticketRun struct {
 	TicketRun
-	Ticket, DeliveryID string
-	CreatedAt          time.Time
-	Readable           bool
+	Ticket, DeliveryID, TriggerID string
+	CreatedAt                     time.Time
+	Readable                      bool
 }
 
 // ticketLabel is a label as keelgate-triggers stores it in trigger_tickets.
@@ -142,10 +142,18 @@ type ticketObject struct {
 	Labels []ticketLabel
 }
 
+// ticketFilter says which tickets a page holds. The zero value takes every run, and only tickets with an issue or a pull request.
+type ticketFilter struct {
+	// Since leaves out the runs created before it, unless they are open.
+	Since time.Time
+	// AnyChain takes every link chain, also one that holds neither an issue nor a pull request.
+	AnyChain bool
+}
+
 // ticketReader is the storage of the page. The Postgres repository implements it.
 type ticketReader interface {
 	// ticketPage returns up to limit of the tickets with a run in scope after the place, in the order of the page.
-	ticketPage(ctx context.Context, tenantID string, scope RunScope, after *ticketPlace, limit int) ([]ticketPlace, error)
+	ticketPage(ctx context.Context, tenantID string, scope RunScope, filter ticketFilter, after *ticketPlace, limit int) ([]ticketPlace, error)
 	// ticketRuns returns the runs of the tickets, oldest first, and whether each is in scope.
 	ticketRuns(ctx context.Context, tenantID string, scope RunScope, tickets []string) ([]ticketRun, error)
 	// ticketObjects returns the issues and pull requests of the tickets, in the order their runs named them.
@@ -185,7 +193,7 @@ func (s *RunService) readTickets(ctx context.Context, tenantID string, scope Run
 		return TicketPage{}, err
 	}
 	// One place past the page says whether another page follows.
-	places, err := s.tickets.ticketPage(ctx, tenantID, scope, after, limit+1)
+	places, err := s.tickets.ticketPage(ctx, tenantID, scope, ticketFilter{}, after, limit+1)
 	if err != nil {
 		return TicketPage{}, err
 	}

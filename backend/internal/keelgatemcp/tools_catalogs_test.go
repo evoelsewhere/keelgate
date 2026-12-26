@@ -68,6 +68,7 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"agents.imports.create", map[string]any{"connection": "gh", "repository": "acme/agents", "commit": "abc", "follow": true, "take_over": []any{"agents/po"}}, []string{"POST", "/api/v1/repository-imports", `{"commit":"abc","connection":"gh","follow":true,"repository":"acme/agents","take_over":["agents/po"]}`}},
 		{"agents.imports.sync", map[string]any{"id": "imp-1", "take_over": []any{"agents/qa"}}, []string{"POST", "/api/v1/repository-imports/imp-1/apply", `{"take_over":["agents/qa"]}`}},
 		{"agents.imports.follow", map[string]any{"id": "imp-1", "follow": false}, []string{"PATCH", "/api/v1/repository-imports/imp-1", `{"follow":false}`}},
+		{"agents.imports.activity", map[string]any{"id": "imp-1"}, []string{"GET", "/api/v1/repository-imports/imp-1/activity", "null"}},
 		{"agents.imports.disconnect", map[string]any{"id": "imp-1"}, []string{"DELETE", "/api/v1/repository-imports/imp-1", "null"}},
 		{"triggers.routing.preview", map[string]any{"routing": routing, "text": "help"}, []string{"POST", "/api/v1/triggers/routing/preview", `{"routing":{"candidates":["at-1"],"model":"liquid/d1"},"text":"help"}`}},
 		{"platform.settings.set", map[string]any{"key": "product_name", "value": "Acme", "version": 3}, []string{"PUT", "/api/v1/identity/platform-settings/product_name", `{"value":"Acme","version":3}`}},
