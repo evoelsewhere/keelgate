@@ -47,6 +47,8 @@ type repositoryPart struct {
 	repo string
 	kind partKind
 	path string
+	// root is the folder of the checkout.
+	root string
 }
 
 // toolFolders are the folders the tools keep a kind in, and the files of it.
@@ -123,9 +125,9 @@ func (a *skillAnnouncer) repositoryParts() []repositoryPart {
 
 // scan collects the parts of one repository.
 type scan struct {
-	repo, real string
-	seen       map[string]bool
-	parts      []repositoryPart
+	repo, root, real string
+	seen             map[string]bool
+	parts            []repositoryPart
 	// walked counts the folders looked at, and unused says that one holds a
 	// program or settings.
 	walked int
@@ -149,7 +151,7 @@ func (s *scan) add(kind partKind, path string) {
 		return
 	}
 	s.seen[real] = true
-	s.parts = append(s.parts, repositoryPart{repo: s.repo, kind: kind, path: path})
+	s.parts = append(s.parts, repositoryPart{repo: s.repo, kind: kind, path: path, root: s.root})
 }
 
 // entries are the names in the folder at dir, when it lies in the repository.
@@ -249,7 +251,7 @@ func repositoryParts(repo string) []repositoryPart {
 	if err != nil {
 		return nil
 	}
-	s := &scan{repo: filepath.Base(repo), real: real, seen: map[string]bool{}}
+	s := &scan{repo: filepath.Base(repo), root: repo, real: real, seen: map[string]bool{}}
 	s.walk(repo, 0)
 	slices.SortStableFunc(s.parts, func(a, b repositoryPart) int {
 		if a.kind != b.kind {
@@ -258,7 +260,7 @@ func repositoryParts(repo string) []repositoryPart {
 		return strings.Compare(a.path, b.path)
 	})
 	if s.unused {
-		s.parts = append(s.parts, repositoryPart{repo: s.repo, kind: kindUnused, path: repo})
+		s.parts = append(s.parts, repositoryPart{repo: s.repo, kind: kindUnused, path: repo, root: repo})
 	}
 	return s.parts
 }
