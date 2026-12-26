@@ -11,10 +11,12 @@ import type {
   EffectiveAccess,
   EffectiveAccessPreviewRequest,
   UpdateAgentTypeRequest,
+  TrialVerdict,
 } from '@keelgate/shared/api';
 import { toAgentTypeRow } from '../../_types';
 import type { AgentTypeRow } from '../../_types';
 import { fetchRead, fetchRunPage, runPageSearch } from '../../_services/agents-api';
+import { UNTRIED } from './evals-api';
 import type { RunPageQuery } from '../../_services/agents-api';
 
 // ── fetchAgentDetail ──────────────────────────────────────────────────────────
@@ -136,7 +138,12 @@ export async function deleteRun(runId: string): Promise<{ error: string | null }
 export async function updateAgentType(
   id: string,
   payload: UpdateAgentTypeRequest,
-): Promise<{ agentType: AgentTypeRow | null; error: string | null }> {
+): Promise<{
+  agentType: AgentTypeRow | null;
+  error: string | null;
+  /** Set when the agent's gate holds the version back: what a comparison said of it, if one did. */
+  untried?: TrialVerdict;
+}> {
   let res: Response;
   try {
     res = await fetch(ApiRoute.agentTypes.detail(id), {
@@ -149,9 +156,11 @@ export async function updateAgentType(
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}) as { message?: string });
+    const refused = body as { code?: string; details?: { verdict?: TrialVerdict } };
     return {
       agentType: null,
       error: writeErrorMessage(res.status, body),
+      ...(refused.code === UNTRIED && { untried: refused.details?.verdict ?? '' }),
     };
   }
   const body = (await res.json()) as { data: AgentType };

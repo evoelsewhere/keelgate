@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import MemoryLayout from '../layout';
-import { REPOSITORIES, listOf, memory } from './memory-mock-data';
+import { DREAMS_OFF, REPOSITORIES, listOf, memory } from './memory-mock-data';
 import { MemoryPage } from './memory-page';
 
 const PLATFORM = 'github.com/example-org/platform';
@@ -20,6 +20,7 @@ const READ = 'agents:memories:read';
 beforeEach(() => {
   nav.query = '';
   server.use(
+    http.get('/api/agents/memories/dreams', () => HttpResponse.json(DREAMS_OFF)),
     http.get('/api/agents/memories/repositories', () =>
       HttpResponse.json({ repositories: REPOSITORIES }),
     ),

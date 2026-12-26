@@ -24,12 +24,18 @@ import {
 } from '@keelgate/hades';
 import { LocalTime, ManagedInGitNotice, TimeAgo, useTimeZone } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { AgentConfiguration, AgentConfigurationsResponse } from '@keelgate/shared/api';
+import type {
+  AgentConfiguration,
+  AgentConfigurationsResponse,
+  EvalsResponse,
+} from '@keelgate/shared/api';
 import { fmtDate, plural } from '@keelgate/utils';
 import { useTenantLocked } from '../../../_components/permissions-provider';
 import { ConfigChangeDetails } from '../../_components/config-change-details';
 import { useRead } from '../../_hooks/use-read';
 import { changeWords, hasDetails } from '../../_lib/config-changes';
+import type { EvalsView } from './agent-evals';
+import { EvalNotice } from './eval-gate';
 import { RestoreVersionDialog } from './restore-version-dialog';
 
 /** The agent the tab is about, as far as the tab needs it. */
@@ -39,55 +45,43 @@ interface VersionedAgent {
   repository?: string;
 }
 
-/**
- * The version that has none before it. The API does not tell it from one whose predecessor was not
- * kept, but a list that is not full holds every version, so its oldest is the first.
- */
-function firstOf({ configurations, limit }: AgentConfigurationsResponse): string | undefined {
-  if (configurations.length >= limit) return undefined;
-  return configurations.reduce<AgentConfiguration | undefined>(
-    (oldest, c) =>
-      !oldest || Date.parse(c.first_run_at) < Date.parse(oldest.first_run_at) ? c : oldest,
-    undefined,
-  )?.digest;
-}
-
-function Title({ version, first }: { version: AgentConfiguration; first: boolean }) {
+function Title({ version }: { version: AgentConfiguration }) {
   const line = (text: string) => (
     <Text key={text} size="supporting" weight="emphasis" style={{ overflowWrap: 'anywhere' }}>
       {text}
     </Text>
   );
-  if (first) return line('First version');
+  if (version.first) return line('First version');
   if (!version.comparable) return line('What changed is not known');
   return <Stack gap="none">{version.changes.map((c) => line(changeWords(c)))}</Stack>;
 }
 
 /** Why something of the version is missing, or null. */
-function missing(version: AgentConfiguration, first: boolean): string | null {
+function missing(version: AgentConfiguration): string | null {
   if (!version.kept)
     return 'What this version held was not kept, so it cannot be shown or used again.';
-  if (!version.comparable && !first) return 'What the version before it held was not kept.';
+  if (!version.comparable && !version.first) return 'What the version before it held was not kept.';
   return null;
 }
 
 function VersionRow({
   version,
-  first,
   current,
+  onCompare,
   onRestore,
 }: {
   version: AgentConfiguration;
-  first: boolean;
   /** The one version that is marked as in use. */
   current: boolean;
+  /** Absent when the version cannot be tried. */
+  onCompare?: () => void;
   /** Absent when the version cannot be used again. */
   onRestore?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const details = version.changes.filter(hasDetails);
-  const why = missing(version, first);
-  const words = first ? 'First version' : version.changes.map(changeWords).join(', ');
+  const why = missing(version);
+  const words = version.first ? 'First version' : version.changes.map(changeWords).join(', ');
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <Stack gap="snug" paddingInline="comfortable" paddingBlock="comfortable" minWidth="none">
@@ -97,7 +91,7 @@ function VersionRow({
           gap={{ base: 'snug', md: 'comfortable' }}
         >
           <Stack gap="snug" grow minWidth="none">
-            <Title version={version} first={first} />
+            <Title version={version} />
             <Stack direction="horizontal" align="center" gap="snug" wrap>
               {current && (
                 <Badge variant="healthy" size="sm">
@@ -116,7 +110,7 @@ function VersionRow({
               </Text>
             )}
           </Stack>
-          {(details.length > 0 || onRestore) && (
+          {(details.length > 0 || onCompare || onRestore) && (
             <Stack direction="horizontal" align="start" gap="snug" wrap>
               {details.length > 0 && (
                 <CollapsibleTrigger asChild>
@@ -129,6 +123,16 @@ function VersionRow({
                     <Icon name={open ? 'chevron-up' : 'chevron-down'} size="2xs" />
                   </Button>
                 </CollapsibleTrigger>
+              )}
+              {onCompare && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Compare with this version: ${words || 'changes not known'}`}
+                  onClick={onCompare}
+                >
+                  Compare with this version
+                </Button>
               )}
               {onRestore && (
                 <Button
@@ -195,14 +199,21 @@ function NotHere({ agent }: { agent: VersionedAgent }) {
 export function AgentVersionsTab({
   agent,
   onRestored,
+  onEvals,
 }: {
   agent: VersionedAgent;
   /** The agent has changed and is to be read again. */
   onRestored: () => void;
+  /** Goes to the Evals tab, and with a version to the form that compares with it. */
+  onEvals: (view: EvalsView) => void;
 }) {
   const { data, error, loading, reload, retry } = useRead<AgentConfigurationsResponse>(
     ApiRoute.agentTypes.configurations(agent.id),
   );
+  // Whether the agent can be tried and what a comparison said of the present version. Without an
+  // answer the tab leaves both out.
+  const evals = useRead<EvalsResponse>(ApiRoute.agentTypes.evals(agent.id));
+  const mayCompare = evals.data?.can_write && evals.data.can_try;
   const [restoring, setRestoring] = useState<AgentConfiguration | null>(null);
   const timeZone = useTimeZone();
 
@@ -231,12 +242,12 @@ export function AgentVersionsTab({
         description="A version is kept each time a run starts with other instructions, another model or other access than the run before."
       />
     );
-  const first = firstOf(data);
   // Two versions may differ only in what a restore leaves alone, and then both work like the agent.
   const current = versions.find((v) => v.in_use)?.digest;
   return (
     <Stack gap="comfortable">
       {error && <Alert variant="error">{`This may be out of date. ${error}`}</Alert>}
+      <EvalNotice evals={evals.data} onOpen={() => onEvals({})} />
       {!data.can_restore && <NotHere agent={agent} />}
       {current === undefined && versions[0]?.kept && (
         <Text size="caption" color="muted">
@@ -250,8 +261,10 @@ export function AgentVersionsTab({
             <ListItem key={version.digest}>
               <VersionRow
                 version={version}
-                first={version.digest === first}
                 current={version.digest === current}
+                {...(mayCompare &&
+                  version.kept &&
+                  !version.in_use && { onCompare: () => onEvals({ compare: version.digest }) })}
                 {...(data.can_restore &&
                   version.kept &&
                   !version.in_use && { onRestore: () => setRestoring(version) })}
@@ -271,8 +284,10 @@ export function AgentVersionsTab({
           digest={restoring.digest}
           used={fmtDate(restoring.last_run_at, timeZone)}
           onClose={() => setRestoring(null)}
+          onCompare={() => onEvals({ compare: restoring.digest })}
           onRestored={() => {
             void reload();
+            void evals.reload();
             onRestored();
           }}
         />

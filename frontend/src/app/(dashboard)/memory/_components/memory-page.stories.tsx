@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import MemoryLayout from '../layout';
-import { ALL_MEMORIES, REPOSITORIES, listOf } from './memory-mock-data';
+import { MODELS_CATALOGUE } from '../../agents/_components/agents-mock-data';
+import { ALL_MEMORIES, DREAMS, DREAMS_OFF, REPOSITORIES, listOf } from './memory-mock-data';
 import { MemoryPage } from './memory-page';
 
 /** The Memory page: the repositories that have memories, then one repository's list. */
@@ -19,6 +20,8 @@ export default meta;
 type Story = StoryObj<typeof MemoryPage>;
 
 const ROUTES = {
+  'GET /api/agents/memories/dreams': DREAMS_OFF,
+  'GET /api/models': { data: MODELS_CATALOGUE },
   'GET /api/agents/memories/repositories': { repositories: REPOSITORIES },
   'GET /api/agents/memories': listOf(
     ALL_MEMORIES.map((m) => ({
@@ -56,23 +59,51 @@ export const Add: Story = {
   },
 };
 
+/** The nightly tidying is on: its settings, and what the latest nights left. */
+export const TidyingOn: Story = {
+  decorators: [dashboardPage({ ...ROUTES, 'GET /api/agents/memories/dreams': DREAMS })],
+};
+
+/** The settings of the tidying, with the hour in the reader's time zone. */
+export const TidyingSettings: Story = {
+  ...TidyingOn,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Change' }));
+  },
+};
+
+/** The tidying could not be read; the repositories are there. */
+export const TidyingNotLoaded: Story = {
+  decorators: [
+    dashboardPage({
+      ...ROUTES,
+      'GET /api/agents/memories/dreams': () =>
+        Response.json({ message: 'the memories are not available right now' }, { status: 500 }),
+    }),
+  ],
+};
+
 /** A person who may read the memories of repositories and not write them. */
 export const ReadOnly: Story = {
   decorators: [
     dashboardPage({
       ...ROUTES,
+      'GET /api/agents/memories/dreams': { ...DREAMS, can_write: false },
       ...sessionRoutes(['agents:types:read', 'agents:memories:read']),
     }),
   ],
 };
 
 export const Empty: Story = {
-  decorators: [dashboardPage({ 'GET /api/agents/memories/repositories': { repositories: [] } })],
+  decorators: [
+    dashboardPage({ ...ROUTES, 'GET /api/agents/memories/repositories': { repositories: [] } }),
+  ],
 };
 
 export const NotLoaded: Story = {
   decorators: [
     dashboardPage({
+      ...ROUTES,
       'GET /api/agents/memories/repositories': () =>
         Response.json({ message: 'the memories are not available right now' }, { status: 500 }),
     }),

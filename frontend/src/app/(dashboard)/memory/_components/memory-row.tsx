@@ -23,7 +23,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { Memory } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
 import { visible } from '../../catalogs/_utils/visible';
-import { TRUST_WORDS, authorSlug, memoryName, whoIs } from '../_lib/memory-words';
+import { TRUST_WORDS, isSuggested, memoryName, whoIs } from '../_lib/memory-words';
 import { MemoryText, OutsideWarning } from './memory-text';
 
 export type MemoryAction = 'accept' | 'edit' | 'reject' | 'confirm' | 'retire' | 'restore';
@@ -43,7 +43,8 @@ function actionsOf(m: Memory): MemoryAction[] {
     case 'proposed':
       return ['accept', 'edit', 'reject'];
     case 'active':
-      return ['edit', 'confirm', 'retire'];
+      // The advice brings its own two.
+      return m.advice ? ['edit'] : ['edit', 'confirm', 'retire'];
     default:
       return ['restore'];
   }
@@ -71,20 +72,20 @@ function Fact({ children }: { children: ReactNode }) {
 }
 
 /** Who wrote the memory and what it came from, then its end and its use. */
-function Facts({ memory: m, slug }: { memory: Memory; slug: string | undefined }) {
-  const run = m.run_id && <RunLink runId={m.run_id} slug={slug ?? authorSlug(m)} />;
+function Facts({ memory: m }: { memory: Memory }) {
+  const run = m.run_id && <RunLink runId={m.run_id} slug={m.run_agent} />;
+  const suggested = isSuggested(m);
   return (
     <Stack direction="horizontal" gap="comfortable" wrap style={{ rowGap: 4 }}>
       {m.state === 'proposed' ? (
         <Fact>
-          {TRUST_WORDS[m.trust]}
+          {suggested ? 'Suggested by the nightly tidying' : TRUST_WORDS[m.trust]}
           {run && <>, {run}</>}
-          {m.dream_id && ', proposed by the nightly tidying'}
         </Fact>
       ) : (
         <Fact>
-          Written by {whoIs(m.author)}
-          {m.trust !== 'person' && m.decided_by && m.state === 'active' && (
+          {suggested ? 'Suggested by' : 'Written by'} {whoIs(m.author)}
+          {(suggested || m.trust !== 'person') && m.decided_by && m.state === 'active' && (
             <>, accepted by {whoIs(m.decided_by)}</>
           )}
           {run && <>, from {run}</>}
@@ -153,16 +154,107 @@ function Wrongs({ memory: m }: { memory: Memory }) {
   );
 }
 
+/** What the nightly tidying thinks of a memory in use, with the two answers a person can give. */
+function Advice({
+  memory: m,
+  busy,
+  onAction,
+}: {
+  memory: Memory;
+  busy: boolean;
+  onAction?: ((action: MemoryAction) => void) | undefined;
+}) {
+  return (
+    <Callout variant="warning">
+      <Stack gap="snug">
+        <Text size="supporting" weight="emphasis">
+          The nightly tidying suggests to retire this
+        </Text>
+        <Text
+          size="caption"
+          color="muted"
+          preserveWhitespace
+          style={{ overflowWrap: 'anywhere', lineHeight: 1.5 }}
+        >
+          {visible(m.advice ?? '')}
+        </Text>
+        {onAction && (
+          <Stack direction="horizontal" gap="snug">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`Retire: ${memoryName(m.text)}`}
+              onClick={() => onAction('retire')}
+            >
+              Retire
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              aria-label={`Keep: ${memoryName(m.text)}`}
+              onClick={() => onAction('confirm')}
+            >
+              Keep
+            </Button>
+          </Stack>
+        )}
+      </Stack>
+    </Callout>
+  );
+}
+
+function Column({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Stack gap="snug" minWidth="none" style={{ flex: '1 1 0' }}>
+      <Text size="caption" color="muted">
+        {title}
+      </Text>
+      {children}
+    </Stack>
+  );
+}
+
+/** A proposal beside the memories that it would retire. */
+function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory[] }) {
+  return (
+    <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="relaxed" minWidth="none">
+      <Column title="New text">
+        <MemoryText memory={m} />
+      </Column>
+      <Column
+        title={replaced.length === 1 ? 'Retires this one' : `Retires these ${replaced.length}`}
+      >
+        <List gap="cozy">
+          {replaced.map((old) => (
+            <ListItem key={old.id}>
+              <Text
+                size="supporting"
+                color="muted"
+                preserveWhitespace
+                style={{ overflowWrap: 'anywhere' }}
+              >
+                {visible(old.text)}
+              </Text>
+            </ListItem>
+          ))}
+        </List>
+      </Column>
+    </Stack>
+  );
+}
+
 export function MemoryRow({
   memory: m,
-  slug,
+  replaced,
   problem,
   busy,
   onAction,
 }: {
   memory: Memory;
-  /** The agent whose memory this is; a repository's names the agent only in its author. */
-  slug?: string;
+  /** The memories in use that this proposal would retire. */
+  replaced: Memory[];
   /** Why the last action on this memory did not work. */
   problem?: string | undefined;
   busy: boolean;
@@ -179,9 +271,14 @@ export function MemoryRow({
           </Badge>
         </Stack>
       )}
-      <MemoryText memory={m} />
-      <Facts memory={m} slug={slug} />
-      {waits && m.trust === 'outside' && <OutsideWarning />}
+      {waits && replaced.length > 0 ? (
+        <Replacement memory={m} replaced={replaced} />
+      ) : (
+        <MemoryText memory={m} />
+      )}
+      <Facts memory={m} />
+      {waits && m.trust === 'outside' && <OutsideWarning suggested={isSuggested(m)} />}
+      {m.state === 'active' && m.advice && <Advice memory={m} busy={busy} onAction={onAction} />}
       {m.wrong > 0 && <Wrongs memory={m} />}
       {onAction && (
         <Stack direction="horizontal" gap="snug" wrap>

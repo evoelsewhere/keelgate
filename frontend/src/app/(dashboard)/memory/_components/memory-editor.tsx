@@ -37,21 +37,22 @@ import {
   type MemoryDraft,
   type MemoryProblems,
 } from '../_lib/memory-form';
-import { DAYS, MAX_SOURCES, MAX_TEXT, lengthOf } from '../_lib/memory-words';
-import { addMemory, changeMemory, memoryFailure } from '../_services/memories-api';
+import { DAYS, MAX_SOURCES, MAX_TEXT, isSuggested, lengthOf } from '../_lib/memory-words';
+import { addMemory, changeMemory, isStale, memoryFailure } from '../_services/memories-api';
 import { OutsideWarning } from './memory-text';
 
 /** What became of a memory while its form was open. */
 const MEANWHILE: Partial<Record<Memory['state'], string>> = {
   active: 'It is in use now.',
-  retired: 'It is retired now, and a save leaves it retired.',
-  rejected: 'It is rejected now, and a save leaves it rejected.',
+  retired: 'It is retired now, and a save brings it back.',
+  rejected: 'It is rejected now, and a save brings it back.',
 };
 
 function wordsFor(memory: Memory | undefined) {
   if (!memory) return { title: 'Add a memory', save: 'Add memory' };
   if (memory.state === 'proposed') return { title: 'Edit and accept', save: 'Accept' };
-  return { title: 'Edit memory', save: 'Save changes' };
+  if (memory.state === 'active') return { title: 'Edit memory', save: 'Save changes' };
+  return { title: 'Edit memory', save: 'Save and restore' };
 }
 
 export function MemoryEditor({
@@ -114,10 +115,9 @@ export function MemoryEditor({
       setBusy(false);
       return onSaved(res.data);
     }
-    const now = seen && res.status === 409 ? ((await onStale?.()) ?? null) : null;
+    const now = isStale(res) ? ((await onStale?.()) ?? null) : null;
     setBusy(false);
-    // A 409 also says that there is no room, and then the memory is as the reader saw it.
-    if (seen && now && (now.version !== seen.version || now.state !== seen.state)) {
+    if (seen && now) {
       setStale(true);
       setDraft(rebase(draft, seen, now));
       setSeen(now);
@@ -163,6 +163,7 @@ export function MemoryEditor({
                   </Text>
                 )}
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   disabled={busy}
@@ -177,7 +178,9 @@ export function MemoryEditor({
               </Stack>
             </Alert>
           )}
-          {seen?.state === 'proposed' && seen.trust === 'outside' && <OutsideWarning />}
+          {seen?.state === 'proposed' && seen.trust === 'outside' && (
+            <OutsideWarning suggested={isSuggested(seen)} />
+          )}
           {asksRepository && (
             <FormField
               label="Repository"
@@ -245,6 +248,11 @@ export function MemoryEditor({
               ))}
             </NativeSelect>
           </FormField>
+          {seen?.state === 'proposed' && seen.replaces && seen.replaces.length > 0 && (
+            <Text size="caption" color="muted">
+              Accepting it retires the memories it replaces.
+            </Text>
+          )}
           {seen && seen.trust !== 'person' && (
             <Text size="caption" color="muted">
               When you change the text, it counts as written by a person: by you.

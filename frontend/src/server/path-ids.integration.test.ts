@@ -23,6 +23,7 @@ vi.mock('@keelgate/server/session', () => ({
 import * as agents from './agents-client';
 import * as configurations from './configurations-client';
 import * as environments from './environments-client';
+import * as evals from './evals-client';
 import * as memories from './memories-client';
 import * as triggers from './triggers-client';
 import * as runRoute from '../app/api/agents/runs/[runId]/route';
@@ -65,6 +66,9 @@ const calls: [string, (id: string) => Promise<unknown>][] = [
   ['restore of an agent', async (id) => configurations.restoreConfiguration('t', id, 'd')],
   ['restore of a version', async (id) => configurations.restoreConfiguration('t', 'a', id)],
   ['run configuration', async (id) => configurations.runConfiguration('t', id)],
+  ['evals', async (id) => evals.readEvals('t', id)],
+  ['eval case', async (id) => evals.removeCase('t', id)],
+  ['comparison', async (id) => evals.stopTrial('t', id)],
   ['run memories', async (id) => memories.runMemories('t', id)],
   ['memory change', async (id) => memories.changeMemory('t', id, { version: 1 })],
   ['environment update', (id) => environments.updateEnvironment('t', id, {} as never)],

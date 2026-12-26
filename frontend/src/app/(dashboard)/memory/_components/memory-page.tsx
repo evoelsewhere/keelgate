@@ -25,6 +25,7 @@ import type { MemoryRepositoriesResponse, MemoryRepository } from '@keelgate/sha
 import { useHasScope } from '../../_components/permissions-provider';
 import { useRead } from '../../agents/_hooks/use-read';
 import { repositoryLabel } from '../_lib/memory-words';
+import { DreamCard } from './dream-card';
 import { MemoryEditor } from './memory-editor';
 import { MemoryList } from './memory-list';
 
@@ -192,7 +193,10 @@ export function MemoryPage() {
       {repository ? (
         <Repository name={repository} />
       ) : (
-        <Repositories canWrite={canWrite} onAdd={() => setAdding(true)} />
+        <Stack gap="loose" minWidth="none">
+          <Repositories canWrite={canWrite} onAdd={() => setAdding(true)} />
+          <DreamCard />
+        </Stack>
       )}
       {adding && (
         <MemoryEditor

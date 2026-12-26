@@ -37,6 +37,7 @@ import { RunThread } from './run-thread';
 import { Composer } from './run-composer';
 import { RerunOf } from './run-again';
 import { EndLine } from './run-end-line';
+import { SaveCase } from './run-save-case';
 import { SessionsPane } from './sessions-pane';
 
 /** What a page that hosts the run draws in the left pane instead of the run's sessions. */
@@ -221,6 +222,7 @@ export function RunPage({
                     canRaiseBudget={canRaiseBudget}
                     canRun={!!ctx.agentType?.can_run}
                     canRunAgain={!!ctx.canSteer}
+                    saveCase={<SaveCase />}
                   />
                 )}
               </Stack>

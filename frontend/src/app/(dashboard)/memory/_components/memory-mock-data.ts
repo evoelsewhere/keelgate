@@ -1,5 +1,7 @@
 /** Mock memories for the stories and tests, as the BFF answers. */
 import type {
+  Dream,
+  DreamsResponse,
   GivenMemory,
   Memory,
   MemoryListResponse,
@@ -44,6 +46,7 @@ export const PROPOSED = memory({
   trust: 'agent',
   author: REVIEWER,
   run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
+  run_agent: 'code-reviewer',
   created_at: at(-0.2),
   updated_at: at(-0.2),
   expires_at: at(90),
@@ -60,6 +63,7 @@ export const OUTSIDE = memory({
   trust: 'outside',
   author: REVIEWER,
   run_id: '9b1d0e6f-3a8c-4d21-8f7a-5b7e6e1f0b7d',
+  run_agent: 'code-reviewer',
   created_at: at(-1.4),
   updated_at: at(-1.4),
   expires_at: at(89),
@@ -77,6 +81,7 @@ export const IN_USE = [
     trust: 'agent',
     author: REVIEWER,
     run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
+    run_agent: 'code-reviewer',
     decided_by: 'Sam Lee',
     decided_at: at(-10),
     runs: 1,
@@ -131,12 +136,49 @@ export const RETIRED = [
     trust: 'agent',
     author: REVIEWER,
     run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
+    run_agent: 'code-reviewer',
     decided_by: 'Sam Lee',
     decided_at: at(-2),
     runs: 0,
     helped: 0,
   }),
 ];
+
+/** The nightly tidying put two memories into one. */
+export const MERGED = memory({
+  id: 'mem-p3',
+  text: 'Route.Length returns kilometres and Distance metres. Look for a division by 1000 at each caller.',
+  reason: 'Two memories say half of it each.',
+  sources: ['geo/route.go'],
+  state: 'proposed',
+  trust: 'agent',
+  author: 'dream',
+  dream_id: 'dream-1',
+  replaces: ['mem-1', 'mem-8'],
+  created_at: at(-0.4),
+  updated_at: at(-0.4),
+  runs: 0,
+  helped: 0,
+});
+
+/** The other half of what `MERGED` says. */
+export const DISTANCE = memory({
+  id: 'mem-8',
+  text: 'Distance returns metres. It was kilometres until October.',
+  reason: '',
+  sources: [],
+  helped: 1,
+});
+
+/** The nightly tidying suggests to retire this one. */
+export const ADVISED = memory({
+  id: 'mem-7',
+  text: 'The linter needs Node 20.',
+  reason: 'It failed on 22.',
+  sources: [],
+  advice: 'Two runs of this week used Node 24 and the linter passed.',
+  helped: 0,
+});
 
 export const ALL_MEMORIES = [PROPOSED, OUTSIDE, ...IN_USE, WRONG, ENDED, ...RETIRED];
 
@@ -188,4 +230,40 @@ export const RUN_MEMORIES: RunMemoriesResponse = {
     }),
   ],
   proposal: PROPOSED,
+};
+
+const night = (days: number, over: Partial<Dream> = {}): Dream => ({
+  id: `dream-${days}`,
+  night: at(-days).slice(0, 10),
+  state: 'done',
+  model: 'anthropic/claude-haiku-4-5',
+  owners: 4,
+  proposals: 0,
+  dropped: 0,
+  cost_usd: 0.04,
+  started_at: at(-days),
+  ended_at: at(-days),
+  ...over,
+});
+
+export const DREAMS: DreamsResponse = {
+  settings: { enabled: true, model: 'anthropic/claude-haiku-4-5', hour: 18, limit_usd: 1 },
+  dreams: [
+    night(1, { proposals: 3, dropped: 1, cost_usd: 0.12, owners: 6 }),
+    night(2, {
+      state: 'failed',
+      owners: 1,
+      cost_usd: 0.01,
+      message: 'The model gave no usable answer.',
+    }),
+    night(3),
+    night(4, { proposals: 1 }),
+  ],
+  can_write: true,
+};
+
+export const DREAMS_OFF: DreamsResponse = {
+  settings: { enabled: false, model: '', hour: 18, limit_usd: 1 },
+  dreams: [],
+  can_write: true,
 };

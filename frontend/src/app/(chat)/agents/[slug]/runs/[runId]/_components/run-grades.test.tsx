@@ -19,6 +19,14 @@ describe('RailGrades', () => {
     expect(screen.getByLabelText('Fail')).toBeInTheDocument();
   });
 
+  it("shows a chat model's stated confidence and reason in place of a number", () => {
+    ended(RUN_GRADES.stated);
+    expect(screen.getByText('States high confidence')).toBeInTheDocument();
+    expect(screen.getByText('States low confidence')).toBeInTheDocument();
+    expect(screen.getByText('It posted a review with two inline comments.')).toBeInTheDocument();
+    expect(screen.queryByText('0.95')).toBeNull();
+  });
+
   it('shows the distribution of an uncertain choice answer', () => {
     ended(RUN_GRADES.uncertain);
     expect(screen.getByText('Uncertain')).toBeInTheDocument();
