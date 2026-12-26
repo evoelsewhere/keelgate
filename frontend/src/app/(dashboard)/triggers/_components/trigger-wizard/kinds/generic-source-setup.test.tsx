@@ -57,6 +57,9 @@ describe('the event id setting on a new generic source', () => {
     renderSetup({ ...BEARER, eventIdLocation: 'path', eventIdKey: 'id' });
     expect(screen.getByText(/an id of its own, for the life of this source/)).toBeInTheDocument();
     expect(screen.getByText(/a repeat of the event that first carried it/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/carries something else is kept, and can be replayed/),
+    ).toBeInTheDocument();
   });
 
   it('says nothing about reusing an id while the setting is off', () => {

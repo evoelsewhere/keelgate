@@ -869,6 +869,24 @@ export function isRedeliverable(status: string): boolean {
 }
 
 /**
+ * A repeat that carries an event of its own, which nothing ran from.
+ *
+ * A duplicate row keeps a body for one reason: the arrival may not be the
+ * redelivery it looks like. The sender reused an event id for different content,
+ * or the delivery that first used the id is no longer stored in full for the two
+ * to be compared. Either way the event is on this row and nowhere else, and a
+ * replay is the only way it still runs — so this is the one duplicate that is
+ * offered a replay, and a plain redelivery, which stores no body, is not.
+ */
+export function repeatCarriesEvent(
+  d: Pick<DeliveryRow, 'status' | 'payloadBytes' | 'payloadPurged' | 'runId' | 'runs'>,
+): boolean {
+  if (d.status !== 'duplicate') return false;
+  if (d.payloadPurged || (d.payloadBytes ?? 0) <= 0) return false;
+  return d.runId === null && d.runs.every((r) => r.runId === null);
+}
+
+/**
  * What to show for the key a trigger rendered on a delivery.
  *
  * A key too long to use is stated plainly, since the fire ran on its own and

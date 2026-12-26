@@ -486,6 +486,161 @@ func TestGenericEventID_ReasonAgreesWithDeliveryID(t *testing.T) {
 	}
 }
 
+// Two events of one length that begin alike are where a repeat recorded as a
+// plain redelivery throws an event away, and once retention has taken the first
+// body the sentence is not even true. The row says which of the three things
+// happened, and keeps the body wherever that body is the only copy there is.
+func TestIngest_EventID_ARepeatThatCannotBeComparedKeepsItsBody(t *testing.T) {
+	const cannotTell = "cannot be compared"
+	for _, tc := range []struct {
+		name          string
+		first, second string
+		// purge drops the stored body of the first delivery, as retention does.
+		purge bool
+		// kept is what the repeat's stored body has to contain.
+		kept string
+		want string
+	}{
+		{
+			name: "the original purged, and the two differ after the excerpt",
+			// 601 bytes each, identical up to the 512 an excerpt holds.
+			first: eventBody(601, `AAA`), second: eventBody(601, `BBB`), purge: true, kept: `BBB`,
+			want: cannotTell,
+		},
+		{
+			name:  "the original purged, and the very same event come back",
+			first: eventBody(601, `AAA`), second: eventBody(601, `AAA`), purge: true, kept: `AAA`,
+			want: cannotTell,
+		},
+		{
+			name:  "the original purged, and the two differ before the excerpt ends",
+			first: `{"id":"evt_1","data":{"title":"Disk full on db-1"}}`, second: `{"id":"evt_1","data":{"title":"CPU on fire on web-9"}}`,
+			purge: true, kept: "CPU on fire",
+			want: "already used here for a different event",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			src, err := createGeneric(t, deps.sources, byField(bearerVerification, "id"), "")
+			if err != nil {
+				t.Fatalf("CreateSource: %v", err)
+			}
+			genericTrigger(t, deps, src.ID, "on-alert", genericEventTypeDefault)
+			auth := http.Header{"Authorization": {"Bearer " + src.Secret}}
+
+			if out, err := svc.Ingest(t.Context(), src.ID, auth, []byte(tc.first)); err != nil || out.Outcome != IngestAccepted {
+				t.Fatalf("first arrival = %v, %v; want accepted", out.Outcome, err)
+			}
+			drainPending(t, svc, deps.repo)
+			if n := deps.repo.purgeStoredBodies(); n != 1 {
+				t.Fatalf("purged %d bodies, want the one that arrived", n)
+			}
+
+			if out, err := svc.Ingest(t.Context(), src.ID, auth, []byte(tc.second)); err != nil || out.Outcome != IngestDuplicate {
+				t.Fatalf("second arrival = %v, %v; want a duplicate: an id names one event", out.Outcome, err)
+			}
+			drainPending(t, svc, deps.repo)
+			if runs := deps.agents.callCount(); runs != 1 {
+				t.Errorf("runs started = %d, want 1", runs)
+			}
+
+			all := deps.repo.allDeliveries()
+			if len(all) != 2 {
+				t.Fatalf("deliveries = %d, want the repeat recorded against the first", len(all))
+			}
+			last := all[len(all)-1]
+			if !strings.Contains(string(last.Payload), tc.kept) {
+				t.Errorf("stored body ends %q, want the arrival's own, with %q in it", last.Payload[max(0, len(last.Payload)-16):], tc.kept)
+			}
+			if last.PayloadBytes != len(tc.second) {
+				t.Errorf("stored %d bytes of an arrival of %d", last.PayloadBytes, len(tc.second))
+			}
+			// Whatever else it says, it must not claim a redelivery it cannot know about.
+			if reason := reasonOf(last); !strings.Contains(reason, tc.want) {
+				t.Errorf("reason = %q, want one that says %q", reason, tc.want)
+			} else if strings.Contains(reason, "redelivered") {
+				t.Errorf("reason = %q, want no word of a redelivery, which nothing stored can tell it", reason)
+			}
+		})
+	}
+}
+
+// A body over maxPayloadBytes is stored cut, and so is the repeat's copy of it.
+// Where the two cut copies agree the platform keeps nothing more of either, so
+// the row must say that rather than claim a redelivery, and it must not store a
+// second megabyte of bytes the first delivery already holds.
+func TestIngest_EventID_ABodyStoredCutIsSaidToBeAlike(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second string
+		kept          bool
+		want          string
+	}{
+		{
+			name: "the two differ before the cut",
+			// The pad is at the end, so a difference in the title sits inside the first megabyte.
+			first:  strings.Replace(eventBody(maxPayloadBytes+64, `AAA`), "Disk full", "Disk full on db-1", 1),
+			second: strings.Replace(eventBody(maxPayloadBytes+64, `AAA`), "Disk full", "CPU fire on web-9", 1),
+			kept:   true, want: "already used here for a different event",
+		},
+		{
+			name:  "the two differ only past the cut",
+			first: eventBody(maxPayloadBytes+64, `AAA`), second: eventBody(maxPayloadBytes+64, `BBB`),
+			want: "nothing stored here tells the two apart",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			src, err := createGeneric(t, deps.sources, byField(bearerVerification, "id"), "")
+			if err != nil {
+				t.Fatalf("CreateSource: %v", err)
+			}
+			genericTrigger(t, deps, src.ID, "on-alert", genericEventTypeDefault)
+			auth := http.Header{"Authorization": {"Bearer " + src.Secret}}
+
+			if out, err := svc.Ingest(t.Context(), src.ID, auth, []byte(tc.first)); err != nil || out.Outcome != IngestAccepted {
+				t.Fatalf("first arrival = %v, %v; want accepted", out.Outcome, err)
+			}
+			drainPending(t, svc, deps.repo)
+			if out, err := svc.Ingest(t.Context(), src.ID, auth, []byte(tc.second)); err != nil || out.Outcome != IngestDuplicate {
+				t.Fatalf("second arrival = %v, %v; want a duplicate", out.Outcome, err)
+			}
+			all := deps.repo.allDeliveries()
+			if len(all) != 2 {
+				t.Fatalf("deliveries = %d, want the repeat recorded against the first", len(all))
+			}
+			first, last := all[0], all[len(all)-1]
+			if kept := len(last.Payload) > 0; kept != tc.kept {
+				t.Errorf("the repeat stored a body: %v, want %v", kept, tc.kept)
+			}
+			if reason := reasonOf(last); !strings.Contains(reason, tc.want) {
+				t.Errorf("reason = %q, want one that says %q", reason, tc.want)
+			} else if strings.Contains(reason, "redelivered") {
+				t.Errorf("reason = %q, want no word of a redelivery: nothing stored here proves one", reason)
+			}
+			if tc.kept {
+				return
+			}
+			// Nothing was kept, so what was kept has to be somewhere: the original
+			// holds those very bytes, and it is the row a person replays for them.
+			if len(first.Payload) != maxPayloadBytes {
+				t.Fatalf("the original stored %d bytes, want the cut megabyte", len(first.Payload))
+			}
+			if _, err := svc.Redeliver(t.Context(), testTenant, first.ID, RedeliverRequest{}, "user:1", true); err != nil {
+				t.Errorf("Redeliver the original: %v", err)
+			}
+		})
+	}
+}
+
+// eventBody is a valid event of exactly size bytes under the one id, ending in
+// tail, so two of them can be the same length and differ only at the end.
+func eventBody(size int, tail string) string {
+	const head = `{"id":"evt_1","data":{"title":"Disk full","pad":"`
+	const end = `"}}`
+	return head + strings.Repeat("x", size-len(head)-len(end)-len(tail)) + tail + end
+}
+
 // The second event of a reused id started nothing, so the row it was recorded on
 // has to be worth something: it holds the payload, and replaying it starts the
 // run the event should have started.

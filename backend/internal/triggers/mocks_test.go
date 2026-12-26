@@ -1577,6 +1577,22 @@ func (m *mockRepository) allDeliveries() []*Delivery {
 	return out
 }
 
+// purgeStoredBodies nulls every stored body and flags it purged, as the
+// retention sweep in PurgePayloads does.
+func (m *mockRepository) purgeStoredBodies() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, d := range m.deliveries {
+		if d.Payload != nil {
+			d.Payload = nil
+			d.PayloadPurged = true
+			n++
+		}
+	}
+	return n
+}
+
 // mockEvaluator stands in for the policy evaluator in controller tests.
 //
 // It embeds the interface so only Check is implemented: anything else the

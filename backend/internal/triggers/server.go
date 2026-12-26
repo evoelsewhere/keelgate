@@ -185,6 +185,11 @@ func (c *Controller) Boot(mux *api.Mux) {
 
 // ─── Inbound webhook ──────────────────────────────────────────────────────────
 
+// ingestRetryAfterSecs is the Retry-After of a delivery that met a passing
+// fault. It is short: a sender that takes the longer of it and its own plan
+// must not lose time to it.
+const ingestRetryAfterSecs = "10"
+
 func (c *Controller) handleIngest(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sourceID := r.PathValue("sourceID")
@@ -210,6 +215,12 @@ func (c *Controller) handleIngest(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, ErrSourceNotFound),
 			errors.Is(err, ErrSourceDisabled):
 			api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "webhook source not found", nil), nil)
+		// Nothing of the delivery is stored, so the same request works once the
+		// fault is over. Some senders, Azure DevOps among them, try again after a
+		// 503 but not after a 500.
+		case passingFault(err):
+			w.Header().Set("Retry-After", ingestRetryAfterSecs)
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the delivery cannot be taken right now, try again later", nil), err)
 		default:
 			api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to process delivery", nil), err)
 		}
