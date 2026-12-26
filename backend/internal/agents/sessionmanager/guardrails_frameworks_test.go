@@ -157,3 +157,84 @@ func TestLoopGuard_SimultaneousThresholdsBothFire(t *testing.T) {
 		t.Errorf("warnings = %v, want a repeat warning then a wait warning", kinds)
 	}
 }
+
+// program is one run_code call of Evo: the program's call, what it called itself
+// and its result, which says how long it ran.
+func program(t *testing.T, n int, code string, inner ...ToolUsePayload) []Event {
+	t.Helper()
+	id := fmt.Sprintf("p%d", n)
+	add := func(out []Event, typ EventType, payload any) []Event {
+		ev, err := newEvent(typ, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(out, ev)
+	}
+	out := []Event{toolUse(t, id, "run_code", map[string]string{"code": code})}
+	for i, call := range inner {
+		call.ID, call.ParentToolUseID = fmt.Sprintf("%s/tp-%d", id, i), id
+		out = add(out, EventTypeToolUse, call)
+		out = add(out, EventTypeToolResult, newToolResult(call.ID, "out", false, id))
+	}
+	return add(out, EventTypeToolResult, newToolResult(id, fmt.Sprintf("Script completed\nWall time %d.5 seconds\nOutput:\nsame", n), false, ""))
+}
+
+func shellCall(command string) ToolUsePayload {
+	return ToolUsePayload{Name: "bash", Input: json.RawMessage(fmt.Sprintf(`{"command":%q}`, command))}
+}
+
+func loopVerdicts(g *loopGuard, events []Event) (got []loopVerdict) {
+	for _, ev := range events {
+		if v, _ := g.observe(ev, testLimits, "Acme"); v != loopOK {
+			got = append(got, v)
+		}
+	}
+	return got
+}
+
+// The same program again and again is a loop, whatever it calls in between and
+// however long it takes.
+func TestLoopGuard_SameEvoProgramIsALoop(t *testing.T) {
+	var events []Event
+	for n := range testLimits.RepeatedCallPause {
+		events = append(events, program(t, n, "await $`make`; await $`make test`", shellCall("make"), shellCall("make test"))...)
+	}
+	if got := loopVerdicts(&loopGuard{}, events); fmt.Sprint(got) != fmt.Sprint([]loopVerdict{loopWarn, loopPause}) {
+		t.Errorf("verdicts = %v, want warn then pause", got)
+	}
+}
+
+// The calls of programs count as the agent's own do: the same one in a row, in
+// one program or over several that differ.
+func TestLoopGuard_CallsOfEvoProgramsCount(t *testing.T) {
+	same := make([]ToolUsePayload, testLimits.RepeatedCallPause)
+	var several []Event
+	for n := range same {
+		same[n] = shellCall("cat missing.txt")
+		several = append(several, program(t, n, fmt.Sprintf("// try %d", n), same[n])...)
+	}
+	want := fmt.Sprint([]loopVerdict{loopWarn, loopPause})
+	for name, events := range map[string][]Event{"one program": program(t, 0, "loop", same...), "several": several} {
+		if got := loopVerdicts(&loopGuard{}, events); fmt.Sprint(got) != want {
+			t.Errorf("%s: verdicts = %v, want %s", name, got, want)
+		}
+	}
+}
+
+// A program that only waits is no progress because it completed. One that did
+// something is.
+func TestLoopGuard_EvoProgramsThatWait(t *testing.T) {
+	var waiting, working []Event
+	for n := range testLimits.WaitRearmPause {
+		nap := shellCall(fmt.Sprintf("sleep %d", n+1))
+		code := fmt.Sprintf("await $`sleep %d`", n+1)
+		waiting = append(waiting, program(t, n, code, nap)...)
+		working = append(working, program(t, n, code, nap, shellCall(fmt.Sprintf("git push origin b%d", n)))...)
+	}
+	if got := loopVerdicts(&loopGuard{}, waiting); fmt.Sprint(got) != fmt.Sprint([]loopVerdict{loopWarn, loopPause}) {
+		t.Errorf("waiting: verdicts = %v, want warn then pause", got)
+	}
+	if got := loopVerdicts(&loopGuard{}, working); len(got) != 0 {
+		t.Errorf("working: verdicts = %v, want none", got)
+	}
+}

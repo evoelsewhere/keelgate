@@ -1,6 +1,7 @@
 package sessionmanager
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -173,6 +174,91 @@ func TestEvoReplay(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("events =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// evoProgramWire is a turn with two programs of run_code: the agent's own, and one
+// of a subagent.
+const evoProgramWire = "testdata/acp/evo/program.jsonl"
+
+// Whoever reads the run sees the program and, below it, each call it made with
+// its result. A subagent's program is below the subagent's call.
+func TestEvoReplay_Program(t *testing.T) {
+	a := newFakeACPAgent(t)
+	lines := readWire(t, evoProgramWire)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		for _, l := range lines {
+			a.writeLine(l)
+		}
+		a.respond(id, map[string]any{"stopReason": "end_turn"})
+	}
+	r := startACP(t, a, testEvoProfile(), nil)
+	prompt(t, r, "go")
+	var got []string
+	for _, e := range eventsUntilStop(t, r) {
+		switch e.Type {
+		case EventTypeToolUse:
+			u := payloadOf[ToolUsePayload](t, e)
+			got = append(got, u.ParentToolUseID+" > "+u.ID+" "+u.Name)
+			if u.ID == "c1" && !strings.Contains(string(u.Input), "echo hi; exit 3") {
+				t.Errorf("run_code input = %s, want its code", u.Input)
+			}
+		case EventTypeToolResult:
+			res := payloadOf[ToolResultPayload](t, e)
+			first, _, _ := strings.Cut(res.Content, "\n")
+			got = append(got, res.ParentToolUseID+" < "+res.ToolUseID+" "+first)
+		}
+	}
+	want := []string{
+		" > c1 run_code",
+		"c1 > c1/tp-1 skill", `c1 < c1/tp-1 <skill name="tea" location="/skills/tea/SKILL.md">`,
+		"c1 > c1/tp-2 bash", "c1 < c1/tp-2 Exit code 3",
+		"c1 > c1/tp-3 read", "c1 < c1/tp-3 WSRULES here",
+		" < c1 Script completed",
+		" > c2 agent",
+		"c2 > a_1/c3 run_code",
+		"a_1/c3 > a_1/c3/tp-4 read", "a_1/c3 < a_1/c3/tp-4 WSRULES here",
+		"c2 < a_1/c3 Script completed",
+		" < c2 done",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("events =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A command that a program waits for holds the turn as the agent's own does, and
+// a turn that is cut short leaves no call of a program open.
+func TestEvoProgram_CommandRunsAndIsCutShort(t *testing.T) {
+	p := testEvoProfile()
+	var uses int
+	tr := newACPTranslator(func(typ EventType, _ any) {
+		if typ == EventTypeToolUse {
+			uses++
+		}
+	}, p.ClassifyError)
+	tr.view, tr.commandTool = p.ToolView, p.CommandTool()
+	send := func(line []byte) {
+		var n struct {
+			Params acp.SessionNotification `json:"params"`
+		}
+		if err := json.Unmarshal(line, &n); err != nil {
+			t.Fatal(err)
+		}
+		tr.handleSessionUpdate(n.Params.Update, "")
+	}
+	lines := readWire(t, evoProgramWire)
+	started := slices.IndexFunc(lines, func(l []byte) bool {
+		return bytes.Contains(l, []byte("c1/tp-2")) && bytes.Contains(l, []byte("in_progress"))
+	})
+	for _, l := range lines[:started+1] {
+		send(l)
+	}
+	if uses != 3 || !tr.commandRunning() {
+		t.Errorf("%d calls recorded, commandRunning = %v, want 3 and true while a program waits for its command", uses, tr.commandRunning())
+	}
+	tr.endTurn(acp.StopReasonCancelled, nil)
+	if tr.commandRunning() {
+		t.Error("commandRunning = true after the stop")
 	}
 }
 

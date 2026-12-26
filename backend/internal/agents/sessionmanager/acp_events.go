@@ -296,7 +296,8 @@ func (t *acpTranslator) callKey(parent, id string, initial bool, claude map[stri
 }
 
 // acpCallMeta is what Claude's adapter says of a call, and the call's parent.
-// Evo names the call of a subagent's agent on each of its updates.
+// Evo names, on each update, the call of a subagent's agent, or the run_code call
+// whose program made this one.
 func acpCallMeta(u acp.ToolCallUpdate, parent string) (claude map[string]any, of string) {
 	meta := acpMeta(u)
 	claude, _ = meta["claudeCode"].(map[string]any)
