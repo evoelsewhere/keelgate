@@ -145,6 +145,8 @@ type acpTurnVerdict struct {
 	Code string
 	// Message replaces the runner's run_error message when set.
 	Message string
+	// CutOff says that the platform and not the agent ended the turn, so its trigger may start the run again.
+	CutOff bool
 	// Complete ends the turn as a finished one whatever the response said.
 	Complete bool
 	// Text replaces the buffered reply text when set, for text the adapter
