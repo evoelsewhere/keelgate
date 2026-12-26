@@ -20,7 +20,7 @@ COPY ${NAME}/${VERSION}/ /lock/
 RUN case "$TARGETARCH" in amd64) p=linux-64 ;; arm64) p=linux-aarch64 ;; *) exit 1 ;; esac; \
     python3 /fetch.py "/lock/files-$p.lock" /dl
 
-FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.11.0@sha256:e49fde5daf002023f0a2e2643861ce9ca8a8da5b73d0e6db83ef82ff99969baf AS uv
+FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv
 
 # ── Lay the tool out under its fixed path ────────────────────────────────────
 FROM --platform=$BUILDPLATFORM mambaorg/micromamba:2.10.0-ubuntu24.04@sha256:c3897a06f87c1c13f038188b3665a8c4162da62eac5109ae6a939d1e290dcefa AS build
