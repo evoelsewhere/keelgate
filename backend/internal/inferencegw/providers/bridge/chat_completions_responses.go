@@ -95,10 +95,9 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 				ch <- inferencegw.ResponsesStreamResult{Event: ev}
 			}
 		}
-		// Flush the deferred response.completed if the usage chunk never arrived
-		// (provider doesn't support stream_options) — ensures the terminal event
-		// is always emitted with whatever token counts are available.
-		if ev := state.FlushPendingCompletion(0, 0, 0); ev != nil {
+		// A provider that ends without a chunk of usage alone still gets its
+		// terminal event, with the counts that did arrive.
+		if ev := state.FlushPendingCompletion(); ev != nil {
 			completed = true
 			ch <- inferencegw.ResponsesStreamResult{Event: *ev}
 		}

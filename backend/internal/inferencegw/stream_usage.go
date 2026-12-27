@@ -78,6 +78,7 @@ func LargestUsage(a, b openai.CompletionUsage) openai.CompletionUsage {
 	}
 	out.PromptTokensDetails.CachedTokens = max(a.PromptTokensDetails.CachedTokens, b.PromptTokensDetails.CachedTokens)
 	out.PromptTokensDetails.CacheWriteTokens = max(a.PromptTokensDetails.CacheWriteTokens, b.PromptTokensDetails.CacheWriteTokens)
+	out.CompletionTokensDetails.ReasoningTokens = max(a.CompletionTokensDetails.ReasoningTokens, b.CompletionTokensDetails.ReasoningTokens)
 	return out
 }
 

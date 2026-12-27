@@ -280,10 +280,23 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 		Model:  completion.Model,
 		Status: status,
 		Output: outputItems,
-		Usage: responses.ResponseUsage{
-			InputTokens:  completion.Usage.PromptTokens,
-			OutputTokens: completion.Usage.CompletionTokens,
-			TotalTokens:  completion.Usage.TotalTokens,
+		Usage:  responsesUsageOfChat(completion.Usage),
+	}
+}
+
+// responsesUsageOfChat is u in the shape of the Responses API. Both count the
+// cached tokens inside those of the prompt.
+func responsesUsageOfChat(u openai.CompletionUsage) responses.ResponseUsage {
+	return responses.ResponseUsage{
+		InputTokens:  u.PromptTokens,
+		OutputTokens: u.CompletionTokens,
+		TotalTokens:  u.TotalTokens,
+		InputTokensDetails: responses.ResponseUsageInputTokensDetails{
+			CachedTokens:     u.PromptTokensDetails.CachedTokens,
+			CacheWriteTokens: u.PromptTokensDetails.CacheWriteTokens,
+		},
+		OutputTokensDetails: responses.ResponseUsageOutputTokensDetails{
+			ReasoningTokens: u.CompletionTokensDetails.ReasoningTokens,
 		},
 	}
 }
@@ -307,6 +320,7 @@ type ChatCompletionsStreamState struct {
 	seqNum               int64
 	started              bool
 	pendingCompletedResp *responses.Response // deferred until the usage chunk arrives
+	usage                openai.CompletionUsage
 	names                ToolNames
 }
 
@@ -343,19 +357,15 @@ func (s *ChatCompletionsStreamState) completedToolItems() []responses.ResponseOu
 	return out
 }
 
-// FlushPendingCompletion emits the deferred response.completed event, populating
-// usage from the provided token counts. Must be called after the upstream stream
+// FlushPendingCompletion emits the deferred response.completed event with the
+// usage the stream has sent. Must be called after the upstream stream
 // ends to guarantee the terminal event is always sent even when the provider
 // does not return a usage chunk (e.g. stream_options not supported).
-func (s *ChatCompletionsStreamState) FlushPendingCompletion(inputTokens, outputTokens, totalTokens int64) *responses.ResponseStreamEventUnion {
+func (s *ChatCompletionsStreamState) FlushPendingCompletion() *responses.ResponseStreamEventUnion {
 	if s.pendingCompletedResp == nil {
 		return nil
 	}
-	s.pendingCompletedResp.Usage = responses.ResponseUsage{
-		InputTokens:  inputTokens,
-		OutputTokens: outputTokens,
-		TotalTokens:  totalTokens,
-	}
+	s.pendingCompletedResp.Usage = responsesUsageOfChat(s.usage)
 	ev := responses.ResponseStreamEventUnion{
 		Type:           "response.completed",
 		SequenceNumber: s.nextSeq(),
@@ -500,11 +510,11 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 		}
 	}
 
-	// Handle the trailing usage chunk sent by providers that support
-	// stream_options.include_usage. This chunk has empty Choices and
-	// non-zero Usage; flush the deferred response.completed with real token counts.
-	if chunk.Usage.TotalTokens > 0 && s.pendingCompletedResp != nil {
-		if ev := s.FlushPendingCompletion(chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens, chunk.Usage.TotalTokens); ev != nil {
+	// OpenAI ends with a chunk of usage alone. A provider that sends usage with
+	// its choices may send more, so its response.completed waits for the end.
+	s.usage = inferencegw.LargestUsage(s.usage, chunk.Usage)
+	if len(chunk.Choices) == 0 && chunk.Usage.TotalTokens > 0 {
+		if ev := s.FlushPendingCompletion(); ev != nil {
 			events = append(events, *ev)
 		}
 	}

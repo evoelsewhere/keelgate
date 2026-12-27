@@ -189,7 +189,7 @@ func TestChatCompletionsStreaming_ToolCallEmittedInTerminalEvent(t *testing.T) {
 		out = append(out, convert.ChatCompletionChunkToResponsesEvents(c, state)...)
 	}
 	// Simulate the bridge flushing the deferred response.completed after the stream ends.
-	if ev := state.FlushPendingCompletion(0, 0, 0); ev != nil {
+	if ev := state.FlushPendingCompletion(); ev != nil {
 		out = append(out, *ev)
 	}
 
@@ -318,7 +318,7 @@ func TestChatCompletionsStreaming_LengthIncomplete(t *testing.T) {
 	for _, c := range chunks {
 		out = append(out, convert.ChatCompletionChunkToResponsesEvents(c, state)...)
 	}
-	if ev := state.FlushPendingCompletion(0, 0, 0); ev != nil {
+	if ev := state.FlushPendingCompletion(); ev != nil {
 		out = append(out, *ev)
 	}
 

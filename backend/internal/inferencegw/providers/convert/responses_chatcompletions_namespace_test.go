@@ -90,7 +90,7 @@ func TestChatCompletionToolCall_NamespaceRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	convert.ChatCompletionChunkToResponsesEvents(chunk, state)
-	done := state.FlushPendingCompletion(1, 1, 2)
+	done := state.FlushPendingCompletion()
 	if done == nil || len(done.Response.Output) < 2 {
 		t.Fatalf("no completed tool call: %+v", done)
 	}

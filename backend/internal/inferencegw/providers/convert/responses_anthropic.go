@@ -697,6 +697,7 @@ func AnthropicEventToResponsesEvents(event anthropic.MessageStreamEventUnion, s 
 		return s.handleContentBlockStop(event)
 	case "message_delta":
 		s.outputTokens = event.Usage.OutputTokens
+		latePromptCounts(event.Usage, &s.inputTokens, &s.cacheReadTokens, &s.cacheWriteTokens)
 		s.stopReason = string(event.Delta.StopReason)
 		return nil
 	case "message_stop":
