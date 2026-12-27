@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { ModelHealth, PlatformHealth, RunActivity, TriggerList } from '@keelgate/shared/api';
+import { runFilterParams, runFiltersFromUrl } from '../../runs/_types';
 import { ResourceProvider } from '../_hooks/use-resource';
 import {
   mockActivity,
@@ -61,6 +62,10 @@ describe('RunTrendWidget', () => {
       'failed',
       data.buckets[0]!.start,
     ]);
+    // Each link opens the runs that its figure counts, and no others.
+    const states = (link: HTMLElement) =>
+      runFilterParams(runFiltersFromUrl(params(link))).get('state');
+    expect(states(screen.getByRole('link', { name: 'Failed 9' }))).toBe('failed');
     expect(params(screen.getByRole('link', { name: 'Stopped at budget 3' })).get('error')).toBe(
       'budget_exhausted',
     );
@@ -80,6 +85,7 @@ describe('RunTrendWidget', () => {
       data.buckets[5]!.start,
       data.buckets[5]!.end,
     ]);
+    expect(states(day.getByRole('link'))).toBe('completed,failed,budget_exhausted');
   });
 
   it('says that nothing ended, and does not draw zeros', async () => {

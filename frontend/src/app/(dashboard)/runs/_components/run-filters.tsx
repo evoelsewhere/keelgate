@@ -22,6 +22,7 @@ import { runErrorWords } from '@keelgate/lib/run-errors';
 import type { AgentTypeRow } from '../../agents/_types';
 import type { RunCounts } from '../_hooks/use-run-counts';
 import {
+  OUTCOMES,
   RUN_SOURCES,
   STATE_FILTERS,
   runCount,
@@ -46,7 +47,7 @@ export function StateFilter({
       <SegmentedControl
         aria-label="Runs by state"
         value={value}
-        onChange={(quick) => onChange({ quick: quick as QuickFilter })}
+        onChange={(quick) => onChange({ quick: quick as QuickFilter, outcome: null })}
         options={STATE_FILTERS.map(({ value: quick, label }) => ({
           value: quick,
           label,
@@ -84,8 +85,11 @@ export function endedWords(after: string | null, before: string | null, timeZone
 /** The filters a link to the page set, each with the button that takes it away. */
 export function PastOnly({ filters, onChange }: { filters: Filters; onChange: Change }) {
   const timeZone = useTimeZone();
-  const { endedAfter, endedBefore, error } = filters;
+  const { endedAfter, endedBefore, error, outcome } = filters;
   const set = [
+    ...(outcome !== null
+      ? [{ key: 'outcome', words: OUTCOMES[outcome].label, clear: { outcome: null } }]
+      : []),
     ...(error !== null
       ? [{ key: 'error', words: runErrorWords(error), clear: { error: null } }]
       : []),

@@ -330,6 +330,18 @@ describe('RunsPage', () => {
     expect(screen.queryByRole('group', { name: 'Only' })).toBeNull();
   });
 
+  it('names the outcome a link came with, and picking a state takes it away', () => {
+    nav.search = 'quick=failed&outcome=failed';
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    expect(
+      screen.getByRole('button', { name: 'Remove the filter: Failed, not stopped at a budget' }),
+    ).toBeInTheDocument();
+    fireEvent.click(choice(/^All/));
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs');
+    expect(screen.queryByRole('group', { name: 'Only' })).toBeNull();
+  });
+
   it('drops an agent from the URL that the viewer cannot read', async () => {
     nav.search = 'agent_type_id=agt_gone';
     renderWithProviders(<RunsPage />);

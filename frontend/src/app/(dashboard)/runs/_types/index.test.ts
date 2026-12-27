@@ -21,10 +21,11 @@ describe('Runs page URL', () => {
       endedAfter: '2026-12-20T00:00:00.000Z',
       endedBefore: '2026-12-21T00:00:00.000Z',
       error: 'out_of_memory',
+      outcome: 'failed',
     };
     const url = runFiltersToUrl(filters);
     expect(url.toString()).toBe(
-      'quick=failed&mine=true&agent_type_id=agt_1&trigger_kind=scheduled&q=retry&ended_after=2026-12-20T00%3A00%3A00.000Z&ended_before=2026-12-21T00%3A00%3A00.000Z&error=out_of_memory',
+      'quick=failed&mine=true&agent_type_id=agt_1&trigger_kind=scheduled&q=retry&ended_after=2026-12-20T00%3A00%3A00.000Z&ended_before=2026-12-21T00%3A00%3A00.000Z&error=out_of_memory&outcome=failed',
     );
     expect(runFiltersFromUrl(url)).toEqual(filters);
   });
@@ -39,7 +40,9 @@ describe('Runs page URL', () => {
     expect(runFiltersToUrl(DEFAULT_RUN_FILTERS).toString()).toBe('');
     expect(
       runFiltersFromUrl(
-        new URLSearchParams('quick=nope&trigger_kind=nope&ended_after=soon&error=bad+luck'),
+        new URLSearchParams(
+          'quick=nope&trigger_kind=nope&ended_after=soon&error=bad+luck&outcome=constructor',
+        ),
       ),
     ).toEqual(DEFAULT_RUN_FILTERS);
   });
@@ -104,6 +107,13 @@ describe('runFilterParams', () => {
     ['failed', 'state=failed%2Cbudget_exhausted'],
   ] as const)('sends the %s quick filter as %j', (quick, expected) => {
     expect(query({ quick })).toBe(expected);
+  });
+
+  it.each([
+    ['failed', 'state=failed'],
+    ['ended', 'state=completed%2Cfailed%2Cbudget_exhausted'],
+  ] as const)('sends the outcome %s in place of the state filter', (outcome, expected) => {
+    expect(query({ quick: 'failed', outcome })).toBe(expected);
   });
 
   it('sends mine together with a state', () => {
