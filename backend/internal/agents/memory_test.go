@@ -384,6 +384,23 @@ func TestRemember(t *testing.T) {
 	}
 }
 
+// The run of a comparison belongs to a hidden agent, whose proposals nobody would ever see.
+func TestRemember_ATrialProposesNothing(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	at := seedModeAgentType(t, repo, IdentityModeAutonomous)
+	at.TrialOf = "the-agent"
+	if err := repo.UpdateAgentType(t.Context(), at); err != nil {
+		t.Fatal(err)
+	}
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive, CreatedBy: "user-1"})
+	store := &memNotes{}
+	f.run.SetMemories(store)
+	_, err := f.run.Remember(t.Context(), "run-1", MemoryProposal{MemoryBody: MemoryBody{Text: "The skills tests need -p 1.", Reason: "They share a port."}})
+	if !errors.Is(err, errTrialMemories) || len(store.created) != 0 {
+		t.Errorf("got %v, stored %+v", err, store.created)
+	}
+}
+
 func TestMemoryFeedback(t *testing.T) {
 	f, repo, _, _ := newTestService(t)
 	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive, CreatedBy: "user-1"})

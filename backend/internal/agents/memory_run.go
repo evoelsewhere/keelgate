@@ -156,6 +156,8 @@ var (
 	errProposalDelegated  = errors.New("this agent works with a person's access, so only a person writes its memories")
 	errProposalRepository = errors.New("this run did not start with that repository, or its agent cannot read it through a connection")
 	errProposalReason     = errors.New("say in reason how you found this out")
+	// errTrialMemories is returned to the run of a comparison. Its agent is in no list, so nobody would see what it says.
+	errTrialMemories = errors.New("nothing about memories is kept from this run, so go on without it")
 )
 
 // Remember stores what a run proposes, for a person to accept. The owner, the run and the trust come from the run and
@@ -165,7 +167,10 @@ func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposa
 	if err != nil {
 		return "", err
 	}
-	if at.IsDelegated() {
+	switch {
+	case at.TrialOf != "":
+		return "", errTrialMemories
+	case at.IsDelegated():
 		return "", errProposalDelegated
 	}
 	owner, err := s.proposalOwner(at.ID, p.Repository, repositories)

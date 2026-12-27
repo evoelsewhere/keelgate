@@ -253,8 +253,8 @@ that a trial is to find.
 
 **A trial** is a run of a hidden agent (`agent_types.trial_of`), which may call the models of the comparison and nothing else:
 no connector, no MCP tool, no host, also when its environment names some. It starts in a copy of the folder, with an empty
-`outbox/` for what it would have sent. It is in no list of agents or runs, takes no message, and what it causes starts no
-trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its sandbox and the
+`outbox/` for what it would have sent. It is in no list of agents or runs, takes no message, proposes no memory, and what it
+causes starts no trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its sandbox and the
 session closes. One trial runs at a time on the install, and only while no other run waits.
 
 **The rule** (`eval_rule.go`) looks for a version that broke something:
