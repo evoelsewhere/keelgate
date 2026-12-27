@@ -20,12 +20,18 @@ import {
   type StatusDotProps,
 } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { RunState } from '../_types';
 import type { EarlierRun } from '../_lib/to-run-view';
 import type { ChainRuns } from '../_hooks/use-chain-runs';
 import type { ChainRun } from '../_lib/chain-runs';
 import { useRunsQuery } from '../_hooks/use-runs-query';
-import { commandParts, formatMinutes, formatSpan, type RunView, type Step } from '../_lib/run-view';
+import {
+  commandParts,
+  formatMinutes,
+  formatSpan,
+  WORKING,
+  type RunView,
+  type Step,
+} from '../_lib/run-view';
 import { EDGE, NOWRAP } from '../_lib/run-styles';
 import { PaneResize, usePaneWidth } from './pane-resize';
 import { RunMark } from './run-mark';
@@ -382,6 +388,7 @@ function OtherRuns({
               label={r.label}
               meta={r.meta}
               running={r.running}
+              waiting={r.waiting}
               failed={r.failed}
               href={hrefOf(r.id)}
             />
@@ -391,8 +398,6 @@ function OtherRuns({
     </Collapsible>
   );
 }
-
-const WORKING: ReadonlySet<RunState> = new Set(['starting', 'active', 'completing']);
 
 /** The run with its subagents, or the chain it is in, then the agent's other runs. */
 export function SessionsPane({

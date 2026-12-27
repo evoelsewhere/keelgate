@@ -83,7 +83,7 @@ export function HistoryPane({
             label={open.run.summary}
             run={open.run}
             subagents={open.subagents}
-            running={!ENDED.has(open.run.state ?? 'pending')}
+            running={open.run.state !== 'idle' && !ENDED.has(open.run.state ?? 'pending')}
           />
         )}
         {others.map((r) => (
@@ -92,6 +92,8 @@ export function HistoryPane({
             label={r.label}
             meta={r.meta}
             running={r.running}
+            waiting={r.waiting}
+            failed={r.failed}
             href={r.slug ? APP_ROUTES.agents.chatRun(r.slug, r.id) : undefined}
           />
         ))}

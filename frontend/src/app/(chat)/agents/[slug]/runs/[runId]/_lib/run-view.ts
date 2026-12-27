@@ -670,6 +670,9 @@ export const ENDED: ReadonlySet<RunState> = new Set([
   'terminated',
 ]);
 
+/** States a run works in, apart from waiting for a reply or in the queue. */
+export const WORKING: ReadonlySet<RunState> = new Set(['starting', 'active', 'completing']);
+
 /** "4m 05s", "18s", "820ms"; from two days on "3d 4h". */
 export function formatSpan(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;

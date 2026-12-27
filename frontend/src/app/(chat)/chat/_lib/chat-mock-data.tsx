@@ -217,10 +217,10 @@ const bySlug = (slug: string) => agentsOf({ many: true }).find((a) => a.slug ===
 const HISTORY: RunWithAttribution[] = (
   [
     ['coder', 'Move the billing export to the new storage bucket', 95, 'active'],
-    ['platform-help', 'Why the evaluation agents cannot use the new model in staging', 180],
+    ['platform-help', 'Why the evaluation agents cannot use the new model in staging', 180, 'idle'],
     ['code-reviewer', 'Review pull request #12, which makes Distance return metres', 60 * 22],
     ['release-notes', 'Draft release notes for 0.12', 60 * 50],
-    ['coder', 'Fix the flaky retention sweep test', 60 * 74],
+    ['coder', 'Fix the flaky retention sweep test', 60 * 74, 'failed'],
     ['triage-bot', 'Triage the issues opened over the weekend', 60 * 98],
     ['coder', 'Add a cost column to the runs export', 60 * 140],
     ['incident-scribe', 'Write up the webhook delivery outage', 60 * 170],

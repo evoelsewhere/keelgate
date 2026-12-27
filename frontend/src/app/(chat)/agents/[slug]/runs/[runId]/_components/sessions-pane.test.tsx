@@ -15,7 +15,14 @@ const run = {
 } as RunView;
 
 const earlier = [
-  { id: 'run-0', label: 'An earlier run', meta: '3h', running: false, failed: false },
+  {
+    id: 'run-0',
+    label: 'An earlier run',
+    meta: '3h',
+    running: false,
+    waiting: false,
+    failed: false,
+  },
 ];
 
 const renderPane = (query: string) => {
@@ -77,6 +84,7 @@ describe('SessionsPane chain', () => {
     label,
     meta: '08:00',
     running: false,
+    waiting: false,
     failed: false,
     outcome: { words: 'Completed', tone: 'good' as const, cut: false },
     spanMs: 24 * 60_000,
@@ -103,7 +111,14 @@ describe('SessionsPane chain', () => {
         subagents={[]}
         earlier={[
           ...earlier,
-          { id: 'run-a', label: 'Same run', meta: '1h', running: false, failed: false },
+          {
+            id: 'run-a',
+            label: 'Same run',
+            meta: '1h',
+            running: false,
+            waiting: false,
+            failed: false,
+          },
         ]}
         earlierError={null}
         chain={{ runs, handedTo: [], linkedBy: 'CON-355', total: null, error: null }}

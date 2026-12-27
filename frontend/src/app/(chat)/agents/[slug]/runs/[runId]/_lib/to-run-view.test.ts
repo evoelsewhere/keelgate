@@ -870,14 +870,21 @@ describe('title', () => {
 });
 
 describe('earlierRunsOf', () => {
-  it('marks a failed run and a working run', () => {
-    const run = (id: string, state: RunWithAttribution['state']) =>
-      ({ id, state, created_at: '2026-10-14T08:00:00Z', summary: id }) as RunWithAttribution;
-    const got = earlierRunsOf([run('a', 'failed'), run('b', 'active'), run('c', 'completed')]);
-    expect(got.map((r) => [r.id, r.failed, r.running])).toEqual([
-      ['a', true, false],
-      ['b', false, true],
-      ['c', false, false],
-    ]);
+  it.each([
+    ['pending', 'waiting'],
+    ['starting', 'running'],
+    ['active', 'running'],
+    ['idle', 'waiting'],
+    ['completing', 'running'],
+    ['completed', undefined],
+    ['terminated', undefined],
+    ['failed', 'failed'],
+    ['budget_exhausted', 'failed'],
+  ] as const)('marks a run that is %s as %s', (state, mark) => {
+    const run = { id: 'a', state, created_at: '2026-10-14T08:00:00Z' } as RunWithAttribution;
+    const got = earlierRunsOf([run])[0]!;
+    expect((['running', 'waiting', 'failed'] as const).filter((m) => got[m])).toEqual(
+      mark ? [mark] : [],
+    );
   });
 });
