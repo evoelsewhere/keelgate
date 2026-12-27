@@ -659,6 +659,35 @@ describe('a tool with a template', () => {
     });
   });
 
+  it.each([
+    ['the New source card is pressed again', []],
+    ['an existing source is looked at', ['linear']],
+  ])('keeps the event and the filters of its template when %s', async (_when, first) => {
+    renderWizard('webhook', [GENERIC]);
+    fireEvent.click(screen.getByRole('radio', { name: 'New source' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Sentry issues' }));
+    const eventType = () => screen.getByRole('textbox', { name: 'Event type' });
+    await waitFor(() => expect(eventType()).toHaveValue('issue'));
+    for (const name of first) fireEvent.click(screen.getByRole('radio', { name }));
+
+    fireEvent.click(screen.getByRole('radio', { name: 'New source' }));
+    expect(screen.getByRole('radio', { name: 'Sentry issues' })).toBeChecked();
+    expect(eventType()).toHaveValue('issue');
+    expect(screen.getByLabelText('Filter 1 values')).toHaveValue('created');
+  });
+
+  it('keeps what a person changed when a choice that is made already is pressed again', async () => {
+    renderWizard('webhook', []);
+    fireEvent.click(screen.getByText('New source'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Sentry issues' }));
+    fireEvent.change(await screen.findByLabelText('Filter 1 values'), {
+      target: { value: 'assigned' },
+    });
+    for (const name of ['Sentry issues', 'A new issue', 'New source'])
+      fireEvent.click(screen.getByRole('radio', { name }));
+    expect(screen.getByLabelText('Filter 1 values')).toHaveValue('assigned');
+  });
+
   it('gives the parallel runs of a template back with it', async () => {
     renderWizard('webhook', []);
     fireEvent.click(screen.getByText('New source'));
