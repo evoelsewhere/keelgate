@@ -165,7 +165,7 @@ func (s *MemoryService) checkOwner(ctx context.Context, o MemoryOwner, write boo
 	if err != nil || !write {
 		return err
 	}
-	return s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault())
+	return s.authz.checkAgentWrite(ctx, *at)
 }
 
 // cleanOwner checks that o names one owner and brings a repository into its stored form.

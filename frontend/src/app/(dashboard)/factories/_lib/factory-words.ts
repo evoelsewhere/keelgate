@@ -3,9 +3,12 @@
 
 import {
   GENERAL_FACTORY,
+  type AgentIdentityMode,
   type Factory,
   type FactoryActivity,
   type FactoryMember,
+  type FactoryRight,
+  type FactoryRole,
   type FactoryTicket,
 } from '@keelgate/shared/api';
 import { shortElapsed } from '../../agents/_types';
@@ -22,15 +25,63 @@ export interface StateWords {
 export const memberIds = (members: readonly FactoryMember[]): ReadonlySet<string> =>
   new Set(members.map((m) => m.id));
 
-/** Whether an agent can be put into the factory here. General need not be in the list, which leaves it out while it is empty. */
-export const takesAgents = (factories: readonly Factory[], id: string): boolean =>
-  id === GENERAL_FACTORY || factories.some((f) => f.id === id && !f.import);
+/** Whether the caller may do something there. */
+export const mayIn = (factory: Pick<Factory, 'rights'>, right: FactoryRight): boolean =>
+  factory.rights?.includes(right) ?? false;
+
+/** Whether the caller may write agents of the mode, or of any, in the factory. */
+export const mayWriteAgents = (factory: Pick<Factory, 'rights'>, mode?: AgentIdentityMode) =>
+  (mode !== 'autonomous' && mayIn(factory, 'agents:delegated:write')) ||
+  (mode !== 'delegated' && mayIn(factory, 'agents:autonomous:write'));
+
+/** Whether the caller can put an agent into the factory here. One of a repository takes its agents from there. */
+export const takesAgents = (factory: Factory, mode?: AgentIdentityMode): boolean =>
+  !factory.import && mayWriteAgents(factory, mode);
+
+/**
+ * Where a new agent goes: the wanted factory when it takes agents of the caller, else General, else the first that does.
+ * General need not be in the list, which leaves it out while it is empty.
+ */
+export function placeForAgents(
+  factories: readonly Factory[],
+  wanted: string,
+  mayGeneral: boolean,
+): string {
+  if (wanted !== GENERAL_FACTORY && factories.some((f) => f.id === wanted && takesAgents(f)))
+    return wanted;
+  if (mayGeneral) return GENERAL_FACTORY;
+  return factories.find((f) => !f.general && takesAgents(f))?.id ?? GENERAL_FACTORY;
+}
 
 /** The triggers of the factory that the viewer may see. */
 export function factoryTriggers(factory: Factory, triggers: TriggerRow[] | null): TriggerRow[] {
   const ids = memberIds(factory.triggers);
   return triggers?.filter((t) => ids.has(t.id)) ?? [];
 }
+
+/** What a person can be in a factory, from the least to the most. */
+export const ROLE_WORDS: Record<FactoryRole, { title: string; says: string }> = {
+  viewer: {
+    title: 'Viewer',
+    says: 'Sees its agents, triggers, deliveries, runs and costs.',
+  },
+  runner: {
+    title: 'Runner',
+    says: 'Also starts and messages its agents, and fires its manual triggers.',
+  },
+  builder: {
+    title: 'Builder',
+    says: 'Also turns its triggers on and off, and writes its delegated agents.',
+  },
+  manager: {
+    title: 'Manager',
+    says: 'Does everything, its triggers, autonomous agents, settings and people included.',
+  },
+};
+
+export const FACTORY_ROLES = Object.keys(ROLE_WORDS) as FactoryRole[];
+
+export const isFactoryRole = (value: string): value is FactoryRole => value in ROLE_WORDS;
 
 /** Whether nothing starts the factory by itself. */
 export const isOff = (triggers: TriggerRow[]) =>
@@ -62,6 +113,10 @@ export const inWork = (activity: FactoryActivity) =>
 
 export const waitsForReply = (activity: FactoryActivity) =>
   activity.tickets.filter((t) => t.group === 'waiting').length;
+
+/** Whether an agent works on it now. One that waits for a reply or in the queue stands still. */
+export const isMoving = (ticket: Pick<FactoryTicket, 'group' | 'run'>) =>
+  ticket.group === 'working' && ticket.run.state !== 'pending';
 
 /** "50+" where the list was cut. */
 export const orMore = (n: number, capped: boolean) => (capped ? `${n}+` : String(n));

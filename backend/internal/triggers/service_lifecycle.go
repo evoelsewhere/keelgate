@@ -46,6 +46,8 @@ type triggerStore interface {
 // agentTypeReader reads an agent type as a given bearer. Asked with the caller's bearer, it answers can_run for the caller.
 type agentTypeReader interface {
 	GetAgentType(ctx context.Context, caller agentsclient.Caller, id string) (agentsclient.AgentType, error)
+	// GetFactoryLimit returns what the factory allows, nil for no limit.
+	GetFactoryLimit(ctx context.Context, caller agentsclient.Caller, factoryID string) (*policy.FactoryLimit, error)
 }
 
 // TriggerService owns a trigger's lifecycle: creating it with the identity and
@@ -403,9 +405,7 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 		}
 	}
 	if req.TargetKind == TargetKindMessage {
-		t.TargetKind, t.FactoryID = TargetKindMessage, factoryColumn(req.FactoryID)
-		t.Message, err = s.messages.resolve(tenantID, *req.Message)
-		return t, principal, nil, err
+		return t, principal, nil, s.buildMessage(ctx, t, req)
 	}
 	if req.TargetKind != TargetKindRouted {
 		var at *agentsclient.AgentType
@@ -413,23 +413,42 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 			return nil, "", nil, err
 		}
 		t.AgentTypeID, t.AgentSlug = at.ID, at.Slug
-		return t, principal, triggerRunScopes(at.Slug), nil
+		return t, principal, triggerRunScopes(at.Slug), s.checkLimits(ctx, t, at.FactoryLimit)
 	}
+	scopes, err = s.buildRouted(ctx, t, req, bind)
+	return t, principal, scopes, err
+}
+
+// buildMessage makes t send the message of the request, within the limit of its factory.
+func (s *TriggerService) buildMessage(ctx context.Context, t *Trigger, req CreateTriggerRequest) (err error) {
+	t.TargetKind, t.FactoryID = TargetKindMessage, factoryColumn(req.FactoryID)
+	if t.Message, err = s.messages.resolve(t.TenantID, *req.Message); err != nil {
+		return err
+	}
+	limit, err := s.messageLimit(ctx, t.FactoryID)
+	if err != nil {
+		return err
+	}
+	return s.checkLimits(ctx, t, limit)
+}
+
+// buildRouted makes t choose among the agents of the request, and returns the scopes of its grant.
+func (s *TriggerService) buildRouted(ctx context.Context, t *Trigger, req CreateTriggerRequest, bind binder) (scopes []string, err error) {
 	t.TargetKind = TargetKindRouted
 	if t.Routing, err = resolveRouting(ctx, req.Routing, bind); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
 	if err = t.Routing.oneFactory(nil); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
 	t.Routing.Router = t.Routing.routerKind()
 	if err = restrictRouting(t); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
 	if scopes, err = routedGrantScopes(t.Routing); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
-	return t, principal, scopes, nil
+	return scopes, s.checkLimits(ctx, t, t.Routing.limits...)
 }
 
 // applyWebhookCreate copies a webhook trigger's source, matching and sender rules onto t, and returns the source's principal.
@@ -647,8 +666,23 @@ func (s *TriggerService) GetTrigger(ctx context.Context, tenantID, id string) (*
 // schedule, event filters, sender restriction or enablement need run authority
 // on the bound agent.
 func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (*Trigger, error) {
+	return s.updateTriggerIf(ctx, tenantID, id, claims, req, nil)
+}
+
+// mayWriteTrigger refuses a write of the stored trigger that its caller may not make. nil refuses none.
+type mayWriteTrigger func(ctx context.Context, stored *Trigger) error
+
+func (f mayWriteTrigger) check(ctx context.Context, stored *Trigger) error {
+	if f == nil {
+		return nil
+	}
+	return f(ctx, stored)
+}
+
+// updateTriggerIf edits the trigger unless may refuses it, which it is asked for the row that each attempt read.
+func (s *TriggerService) updateTriggerIf(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest, may mayWriteTrigger) (*Trigger, error) {
 	for attempt := 1; ; attempt++ {
-		t, replacedGrant, err := s.updateTrigger(ctx, tenantID, id, claims, req)
+		t, replacedGrant, err := s.updateTrigger(ctx, tenantID, id, claims, req, may)
 		// A replaced grant has its own guard, which answers at the first conflict.
 		if !errors.Is(err, ErrTriggerConflict) || replacedGrant || attempt == editAttempts {
 			return t, err
@@ -658,9 +692,12 @@ func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string,
 
 // updateTrigger is one attempt at an edit. replaced reports that it made a new
 // grant for the trigger's target.
-func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (updated *Trigger, replaced bool, err error) {
+func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest, may mayWriteTrigger) (updated *Trigger, replaced bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
+		return nil, false, err
+	}
+	if err = may.check(ctx, t); err != nil {
 		return nil, false, err
 	}
 	wasEnabled := t.Enabled
@@ -728,6 +765,9 @@ func (s *TriggerService) applyKindEdits(ctx context.Context, t *Trigger, claims 
 		return err
 	}
 	if err := s.applyKindUpdate(ctx, t, req); err != nil {
+		return err
+	}
+	if err := s.checkMessageLimit(ctx, t, req); err != nil {
 		return err
 	}
 	return s.authorizeCheckEdit(ctx, claims, &before, t, req)
@@ -1176,8 +1216,16 @@ func roleValues(roles []SenderRole) string {
 
 // DeleteTrigger removes a trigger and all its policy grants.
 func (s *TriggerService) DeleteTrigger(ctx context.Context, tenantID, id string) error {
+	return s.deleteTriggerIf(ctx, tenantID, id, nil)
+}
+
+// deleteTriggerIf deletes the trigger unless may refuses it.
+func (s *TriggerService) deleteTriggerIf(ctx context.Context, tenantID, id string, may mayWriteTrigger) error {
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
+		return err
+	}
+	if err := may.check(ctx, t); err != nil {
 		return err
 	}
 	if err := s.refuseAPIWrite(t, nil); err != nil {

@@ -83,7 +83,7 @@ type DraftServiceConfig struct {
 // work, not a shared artifact. Payloads are validated only as JSON within the
 // size cap and otherwise stored opaquely — a draft has no invariants. Writes
 // additionally require create authority for at least one identity mode
-// (checkAnyAgentTypeWrite): the draft routes are authenticated-only at the
+// (checkDraftWrite): the draft routes are authenticated-only at the
 // route layer so a delegated-only creator can still use the builder.
 type DraftService struct {
 	repo   DraftRepository
@@ -139,7 +139,7 @@ func (s *DraftService) CreateDraft(ctx context.Context, req CreateDraftRequest) 
 	// Drafting requires create authority for at least one identity mode. The
 	// draft route is authenticated-only at the route layer so a delegated-only
 	// creator can use the builder; this is the authoritative check.
-	if err = s.authz.checkAnyAgentTypeWrite(ctx); err != nil {
+	if err = s.authz.checkDraftWrite(ctx); err != nil {
 		return nil, err
 	}
 	payload, err := normalizeDraftPayload(req.Payload)
@@ -190,7 +190,7 @@ func (s *DraftService) UpdateDraft(ctx context.Context, id string, req UpdateDra
 		trace.WithAttributes(observability.DraftIDKey.String(id)))
 	defer span.End()
 
-	if err := s.authz.checkAnyAgentTypeWrite(ctx); err != nil {
+	if err := s.authz.checkDraftWrite(ctx); err != nil {
 		return nil, err
 	}
 	draft, err := s.ownedDraft(ctx, id)
@@ -220,7 +220,7 @@ func (s *DraftService) DeleteDraft(ctx context.Context, id string) error {
 		trace.WithAttributes(observability.DraftIDKey.String(id)))
 	defer span.End()
 
-	if err := s.authz.checkAnyAgentTypeWrite(ctx); err != nil {
+	if err := s.authz.checkDraftWrite(ctx); err != nil {
 		return err
 	}
 	if _, err := s.ownedDraft(ctx, id); err != nil {

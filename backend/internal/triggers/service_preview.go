@@ -28,6 +28,9 @@ type PreviewRoutingRequest struct {
 	// DeliveryID and Text are exclusive, and one is required.
 	DeliveryID string `json:"delivery_id,omitempty"`
 	Text       string `json:"text,omitempty"`
+
+	// seesDelivery says that the caller may see the delivery, though not every one.
+	seesDelivery bool
 }
 
 // PreviewRouting asks the router with the caller's token and returns its
@@ -46,7 +49,7 @@ func (s *Service) PreviewRouting(ctx context.Context, triggers *TriggerService, 
 	if err := validateTextBounds("preview", req.PromptTemplate); err != nil {
 		return nil, err
 	}
-	if req.DeliveryID != "" {
+	if req.DeliveryID != "" && !req.seesDelivery {
 		if err := triggers.authorizeCaller(ctx, claims, deliveryReadScopes); err != nil {
 			return nil, err
 		}

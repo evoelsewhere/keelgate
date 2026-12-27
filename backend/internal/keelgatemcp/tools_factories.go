@@ -28,9 +28,34 @@ type factoryDeleteArgs struct {
 	KeepAgents bool   `json:"agents_to_general,omitempty" jsonschema:"let the agents it holds go to General; without it a factory that holds agents is not deleted"`
 }
 
+type factoryPersonArgs struct {
+	ID          string `json:"id" jsonschema:"the factory id, from factories.list; General has no people of its own"`
+	PrincipalID string `json:"principal_id" jsonschema:"the user id of the person, from identity.users.list"`
+}
+
+type factoryRoleArgs struct {
+	ID          string `json:"id" jsonschema:"the factory id, from factories.list; General has no people of its own"`
+	PrincipalID string `json:"principal_id" jsonschema:"the user id of the person, from identity.users.list"`
+	Role        string `json:"role" jsonschema:"viewer sees the factory with its agents, triggers, deliveries, runs and spend; runner also starts and messages its agents and fires its manual triggers; builder also turns its triggers on and off and writes its delegated agents; manager does everything, its autonomous agents, triggers, settings and people included"`
+}
+
+type factoryLimitArgs struct {
+	ID          string    `json:"id" jsonschema:"the factory id, from factories.list; General has no limit"`
+	Remove      bool      `json:"remove,omitempty" jsonschema:"take the limit away; the other fields are then not read"`
+	Connections *[]string `json:"connections,omitempty" jsonschema:"the connections and integrations its agents and triggers may use; omit for any, and give an empty list for none"`
+	Tools       *[]string `json:"tools,omitempty" jsonschema:"the MCP servers its agents may use, or single tools as server:tool; omit for any"`
+	Models      *[]string `json:"models,omitempty" jsonschema:"the models as family/name, or family/* for a whole family; omit for any"`
+	Skills      *[]string `json:"skills,omitempty" jsonschema:"the slugs of skill bundles; omit for any"`
+	Internet    string    `json:"internet,omitempty" jsonschema:"any (default), hosts for those in hosts, or none; the hosts of an allowed connection are always reached"`
+	Hosts       []string  `json:"hosts,omitempty" jsonschema:"with internet hosts: host names, or *.example.com for those below it"`
+	MonthlyUSD  float64   `json:"monthly_usd,omitempty" jsonschema:"what its runs may cost in a calendar month before no more start; omit for no limit"`
+	StopAgents  bool      `json:"stop_agents,omitempty" jsonschema:"agree that the agents over the limit start no run until they are changed; without it such a limit is refused with their names"`
+}
+
 // registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
 func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	base := b.Agents + "/api/v1/factories"
+	people := b.Policy + "/api/v1/policy/factories"
 
 	addTool(srv, "factories.list",
 		"List the factories: teams of agents with the triggers that start them. Every agent is in one, and General holds those that "+
@@ -81,5 +106,63 @@ func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 				q = q.str("agents", "general")
 			}
 			return jc.Delete(ctx, caller(ctx), base, "/{id}", q.values(), a.ID)
+		})
+
+	forward(srv, "factories.people",
+		"Say who has which access to a factory. people were given a role in this factory. wider are people whose access comes from "+
+			"another grant, and groups are the roles of the tenant that bring access. Those two change with grants and roles.",
+		func(ctx context.Context, a factoryIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), people, "/{id}/people", nil, a.ID)
+		})
+
+	addEnumTool(srv, "factories.set_role",
+		"Give a person a role in a factory, or change it. The caller must hold what they give. It follows the factory: an agent that "+
+			"joins is theirs to see, and one that leaves is not.",
+		map[string][]any{"role": {"viewer", "runner", "builder", "manager"}},
+		func(ctx context.Context, a factoryRoleArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID, "principal_id", a.PrincipalID, "role", a.Role); err != nil {
+				return toolError(err), nil
+			}
+			return jsonResult(jc.Put(ctx, caller(ctx), people, "/{id}/people/{principalID}", map[string]any{"role": a.Role}, a.ID, a.PrincipalID))
+		})
+
+	forward(srv, "factories.remove_role",
+		"Take a person's role in a factory away. What they hold by other grants and roles stays.",
+		func(ctx context.Context, a factoryPersonArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID, "principal_id", a.PrincipalID); err != nil {
+				return nil, err
+			}
+			return jc.Delete(ctx, caller(ctx), people, "/{id}/people/{principalID}", nil, a.ID, a.PrincipalID)
+		})
+
+	forward(srv, "factories.limit",
+		"Get what the agents of a factory may use and cost, what its runs have cost this month, and the agents that are stopped "+
+			"because they use more. A list that is null allows everything of its kind.",
+		func(ctx context.Context, a factoryIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/{id}/limit", nil, a.ID)
+		})
+
+	addEnumTool(srv, "factories.set_limit",
+		"Set what the agents of a factory may use and cost, beside what their maker holds. It takes the place of the limit there "+
+			"is, so give every part of it. It holds for a sync from a repository too.",
+		map[string][]any{"internet": {"any", "hosts", "none"}},
+		func(ctx context.Context, a factoryLimitArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID); err != nil {
+				return toolError(err), nil
+			}
+			body := map[string]any{"limit": nil, "stop_agents": a.StopAgents}
+			if !a.Remove {
+				body["limit"] = map[string]any{
+					"connections": a.Connections, "tools": a.Tools, "models": a.Models, "skills": a.Skills,
+					"internet": a.Internet, "hosts": a.Hosts, "monthly_usd": a.MonthlyUSD,
+				}
+			}
+			return jsonResult(jc.Put(ctx, caller(ctx), base, "/{id}/limit", body, a.ID))
 		})
 }

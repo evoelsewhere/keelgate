@@ -88,6 +88,7 @@ type AgentTypeService struct {
 	envs     environmentLookup // validates attached environments; nil = skip validation
 	resolver *ScopeResolver    // resolves effective access for the read endpoint; nil = degraded
 	callers  callerScopeSource // caller scopes for the ceiling; nil refuses autonomous writes
+	limits   factoryLimits     // what a factory allows its agents; nil limits nothing
 	// delegation revokes the delegations of runs that agent deletion cancels
 	// (the delegation ends with the run); nil = skip (issuer not wired).
 	delegation *DelegationBroker
@@ -157,6 +158,13 @@ func NewAgentTypeService(
 // re-registration — the hook should launch its own goroutine if needed.
 func (s *AgentTypeService) SetAgentTypeHook(fn func()) { s.hook = fn }
 
+// ScopesChanged publishes the scopes again: an agent came, went or is in another factory now, or a factory did.
+func (s *AgentTypeService) ScopesChanged() {
+	if s.hook != nil {
+		s.hook()
+	}
+}
+
 // SetEnvironmentLookup installs the environment store that checks an agent's
 // environments exist within its tenant. When unset, only the database FK checks them.
 func (s *AgentTypeService) SetEnvironmentLookup(envs environmentLookup) { s.envs = envs }
@@ -181,7 +189,7 @@ func (s *AgentTypeService) scopeResolver() *ScopeResolver {
 // checkEnvironmentEdit authorizes an edit to env as a write to at, an agent it is
 // attached to: the mode-qualified write scope and the ceiling over at's grant with env applied.
 func (s *AgentTypeService) checkEnvironmentEdit(ctx context.Context, at AgentType, env Environment) error {
-	if err := s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
+	if err := s.authz.checkAgentWrite(ctx, at); err != nil {
 		return err
 	}
 	return s.checkCeiling(ctx, at, s.scopeResolver().withEnvironment(env))
@@ -512,7 +520,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 
 	// Mode-qualified authorization AFTER defaulting: an omitted mode defaults
 	// to autonomous, which must not slip past the higher-privilege check.
-	if err = s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
+	if err = s.authz.checkAgentWriteIn(ctx, validated.identityMode, factoryColumn(req.FactoryID)); err != nil {
 		return nil, err
 	}
 	if err = refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
@@ -590,9 +598,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 
 	// Publish the new slug's scopes now. A trigger bound seconds after create
 	// needs agents:runs:<slug>:* in the vocabulary before provisioning ends.
-	if s.hook != nil {
-		s.hook()
-	}
+	s.ScopesChanged()
 
 	s.readRepositoryContent(ctx, &at)
 
@@ -676,9 +682,7 @@ func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, 
 		logging.Field{Key: "slug", Value: at.Slug},
 	)
 	// After the lock's transaction, so that the scaler reads the agent as active.
-	if s.hook != nil {
-		s.hook()
-	}
+	s.ScopesChanged()
 }
 
 // provisionLocked provisions the agent that was created and reports whether it made it active. again asks for another
@@ -775,7 +779,7 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentType(ctx, *at); err != nil {
+	if err = s.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil, ErrNotFound
 		}
@@ -785,6 +789,11 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	s.setCallerAccess(ctx, withAccess)
 	s.liveBundles(ctx, at.TenantID, withAccess)
 	at = &withAccess[0]
+	if id := factoryOfAgent(*at); s.limits != nil && id != "" {
+		if at.FactoryLimit, err = s.limits.FactoryLimit(ctx, at.TenantID, id); err != nil {
+			return nil, err
+		}
+	}
 
 	// Enrich with the budget carried by the agent's grant — the grant is the
 	// source of truth for budget configuration. Best-effort: a policy-service
@@ -863,25 +872,29 @@ func (s *AgentTypeService) ListAgentTypesByIDs(ctx context.Context, ids []string
 
 // setCallerAccess fills CanRun and CanEdit on each agent type for the caller in
 // ctx. Run uses checkRun, the run-start check. Edit uses the mode-qualified check
-// update and delete use, once per mode, plus the scope ceiling for autonomous
+// update and delete use, once per mode and factory, plus the scope ceiling for autonomous
 // agents. Delete is the mode check without the ceiling. The flags only drive the UI, which disables what they deny, so an
 // evaluator error leaves them false and the read succeeds.
 func (s *AgentTypeService) setCallerAccess(ctx context.Context, ats []AgentType) {
-	canEdit := map[IdentityMode]bool{}
+	type place struct {
+		mode    IdentityMode
+		factory string
+	}
+	canEdit := map[place]bool{}
 	var callers callerScopeSource
 	if s.callers != nil {
 		callers = &onceCallerScopes{src: s.callers}
 	}
 	for i := range ats {
-		mode := ats[i].IdentityMode.OrDefault()
-		edit, seen := canEdit[mode]
+		in := place{ats[i].IdentityMode.OrDefault(), ats[i].FactoryID}
+		edit, seen := canEdit[in]
 		if !seen {
-			err := s.authz.checkAgentTypeModeWrite(ctx, mode)
+			err := s.authz.checkAgentWrite(ctx, ats[i])
 			if err != nil && !errors.Is(err, ErrIdentityModeWriteForbidden) {
 				s.logger.Warn(ctx, "agent type edit access check failed", logging.Field{Key: "error", Value: err.Error()})
 			}
 			edit = err == nil
-			canEdit[mode] = edit
+			canEdit[in] = edit
 		}
 		runErr := s.authz.checkRun(ctx, ats[i], "write")
 		if runErr != nil && !errors.Is(runErr, ErrForbidden) {
@@ -934,6 +947,10 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	if err != nil {
 		return nil, err
 	}
+	// The access to a factory reaches its agents through the scopes, so those who saw the agent before lose it now.
+	if req.FactoryID != nil {
+		s.ScopesChanged()
+	}
 
 	s.readRepositoryContent(ctx, at)
 	// The response reads like a GET, without the slugs of deleted bundles.
@@ -956,7 +973,7 @@ func (s *AgentTypeService) updateLocked(ctx context.Context, span trace.Span, re
 	if at.State == AgentTypeStateDeleting {
 		return nil, fmt.Errorf("%w: the agent is being deleted", ErrConflict)
 	}
-	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
+	if vErr := errors.Join(s.checkMove(ctx, *at, req), s.validateAgentTypeUpdate(ctx, at, req)); vErr != nil {
 		return nil, vErr
 	}
 	if err = s.applyThroughGate(ctx, at, req); err != nil {
@@ -999,6 +1016,14 @@ func (s *AgentTypeService) updateLocked(ctx context.Context, span trace.Span, re
 	return at, nil
 }
 
+// checkMove holds a move to the factory it goes to: its people get to the agent, so whoever moves it may write agents there too.
+func (s *AgentTypeService) checkMove(ctx context.Context, at AgentType, req UpdateAgentTypeRequest) error {
+	if req.FactoryID == nil || factoryColumn(*req.FactoryID) == at.FactoryID {
+		return nil
+	}
+	return s.authz.checkAgentWriteIn(ctx, at.IdentityMode.OrDefault(), factoryColumn(*req.FactoryID))
+}
+
 // grantAffected reports whether req changes a field compiled into the grant.
 func grantAffected(req UpdateAgentTypeRequest) bool {
 	return req.GrantScopes != nil || req.ModelID != nil || req.Budget != nil || req.Connectivity != nil || req.Connectors != nil || req.MCPTools != nil || req.Environments != nil || req.Bundles != nil
@@ -1022,7 +1047,7 @@ func (s *AgentTypeService) loadAgentTypeForWrite(ctx context.Context, id string,
 	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
+	if err := s.authz.checkAgentWrite(ctx, *at); err != nil {
 		return nil, err
 	}
 	return at, nil
@@ -1126,7 +1151,7 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return ErrNotFound
 	}
-	if err = s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
+	if err = s.authz.checkAgentWrite(ctx, *at); err != nil {
 		return err
 	}
 	if err = refuseAPIWrite(ctx, s.authoring, at.TenantID, at.Source); err != nil {

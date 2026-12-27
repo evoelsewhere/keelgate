@@ -21,17 +21,18 @@ import {
   SectionHeading,
   Skeleton,
   Stack,
+  StatusDot,
   Text,
 } from '@keelgate/hades';
 import { useIsWide } from '@keelgate/components';
 import type { FactoryActivity, FactoryTicket } from '@keelgate/shared/api';
 import type { FlowInput } from '../../_lib/flow-layout';
 import { layoutInput, wayOf, type FlowModel, type NodeKind } from '../../_lib/flow-model';
-import { ticketName } from '../../_lib/factory-words';
+import { isMoving, ticketName } from '../../_lib/factory-words';
 import { FlowDiagram, fitFlow, useWidth, ZOOM, type Zoom } from './flow-diagram';
 import { FlowList, FlowText } from './flow-list';
 import { KindChip } from './flow-node';
-import { StepPanel } from './step-panel';
+import { kindWords, StepPanel } from './step-panel';
 import { TicketList } from './ticket-list';
 import { KIND_LOOK } from './tones';
 
@@ -40,7 +41,7 @@ const FIRST_TICKETS = 6;
 
 const KINDS = Object.keys(KIND_LOOK) as NodeKind[];
 
-function Legend({ model, working }: { model: FlowModel; working: boolean }) {
+function Legend({ model, atWork }: { model: FlowModel; atWork: FactoryTicket[] }) {
   const used = KINDS.filter((k) => model.nodes.some((n) => n.kind === k));
   return (
     <Stack direction="horizontal" align="center" gap="cozy" wrap aria-hidden>
@@ -52,11 +53,9 @@ function Legend({ model, working }: { model: FlowModel; working: boolean }) {
           </Text>
         </Stack>
       ))}
-      {working && (
+      {atWork.length > 0 && (
         <Stack direction="horizontal" align="center" gap="tight">
-          <Stack
-            style={{ width: 7, height: 7, borderRadius: 4, background: 'var(--color-accent)' }}
-          />
+          <StatusDot status="accent" size="sm" pulse={atWork.some(isMoving)} />
           <Text as="span" size="caption" color="muted">
             In work
           </Text>
@@ -244,7 +243,7 @@ export function FlowTab({
       sheet={!wide}
     />
   );
-  const legend = <Legend model={model} working={atWork.size > 0} />;
+  const legend = <Legend model={model} atWork={[...atWork.values()].flat()} />;
   const follow = <FollowMenu tickets={tickets} followed={followed} onFollow={onFollow} />;
 
   return (
@@ -340,10 +339,19 @@ export function FlowTab({
           <ModalHeader
             title={node.title}
             titleAccessory={
-              <KindChip kind={node.kind} {...(node.origin && { origin: node.origin })} />
+              <Stack direction="horizontal" align="center" gap="snug">
+                <KindChip kind={node.kind} {...(node.origin && { origin: node.origin })} />
+                <Text as="span" size="caption" color="subtle">
+                  {kindWords(node)}
+                </Text>
+              </Stack>
             }
+            {...(node.description && { description: node.description })}
           />
-          <ModalBody>{panel}</ModalBody>
+          {/* The header's own space parts it from the body. */}
+          <ModalBody flushY>
+            <Stack style={{ paddingBottom: 20 }}>{panel}</Stack>
+          </ModalBody>
         </Modal>
       )}
       {!wide && (

@@ -248,6 +248,8 @@ export interface TriggerWizardProps {
    * surface that creates triggers for one agent.
    */
   allowRouting?: boolean;
+  /** Whether the person may add a source. Defaults to true. */
+  allowNewSource?: boolean;
   /** The factory the trigger is made in: the agents to choose among are its own, and a message belongs to it. */
   factoryId?: string;
   /**
@@ -355,6 +357,8 @@ export interface WizardContext {
   agentsError?: string | null;
   sources: TriggerWizardSource[];
   ingestHost: string;
+  /** False for a person who may write triggers of one factory: a new source serves every one of them. */
+  allowNewSource?: boolean;
   /** Present when a source may be deleted from the source step. */
   sourceRemoval?: SourceRemoval;
   /** Present when the Target step offers "Let keelgate choose". */

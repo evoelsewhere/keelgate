@@ -36,9 +36,10 @@ export interface ActiveNav {
 
 /** Whether the viewer's scopes admit the entry. An entry with no `requiredScope` is open to all. */
 export function isEntryVisible(
-  entry: Pick<NavPage, 'requiredScope' | 'allowNarrowerScope'>,
+  entry: Pick<NavPage, 'requiredScope' | 'allowNarrowerScope' | 'orWithin'>,
   scopes: readonly string[],
 ): boolean {
+  if (entry.orWithin && hasScopeWithin([...scopes], entry.orWithin)) return true;
   const holds = entry.allowNarrowerScope ? hasScopeWithin : hasScopeCovering;
   return [entry.requiredScope ?? []].flat().every((scope) => holds([...scopes], scope));
 }

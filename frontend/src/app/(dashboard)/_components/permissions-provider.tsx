@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-import { hasScopeCovering } from '@keelgate/lib/permissions';
+import { hasScopeCovering, hasScopeWithin } from '@keelgate/lib/permissions';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { TenantOption } from '@keelgate/server/auth-config';
 
@@ -135,6 +135,15 @@ export function usePermissions(): { scopes: string[]; loaded: boolean } {
 export function useHasScope(required: string): boolean {
   const { scopes, loaded } = useContext(SessionContext);
   return loaded && hasScopeCovering(scopes, required);
+}
+
+/**
+ * As `useHasScope`, and also true for a scope below `required`, such as `triggers:agents:coder:read` below `triggers:read`.
+ * For a list that the API narrows to what the caller may see.
+ */
+export function useHasScopeWithin(required: string): boolean {
+  const { scopes, loaded } = useContext(SessionContext);
+  return loaded && hasScopeWithin(scopes, required);
 }
 
 /**

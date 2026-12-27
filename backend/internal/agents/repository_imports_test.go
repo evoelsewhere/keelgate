@@ -17,6 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 // memApplier is the service that owns one kind, with its items by name.
@@ -86,8 +87,13 @@ type memImports struct {
 	busy map[string]bool
 	// saves counts the writes, and stopAt is the one that fails, as when the service dies.
 	saves, stopAt int
+	limit         *policy.FactoryLimit
 	// kept are the factories that stay when their repository is disconnected.
 	kept []string
+}
+
+func (m *memImports) FactoryLimit(context.Context, string, string) (*policy.FactoryLimit, error) {
+	return m.limit, nil
 }
 
 func (m *memImports) KeepFactory(_ context.Context, i *RepositoryImport) error {
@@ -396,7 +402,7 @@ func TestImportRefusals(t *testing.T) {
 		})
 	}
 	t.Run("a locked tenant", func(t *testing.T) {
-		if _, err := newImports(t).approve(person, "locked", nil, nil); !errors.Is(err, declarative.ErrAPIAuthoringDisabled) {
+		if _, err := newImports(t).approve(person, "locked", "", nil, nil); !errors.Is(err, declarative.ErrAPIAuthoringDisabled) {
 			t.Errorf("approve = %v", err)
 		}
 	})

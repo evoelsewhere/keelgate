@@ -24,6 +24,9 @@ vi.mock('next/navigation', () => ({
     ),
 }));
 
+// A server action, which reads the server's settings when it is imported.
+vi.mock('../../../policy/_actions/grants', () => ({ searchUsersAction: vi.fn() }));
+
 import { announceAgentCreated } from '../../../agents/_lib/agent-created';
 import { FactoryPage } from './factory-page';
 import {
@@ -41,8 +44,10 @@ import {
   SOURCES,
   GENERAL,
   SUPPORT,
+  DESK_ENVIRONMENTS,
   agentOf,
   triggerOf,
+  withBudget,
 } from '../factories-mock-data';
 
 function serve(
@@ -54,6 +59,10 @@ function serve(
     http.get('/api/agents/factories/:id', () => HttpResponse.json(factory)),
     http.get('/api/agents/factories/:id/activity', () => HttpResponse.json(activity)),
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
+    http.get('/api/agents/types/:id', ({ params }) =>
+      HttpResponse.json({ data: withBudget(DESK_AGENTS.find((a) => a.id === params['id'])!) }),
+    ),
+    http.get('/api/agents/environments', () => HttpResponse.json({ data: DESK_ENVIRONMENTS })),
     http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
     http.get('/api/agents/insights', () => HttpResponse.json(DESK_INSIGHTS)),
@@ -139,7 +148,7 @@ describe('FactoryPage', () => {
       '/triggers?trigger=tr-desk-build-check',
     );
     expect(panel.getByRole('group', { name: 'Last 7 days' })).toHaveTextContent(
-      'Runs41Sent back11Half takeunder 45mSpend$12.60',
+      'Runs41Sent back11Half take under45mSpend$12.60',
     );
     await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
     expect(query().get('step')).toBe('build');
@@ -171,6 +180,52 @@ describe('FactoryPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(query().get('step')).toBeNull();
     expect(places()).toEqual(before);
+  });
+
+  it('says in the modal what is at work, which start is off and what follows', async () => {
+    serve(DESK);
+    open(DESK, '?step=build');
+    const modal = within(await screen.findByRole('dialog', { name: 'Build' }));
+    expect(modal.getByText('Works')).toBeInTheDocument();
+    const work = await modal.findByRole('group', { name: 'In work here' });
+    expect(work).toHaveTextContent(
+      /PR .170Say which address a parcel goes towaits for a reply, 1h/,
+    );
+    // What waits for a person stands still beside what is at work.
+    expect(work.querySelectorAll('.animate-pulse')).toHaveLength(1);
+    await waitFor(() =>
+      expect(modal.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
+        'An issue is openedOffdesk-new',
+      ),
+    );
+    await waitFor(() =>
+      expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent(
+        'BuilderModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildMay usegithub: issues:write, pulls:write, contents:write (limited to shop)Runs at once1Limits$10.00 a run, $100.00 a month',
+      ),
+    );
+    await userEvent.click(modal.getByRole('link', { name: 'Build check' }));
+    expect(query().get('step')).toBe('build-check');
+
+    // Two agents are folded to their names and models.
+    const two = within(await screen.findByRole('dialog', { name: 'Build check' }));
+    const agents = two.getByRole('group', { name: 'Agents' });
+    expect(agents).toHaveTextContent(
+      'Build verifierclaude-sonnet-5-6, high effortRisk reviewerclaude-sonnet-5-6, high effort',
+    );
+    await userEvent.click(two.getByRole('button', { name: 'Details of Risk reviewer' }));
+    await waitFor(() => expect(agents).toHaveTextContent('Limits$10.00 a run'));
+  });
+
+  it('moves only where an agent is at work', async () => {
+    serve(DESK);
+    open(DESK);
+    const check = await node(/^Build check:/);
+    await waitFor(() => expect(check.querySelector('[data-at-work]')).not.toBeNull());
+    expect(check.querySelector('.animate-pulse')).not.toBeNull();
+    expect((await node(/^QA:/)).querySelector('[data-at-work], .animate-pulse')).toBeNull();
+    // PR #168 and PR #164 came from Build. PR #170 waits for a reply, so its line is still.
+    const lines = [...document.querySelectorAll('[data-moving]')];
+    expect(lines.map((l) => l.getAttribute('data-moving'))).toEqual(['build>build-check']);
   });
 
   it('shows the logo of the platform that a trigger comes from', async () => {
@@ -586,8 +641,73 @@ describe('FactoryPage', () => {
     expect(await screen.findByText('You may not see triggers')).toBeInTheDocument();
   });
 
+  it('shows the triggers of the factory to who may see this one alone, and no people', async () => {
+    const seen: Factory = { ...SUPPORT, rights: ['read'] };
+    serve(seen, NO_ACTIVITY(seen), [triggerOf('question', 'helper', { source: 'api' })]);
+    open(seen, '?tab=people', [
+      `factories:${SUPPORT.id}:read`,
+      'agents:types:helper:read',
+      'triggers:agents:helper:read',
+    ]);
+    expect(await screen.findByRole('tab', { name: 'Flow' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('tab', { name: 'People' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /^Triggers/ }));
+    expect(await screen.findByText('question')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New trigger' })).toBeDisabled();
+  });
+
+  it('lets a builder make agents and switch triggers, and not manage the factory', async () => {
+    const built: Factory = {
+      ...SUPPORT,
+      rights: ['read', 'run', 'triggers:switch', 'agents:delegated:write'],
+    };
+    serve(built, NO_ACTIVITY(built), [
+      triggerOf('question', 'helper', { source: 'api', can_switch: true }),
+    ]);
+    const switched = vi.fn();
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({ data: [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')] }),
+      ),
+      http.patch('/api/triggers/:id', async ({ request }) => {
+        switched(await request.json());
+        return HttpResponse.json({ data: triggerOf('question', 'helper') });
+      }),
+    );
+    open(built, '?tab=agents', [
+      `factories:${built.id}:agents:delegated:write`,
+      'triggers:agents:helper:read',
+    ]);
+    expect(await screen.findByRole('button', { name: 'New agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More actions for Support' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'People' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /^Triggers/ }));
+    await userEvent.click(await screen.findByRole('switch', { name: 'Disable question' }));
+    await waitFor(() => expect(switched).toHaveBeenCalledWith({ enabled: false }));
+    expect(screen.getByRole('button', { name: 'New trigger' })).toBeDisabled();
+  });
+
+  it('lets a manager do everything in it, and choose only among the sources there are', async () => {
+    serve(SUPPORT, NO_ACTIVITY(SUPPORT), []);
+    open(SUPPORT, '?tab=triggers', [
+      `factories:${SUPPORT.id}:manage`,
+      'triggers:agents:helper:write',
+      'triggers:agents:helper:read',
+    ]);
+    expect(await screen.findByRole('tab', { name: 'People' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions for Support' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'New trigger' }));
+    await userEvent.click(await screen.findByRole('radio', { name: /^Webhook/ }));
+    expect(await screen.findByRole('radio', { name: /^github/ })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^New source/ })).not.toBeInTheDocument();
+  });
+
   it('offers no change to who may only read, and draws the flow without the triggers', async () => {
-    serve(DESK, { ...NO_ACTIVITY(DESK), others_hidden: true });
+    serve({ ...DESK, rights: ['read'] }, { ...NO_ACTIVITY(DESK), others_hidden: true });
     server.use(http.get('/api/triggers', () => HttpResponse.json({}, { status: 403 })));
     open(DESK, '?step=build', ['agents:types:read']);
     const panel = within(await screen.findByRole('dialog', { name: 'Build' }));

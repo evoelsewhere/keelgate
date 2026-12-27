@@ -169,6 +169,10 @@ func selfRegisteredRoutes() []routes.RouteScope {
 		{PathPrefix: "/api/v1/policy/grants", Method: "POST", RequiredScope: "platform:grants:write"},
 		{PathPrefix: "/api/v1/policy/grants", Method: "PATCH", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/grants", Method: "DELETE", RequiredScope: "platform:grants:write"},
+		// Handler-owned: who manages the factory, or may read and write every grant.
+		{PathPrefix: "/api/v1/policy/factories", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/policy/factories", Method: "PUT", RequiredScope: ""},
+		{PathPrefix: "/api/v1/policy/factories", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "GET", RequiredScope: "platform:budgets:read"},
 		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "GET", RequiredScope: "platform:budgets:read"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "PUT", RequiredScope: "platform:budgets:write"},
@@ -214,6 +218,10 @@ func policyServiceRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/policy/grants", Method: "POST", RequiredScope: "platform:grants:write"},
 		{PathPrefix: "/api/v1/policy/grants", Method: "PATCH", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/grants", Method: "DELETE", RequiredScope: "platform:grants:write"},
+		// Handler-owned: who manages the factory, or may read and write every grant.
+		{PathPrefix: "/api/v1/policy/factories", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/policy/factories", Method: "PUT", RequiredScope: ""},
+		{PathPrefix: "/api/v1/policy/factories", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "GET", RequiredScope: "platform:budgets:read"},
 		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "GET", RequiredScope: "platform:budgets:read"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "PUT", RequiredScope: "platform:budgets:write"},

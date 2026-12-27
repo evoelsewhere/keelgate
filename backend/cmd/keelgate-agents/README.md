@@ -329,6 +329,70 @@ came to be in several goes on working, and may lose candidates and not gain any.
 write agents. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
 trigger or run is deleted with a factory.
 
+### Access
+
+| Scope | Allows |
+|---|---|
+| `factories:<id>:read` | see the factory with its agents, triggers, deliveries, runs and spend |
+| `factories:<id>:run` | the same, start and message its agents, and fire its manual triggers |
+| `factories:<id>:triggers:switch` | turn its triggers on and off |
+| `factories:<id>:triggers:write` | create, change and delete its triggers, on any source |
+| `factories:<id>:agents:delegated:write` | create, change and delete its delegated agents |
+| `factories:<id>:agents:autonomous:write` | the same for its autonomous agents |
+| `factories:<id>:manage` | its name, repository and people, and deleting it |
+| `factories:read`, `factories:run` | see, or see and run, every factory |
+| `factories:create` | make a factory, which its maker then manages |
+
+- **The scope of a factory carries those of its agents**, such as `agents:runs:<slug>:read`, through `requires`. This service
+  declares both and publishes them again when an agent joins or leaves, so access follows without a new grant. Checks ask for
+  the scope of the agent, as they always did.
+- **Triggers have scopes below `triggers:read`**: `triggers:agents:<slug>:read` for those that start the agent, and
+  `triggers:factories:<id>:read` for those that start none. `trigger:agents:<slug>:fire` is below `trigger:fire`, and a trigger
+  that chooses among agents needs it for each. Nobody has to give these by hand.
+- **The scope names the id.** The vocabulary is one for every tenant, and two may have a factory with one name. General has the
+  same id everywhere, so it has no scope: it takes `agents:types:read`.
+- Whoever holds `agents:types:read` sees every factory, and `agents:types:write` and `triggers:write` cover every factory, as
+  before.
+- **What bounds a person stays.** Nobody gives an autonomous agent or a trigger a scope that they do not hold.
+- **To move an agent** takes the right to write it in both factories, since the people of the new one get to it.
+- **A trigger that starts agents of several factories** is seen with the right in one of them. To fire, switch or change it
+  takes the right in all.
+- An import is synced and disconnected by who may write what it holds. Its environments belong to no factory and take
+  `agents:environments:write`.
+- `/api/v1/policy/factories/{id}/people` of the policy service says who has access, and gives and takes the roles viewer,
+  runner, builder and manager (`FactoryRoles` in `internal/platform/policy`). A role is an ordinary grant of the scopes of that
+  factory alone. Who manages the factory may use it, and gives no more than they hold.
+
+### Limits
+
+`PUT /api/v1/factories/{id}/limit` sets what the agents of a factory may use and cost, beside what their maker holds. Who
+manages the factory sets it, in the console on the tab **Limits** or with the MCP tool `factories.set_limit`.
+
+```json
+{"limit": {"connections": ["github"], "tools": null, "models": ["anthropic/*"], "skills": [],
+           "internet": "hosts", "hosts": ["*.example.com"], "monthly_usd": 200}, "stop_agents": false}
+```
+
+| Field | Bounds |
+|---|---|
+| `connections` | connections, and the integrations that triggers listen on |
+| `tools` | MCP servers, or one tool as `server:tool` |
+| `models` | `family/name`, or `family/*` for a family |
+| `skills` | the slugs of skill bundles |
+| `internet`, `hosts` | `any`, `hosts` for those listed, or `none`. The hosts of an allowed connection are always reached |
+| `monthly_usd` | what the runs may cost in a calendar month (UTC). The cost of its trials and evals counts |
+
+- **A list that is `null` allows everything of its kind**, and an empty one nothing. `"limit": null` takes the limit away.
+- **It holds for whoever saves**: an agent, a trigger, a changed environment, a move into the factory and a sync from the
+  repository are refused when they go beyond it. `keelgate.yml` cannot set it.
+- **A limit that agents are over already** answers 409 with their names. With `stop_agents` it is saved, and no run of those
+  agents starts and none takes a message until they are changed. `GET` lists them as `stopped`. Triggers are not listed: one
+  that is over the limit goes on until it is changed.
+- **At the monthly limit** no run starts and none takes a message. A run at work ends its turn, so the cost can pass the limit
+  by what is at work then.
+- It does not bound the scopes of the platform, such as that to start runs of another agent. The maker's own scopes do.
+- General has no limit.
+
 ### From a repository: `keelgate.yml`
 
 A repository can hold the environments, agents and triggers of a factory. `keelgate.yml` at its root says where they are. A

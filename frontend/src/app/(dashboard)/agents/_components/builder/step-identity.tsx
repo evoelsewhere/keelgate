@@ -14,12 +14,21 @@ import {
 } from '@keelgate/hades';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { AGENT_SLUG_RULE, SLUG_RE } from '../../_hooks/use-agent-builder';
+import { takesAgents } from '../../../factories/_lib/factory-words';
 import { FactorySelect } from '../../../factories/_components/factory-select';
 import { IdentityModeCards } from '../motif/identity-mode-cards';
 
 export function StepIdentity() {
-  const { fields, catalogues, setName, setSlug, normaliseSlug, setField, identityModeAccess } =
-    useAgentBuilderContext();
+  const {
+    fields,
+    catalogues,
+    setName,
+    setSlug,
+    normaliseSlug,
+    setField,
+    identityModeAccess,
+    mayGeneral,
+  } = useAgentBuilderContext();
   const { factories, status, errors } = catalogues;
 
   // Mode-qualified create permissions (agents:types:{mode}:write, resolved
@@ -88,6 +97,8 @@ export function StepIdentity() {
             factories={factories}
             value={fields.factoryId}
             disabled={status.factories !== 'success'}
+            allows={(f) => takesAgents(f)}
+            general={mayGeneral}
             onChange={(id) => setField('factoryId', id)}
           />
         </FormField>

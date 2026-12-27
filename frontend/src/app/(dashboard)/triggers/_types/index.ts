@@ -252,6 +252,9 @@ export interface TriggerRow {
   pendingCount: number;
   /** Whether the caller may fire this trigger. */
   canFire: boolean;
+  /** Whether the caller may edit and delete it, and turn it on and off, by a right in its factory. */
+  canEdit: boolean;
+  canSwitch: boolean;
   /** Recent activity, from the list read; empty when the read carried none. */
   stats: TriggerStatsRow;
 }
@@ -483,6 +486,8 @@ export function toTriggerRow(t: Trigger): TriggerRow {
     // API shows nothing rather than a wrong number.
     pendingCount: t.pending_count ?? 0,
     canFire: t.can_fire ?? false,
+    canEdit: t.can_edit ?? false,
+    canSwitch: t.can_switch ?? false,
     stats: toTriggerStatsRow(t.stats),
   };
 }

@@ -9,7 +9,15 @@ import { config } from '@keelgate/server/config';
 import { ApiError } from '@keelgate/server/api-error';
 
 /** The details of a refusal that may reach the browser. */
-const SHOWN_DETAILS = ['field', 'reason', 'environments', 'errors', 'missing_scopes', 'verdict'];
+const SHOWN_DETAILS = [
+  'field',
+  'reason',
+  'environments',
+  'errors',
+  'missing_scopes',
+  'verdict',
+  'agents',
+];
 
 interface AgentsRequest {
   method?: string;
@@ -17,12 +25,16 @@ interface AgentsRequest {
   timeoutMs?: number;
 }
 
-export async function agentsRequest<T>(
-  path: string,
+export const agentsRequest = <T>(path: string, accessToken: string, request?: AgentsRequest) =>
+  serviceRequest<T>(`${config.keelgateAgentsUrl}${path}`, accessToken, request);
+
+/** The same for another service of the platform, by its whole address. */
+export async function serviceRequest<T>(
+  url: string,
   accessToken: string,
   { method = 'GET', body, timeoutMs = 10_000 }: AgentsRequest = {},
 ): Promise<T | undefined> {
-  const response = await fetch(`${config.keelgateAgentsUrl}${path}`, {
+  const response = await fetch(url, {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),

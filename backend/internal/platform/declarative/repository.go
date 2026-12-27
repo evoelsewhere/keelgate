@@ -1,6 +1,10 @@
 package declarative
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+)
 
 // RepositoryUIDPrefix starts the UID of every item that an import from a repository created or took over.
 const RepositoryUIDPrefix = "repository:"
@@ -18,10 +22,10 @@ func IsRepositoryUID(uid string) bool { return strings.HasPrefix(uid, Repository
 
 // SameWriter reports whether the items of both UIDs belong to the same import, or neither belongs to one. An import never
 // changes or deletes what another import or `keelgate apply` owns, and `keelgate apply` nothing of an import.
-func SameWriter(a, b string) bool { return importOf(a) == importOf(b) }
+func SameWriter(a, b string) bool { return ImportOf(a) == ImportOf(b) }
 
-// importOf is the id of the import that owns the item, or "".
-func importOf(uid string) string {
+// ImportOf is the id of the import that owns the item, or "".
+func ImportOf(uid string) string {
 	rest, ok := strings.CutPrefix(uid, RepositoryUIDPrefix)
 	if !ok {
 		return ""
@@ -32,7 +36,7 @@ func importOf(uid string) string {
 
 // NamesImport reports whether uids is what RepositoryUIDs returns for some import.
 func NamesImport(uids string) bool {
-	return uids == RepositoryUIDs(importOf(uids)) && importOf(uids) != ""
+	return uids == RepositoryUIDs(ImportOf(uids)) && ImportOf(uids) != ""
 }
 
 // ImportTerms are the terms an import applies an item under. `keelgate apply` sends none: its files are the authority.
@@ -43,6 +47,8 @@ type ImportTerms struct {
 	TakeOver bool `json:"take_over,omitempty"`
 	// StartDisabled creates a trigger turned off. A trigger that exists keeps its state.
 	StartDisabled bool `json:"start_disabled,omitempty"`
+	// Limit is what the factory of the import allows, nil for no limit.
+	Limit *policy.FactoryLimit `json:"limit,omitempty"`
 }
 
 // Holding says who holds a name.

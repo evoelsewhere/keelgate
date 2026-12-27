@@ -45,11 +45,15 @@ const (
 	EnvironmentDeleted Type = "agents.environment.deleted.v1"
 	// EnvironmentSetupCleared records that a person cleared what the environment's setup script kept.
 	EnvironmentSetupCleared Type = "agents.environment.setup_cleared.v1"
-	GraderCreated           Type = "agents.grader.created.v1"
-	GraderUpdated           Type = "agents.grader.updated.v1"
-	GraderDeleted           Type = "agents.grader.deleted.v1"
-	MemoryCreated           Type = "agents.memory.created.v1"
-	MemoryUpdated           Type = "agents.memory.updated.v1"
+	// FactoryCreated and the two after it are about factories that no repository holds.
+	FactoryCreated Type = "agents.factory.created.v1"
+	FactoryUpdated Type = "agents.factory.updated.v1"
+	FactoryDeleted Type = "agents.factory.deleted.v1"
+	GraderCreated  Type = "agents.grader.created.v1"
+	GraderUpdated  Type = "agents.grader.updated.v1"
+	GraderDeleted  Type = "agents.grader.deleted.v1"
+	MemoryCreated  Type = "agents.memory.created.v1"
+	MemoryUpdated  Type = "agents.memory.updated.v1"
 
 	AgentDefaultsUpdated Type = "agents.defaults.updated.v1"
 
@@ -174,6 +178,9 @@ var catalog = map[Type]entry{
 	EnvironmentCreated:      {kind[EnvironmentPayload](), "An environment was created."},
 	EnvironmentUpdated:      {kind[EnvironmentPayload](), "An environment was changed."},
 	EnvironmentDeleted:      {kind[EnvironmentPayload](), "An environment was deleted."},
+	FactoryCreated:          {kind[FactoryPayload](), "A factory was made in the console."},
+	FactoryUpdated:          {kind[FactoryPayload](), "The name, description or limit of a factory was changed."},
+	FactoryDeleted:          {kind[FactoryPayload](), "A factory was deleted. Its agents went to General."},
 	EnvironmentSetupCleared: {kind[EnvironmentPayload](), "What an environment's setup script kept was cleared."},
 	GraderCreated:           {kind[GraderPayload](), "A Grader was created."},
 	GraderUpdated:           {kind[GraderPayload](), "A Grader was changed."},
@@ -270,6 +277,7 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[RunPayload](): {"instance_id", "summary"},
 	kind[AgentPayload](): {"description", "system_prompt", "framework", "grant_scopes", "connectivity", "connectors",
 		"mcp_tools", "guardrails", "max_concurrent_runs", "repository", "idle_timeout_secs", "reasoning_effort", "run_model_choice", "repository_content", "factory_id"},
+	kind[FactoryPayload]():     {"description", "limit"},
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository", "variables", "setup_script"},
 	kind[TriggerPayload](): {"message_address", "match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},

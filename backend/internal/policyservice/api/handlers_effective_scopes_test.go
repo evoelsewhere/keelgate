@@ -53,6 +53,10 @@ func (f fixedRoles) GetByRole(_ context.Context, _, role string) (*roles.RoleEnt
 	return &roles.RoleEntry{Role: role, Scopes: sc}, nil
 }
 
+func (f fixedRoles) ListByTenant(context.Context, string, []string, int, int) ([]*roles.RoleEntry, error) {
+	return nil, nil
+}
+
 // emptyVocab has no entries, so expansion adds nothing.
 type emptyVocab struct{ vocabulary.Repository }
 

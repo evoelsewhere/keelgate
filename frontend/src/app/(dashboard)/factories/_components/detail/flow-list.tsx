@@ -5,10 +5,10 @@
  * have to scroll both ways, and as text for screen readers beside the diagram.
  */
 
-import { Button, Icon, List, ListItem, Stack, Text } from '@keelgate/hades';
+import { Button, Icon, List, ListItem, Stack, StatusDot, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
 import { followers, isStart, type FlowModel, type FlowNode } from '../../_lib/flow-model';
-import { ticketName } from '../../_lib/factory-words';
+import { isMoving, ticketName } from '../../_lib/factory-words';
 import { KindChip, nodeLabel } from './flow-node';
 import { EDGE_COLOR } from './tones';
 
@@ -86,9 +86,7 @@ function StepRow({
         </Stack>
         {tickets.length > 0 && (
           <Stack direction="horizontal" align="center" gap="tight" shrink>
-            <Stack
-              style={{ width: 6, height: 6, borderRadius: 3, background: 'var(--color-accent)' }}
-            />
+            <StatusDot status="accent" size="sm" pulse={tickets.some(isMoving)} />
             <Text as="span" size="caption" mono>
               {tickets.length === 1 ? ticketName(tickets[0]!) : `${tickets.length} tickets`}
             </Text>

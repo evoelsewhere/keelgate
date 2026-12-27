@@ -10,6 +10,7 @@ import { Stack, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
 import {
   layoutFlow,
+  lengthOf,
   NOTE_SIZE,
   pathOf,
   type EdgeKind,
@@ -17,14 +18,17 @@ import {
   type FlowLayout,
   type PlacedNode,
 } from '../../_lib/flow-layout';
-import { edgesOfWay, wayOf, type FlowModel } from '../../_lib/flow-model';
+import { isMoving } from '../../_lib/factory-words';
+import { arrivals, edgesOfWay, wayOf, type FlowModel } from '../../_lib/flow-model';
 import { FlowNodeButton, nodeLabel } from './flow-node';
-import { EDGE_COLOR, tint } from './tones';
+import { EDGE_COLOR, runAlong, tint } from './tones';
 
 /** Around the drawing, which leaves room for the badges at the upper edge. */
 const MARGIN = 18;
 /** Below this the names cannot be read, so the frame scrolls instead. */
 export const FIT_MIN = 0.75;
+/** The light on a line: its length, and how far it comes in a second. */
+const LIGHT = { length: 28, speed: 130 };
 export const ZOOM = { min: 0.4, max: 1.6, step: 0.1 };
 
 /** "fit" fills the frame as well as it can. */
@@ -94,8 +98,11 @@ export function neighbour(nodes: PlacedNode[], from: string, key: string): Place
 function Lines({
   layout,
   way,
+  moving,
 }: {
   layout: FlowLayout;
+  /** The lines on which the tickets at work came. */
+  moving: Set<string>;
   /** The lines of a followed ticket, or null when none is followed. */
   way: Set<string> | null;
 }) {
@@ -162,6 +169,26 @@ function Lines({
               markerEnd={`url(#${id}-way)`}
             />
           ))}
+      {layout.edges
+        .filter((e) => moving.has(e.id) && (!way || way.has(e.id)))
+        .map((e) => {
+          const length = Math.max(1, lengthOf(e.points));
+          const dash = Math.min(60, (LIGHT.length / length) * 100);
+          return (
+            <path
+              key={e.id}
+              data-moving={e.id}
+              d={pathOf(e.points)}
+              fill="none"
+              stroke={way ? 'var(--color-background)' : 'var(--color-accent)'}
+              strokeWidth={way ? 1.25 : 3}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={`${dash} 100`}
+              style={runAlong(dash, Math.max(1.6, (length + LIGHT.length) / LIGHT.speed))}
+            />
+          );
+        })}
     </svg>
   );
 }
@@ -190,6 +217,10 @@ export function FlowDiagram({
     const steps = wayOf(followed);
     return { steps: new Set(steps), edges: edgesOfWay(model, steps) };
   }, [model, followed]);
+  const moving = useMemo(
+    () => arrivals(model, [...atWork.values()].flat().filter(isMoving)),
+    [model, atWork],
+  );
   const placed = new Map(layout.nodes.map((n) => [n.id, n]));
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -253,7 +284,7 @@ export function FlowDiagram({
               }}
             />
           ))}
-          <Lines layout={layout} way={way?.edges ?? null} />
+          <Lines layout={layout} way={way?.edges ?? null} moving={moving} />
           {layout.lanes.map(
             (lane) =>
               lane.title && (

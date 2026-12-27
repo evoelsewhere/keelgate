@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,10 +23,12 @@ var ErrCallerLacksScopes = errors.New("caller does not hold the scopes this rout
 // ErrCallerLacksScopes under errors.Is.
 type MissingScopesError struct {
 	Scopes []string
+	// Says is what the scopes are for, where that is not the grant of a trigger.
+	Says string
 }
 
 func (e *MissingScopesError) Error() string {
-	return ErrCallerLacksScopes.Error() + ": " + strings.Join(e.Scopes, ", ")
+	return cmp.Or(e.Says, ErrCallerLacksScopes.Error()) + ": " + strings.Join(e.Scopes, ", ")
 }
 
 func (e *MissingScopesError) Is(target error) bool { return target == ErrCallerLacksScopes }
@@ -89,7 +92,10 @@ func resolveRouting(ctx context.Context, raw *RoutingConfig, bind binder) (*Rout
 			return nil, err
 		}
 		r.candidateSlugs[id] = at.Slug
-		r.factories[at.FactoryID] = true
+		if !r.factories[at.FactoryID] {
+			r.factories[at.FactoryID] = true
+			r.limits = append(r.limits, at.FactoryLimit)
+		}
 	}
 	return r, nil
 }
@@ -127,6 +133,9 @@ func (s *TriggerService) applyAgentUpdate(ctx context.Context, t *Trigger, agent
 		return false, nil, err
 	}
 	t.TargetKind, t.AgentTypeID, t.AgentSlug, t.Routing = TargetKindAgent, at.ID, at.Slug, nil
+	if err = s.checkLimits(ctx, t, at.FactoryLimit); err != nil {
+		return false, nil, err
+	}
 	return s.replaceGrant(ctx, t, principal, triggerRunScopes(at.Slug))
 }
 
@@ -217,6 +226,9 @@ func (s *TriggerService) applyRouting(ctx context.Context, t *Trigger, raw *Rout
 		return "", err
 	}
 	if err = t.Routing.oneFactory(before); err != nil {
+		return "", err
+	}
+	if err = s.checkLimits(ctx, t, t.Routing.limits...); err != nil {
 		return "", err
 	}
 	// A chat trigger's join key reads only chat and meta fields.

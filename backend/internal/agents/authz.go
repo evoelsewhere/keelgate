@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
@@ -176,6 +179,122 @@ func (a *Authz) checkAgentTypeModeWrite(ctx context.Context, mode IdentityMode) 
 	return nil
 }
 
+// checkAgentWrite returns nil if the principal may write the agent type: they may write agents of its mode, or those of its
+// factory.
+func (a *Authz) checkAgentWrite(ctx context.Context, at AgentType) error {
+	return a.checkAgentWriteIn(ctx, at.IdentityMode.OrDefault(), at.FactoryID)
+}
+
+// checkAgentWriteIn is checkAgentWrite for an agent of the mode in the factory, "" for General. General belongs to nobody, so
+// it takes the scope over all agents.
+func (a *Authz) checkAgentWriteIn(ctx context.Context, mode IdentityMode, factoryID string) error {
+	right := policy.FactoryDelegatedWrite
+	if mode != IdentityModeDelegated {
+		right = policy.FactoryAutonomousWrite
+	}
+	if d, ok := declaredFromContext(ctx); ok && d.terms != nil {
+		// The factory of an import has the import's id.
+		if id := declarative.ImportOf(d.resourceUID); id != "" && policy.AnyScopeCovers(d.terms.Ceiling, policy.FactoryScope(id, right)) {
+			return nil
+		}
+	}
+	err := a.checkAgentTypeModeWrite(ctx, mode)
+	if !errors.Is(err, ErrIdentityModeWriteForbidden) || factoryID == "" || factoryID == GeneralFactory {
+		return err
+	}
+	allowed, factoryErr := a.inFactory(ctx, factoryID, right)
+	if factoryErr != nil {
+		return factoryErr
+	}
+	if allowed {
+		return nil
+	}
+	return fmt.Errorf("%w, or %s for this factory alone", err, policy.FactoryScope(factoryID, right))
+}
+
+// inFactory reports whether the principal holds the right in the factory.
+func (a *Authz) inFactory(ctx context.Context, id, right string) (bool, error) {
+	parts := strings.Split(right, ":")
+	r, err := a.eval.Check(ctx, policy.CheckInput{
+		Claims:       claimsFromContext(ctx),
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "factories",
+		PathSegments: append([]string{id}, parts[:len(parts)-1]...),
+		Action:       parts[len(parts)-1],
+	})
+	if err != nil {
+		return false, fmt.Errorf("authz check factory: %w", err)
+	}
+	return r.Allow, nil
+}
+
+// heldScopes are the scopes of the principal, for what the UI offers. Checks ask the evaluator.
+func (a *Authz) heldScopes(ctx context.Context) ([]string, error) {
+	claims := claimsFromContext(ctx)
+	if claims == nil {
+		return nil, nil
+	}
+	held, err := a.eval.Scopes(ctx, policy.ScopesInput{Claims: claims})
+	if err != nil {
+		return nil, fmt.Errorf("authz read scopes: %w", err)
+	}
+	return held, nil
+}
+
+// checkFactoryManage returns nil if the principal may change the factory: they manage it, or may write agents everywhere.
+func (a *Authz) checkFactoryManage(ctx context.Context, id string) error {
+	err := a.checkAnyAgentTypeWrite(ctx)
+	if !errors.Is(err, ErrIdentityModeWriteForbidden) {
+		return err
+	}
+	allowed, factoryErr := a.inFactory(ctx, id, policy.FactoryManage)
+	if factoryErr != nil {
+		return factoryErr
+	}
+	if allowed {
+		return nil
+	}
+	return err
+}
+
+// checkFactoryCreate returns nil if the principal may make a factory: they hold factories:create, or may write agents
+// everywhere.
+func (a *Authz) checkFactoryCreate(ctx context.Context) error {
+	err := a.checkAnyAgentTypeWrite(ctx)
+	if !errors.Is(err, ErrIdentityModeWriteForbidden) {
+		return err
+	}
+	r, createErr := a.eval.Check(ctx, policy.CheckInput{
+		Claims: claimsFromContext(ctx), Delegation: policy.DelegationFromContext(ctx), ResourceType: "factories", PathSegments: []string{}, Action: "create",
+	})
+	if createErr != nil {
+		return fmt.Errorf("authz check factories: %w", createErr)
+	}
+	if r.Allow {
+		return nil
+	}
+	return err
+}
+
+// checkDraftWrite returns nil if the principal may write some agent, everywhere or in one factory at least.
+func (a *Authz) checkDraftWrite(ctx context.Context) error {
+	err := a.checkAnyAgentTypeWrite(ctx)
+	if !errors.Is(err, ErrIdentityModeWriteForbidden) {
+		return err
+	}
+	held, scopesErr := a.heldScopes(ctx)
+	if scopesErr != nil {
+		return scopesErr
+	}
+	for _, scope := range held {
+		id, right, ok := strings.Cut(strings.TrimPrefix(scope, "factories:"), ":")
+		if ok && scope == policy.FactoryScope(id, right) && (right == policy.FactoryDelegatedWrite || right == policy.FactoryAutonomousWrite) {
+			return nil
+		}
+	}
+	return err
+}
+
 // identityModeStakes states, for a refusal message, what the identity model
 // means for authority — why the scope tiers exist.
 func identityModeStakes(mode IdentityMode) string {
@@ -186,10 +305,10 @@ func identityModeStakes(mode IdentityMode) string {
 }
 
 // checkAnyAgentTypeWrite returns nil if the principal may write agent types of
-// at least one identity mode. Gates agent-type DRAFT writes: a draft is inert
-// (no grant, no slug, no container) but drafting is only useful with
-// create authority for some mode, and a delegated-only creator must be able to
-// use the builder.
+// at least one identity mode. Agent-type DRAFT writes ask for it, or for the same in one
+// factory (checkDraftWrite): a draft is inert (no grant, no slug, no container) but
+// drafting is only useful with create authority for some mode, and a
+// delegated-only creator must be able to use the builder.
 func (a *Authz) checkAnyAgentTypeWrite(ctx context.Context) error {
 	var lastErr error
 	for _, mode := range []IdentityMode{IdentityModeDelegated, IdentityModeAutonomous} {
@@ -207,6 +326,47 @@ func (a *Authz) checkAnyAgentTypeWrite(ctx context.Context) error {
 			ErrIdentityModeWriteForbidden)
 	}
 	return nil
+}
+
+// ── Factories ────────────────────────────────────────────────────────────────
+
+// visibleFactories returns those of the tenant's factories that the principal may see: all of them with agents:types:read,
+// which shows every agent anyway, and else those of factories:<id>:read. General has no scope of its own: its id is the same
+// in every tenant, and so would the scope be.
+func (a *Authz) visibleFactories(ctx context.Context, all []Factory) ([]Factory, error) {
+	r, err := a.eval.Check(ctx, policy.CheckInput{
+		Claims:       claimsFromContext(ctx),
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "agents",
+		PathSegments: []string{"types"},
+		Action:       "read",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("authz check agent types: %w", err)
+	}
+	if r.Allow {
+		return all, nil
+	}
+	var candidates []policy.Candidate
+	for _, f := range all {
+		if !f.General {
+			candidates = append(candidates, policy.Candidate{ID: f.ID, PathSegments: []string{f.ID}})
+		}
+	}
+	if len(candidates) == 0 {
+		return []Factory{}, nil
+	}
+	allowed, err := a.eval.Query(ctx, policy.QueryInput{
+		Claims:       claimsFromContext(ctx),
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "factories",
+		Action:       "read",
+		Candidates:   candidates,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("authz query factories: %w", err)
+	}
+	return slices.DeleteFunc(slices.Clone(all), func(f Factory) bool { return !slices.Contains(allowed, f.ID) }), nil
 }
 
 // ── Runs ──────────────────────────────────────────────────────────────────────
@@ -311,7 +471,7 @@ func (a *Authz) readableRunAgentTypes(ctx context.Context, ats []AgentType) ([]s
 }
 
 // ownerAllowed reports whether a person (HUMAN or PAT) created the agent type and
-// still holds agents:types:<mode>:write for its mode. The scope keeps owner access
+// may still write it. The scope keeps owner access
 // revocable through policy and bounded by a PAT's scopes.
 func (a *Authz) ownerAllowed(ctx context.Context, at AgentType) (bool, error) {
 	claims := claimsFromContext(ctx)
@@ -321,7 +481,7 @@ func (a *Authz) ownerAllowed(ctx context.Context, at AgentType) (bool, error) {
 	if pt := claims.Keelgate.PrincipalType; pt != token.PrincipalTypeHuman && pt != token.PrincipalTypePAT {
 		return false, nil
 	}
-	err := a.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault())
+	err := a.checkAgentWrite(ctx, at)
 	if errors.Is(err, ErrIdentityModeWriteForbidden) {
 		return false, nil
 	}

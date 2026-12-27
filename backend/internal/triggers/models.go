@@ -589,6 +589,9 @@ type Trigger struct {
 	// CanFire reports whether the caller may fire this trigger, set per read so
 	// the UI can disable Run now. Absent means no or not computed. Never stored.
 	CanFire bool `json:"can_fire,omitempty"`
+	// CanEdit and CanSwitch are set like CanFire: whether the caller may edit and delete the trigger, and turn it on and off.
+	CanEdit   bool `json:"can_edit,omitempty"`
+	CanSwitch bool `json:"can_switch,omitempty"`
 	// Stats is the trigger's recent activity, set on the list read only.
 	Stats *TriggerStats `json:"stats,omitempty"`
 }

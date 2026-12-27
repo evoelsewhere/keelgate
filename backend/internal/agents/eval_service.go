@@ -77,7 +77,7 @@ func (s *EvalService) writable(ctx context.Context, agentTypeID string) (*AgentT
 	if err != nil {
 		return nil, err
 	}
-	if err = s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
+	if err = s.authz.checkAgentWrite(ctx, *at); err != nil {
 		return nil, err
 	}
 	if at.State == AgentTypeStateDeleting {
@@ -113,7 +113,7 @@ func (s *EvalService) Overview(ctx context.Context, agentTypeID string) (*EvalOv
 	}
 	out := &EvalOverview{Now: versionOfAgent(*at), CanTry: !at.IsDelegated(), MaxCases: maxEvalCases,
 		CanApply: refuseAPIWrite(ctx, s.types.authoring, at.TenantID, at.Source) == nil}
-	out.CanWrite = isPerson(ctx) && s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()) == nil
+	out.CanWrite = isPerson(ctx) && s.authz.checkAgentWrite(ctx, *at) == nil
 	if out.Cases, err = s.store.EvalCases(ctx, at.TenantID, at.ID); err != nil {
 		return nil, err
 	}

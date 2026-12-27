@@ -6,6 +6,9 @@ import type {
   AgentType,
   Factory,
   FactoryActivity,
+  FactoryLimitState,
+  FactoryPeople,
+  FactoryRight,
   FactoryStepFigures,
   FactoryTicket,
   Flow,
@@ -22,6 +25,17 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 const DAY = 24 * 60;
 
 // ── The flow of an issue desk ─────────────────────────────────────────────────
+
+/** The rights of who manages everything. */
+export const EVERY_RIGHT: FactoryRight[] = [
+  'read',
+  'run',
+  'triggers:switch',
+  'agents:delegated:write',
+  'triggers:write',
+  'agents:autonomous:write',
+  'manage',
+];
 
 export const DESK_FLOW: Flow = {
   lanes: ['On the issue', 'On the pull request', 'People and watch'],
@@ -203,7 +217,41 @@ export const agentOf = (slug: string, name = AGENT_NAMES[slug] ?? slug): AgentTy
   updated_at: minutesAgo(2 * DAY),
 });
 
-export const DESK_AGENTS: AgentType[] = Object.keys(AGENT_NAMES).map((slug) => agentOf(slug));
+/** What an agent of the desk works with. Only the builder may change code. */
+const workOf = (slug: string): Partial<AgentType> => ({
+  reasoning_effort: 'high',
+  environments: [
+    { environment_id: slug === 'product-owner' ? 'env-light' : 'env-dev', is_default: true },
+  ],
+  bundles: ['desk-core', slug === 'builder' ? 'desk-build' : 'desk-checks'],
+  connectors: [
+    {
+      connection: 'github',
+      actions: [
+        'issues:write',
+        'pulls:write',
+        slug === 'builder' ? 'contents:write' : 'contents:read',
+      ],
+      resources: ['shop'],
+    },
+  ],
+});
+
+export const DESK_AGENTS: AgentType[] = Object.keys(AGENT_NAMES).map((slug) => ({
+  ...agentOf(slug),
+  ...workOf(slug),
+}));
+
+/** One agent as its own page reads it, with the budget that the list leaves out. */
+export const withBudget = (agent: AgentType): AgentType => ({
+  ...agent,
+  budget: { per_run_limit_usd: 10, limit_usd: 100, reset_cadence: 'monthly' },
+});
+
+export const DESK_ENVIRONMENTS = [
+  { id: 'env-dev', name: 'Desk dev' },
+  { id: 'env-light', name: 'Desk light' },
+];
 
 const firedAt = (last: string | null): NonNullable<Trigger['stats']> => ({
   last_fired_at: last,
@@ -332,6 +380,7 @@ export function factoryOf(repository: RepositoryImport): Factory {
     triggers: members('triggers'),
     import: repository,
     created_at,
+    rights: EVERY_RIGHT,
   };
 }
 
@@ -645,6 +694,7 @@ export const SUPPORT: Factory = {
     { id: 'tr-any-comment', name: 'any-comment', shared: true },
   ],
   created_at: minutesAgo(3 * DAY),
+  rights: EVERY_RIGHT,
 };
 
 /** What is in no other factory. */
@@ -656,6 +706,7 @@ export const GENERAL: Factory = {
   agents: [{ id: 'at-notes', name: 'notes' }],
   triggers: [],
   created_at: '0001-01-01T00:00:00Z',
+  rights: EVERY_RIGHT,
 };
 
 // ── Routes ────────────────────────────────────────────────────────────────────
@@ -694,6 +745,74 @@ export const DESK_RUN_STATS = {
   },
 } as unknown as AgentRunStats;
 
+export const PEOPLE: FactoryPeople = {
+  people: [
+    { principal_id: 'usr_9d51a3', role: 'runner' },
+    { principal_id: 'usr_b2c840', role: 'viewer' },
+  ],
+  wider: [{ principal_id: 'usr_42b7e9', role: 'runner' }],
+  groups: [
+    { name: 'platform-admin', role: 'manager', reserved: true },
+    { name: 'support-leads', role: 'viewer' },
+  ],
+  names: { usr_9d51a3: 'Maya Chen', usr_b2c840: 'Tomas Lind', usr_42b7e9: 'Dev Operator' },
+};
+
+/** A limit with some of each kind, and one agent that is over it. */
+export const LIMIT: FactoryLimitState = {
+  limit: {
+    connections: ['github'],
+    tools: null,
+    models: ['anthropic/claude-haiku'],
+    skills: null,
+    internet: 'hosts',
+    hosts: ['*.example.com'],
+    monthly_usd: 200,
+  },
+  month_usd: 63.7,
+  stopped: [
+    {
+      id: 'at-writer',
+      slug: 'writer',
+      name: 'Writer',
+      over: ['the connection team-slack', 'the model anthropic/claude-opus'],
+    },
+  ],
+};
+
+/** What the lists of the tab Limits offer. */
+export const OFFERS: MockRoutes = {
+  'GET /api/agents/connectors': {
+    data: ['github', 'gitlab', 'jira', 'team-slack'].map((name) => ({
+      name,
+      adapter: name,
+      actions: [],
+      baseline: [],
+      ...(name === 'team-slack' && { integration: 'slack' }),
+    })),
+  },
+  'GET /api/agents/mcp-tools': {
+    servers: [
+      { name: 'docs', display_name: 'Docs' },
+      { name: 'tracker', display_name: 'Tracker' },
+    ],
+    catalog: [],
+  },
+  'GET /api/models': {
+    data: [
+      ['anthropic/claude-haiku', 'Claude Haiku'],
+      ['anthropic/claude-opus', 'Claude Opus'],
+      ['google/gemini-flash', 'Gemini Flash'],
+    ].map(([id, display_name]) => ({
+      id,
+      display_name,
+      status: 'available',
+      capabilities: ['chat'],
+    })),
+  },
+  'GET /api/skills/bundles': { data: [{ slug: 'house-style', name: 'House style' }] },
+};
+
 export function factoryRoutes(
   factories: [Factory, FactoryActivity][],
   {
@@ -707,9 +826,15 @@ export function factoryRoutes(
       factories.flatMap(([f, activity]) => [
         [`GET /api/agents/factories/${f.id}`, f],
         [`GET /api/agents/factories/${f.id}/activity`, activity],
+        [`GET /api/agents/factories/${f.id}/limit`, { limit: null, month_usd: 12.4, stopped: [] }],
+        [`GET /api/policy/factories/${f.id}/people`, PEOPLE],
       ]),
     ),
     'GET /api/agents/types': { data: agents },
+    ...Object.fromEntries(
+      agents.map((a) => [`GET /api/agents/types/${a.id}`, { data: withBudget(a) }]),
+    ),
+    'GET /api/agents/environments': { data: DESK_ENVIRONMENTS },
     'GET /api/trigger-sources': { data: SOURCES },
     'GET /api/triggers': { data: { triggers, stats: null } },
     'GET /api/agents/insights': DESK_INSIGHTS,

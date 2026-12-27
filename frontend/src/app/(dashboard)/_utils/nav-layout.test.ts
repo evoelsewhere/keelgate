@@ -38,6 +38,13 @@ describe('isEntryVisible', () => {
     expect(isEntryVisible({}, [])).toBe(true);
   });
 
+  it('takes another scope, or one below it, where the entry names one', () => {
+    const entry = { requiredScope: 'agents:types:read', orWithin: 'factories:read' };
+    expect(isEntryVisible(entry, ['factories:f-1:read'])).toBe(true);
+    expect(isEntryVisible(entry, ['agents:types:read'])).toBe(true);
+    expect(isEntryVisible(entry, ['agents:types:coder:read', 'factories:f-1:run'])).toBe(false);
+  });
+
   it('needs a covering scope, or a narrower one when allowNarrowerScope is set', () => {
     const entry = { requiredScope: 'agents:types:read' };
     expect(isEntryVisible(entry, ['agents:types:read'])).toBe(true);

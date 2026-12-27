@@ -276,7 +276,7 @@ func (s *AgentTypeService) Configurations(ctx context.Context, id string) (*Agen
 		out.Configurations = append(out.Configurations, c)
 	}
 	out.CanRestore = refuseAPIWrite(ctx, s.authoring, at.TenantID, at.Source) == nil &&
-		s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()) == nil
+		s.authz.checkAgentWrite(ctx, *at) == nil
 	return out, nil
 }
 

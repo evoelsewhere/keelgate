@@ -6,10 +6,10 @@ import { useMemo } from 'react';
 import { EmptyState } from '@keelgate/hades';
 import type { Factory } from '@keelgate/shared/api';
 import { toAgentTypeRow } from '../../../agents/_types';
-import { useHasScope } from '../../../_components/permissions-provider';
+import { useHasScopeWithin } from '../../../_components/permissions-provider';
 import { TriggerSection } from '../../../triggers/_components/trigger-section';
 import type { FactoryParts } from '../../_lib/flow-model';
-import { memberIds } from '../../_lib/factory-words';
+import { mayIn, memberIds } from '../../_lib/factory-words';
 
 const WORDS = {
   none: 'No triggers yet',
@@ -25,7 +25,7 @@ export interface TriggersTabProps {
 }
 
 export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
-  const allowed = useHasScope('triggers:read');
+  const allowed = useHasScopeWithin('triggers:read');
   const ids = useMemo(() => memberIds(factory.triggers), [factory]);
   const agents = useMemo(() => (parts.agents ?? []).map(toAgentTypeRow), [parts.agents]);
   const own = useMemo(() => {
@@ -37,7 +37,7 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
       <EmptyState
         icon="zap"
         title="You may not see triggers"
-        description="Ask an admin for the scope triggers:read."
+        description="Ask an admin for access to this factory."
       />
     );
   }
@@ -47,7 +47,11 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
       hideOrigin={factory.import !== undefined}
       agents={agents}
       // The triggers of a repository's factory are added there.
-      {...(!factory.import && { createFor: own, factoryId: factory.id })}
+      {...(!factory.import && {
+        createFor: own,
+        factoryId: factory.id,
+        mayCreate: mayIn(factory, 'triggers:write'),
+      })}
       canRunAgent={(id) => agents.some((a) => a.id === id && a.canRun)}
       words={WORDS}
       onChanged={onChanged}

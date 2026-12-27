@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -135,9 +136,6 @@ func realMain() error {
 		return fmt.Errorf("initialize server: %w", err)
 	}
 
-	// Register now and keep it registered. The shared helper owns the retry
-	// and re-registration cadence.
-	go routescopes.KeepRegistered(ctx, logger, "keelgate-agents", initScopeRegistration(logger, selfToken, repo, atSvc))
 	go runSvc.StartReaper(ctx)
 	go atSvc.ApplyAll(ctx, repo)
 	go atSvc.StartGrantSync(ctx, repo)
@@ -427,7 +425,16 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	controller.SetSuggestions(suggestionSvc)
 
 	imported := agents.NewRepositoryImportStore(pool)
-	controller.SetFactories(agents.NewFactoryService(imported, authz, tenants))
+	// Register now and keep it registered. The shared helper owns the retry
+	// and re-registration cadence.
+	register := initScopeRegistration(logger, selfToken, repo, imported, atSvc)
+	go routescopes.KeepRegistered(ctx, logger, "keelgate-agents", register)
+	factories := agents.NewFactoryService(imported, authz, tenants, atSvc.ScopesChanged)
+	factories.SetManagers(agents.NewFactoryManagers(register, pc, eval))
+	factories.SetLimitedAgents(repo, resolver)
+	atSvc.SetFactoryLimits(imported)
+	runSvc.SetFactoryLimits(imported)
+	controller.SetFactories(factories)
 
 	// Agents and environments are this service's own. Triggers belong to keelgate-triggers.
 	if url := cfg.Platform.TriggersURL; url != "" {
@@ -436,6 +443,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 			declarative.KindAgents:       agents.NewAgentApplier(repo, atSvc),
 			declarative.KindTriggers:     declaredclient.NewClient(url, selfToken, logger).Kind(declarative.KindTriggers),
 		}, pc, tenants, logger)
+		imports.OnScopesChanged(atSvc.ScopesChanged)
 		controller.SetRepositoryImports(imports)
 		go imports.Run(ctx)
 	}
@@ -563,12 +571,17 @@ type agentTypeSlugLister interface {
 	ListAllAgentTypeSlugs(ctx context.Context) ([]string, error)
 }
 
+// factoryScopeLister reads the factories with their agents, which expand into the scopes of factories.
+type factoryScopeLister interface {
+	FactoryScopes(ctx context.Context) ([]agents.FactoryScope, error)
+}
+
 // initScopeRegistration wires the policy-service scope vocabulary for keelgate-agents.
 // It installs a hook on the agent type service so the vocabulary is re-synced
-// whenever an agent type is created or deleted, and returns the register
+// whenever an agent type is created, deleted or moved and a factory comes or goes, and returns the register
 // function; the caller hands it to routescopes.KeepRegistered, which owns the
 // initial registration and the periodic self-heal loop.
-func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSource, repo agentTypeSlugLister, atSvc *agents.AgentTypeService) func(context.Context) error {
+func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSource, repo agentTypeSlugLister, factories factoryScopeLister, atSvc *agents.AgentTypeService) func(context.Context) error {
 	client := routescopes.NewClient(agentsConfig.Current.Platform.PolicyServiceURL, selfToken, logger)
 
 	register := func(registerCtx context.Context) error {
@@ -576,7 +589,11 @@ func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSou
 		if err != nil {
 			return fmt.Errorf("list agent type slugs for scope registration: %w", err)
 		}
-		if err := client.Register(registerCtx, "keelgate-agents", agentRoutes(), agentScopes(slugs)); err != nil {
+		held, err := factories.FactoryScopes(registerCtx)
+		if err != nil {
+			return fmt.Errorf("list factories for scope registration: %w", err)
+		}
+		if err := client.Register(registerCtx, "keelgate-agents", agentRoutes(), agentScopes(slugs, held)); err != nil {
 			return fmt.Errorf("register routes: %w", err)
 		}
 		return nil
@@ -640,13 +657,13 @@ func agentRoutes() []routescopes.RouteScope {
 		// Draft writes mirror the agent-type write posture: authenticated-only
 		// at the route layer, with the service requiring create authority for
 		// at least one identity mode (Authz.checkAnyAgentTypeWrite) so a
-		// delegated-only creator can still use the builder.
+		// delegated-only creator can still use the builder. Everybody reads their own drafts and no others.
 		// The defaults change every agent of the tenant, so they need the scope over all agent types.
 		{PathPrefix: "/api/v1/agent-defaults", Method: "GET", RequiredScope: "agents:types:read"},
 		{PathPrefix: "/api/v1/agent-defaults", Method: "PUT", RequiredScope: "agents:types:write"},
 		{PathPrefix: "/api/v1/agent-type-drafts", Method: "POST", RequiredScope: ""},
-		{PathPrefix: "/api/v1/agent-type-drafts", Method: "GET", RequiredScope: "agents:types:read"},
-		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "GET", RequiredScope: "agents:types:read"},
+		{PathPrefix: "/api/v1/agent-type-drafts", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "DELETE", RequiredScope: ""},
 		// Handler-owned: the evals of an agent follow the right to that agent.
@@ -672,10 +689,12 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/repository-imports", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/repository-imports", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/repository-imports", Method: "DELETE", RequiredScope: ""},
-		{PathPrefix: "/api/v1/factories", Method: "GET", RequiredScope: "agents:types:read"},
+		// Handler-owned: the list holds the factories that the caller may see (Authz.visibleFactories).
+		{PathPrefix: "/api/v1/factories", Method: "GET", RequiredScope: ""},
 		// Writes are authenticated-only here: the service asks for the right to write agents.
 		{PathPrefix: "/api/v1/factories", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/factories", Method: "PATCH", RequiredScope: ""},
+		{PathPrefix: "/api/v1/factories", Method: "PUT", RequiredScope: ""},
 		{PathPrefix: "/api/v1/factories", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/environment-suggestions", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environment-suggestions/", Method: "GET", RequiredScope: "agents:environments:write"},
@@ -739,9 +758,9 @@ func agentRoutes() []routescopes.RouteScope {
 	}
 }
 
-// agentScopes builds the full scope declaration list from the current agent type slugs.
-// Static top-level scopes are always included; per-slug scopes are added dynamically.
-func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
+// agentScopes builds the full scope declaration list from the current agent type slugs and factories.
+// Static top-level scopes are always included; those of each slug and each factory are added dynamically.
+func agentScopes(slugs []string, factories []agents.FactoryScope) []routescopes.ScopeDeclaration {
 	decls := []routescopes.ScopeDeclaration{
 		{Scope: "agents:types:read", ResourceType: "agents", PathSegments: []string{"types"}, Action: "read", Description: "View and list every agent type definition (prefix-covers the per-agent type scopes)"},
 		{Scope: "agents:types:write", ResourceType: "agents", PathSegments: []string{"types"}, Action: "write", Description: "Create and mutate agent type definitions of any identity mode (prefix-covers the delegated and autonomous child scopes)"},
@@ -802,7 +821,94 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 				Action:       "read",
 				Description:  "View usage, spend and budget for the " + slug + " agent type",
 			},
+			// Of the triggers that start this agent. keelgate-triggers checks them, below its own triggers:read, triggers:write and
+			// trigger:fire.
+			routescopes.ScopeDeclaration{
+				Scope: "trigger:agents:" + slug + ":fire", ResourceType: "trigger", PathSegments: []string{"agents", slug}, Action: "fire",
+				Description: "Fire the manual triggers that start the " + slug + " agent type",
+			},
 		)
+		decls = append(decls, triggerScopes([]string{"agents", slug}, "the triggers that start the "+slug+" agent type")...)
+	}
+	return append(decls, factoryScopes(slugs, factories)...)
+}
+
+// triggerScopes are the scopes of some triggers, by the path that reaches them.
+func triggerScopes(path []string, what string) []routescopes.ScopeDeclaration {
+	var out []routescopes.ScopeDeclaration
+	for _, a := range []struct{ action, says string }{
+		{"read", "View " + what + ", with their sources and deliveries"},
+		{"switch", "Turn " + what + " on and off"},
+		{"write", "Create, edit and delete " + what},
+	} {
+		out = append(out, routescopes.ScopeDeclaration{
+			Scope: "triggers:" + strings.Join(path, ":") + ":" + a.action, ResourceType: "triggers", PathSegments: path, Action: a.action, Description: a.says,
+		})
+	}
+	return out
+}
+
+// builderNeeds are what the console and the API show to somebody who puts an agent together: the models, environments,
+// connections and skills to choose among. None of them lets the agent use one, which the ceiling of its maker bounds.
+var builderNeeds = []string{"inference:list", "agents:environments:read", "platform:connections:read", "platform:integrations:read", "skills:read"}
+
+// factoryScopes are the scopes of factories. Each carries those of the agents in the factory through Requires, so whoever holds
+// it sees an agent that joins and no longer sees one that leaves, and most checks need not know of factories. Only a write of
+// an agent asks for the scope of its factory. The scope names the id: the vocabulary is one for every tenant, and two of them
+// may have a factory with the same name.
+func factoryScopes(slugs []string, factories []agents.FactoryScope) []routescopes.ScopeDeclaration {
+	known := make(map[string]bool, len(slugs))
+	for _, slug := range slugs {
+		known[slug] = true
+	}
+	scope := func(name, description string, requires ...string) routescopes.ScopeDeclaration {
+		parts := strings.Split(name, ":")
+		return routescopes.ScopeDeclaration{
+			Scope: name, ResourceType: parts[0], PathSegments: parts[1 : len(parts)-1], Action: parts[len(parts)-1], Description: description, Requires: requires,
+		}
+	}
+	decls := []routescopes.ScopeDeclaration{
+		scope("factories:read", "View every factory with its agents, triggers, deliveries, runs and spend",
+			"agents:types:read", "agents:runs:read", "agents:usage:read", "triggers:read"),
+		scope("factories:run", "View every factory, start and message its agents and fire its manual triggers",
+			"factories:read", "agents:runs:write", "trigger:fire"),
+		scope(policy.FactoriesCreate, "Make a factory. Whoever makes one manages it", []string{}...),
+	}
+	for _, f := range factories {
+		// each lists what is held for the triggers of the factory without an agent, and for each of its agents.
+		each := func(own string, of ...string) []string {
+			var out []string
+			if own != "" {
+				out = append(out, "triggers:factories:"+f.ID+":"+own)
+			}
+			for _, slug := range f.Slugs {
+				// One that was made between the two reads comes with the next registration, which its creation asks for.
+				if known[slug] {
+					for _, pattern := range of {
+						out = append(out, strings.Replace(pattern, "*", slug, 1))
+					}
+				}
+			}
+			return out
+		}
+		read := policy.FactoryScope(f.ID, policy.FactoryRead)
+		with := func(more []string, first ...string) []string {
+			return append(append([]string{read}, first...), more...)
+		}
+		decls = append(decls,
+			scope(read, "View one factory with its agents, triggers, deliveries, runs and spend",
+				each("read", "agents:types:*:read", "agents:runs:*:read", "agents:usage:*:read", "triggers:agents:*:read")...),
+			scope(policy.FactoryScope(f.ID, policy.FactoryRun), "View one factory, start and message its agents and fire its manual triggers",
+				with(each("", "agents:runs:*:write", "trigger:agents:*:fire"))...),
+			scope(policy.FactoryScope(f.ID, policy.FactoryTriggersSwitch), "Turn the triggers of one factory on and off",
+				with(each("switch", "triggers:agents:*:switch"))...),
+			scope(policy.FactoryScope(f.ID, policy.FactoryTriggersWrite), "Create, edit and delete the triggers of one factory, on any source",
+				with(each("write", "triggers:agents:*:write"), "platform:integrations:read")...),
+			scope(policy.FactoryScope(f.ID, policy.FactoryDelegatedWrite), "Create, change and delete the delegated agents of one factory", with(builderNeeds)...),
+			scope(policy.FactoryScope(f.ID, policy.FactoryAutonomousWrite), "Create, change and delete the autonomous agents of one factory", with(builderNeeds)...),
+			scope(policy.FactoryScope(f.ID, policy.FactoryManage), "Change the name, repository and people of one factory, and delete it", with(nil, "identity:users:read")...),
+		)
+		decls = append(decls, triggerScopes([]string{"factories", f.ID}, "the triggers of one factory that start no agent")...)
 	}
 	return decls
 }

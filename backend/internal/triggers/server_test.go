@@ -33,7 +33,7 @@ func newTestController(t *testing.T) (*Controller, *testDeps, *Service) {
 	// A pass-through auth middleware: handler tests invoke handlers directly and
 	// inject claims, while the Boot smoke test needs a non-nil middleware to wrap.
 	passthrough := mw.NewMiddleware(func(next http.Handler) http.Handler { return next })
-	c := NewController(svc, deps.sources, deps.triggers, passthrough, nil, nil, "", silentLogger())
+	c := NewController(svc, deps.sources, deps.triggers, passthrough, &mockEvaluator{allow: true, deny: map[string]bool{"events:read": true}}, nil, "", silentLogger())
 	return c, deps, svc
 }
 
@@ -300,6 +300,16 @@ type scopeSetEvaluator struct {
 func (e scopeSetEvaluator) Check(_ context.Context, in policy.CheckInput) (policy.Result, error) {
 	scope := strings.Join(append(append([]string{in.ResourceType}, in.PathSegments...), in.Action), ":")
 	return policy.Result{Allow: e.held[scope]}, nil
+}
+
+func (e scopeSetEvaluator) Query(_ context.Context, in policy.QueryInput) ([]string, error) {
+	var out []string
+	for _, c := range in.Candidates {
+		if e.held[strings.Join(append(append([]string{in.ResourceType}, c.PathSegments...), in.Action), ":")] {
+			out = append(out, c.ID)
+		}
+	}
+	return out, nil
 }
 
 func (scopeSetEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
@@ -724,7 +734,7 @@ func TestHandleRedeliver_EventNeedsEventsRead(t *testing.T) {
 	redeliver := func() *httptest.ResponseRecorder {
 		return call(t, c.handleRedeliver, http.MethodPost, "/trigger-deliveries/"+id+"/redeliver", map[string]string{"id": id}, nil)
 	}
-	c.eval = &mockEvaluator{allow: false}
+	c.eval = &mockEvaluator{allow: true, deny: map[string]bool{"events:read": true}}
 	if w := redeliver(); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "events:read") {
 		t.Fatalf("without events:read: status = %d (%s), want 403 naming events:read", w.Code, w.Body.String())
 	}
@@ -925,7 +935,8 @@ func TestHandleFireTrigger_EvaluatorErrorFailsClosed(t *testing.T) {
 
 // A misconfigured controller (no evaluator wired) must refuse too.
 func TestHandleFireTrigger_NilEvaluatorFailsClosed(t *testing.T) {
-	c, _, _ := newTestController(t) // built with a nil evaluator
+	c, _, _ := newTestController(t)
+	c.eval = nil
 
 	w := call(t, c.handleFireTrigger, http.MethodPost, "/trigger-fires/trig-1",
 		map[string]string{"id": "trig-1"}, []byte(`{}`))
@@ -967,35 +978,33 @@ func TestHandleFireTrigger_AllowedWithPerTriggerScope(t *testing.T) {
 }
 
 func TestTriggerReads_CanFire(t *testing.T) {
-	tests := []struct {
-		name    string
-		allow   bool
-		evalErr error
-		want    bool
+	for name, tc := range map[string]struct {
+		held []string
+		want bool
 	}{
-		{"fire scope held", true, nil, true},
-		{"fire scope missing", false, nil, false},
-		{"evaluator error reads as no", true, errors.New("bundle unavailable"), false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			c, _, deps, _ := newFireController(t, tc.allow, tc.evalErr)
-			src := mustSource(t, deps.sources)
-			trig := mustTrigger(t, deps.triggers, src.ID, nil, "p")
+		"every trigger":        {[]string{"trigger:fire"}, true},
+		"the agents of it":     {[]string{"trigger:agents:code-reviewer:fire"}, true},
+		"another agent's":      {[]string{"trigger:agents:other:fire"}, false},
+		"the right to read it": {nil, false},
+	} {
+		svc, deps := newTestService(t)
+		held := map[string]bool{"triggers:read": true}
+		for _, scope := range tc.held {
+			held[scope] = true
+		}
+		c := NewController(svc, deps.sources, deps.triggers, mw.NewMiddleware(nil), coveringEvaluator{scopeSetEvaluator{held: held}}, nil, "", silentLogger())
+		trig := mustTrigger(t, deps.triggers, mustSource(t, deps.sources).ID, nil, "p")
 
-			w := call(t, c.handleListTriggers, http.MethodGet, "/triggers", nil, nil)
-			list := decode[struct {
-				Triggers []Trigger `json:"triggers"`
-			}](t, w)
-			if len(list.Triggers) != 1 || list.Triggers[0].CanFire != tc.want {
-				t.Errorf("list can_fire = %+v, want %v", list.Triggers, tc.want)
-			}
-
-			w = call(t, c.handleGetTrigger, http.MethodGet, "/triggers/"+trig.ID, map[string]string{"id": trig.ID}, nil)
-			if got := decode[Trigger](t, w); got.CanFire != tc.want {
-				t.Errorf("get can_fire = %v, want %v", got.CanFire, tc.want)
-			}
-		})
+		list := decode[struct {
+			Triggers []Trigger `json:"triggers"`
+		}](t, call(t, c.handleListTriggers, http.MethodGet, "/triggers", nil, nil))
+		if len(list.Triggers) != 1 || list.Triggers[0].CanFire != tc.want {
+			t.Errorf("%s: list can_fire = %+v, want %v", name, list.Triggers, tc.want)
+		}
+		w := call(t, c.handleGetTrigger, http.MethodGet, "/triggers/"+trig.ID, map[string]string{"id": trig.ID}, nil)
+		if got := decode[Trigger](t, w); got.CanFire != tc.want {
+			t.Errorf("%s: get can_fire = %v, want %v", name, got.CanFire, tc.want)
+		}
 	}
 }
 

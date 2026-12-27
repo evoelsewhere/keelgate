@@ -2,7 +2,7 @@
 
 /**
  * @tier 3: factories-scoped. One factory: its state and what can be done with it, and the tabs Flow, Tickets, Agents,
- * Triggers and Repository. The address holds the tab, the chosen step and the followed ticket.
+ * Triggers, People, Limits and Repository. The address holds the tab, the chosen step and the followed ticket.
  */
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -29,26 +29,36 @@ import {
 import { PageHeader, TimeAgo } from '@keelgate/components';
 import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import type { FactoryRight } from '@keelgate/shared/api';
 import { fmtUsd, plural } from '@keelgate/utils';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { useFactory } from '../../_hooks/use-factory';
 import { useFactoryActions } from '../../_hooks/use-factory-actions';
 import { flowModel } from '../../_lib/flow-model';
-import { factoryState, factoryTriggers, inWork, isOff, orMore } from '../../_lib/factory-words';
+import {
+  factoryState,
+  factoryTriggers,
+  inWork,
+  isOff,
+  mayIn,
+  mayWriteAgents,
+  orMore,
+} from '../../_lib/factory-words';
 import { errorLines, refusedItems } from '../../_lib/repository-import';
 import { openBuilder } from '../../../agents/_lib/builder-url';
 import { DeleteFactoryDialog } from '../delete-factory-dialog';
 import { FactoryDialog } from '../factory-dialog';
-import { useCanImport } from '../use-can-import';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
 import { FlowTab, TicketsMissing } from './flow-tab';
+import { LimitsTab } from './limits-tab';
+import { PeopleTab } from './people-tab';
 import { PowerDialog } from './power-dialog';
 import { RepositoryTab } from './repository-tab';
 import { TicketList } from './ticket-list';
 import { TriggersTab } from './triggers-tab';
 
-const TABS = ['flow', 'tickets', 'agents', 'triggers', 'repository'] as const;
+const TABS = ['flow', 'tickets', 'agents', 'triggers', 'people', 'limits', 'repository'] as const;
 type Tab = (typeof TABS)[number];
 
 /** The tab an address names. What the repository brings was once a tab of its own, `parts`. */
@@ -107,16 +117,23 @@ export function FactoryPage({ id }: { id: string }) {
     read.refresh();
     activity.refresh();
   });
-  const canWrite = useCanImport();
-  const mayTrigger = useHasScope('triggers:write');
   const locked = useTenantLocked();
+  const may = (right: FactoryRight) => !locked && !!factory && mayIn(factory, right);
+  const canManage = may('manage');
+  const readsGrants = useHasScope('platform:grants:read');
   const [power, setPower] = useState<'on' | 'off' | null>(null);
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
 
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const named = tabOf(params.get('tab'));
   // Without a repository there is no tab for it.
-  const tab = named === 'repository' && factory && !repository ? 'flow' : named;
+  // General has no people of its own: whoever may see every agent sees it.
+  const people = !!factory && !factory.general && (readsGrants || mayIn(factory, 'manage'));
+  const missing =
+    (named === 'repository' && factory && !repository) ||
+    (named === 'people' && !people) ||
+    (named === 'limits' && !!factory?.general);
+  const tab = missing ? 'flow' : named;
 
   // The history API changes only the query, which Next passes on to useSearchParams without asking the server. Another tab
   // is a place to come back from; a step or a ticket is not.
@@ -172,7 +189,7 @@ export function FactoryPage({ id }: { id: string }) {
 
   // What comes from a repository is added there.
   const newAgent =
-    canWrite && !repository ? (
+    !locked && !repository && mayWriteAgents(factory) ? (
       <Button variant="outline" size="sm" onClick={() => openBuilder('new', factory.id)}>
         <Icon name="plus" size="xs" />
         New agent
@@ -224,7 +241,7 @@ export function FactoryPage({ id }: { id: string }) {
         ]}
         actions={
           <>
-            {canWrite && repository && (
+            {canManage && repository && (
               <Button
                 variant="outline"
                 disabled={actions.busy !== null}
@@ -233,12 +250,12 @@ export function FactoryPage({ id }: { id: string }) {
                 {actions.busy === 'sync' ? 'Syncing…' : 'Sync now'}
               </Button>
             )}
-            {mayTrigger && !locked && mine.length > 0 && (
+            {(may('triggers:switch') || may('triggers:write')) && mine.length > 0 && (
               <Button variant="outline" onClick={() => setPower(isOff(mine) ? 'on' : 'off')}>
                 {isOff(mine) ? 'Turn on' : 'Pause'}
               </Button>
             )}
-            {canWrite && !repository && !factory.general && (
+            {canManage && !repository && !factory.general && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -309,6 +326,8 @@ export function FactoryPage({ id }: { id: string }) {
             Triggers
             <Count>{factory.triggers.length}</Count>
           </TabsTrigger>
+          {people && <TabsTrigger value="people">People</TabsTrigger>}
+          {!factory.general && <TabsTrigger value="limits">Limits</TabsTrigger>}
           {repository && <TabsTrigger value="repository">Repository</TabsTrigger>}
         </TabsList>
         <TabsContent value="flow">
@@ -358,13 +377,23 @@ export function FactoryPage({ id }: { id: string }) {
         <TabsContent value="triggers">
           <TriggersTab factory={factory} parts={parts} onChanged={refreshMembers} />
         </TabsContent>
+        {people && (
+          <TabsContent value="people">
+            <PeopleTab factory={factory} />
+          </TabsContent>
+        )}
+        {!factory.general && (
+          <TabsContent value="limits">
+            <LimitsTab factory={factory} onSaved={read.refresh} />
+          </TabsContent>
+        )}
         {repository && (
           <TabsContent value="repository">
             <RepositoryTab
               factory={repository}
               parts={parts}
               actions={actions}
-              canWrite={canWrite}
+              canWrite={canManage}
               onDisconnected={() => {
                 // The factory stays, and has no repository to show.
                 setTab('flow');

@@ -143,7 +143,7 @@ export function RunPage({
   const sessionsPane = layout === 'wide';
   const railPane = layout === 'wide' || layout === 'laptop';
 
-  // The spacer under the thread tracks the floating composer, so the last entry stops just above it.
+  // The way back to the latest entry stands just above the composer.
   const [composerHeight, setComposerHeight] = useState(0);
   const composerRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -253,7 +253,7 @@ export function RunPage({
                     </Stack>
                   </Stack>
                   <ConnectionBanner />
-                  {/* The open tab scrolls the full height; a live composer floats over its foot. */}
+                  {/* The open tab scrolls the full height; a live composer sticks to its foot. */}
                   <Stack gap="none" position="relative" style={{ flex: '1 1 0', minHeight: 0 }}>
                     <Stack
                       ref={threadRef}
@@ -261,7 +261,7 @@ export function RunPage({
                       style={{ flex: '1 1 0', minHeight: 0, paddingInline: side }}
                     >
                       {/* One child, whose height is all that the reader can scroll through. */}
-                      <Stack gap="none" shrink>
+                      <Stack gap="none" shrink style={{ minHeight: '100%' }}>
                         <Stack gap="none" minWidth="none" style={{ maxWidth: LIST_WIDTH }}>
                           <TabsContent value="result">
                             <Stack gap="relaxed" paddingTop="snug">
@@ -303,8 +303,30 @@ export function RunPage({
                             <RunChanges files={files} at={place.file} />
                           </TabsContent>
                         </Stack>
-                        {/* Room to scroll the last entry above the composer. Safari drops a scroller's bottom padding. */}
-                        <Stack shrink style={{ height: composing ? composerHeight : 28 }} />
+                        {composing ? (
+                          // Inside what scrolls, so that the wheel works over it and beside it, and
+                          // the scrollbar is free down to its end.
+                          <Stack
+                            ref={composerRef}
+                            data-composer
+                            shrink
+                            style={{
+                              position: 'sticky',
+                              bottom: 0,
+                              zIndex: 1,
+                              marginTop: 'auto',
+                              marginInline: -side,
+                              paddingTop: 32,
+                              background:
+                                'linear-gradient(to top, var(--color-background) 60%, transparent)',
+                            }}
+                          >
+                            <Composer run={run} enterFrom={enter?.from} />
+                          </Stack>
+                        ) : (
+                          // Safari drops a scroller's bottom padding.
+                          <Stack shrink style={{ height: 28 }} />
+                        )}
                       </Stack>
                     </Stack>
                     {away && live && tab === 'activity' && (
@@ -317,22 +339,6 @@ export function RunPage({
                           <Icon name="arrow-down" size="2xs" label="" />
                           Latest
                         </Button>
-                      </Stack>
-                    )}
-                    {composing && (
-                      <Stack
-                        ref={composerRef}
-                        position="absolute"
-                        style={{
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          paddingTop: 32,
-                          background:
-                            'linear-gradient(to top, var(--color-background) 60%, transparent)',
-                        }}
-                      >
-                        <Composer run={run} enterFrom={enter?.from} />
                       </Stack>
                     )}
                   </Stack>

@@ -2363,6 +2363,9 @@ export interface Trigger {
   updated_at: string;
   /** Whether the caller may fire this trigger. Set on reads. */
   can_fire?: boolean;
+  /** Whether the caller may edit and delete it, and turn it on and off. Set on reads. */
+  can_edit?: boolean;
+  can_switch?: boolean;
 
   /** Admission control: concurrency ceiling and what happens beyond it. */
   max_parallel?: number;
@@ -4106,6 +4109,38 @@ export interface FactoryWrite {
   description?: string;
 }
 
+/** What the agents of a factory may use and cost. A list that is null allows everything. Mirrors Go: policy.FactoryLimit. */
+export interface FactoryLimit {
+  /** Names of connections, and of integrations for the triggers that listen on them. */
+  connections: string[] | null;
+  /** MCP servers, or one tool as server:tool. */
+  tools: string[] | null;
+  /** family/name, or family/* for a whole family. */
+  models: string[] | null;
+  /** Slugs of skill bundles. */
+  skills: string[] | null;
+  internet: 'any' | 'hosts' | 'none';
+  hosts?: string[];
+  /** What its runs may cost in a calendar month before no more start. */
+  monthly_usd?: number;
+}
+
+/** An agent that uses more than the limit allows, so that no run of it starts. */
+export interface LimitedAgent {
+  id: string;
+  slug: string;
+  name: string;
+  /** What it uses beyond the limit, in words. */
+  over: string[];
+}
+
+/** Mirrors Go: agents.FactoryLimitState. */
+export interface FactoryLimitState {
+  limit: FactoryLimit | null;
+  month_usd: number;
+  stopped: LimitedAgent[];
+}
+
 /** A team of agents with the triggers that start them. Mirrors Go: agents.Factory. */
 export interface Factory {
   id: string;
@@ -4120,6 +4155,40 @@ export interface Factory {
   /** The repository that holds the factory. Left out for one of the console. */
   import?: RepositoryImport;
   created_at: string;
+  /** Left out when nothing is limited. */
+  limit?: FactoryLimit;
+  /** What the caller may do there. Set on reads. */
+  rights?: FactoryRight[];
+}
+
+/** What a person can be in a factory. Mirrors Go: api.factoryRoles in policyservice. */
+export type FactoryRole = 'viewer' | 'runner' | 'builder' | 'manager';
+
+/** What somebody may do in a factory. Mirrors Go: policy.Factory*. */
+export type FactoryRight =
+  | 'read'
+  | 'run'
+  | 'triggers:switch'
+  | 'triggers:write'
+  | 'agents:delegated:write'
+  | 'agents:autonomous:write'
+  | 'manage';
+
+export interface FactoryPerson {
+  principal_id: string;
+  role: FactoryRole;
+}
+
+/** Who has access to a factory. Mirrors Go: api.factoryPeople in policyservice, with the names the BFF adds. */
+export interface FactoryPeople {
+  /** Given in this factory, and changed there. */
+  people: FactoryPerson[];
+  /** Whose access comes from another grant and is more than what `people` says of them. */
+  wider: FactoryPerson[];
+  /** The roles of the tenant whose members have access. */
+  groups: { name: string; role: FactoryRole; reserved?: boolean }[];
+  /** By principal_id. One that is not here has no name that could be read. */
+  names: Record<string, string>;
 }
 
 /** The figures of one step. Mirrors Go: agents.FactoryStep. */

@@ -25,6 +25,9 @@ function Thread({ tab = 'activity', follows = true }: { tab?: string; follows?: 
       <Stack ref={scroller} data-slot="scroller">
         <Stack>
           <Button aria-expanded={false}>Open</Button>
+          <Stack data-composer>
+            <Button aria-expanded={false}>Add</Button>
+          </Stack>
         </Stack>
       </Stack>
       {away && <Button onClick={toLatest}>Latest</Button>}
@@ -88,6 +91,13 @@ describe('useFollow', () => {
     grow(900);
     expect(el.scrollTop).toBe(400);
     expect(latest()).not.toBeNull();
+  });
+
+  it('goes on following when a menu of the composer opens', () => {
+    const { el, grow } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    grow(900);
+    expect(el.scrollTop).toBe(900);
   });
 
   it('starts another view at its top when there is nothing to follow in it', () => {

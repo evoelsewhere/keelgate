@@ -5,6 +5,11 @@ import { writeRequest } from '@keelgate/lib/write-request';
 import type {
   Factory,
   FactoryActivity,
+  FactoryLimit,
+  FactoryLimitState,
+  FactoryPeople,
+  FactoryPerson,
+  FactoryRole,
   FactoryWrite,
   RepositoryBranches,
   RepositoryImport,
@@ -30,6 +35,25 @@ export const deleteFactory = (id: string) =>
 
 export const readActivity = (id: string) =>
   writeRequest<FactoryActivity>('GET', ApiRoute.factories.activity(id));
+
+export const readLimit = (id: string) =>
+  writeRequest<FactoryLimitState>('GET', ApiRoute.factories.limit(id));
+
+/** With `stop` the agents over the limit start no run until they are changed. */
+export const saveLimit = (id: string, limit: FactoryLimit | null, stop = false) =>
+  writeRequest<FactoryLimitState>('PUT', ApiRoute.factories.limit(id), {
+    limit,
+    ...(stop && { stop_agents: true }),
+  });
+
+export const readPeople = (id: string) =>
+  writeRequest<FactoryPeople>('GET', ApiRoute.factories.people(id));
+
+export const setRole = (id: string, principalId: string, role: FactoryRole) =>
+  writeRequest<FactoryPerson>('PUT', ApiRoute.factories.person(id, principalId), { role });
+
+export const removeRole = (id: string, principalId: string) =>
+  writeRequest<void>('DELETE', ApiRoute.factories.person(id, principalId));
 
 export const readBranches = (connection: string, repository: string) =>
   writeRequest<RepositoryBranches>(

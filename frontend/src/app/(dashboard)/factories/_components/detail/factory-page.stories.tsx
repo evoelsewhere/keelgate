@@ -3,7 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
-import type { Factory, FactoryActivity, Flow } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, FactoryLimitState, Flow } from '@keelgate/shared/api';
 import { FactoryPage } from './factory-page';
 import {
   ALERT_DESK,
@@ -13,6 +13,8 @@ import {
   DESK_AGENTS,
   DESK_TRIGGERS,
   DESK_WITHOUT_FLOW,
+  LIMIT,
+  OFFERS,
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
   RELEASE_NOTES,
@@ -68,6 +70,9 @@ const inFrame = (base: Story, frame: typeof PHONE | typeof TABLET): Story => ({
 
 /** A step is chosen, tickets are in work, and one of them waits for a reply. */
 export const WithFlow: Story = story(DESK, DESK_ACTIVITY(), { query: { step: 'build-check' } });
+
+/** A step that many things start, one of them turned off, and that has two tickets in work. */
+export const BuildStep: Story = story(DESK, DESK_ACTIVITY(), { query: { step: 'build' } });
 
 export const NothingChosen: Story = story(DESK, DESK_ACTIVITY());
 
@@ -370,3 +375,76 @@ export const DeleteFactory: Story = {
     await within(document.body).findByRole('dialog');
   },
 };
+
+/** Who has access, and from where. */
+export const People: Story = ofTheConsole('people');
+
+export const PeopleEmpty: Story = story(SUPPORT, NO_ACTIVITY(SUPPORT), {
+  query: { tab: 'people' },
+  routes: {
+    [`GET /api/policy/factories/${SUPPORT.id}/people`]: {
+      people: [],
+      wider: [],
+      groups: [{ name: 'platform-admin', role: 'manager', reserved: true }],
+      names: {},
+    },
+  },
+});
+
+export const AddPerson: Story = {
+  ...People,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add person' }));
+    await within(document.body).findByText('Maya Chen', { selector: '[role=dialog] *' });
+  },
+};
+
+const limits = (state: FactoryLimitState, factory = SUPPORT, more: MockRoutes = {}): Story =>
+  story(factory, NO_ACTIVITY(factory), {
+    query: { tab: 'limits' },
+    routes: { ...OFFERS, [`GET /api/agents/factories/${SUPPORT.id}/limit`]: state, ...more },
+  });
+
+/** What its agents may use and cost. One is over it, and starts no run. */
+export const Limits: Story = limits(LIMIT);
+
+/** Nothing is limited yet. */
+export const LimitsOpen: Story = limits({ limit: null, month_usd: 12.4, stopped: [] });
+
+export const LimitsReadOnly: Story = limits(LIMIT, { ...SUPPORT, rights: ['read'] });
+
+/** A limit that some agents are over is saved once the person has seen which. */
+export const LimitStopsAgents: Story = {
+  ...limits({ ...LIMIT, stopped: [] }, SUPPORT, {
+    [`PUT /api/agents/factories/${SUPPORT.id}/limit`]: () =>
+      new Response(
+        JSON.stringify({
+          message: 'agents use more',
+          details: { reason: 'stops_agents', agents: LIMIT.stopped },
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+  }),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole('radio', { name: /None/ }));
+    await userEvent.click(await page.findByRole('button', { name: 'Save limits' }));
+    await within(document.body).findByRole('dialog');
+  },
+};
+
+/** What a builder of the factory sees: agents and switches, and nothing to manage. */
+export const AsBuilder: Story = story(
+  { ...SUPPORT, rights: ['read', 'run', 'triggers:switch', 'agents:delegated:write'] },
+  NO_ACTIVITY(SUPPORT),
+  {
+    query: { tab: 'triggers' },
+    agents: OURS,
+    triggers: OUR_TRIGGERS.map((t) => ({ ...t, can_switch: true })),
+    routes: sessionRoutes([
+      `factories:${SUPPORT.id}:read`,
+      `factories:${SUPPORT.id}:agents:delegated:write`,
+      'triggers:agents:helper:read',
+    ]),
+  },
+);
