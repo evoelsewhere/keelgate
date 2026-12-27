@@ -18,6 +18,7 @@ import {
   DISTANCE,
   ENDED,
   IN_USE,
+  MANY,
   MERGED,
   OUTSIDE,
   PROPOSED,
@@ -72,11 +73,27 @@ export const Proposals: Story = showing([PROPOSED, OUTSIDE]);
 
 export const InUse: Story = showing(IN_USE);
 
+/** More than a run starts with: the last two say so. */
+export const TooManyToStartWith: Story = showing(MANY);
+
 /** Runs said that one is wrong, with their reasons. */
 export const WrongReports: Story = showing([WRONG]);
 
 /** The nightly tidying suggests one text for two memories, and to retire a third. */
 export const Suggested: Story = showing([MERGED, IN_USE[0]!, DISTANCE, ADVISED]);
+
+/** A person retired one of the two memories that the suggestion was written from. */
+export const SuggestedOverARetiredOne: Story = showing([
+  MERGED,
+  IN_USE[0]!,
+  { ...DISTANCE, state: 'retired', decided_by: 'Dana Whitfield' },
+]);
+
+/** A rejected suggestion: to restore it retires the two that it stands for. */
+export const RejectedSuggestion: Story = {
+  ...showing([IN_USE[0]!, DISTANCE, { ...MERGED, state: 'rejected', decided_by: 'Sam Lee' }]),
+  play: press(/^Retired and rejected/),
+};
 
 /** Its time is up: no run gets it until somebody says that it is still true. */
 export const Ended: Story = showing([ENDED]);

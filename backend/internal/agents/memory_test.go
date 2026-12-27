@@ -84,6 +84,78 @@ func TestChooseMemories(t *testing.T) {
 	}
 }
 
+// An agent with many notes of its own leaves some places to its repositories, and takes them when there is nothing for them.
+func TestChooseMemories_KeepsPlacesForRepositories(t *testing.T) {
+	var own, shop []Memory
+	for i := range 12 {
+		own = append(own, note(fmt.Sprintf("own%02d", i), ofAgent, TrustPerson, 28-i, "x"))
+		shop = append(shop, note(fmt.Sprintf("shop%02d", i), ofShop, TrustPerson, 28-i, "x"))
+	}
+	long := func(notes []Memory) []Memory {
+		notes = slices.Clone(notes)
+		for i := range notes {
+			notes[i].Text, notes[i].Reason = strings.Repeat("x", 500), strings.Repeat("y", 500)
+		}
+		return notes
+	}
+	for name, tc := range map[string]struct {
+		in        []Memory
+		own, shop int
+	}{
+		"many of both":          {slices.Concat(own, shop), 7, 3},
+		"one of the repository": {slices.Concat(own, shop[:1]), 9, 1},
+		"few of the agent":      {slices.Concat(own[:2], shop), 2, 8},
+		"the agent alone":       {own, 10, 0},
+		"the repository alone":  {shop, 0, 10},
+		"long ones of both":     {slices.Concat(long(own), long(shop)), 4, 1},
+		"long ones, few own":    {slices.Concat(long(own[:2]), long(shop)), 2, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, left := chooseMemories(tc.in)
+			n := 0
+			for _, m := range got {
+				if m.AgentTypeID != "" {
+					n++
+				}
+			}
+			if n != tc.own || len(got)-n != tc.shop || left != len(tc.in)-len(got) {
+				t.Errorf("chose %v and left %d, want %d and %d", ids(got), left, tc.own, tc.shop)
+			}
+			// The best of each owner, those of the agent first.
+			want := slices.Concat(own[:tc.own], shop[:tc.shop])
+			if !slices.Equal(ids(got), ids(want)) {
+				t.Errorf("chose %v, want %v", ids(got), ids(want))
+			}
+		})
+	}
+}
+
+// The list says which notes no run starts with.
+func TestMemoryService_ListMarksWhatIsLeftOut(t *testing.T) {
+	types, repo := newModeTestService(t, "agents:read")
+	at := seedModeAgentType(t, repo, IdentityModeAutonomous)
+	store := &memNotes{}
+	for i := range maxRunMemories + 1 {
+		store.listed = append(store.listed, note(fmt.Sprintf("m%02d", i), MemoryOwner{AgentTypeID: at.ID}, TrustPerson, 28-i, "x"))
+	}
+	ended, waits := note("ended", MemoryOwner{AgentTypeID: at.ID}, TrustPerson, 1, "x"), note("waits", MemoryOwner{AgentTypeID: at.ID}, TrustAgent, 1, "x")
+	ended.Expired, waits.State = true, MemoryProposed
+	store.listed = append(store.listed, ended, waits)
+	list, err := NewMemoryService(store, types, types.authz, nil, types.logger).List(withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1"), MemoryOwner{AgentTypeID: at.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range list.Memories {
+		if m.LeftOut {
+			out = append(out, m.ID)
+		}
+	}
+	if !slices.Equal(out, []string{"m10"}) || list.MaxStart != 10 || list.KeptForRepositories != 3 {
+		t.Errorf("left out %v, of %d with %d kept", out, list.MaxStart, list.KeptForRepositories)
+	}
+}
+
 func TestSearchMemories(t *testing.T) {
 	in := []Memory{note("a", ofAgent, TrustPerson, 1, "Tests of the skills service need -p 1"), note("b", ofAgent, TrustPerson, 2, "Tests need Docker"), note("c", ofAgent, TrustPerson, 3, "Lint first")}
 	for query, want := range map[string][]string{"SKILLS tests": {"a", "b"}, "": {"c", "b", "a"}, "kubernetes": nil} {
@@ -125,6 +197,30 @@ type memNotes struct {
 	readErr  error
 	feedback map[string]MemoryFeedback
 	outside  bool
+	listed   []Memory
+}
+
+func (s *memNotes) OwnerMemories(context.Context, string, MemoryOwner) ([]Memory, error) {
+	return s.listed, nil
+}
+
+func (s *memNotes) ProposalOf(context.Context, string) (*Memory, error) { return nil, nil }
+
+func (s *memNotes) Memory(_ context.Context, _, id string) (*Memory, error) {
+	i := slices.IndexFunc(s.listed, func(m Memory) bool { return m.ID == id })
+	if i < 0 {
+		return nil, ErrNotFound
+	}
+	return &s.listed[i], nil
+}
+
+func (s *memNotes) ChangeMemory(ctx context.Context, tenantID, id string, _ int, _ string, change func(*Memory) error) (*Memory, error) {
+	m, err := s.Memory(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	changed := *m
+	return &changed, change(&changed)
 }
 
 func (s *memNotes) UsableMemories(_ context.Context, _, agentTypeID string, repositories []string) ([]Memory, error) {
@@ -290,6 +386,23 @@ func TestRemember(t *testing.T) {
 	}
 }
 
+// The run of a comparison belongs to a hidden agent, whose proposals nobody would ever see.
+func TestRemember_ATrialProposesNothing(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	at := seedModeAgentType(t, repo, IdentityModeAutonomous)
+	at.TrialOf = "the-agent"
+	if err := repo.UpdateAgentType(t.Context(), at); err != nil {
+		t.Fatal(err)
+	}
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive, CreatedBy: "user-1"})
+	store := &memNotes{}
+	f.run.SetMemories(store)
+	_, err := f.run.Remember(t.Context(), "run-1", MemoryProposal{MemoryBody: MemoryBody{Text: "The skills tests need -p 1.", Reason: "They share a port."}})
+	if !errors.Is(err, errTrialMemories) || len(store.created) != 0 {
+		t.Errorf("got %v, stored %+v", err, store.created)
+	}
+}
+
 func TestMemoryFeedback(t *testing.T) {
 	f, repo, _, _ := newTestService(t)
 	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive, CreatedBy: "user-1"})
@@ -409,5 +522,72 @@ func TestMemoryChange_Apply(t *testing.T) {
 				t.Errorf("got %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// Runs know the repositories of GitHub's host alone. A note for another one would look as if it works.
+func TestMemoryService_HostOfRepositories(t *testing.T) {
+	for name, tc := range map[string]struct {
+		webURL, repository string
+		want               string // where the note is stored, "" for refused
+	}{
+		"on github.com":                        {"https://github.com", "Acme/Web", "github.com/acme/web"},
+		"with the host":                        {"https://github.com", "https://github.com/acme/web.git", "github.com/acme/web"},
+		"on GitLab":                            {"https://github.com", "gitlab.com/acme/web", ""},
+		"in a group of GitLab":                 {"https://github.com", "gitlab.com/acme/tools/web", ""},
+		"on the own server of GitHub":          {"https://ghe.example.com", "acme/web", "ghe.example.com/acme/web"},
+		"github.com beside a server of GitHub": {"https://ghe.example.com", "github.com/acme/web", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			types, _ := newModeTestService(t, "agents:memories:write")
+			store := &memNotes{}
+			svc := NewMemoryService(store, types, types.authz, nil, types.logger)
+			svc.SetGitHubWebURL(tc.webURL)
+			_, err := svc.Create(withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1"),
+				MemoryWrite{MemoryOwner: MemoryOwner{Repository: tc.repository}, MemoryBody: MemoryBody{Text: "Lint first."}})
+			if tc.want == "" {
+				if !errors.Is(err, ErrInvalidMemory) || len(store.created) != 0 {
+					t.Errorf("got %v, stored %v", err, store.created)
+				}
+				return
+			}
+			if err != nil || store.created[0].Repository != tc.want {
+				t.Errorf("stored for %+v, %v, want %s", store.created, err, tc.want)
+			}
+		})
+	}
+}
+
+// A note that was written for another host before can still be read and retired, and does not come into use again.
+func TestMemoryService_NoteOnAnotherHost(t *testing.T) {
+	onGitLab := MemoryOwner{Repository: "gitlab.com/acme/web"}
+	types, _ := newModeTestService(t, "agents:memories:read", "agents:memories:write")
+	store := &memNotes{listed: []Memory{note("old", onGitLab, TrustPerson, 1, "Lint first.")}}
+	svc := NewMemoryService(store, types, types.authz, nil, types.logger)
+	ctx := withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1")
+	if list, err := svc.List(ctx, onGitLab); err != nil || len(list.Memories) != 1 || list.ReachesRuns {
+		t.Errorf("listed %+v, %v", list, err)
+	}
+	if list, err := svc.List(ctx, ofShop); err != nil || !list.ReachesRuns {
+		t.Errorf("a repository on GitHub: %+v, %v", list, err)
+	}
+	if _, err := svc.Change(ctx, "old", MemoryChange{Version: 1, ExpiresInDays: 90}); !errors.Is(err, ErrInvalidMemory) {
+		t.Errorf("it was kept in use: %v", err)
+	}
+	if m, err := svc.Change(ctx, "old", MemoryChange{Version: 1, Decision: "retire"}); err != nil || m.State != MemoryRetired {
+		t.Errorf("retired %+v, %v", m, err)
+	}
+}
+
+// A run on GitHub's own server names a repository as its tool asks, owner/name.
+func TestRemember_OnAServerOfGitHub(t *testing.T) {
+	f, _, _, _ := newTestService(t)
+	f.run.repositories = &repositoryContent{host: "ghe.example.com"}
+	known := []string{"ghe.example.com/acme/web"}
+	if o, err := f.run.proposalOwner("at-1", "acme/web", known); err != nil || o.Repository != known[0] {
+		t.Errorf("got %+v, %v", o, err)
+	}
+	if _, err := f.run.proposalOwner("at-1", "gitlab.com/acme/web", known); !errors.Is(err, ErrInvalidMemory) {
+		t.Errorf("a repository on GitLab: %v", err)
 	}
 }

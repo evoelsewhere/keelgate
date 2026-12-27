@@ -23,7 +23,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { Memory } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
 import { visible } from '../../catalogs/_utils/visible';
-import { TRUST_WORDS, isSuggested, memoryName, whoIs } from '../_lib/memory-words';
+import { STATE_WORDS, TRUST_WORDS, isSuggested, memoryName, whoIs } from '../_lib/memory-words';
 import { MemoryText, OutsideWarning } from './memory-text';
 
 export type MemoryAction = 'accept' | 'edit' | 'reject' | 'confirm' | 'retire' | 'restore';
@@ -116,6 +116,7 @@ function Facts({ memory: m }: { memory: Memory }) {
       {m.state !== 'proposed' && (
         <Fact>{m.runs ? `Given to ${plural(m.runs, 'run', 'runs')}` : 'No run got it yet'}</Fact>
       )}
+      {m.left_out && <Fact>No run starts with it, since others come first</Fact>}
       {m.helped > 0 && <Fact>Helped {m.helped}</Fact>}
       {m.wrong > 0 && <Fact>Wrong {m.wrong}</Fact>}
     </Stack>
@@ -216,16 +217,21 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** A proposal beside the memories that it would retire. */
+/**
+ * A proposal beside the memories that it was written from. It cannot be accepted once one of them is retired. A rejected
+ * one is still a proposal: to restore it is to accept it.
+ */
 function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory[] }) {
+  const gone = replaced.some((old) => old.state !== 'active');
+  const which = replaced.length === 1 ? 'this one' : `these ${replaced.length}`;
+  const retires =
+    m.state === 'rejected' ? `Restoring it would retire ${which}` : `Retires ${which}`;
   return (
     <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="relaxed" minWidth="none">
       <Column title="New text">
         <MemoryText memory={m} />
       </Column>
-      <Column
-        title={replaced.length === 1 ? 'Retires this one' : `Retires these ${replaced.length}`}
-      >
+      <Column title={gone ? 'Written in place of' : retires}>
         <List gap="cozy">
           {replaced.map((old) => (
             <ListItem key={old.id}>
@@ -237,9 +243,20 @@ function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory
               >
                 {visible(old.text)}
               </Text>
+              {old.state !== 'active' && (
+                <Badge variant="muted" size="sm">
+                  {STATE_WORDS[old.state]} since
+                </Badge>
+              )}
             </ListItem>
           ))}
         </List>
+        {gone && (
+          <Text size="caption" color="muted">
+            It cannot come into use, since its text would bring back what is retired. Write what is
+            still true yourself.
+          </Text>
+        )}
       </Column>
     </Stack>
   );
@@ -253,7 +270,7 @@ export function MemoryRow({
   onAction,
 }: {
   memory: Memory;
-  /** The memories in use that this proposal would retire. */
+  /** The memories that this one was written in place of. */
   replaced: Memory[];
   /** Why the last action on this memory did not work. */
   problem?: string | undefined;
@@ -262,6 +279,7 @@ export function MemoryRow({
   onAction?: (action: MemoryAction) => void;
 }) {
   const waits = m.state === 'proposed';
+  const proposal = waits || m.state === 'rejected';
   return (
     <Stack gap="cozy" padding="comfortable" minWidth="none">
       {m.state === 'rejected' && (
@@ -271,7 +289,7 @@ export function MemoryRow({
           </Badge>
         </Stack>
       )}
-      {waits && replaced.length > 0 ? (
+      {proposal && replaced.length > 0 ? (
         <Replacement memory={m} replaced={replaced} />
       ) : (
         <MemoryText memory={m} />

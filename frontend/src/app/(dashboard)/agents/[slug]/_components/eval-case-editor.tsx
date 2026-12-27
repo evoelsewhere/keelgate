@@ -132,7 +132,11 @@ export function EvalCaseEditor({
     if (Object.keys(found).length) return;
     setBusy(true);
     const res = seen
-      ? await changeCase(seen.id, { ...draft, revision: seen.revision })
+      ? await changeCase(seen.id, {
+          ...draft,
+          revision: seen.revision,
+          updated_at: seen.updated_at,
+        })
       : await addCase(agentTypeId, { ...draft, ...(from && { from_run_id: from.runId }) });
     if (res.ok) {
       setBusy(false);
@@ -141,7 +145,7 @@ export function EvalCaseEditor({
     // The same code says that a comparison runs, and then the case is as the reader saw it.
     const now = seen && res.status === 409 ? ((await onStale?.()) ?? null) : null;
     setBusy(false);
-    if (seen && now && now.revision !== seen.revision) {
+    if (seen && now && now.updated_at !== seen.updated_at) {
       setSeen(now);
       setStale(true);
       return;

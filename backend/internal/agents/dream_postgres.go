@@ -101,21 +101,36 @@ func (r *PostgresRepository) FailCutDreams(ctx context.Context, before time.Time
 func (r *PostgresRepository) LookedAt(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO memory_dream_owners (tenant_id, agent_type_id, repository, looked_at) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET looked_at = EXCLUDED.looked_at`, tenantID, o.AgentTypeID, o.Repository, at)
+		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET looked_at = EXCLUDED.looked_at, tried_at = NULL, tries = 0`, tenantID, o.AgentTypeID, o.Repository, at)
 	if err != nil {
 		return fmt.Errorf("note what a dream looked at: %w", err)
 	}
 	return nil
 }
 
+// TriedOwner notes that a night asked about an owner and did not get through its notes. looked_at stays, so what is new since
+// stays new. paid is false for a request that failed, which the next nights may try without end.
+func (r *PostgresRepository) TriedOwner(ctx context.Context, tenantID string, o MemoryOwner, at time.Time, paid bool) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO memory_dream_owners AS o (tenant_id, agent_type_id, repository, looked_at, tried_at, tries) VALUES ($1, $2, $3, '-infinity', $4, $5::boolean::int)
+		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET tried_at = EXCLUDED.tried_at, tries = o.tries + EXCLUDED.tries`,
+		tenantID, o.AgentTypeID, o.Repository, at, paid)
+	if err != nil {
+		return fmt.Errorf("note what a dream tried: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresRepository) DreamOwners(ctx context.Context, tenantID string, limit int) ([]MemoryOwner, error) {
 	rows, err := r.pool.Query(ctx, `
-		WITH news AS (
-		    SELECT m.agent_type_id, m.repository, m.updated_at AS at FROM memories m
-		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now()
+		WITH kept AS (
+		    SELECT m.* FROM memories m WHERE m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now()
+		    AND    (m.agent_type_id IS NULL OR EXISTS (SELECT 1 FROM agent_types a WHERE a.id = m.agent_type_id AND a.deleted_at IS NULL))),
+		news AS (
+		    SELECT m.agent_type_id, m.repository, m.updated_at AS at FROM kept m
 		    UNION ALL
-		    SELECT m.agent_type_id, m.repository, rm.feedback_at FROM run_memories rm JOIN memories m ON m.id = rm.memory_id
-		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now() AND rm.feedback = 'wrong'
+		    SELECT m.agent_type_id, m.repository, rm.feedback_at FROM run_memories rm JOIN kept m ON m.id = rm.memory_id
+		    WHERE  rm.feedback = 'wrong'
 		    UNION ALL
 		    SELECT r.agent_type_id, NULL, MAX(e.created_at) FROM run_events e JOIN runs r ON r.id = e.run_id JOIN agent_types a ON a.id = r.agent_type_id
 		    WHERE  r.tenant_id = $1 AND e.event_type = 'run_error' AND r.created_at > $4
@@ -123,8 +138,8 @@ func (r *PostgresRepository) DreamOwners(ctx context.Context, tenantID string, l
 		    GROUP  BY r.agent_type_id HAVING COUNT(DISTINCT r.id) >= $3),
 		latest AS (SELECT COALESCE(agent_type_id, '') AS agent, COALESCE(repository, '') AS repo, MAX(at) AS at FROM news GROUP BY 1, 2)
 		SELECT l.agent, l.repo FROM latest l LEFT JOIN memory_dream_owners o ON o.tenant_id = $1 AND o.agent_type_id = l.agent AND o.repository = l.repo
-		WHERE  o.looked_at IS NULL OR l.at > o.looked_at
-		ORDER  BY o.looked_at NULLS FIRST, l.at DESC LIMIT $2`, tenantID, limit, minDreamErrors, time.Now().Add(-dreamErrorsSince))
+		WHERE  o.looked_at IS NULL OR l.at > o.looked_at AND (o.tries < $5 OR l.at > o.tried_at)
+		ORDER  BY GREATEST(o.looked_at, o.tried_at) NULLS FIRST, l.at DESC LIMIT $2`, tenantID, limit, minDreamErrors, time.Now().Add(-dreamErrorsSince), maxDreamTries)
 	if err != nil {
 		return nil, fmt.Errorf("query what a dream looks at: %w", err)
 	}
@@ -151,9 +166,11 @@ func (r *PostgresRepository) RepeatedErrors(ctx context.Context, tenantID, agent
 	})
 }
 
-func (r *PostgresRepository) AdviseMemory(ctx context.Context, tenantID, id, advice string) error {
-	if _, err := r.pool.Exec(ctx, `UPDATE memories SET advice = $3 WHERE tenant_id = $1 AND id = $2 AND state = 'active'`, tenantID, id, advice); err != nil {
-		return fmt.Errorf("advise on a memory: %w", err)
+// AdviseMemory leaves an advice on a note in use, and reports false when it is no longer in the version that the advice is about.
+func (r *PostgresRepository) AdviseMemory(ctx context.Context, tenantID, id string, version int, advice string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE memories SET advice = $4 WHERE tenant_id = $1 AND id = $2 AND version = $3 AND state = 'active'`, tenantID, id, version, advice)
+	if err != nil {
+		return false, fmt.Errorf("advise on a memory: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }

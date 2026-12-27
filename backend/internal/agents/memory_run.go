@@ -42,18 +42,17 @@ func (s *RunService) startMemories(ctx context.Context, at AgentType, run Run, a
 }
 
 func (s *RunService) pickMemories(ctx context.Context, at AgentType, run Run, access *EffectiveAccess) (string, error) {
+	if at.TrialOf != "" {
+		start, others, err := s.trialMemories(ctx, run.ID)
+		return renderMemories(start, len(others)), err
+	}
 	before, err := s.memories.GivenMemories(ctx, run.ID)
 	if err != nil {
 		return "", err
 	}
 	if len(before) > 0 {
-		var notes []Memory
-		for _, g := range before {
-			if g.Given == givenAtStart {
-				notes = append(notes, Memory{ID: g.ID, MemoryOwner: g.MemoryOwner, MemoryBody: g.MemoryBody, Version: g.Version})
-			}
-		}
-		return renderMemories(notes, 0), nil
+		start, _ := startedWith(before)
+		return renderMemories(start, 0), nil
 	}
 	usable, err := s.memories.UsableMemories(ctx, at.TenantID, at.ID, s.memoryRepositories(ctx, at, run, access))
 	if err != nil {
@@ -67,6 +66,30 @@ func (s *RunService) pickMemories(ctx context.Context, at AgentType, run Run, ac
 		return "", err
 	}
 	return renderMemories(chosen, left), nil
+}
+
+// trialMemories are the notes of the comparison that a run belongs to. Nothing records which run got them: what a run that
+// tries a version says and gets is no part of the life of a note.
+func (s *RunService) trialMemories(ctx context.Context, runID string) (start, others []Memory, err error) {
+	if s.evals == nil {
+		return nil, nil, nil
+	}
+	notes, err := s.evals.TrialMemories(ctx, runID)
+	start, others = startedWith(notes)
+	return start, others, err
+}
+
+// startedWith parts the notes a run started with from the others.
+func startedWith(given []GivenMemory) (start, others []Memory) {
+	for _, g := range given {
+		m := Memory{ID: g.ID, MemoryOwner: g.MemoryOwner, MemoryBody: g.MemoryBody, Version: g.Version}
+		if g.Given == givenAtStart {
+			start = append(start, m)
+		} else {
+			others = append(others, m)
+		}
+	}
+	return start, others
 }
 
 // memoryRepositories are the repositories whose notes the run may have, host/owner/name: those it knows from its start
@@ -122,22 +145,34 @@ func (s *RunService) Recall(ctx context.Context, runID, query string) ([]Recalle
 	if err != nil {
 		return nil, err
 	}
+	found, err := s.findMemories(ctx, *run, *at, repositories, query)
+	if err != nil {
+		return nil, err
+	}
+	out := []RecalledMemory{}
+	for _, m := range found {
+		out = append(out, RecalledMemory{ID: m.ID, Text: m.Text, Reason: m.Reason, Sources: m.Sources, Repository: m.Repository})
+	}
+	return out, nil
+}
+
+func (s *RunService) findMemories(ctx context.Context, run Run, at AgentType, repositories []string, query string) ([]Memory, error) {
+	if at.TrialOf != "" {
+		start, others, err := s.trialMemories(ctx, run.ID)
+		if err != nil || strings.TrimSpace(query) == "" {
+			return start, err
+		}
+		return searchMemories(slices.Concat(start, others), query), nil
+	}
 	usable, err := s.memories.UsableMemories(ctx, run.TenantID, at.ID, repositories)
 	if err != nil {
 		return nil, err
 	}
 	found := searchMemories(usable, query)
-	out := []RecalledMemory{}
 	if len(found) == 0 {
-		return out, nil
+		return nil, nil
 	}
-	if err = s.memories.GiveMemories(ctx, run.ID, givenByRecall, found); err != nil {
-		return nil, err
-	}
-	for _, m := range found {
-		out = append(out, RecalledMemory{ID: m.ID, Text: m.Text, Reason: m.Reason, Sources: m.Sources, Repository: m.Repository})
-	}
-	return out, nil
+	return found, s.memories.GiveMemories(ctx, run.ID, givenByRecall, found)
 }
 
 // MemoryProposal is what a run proposes. Repository is empty for a note about the agent's own work.
@@ -156,6 +191,8 @@ var (
 	errProposalDelegated  = errors.New("this agent works with a person's access, so only a person writes its memories")
 	errProposalRepository = errors.New("this run did not start with that repository, or its agent cannot read it through a connection")
 	errProposalReason     = errors.New("say in reason how you found this out")
+	// errTrialMemories is returned to the run of a comparison. Its agent is in no list, so nobody would see what it says.
+	errTrialMemories = errors.New("nothing about memories is kept from this run, so go on without it")
 )
 
 // Remember stores what a run proposes, for a person to accept. The owner, the run and the trust come from the run and
@@ -165,17 +202,15 @@ func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposa
 	if err != nil {
 		return "", err
 	}
-	if at.IsDelegated() {
+	switch {
+	case at.TrialOf != "":
+		return "", errTrialMemories
+	case at.IsDelegated():
 		return "", errProposalDelegated
 	}
-	owner := MemoryOwner{AgentTypeID: at.ID}
-	if p.Repository != "" {
-		if owner, err = cleanOwner(MemoryOwner{Repository: p.Repository}); err != nil {
-			return "", err
-		}
-		if !slices.Contains(repositories, owner.Repository) {
-			return "", errProposalRepository
-		}
+	owner, err := s.proposalOwner(at.ID, p.Repository, repositories)
+	if err != nil {
+		return "", err
 	}
 	body, err := p.clean()
 	if err != nil {
@@ -201,6 +236,25 @@ func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposa
 		return proposalWaiting, nil
 	}
 	return proposalKnown, nil
+}
+
+// proposalOwner is the agent, or one of the repositories whose notes the run may have.
+func (s *RunService) proposalOwner(agentTypeID, repository string, repositories []string) (MemoryOwner, error) {
+	if repository == "" {
+		return MemoryOwner{AgentTypeID: agentTypeID}, nil
+	}
+	host := gitHubHost("")
+	if s.repositories != nil {
+		host = s.repositories.host
+	}
+	o, err := cleanOwner(MemoryOwner{Repository: repository}, host)
+	if err == nil {
+		err = o.reachesRuns(host)
+	}
+	if err == nil && !slices.Contains(repositories, o.Repository) {
+		err = errProposalRepository
+	}
+	return o, err
 }
 
 // trustOf is how far the cause of a run is known. A run that another agent handed on takes the trust of the latest run
@@ -250,8 +304,14 @@ func (s *RunService) MemoryFeedback(ctx context.Context, runID string, f MemoryF
 	if err != nil {
 		return err
 	}
+	at, err := s.atRepo.GetAgentType(ctx, run.AgentTypeID)
+	if err != nil {
+		return fmt.Errorf("get agent type: %w", err)
+	}
 	f.Reason = strings.TrimSpace(f.Reason)
 	switch {
+	case at.TrialOf != "":
+		return errTrialMemories
 	case f.Feedback != FeedbackHelped && f.Feedback != FeedbackWrong:
 		return fmt.Errorf("%w: feedback must be helped or wrong", ErrInvalidMemory)
 	case f.Feedback == FeedbackWrong && f.Reason == "":
@@ -286,6 +346,10 @@ func (s *RunService) RunMemories(ctx context.Context, runID string) (*RunMemoryL
 	if s.memories == nil {
 		return out, nil
 	}
+	at, notes, err := s.notesOfRun(ctx, at, run.ID)
+	if err != nil {
+		return nil, err
+	}
 	ownNotes, err := allowed(s.authz.checkAgentType(ctx, *at))
 	if err != nil {
 		return nil, err
@@ -297,11 +361,7 @@ func (s *RunService) RunMemories(ctx context.Context, runID string) (*RunMemoryL
 	sees := func(o MemoryOwner) bool {
 		return o.AgentTypeID != "" && ownNotes || o.Repository != "" && repositoryNotes
 	}
-	given, err := s.memories.GivenMemories(ctx, run.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, g := range given {
+	for _, g := range notes {
 		if sees(g.MemoryOwner) {
 			out.Memories = append(out.Memories, g)
 		}
@@ -315,6 +375,21 @@ func (s *RunService) RunMemories(ctx context.Context, runID string) (*RunMemoryL
 		out.Proposal = proposal
 	}
 	return out, nil
+}
+
+// notesOfRun are the notes a run got, and the agent that they belong to. The notes of a trial are those of the agent whose
+// versions it tries, and what it found by searching is not recorded.
+func (s *RunService) notesOfRun(ctx context.Context, at *AgentType, runID string) (*AgentType, []GivenMemory, error) {
+	if at.TrialOf == "" || s.evals == nil {
+		notes, err := s.memories.GivenMemories(ctx, runID)
+		return at, notes, err
+	}
+	parent, err := s.atRepo.GetAgentTypeWithDeleted(ctx, at.TrialOf)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get the agent of a trial: %w", err)
+	}
+	notes, err := s.evals.TrialMemories(ctx, runID)
+	return parent, slices.DeleteFunc(notes, func(g GivenMemory) bool { return g.Given != givenAtStart }), err
 }
 
 // allowed turns a refusal into false.

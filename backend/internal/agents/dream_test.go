@@ -24,6 +24,8 @@ type fakeDreams struct {
 	ended   *Dream
 	set     *DreamSettings
 	looked  []MemoryOwner
+	tried   []MemoryOwner
+	paid    int // of the tried ones
 }
 
 func (f *fakeDreams) DueDreams(context.Context, time.Time) (map[string]DreamSettings, error) {
@@ -34,6 +36,13 @@ func (f *fakeDreams) EndDream(_ context.Context, d Dream) error       { f.ended 
 func (f *fakeDreams) FailCutDreams(context.Context, time.Time) error  { return nil }
 func (f *fakeDreams) LookedAt(_ context.Context, _ string, o MemoryOwner, _ time.Time) error {
 	f.looked = append(f.looked, o)
+	return nil
+}
+func (f *fakeDreams) TriedOwner(_ context.Context, _ string, o MemoryOwner, _ time.Time, paid bool) error {
+	f.tried = append(f.tried, o)
+	if paid {
+		f.paid++
+	}
 	return nil
 }
 func (f *fakeDreams) DreamOwners(context.Context, string, int) ([]MemoryOwner, error) {
@@ -49,12 +58,12 @@ func (f *fakeDreams) CreateMemory(_ context.Context, m Memory) (*Memory, bool, e
 	f.created = append(f.created, m)
 	return &m, true, nil
 }
-func (f *fakeDreams) AdviseMemory(_ context.Context, _, id, advice string) error {
+func (f *fakeDreams) AdviseMemory(_ context.Context, _, id string, _ int, advice string) (bool, error) {
 	if f.advice == nil {
 		f.advice = map[string]string{}
 	}
 	f.advice[id] = advice
-	return nil
+	return true, nil
 }
 func (f *fakeDreams) WorkWaits(context.Context) (bool, error) { return f.waits, nil }
 func (f *fakeDreams) SetDreamSettings(_ context.Context, _ string, d DreamSettings, _ string) error {
@@ -148,6 +157,30 @@ func TestDream_Proposes(t *testing.T) {
 	}
 }
 
+// The tidying hears which of its suggestions people rejected, and none of the words of others.
+func TestDream_ShowsWhatWasRejected(t *testing.T) {
+	declined := func(id, dream string, trust MemoryTrust, days int) Memory {
+		m := note(id, ofAgent, trust, 1, "Rejected "+id+".")
+		m.State, m.DreamID, m.DecidedAt = MemoryRejected, dream, new(time.Now().AddDate(0, 0, -days))
+		return m
+	}
+	store := &fakeDreams{owners: []MemoryOwner{ofAgent}, notes: []Memory{
+		note("a", ofAgent, TrustPerson, 1, "One."), note("b", ofAgent, TrustPerson, 1, "Two."),
+		declined("own", "d", TrustAgent, 3), declined("old", "d", TrustAgent, 91), declined("run", "", TrustOutside, 3)}}
+	model := &fakeDreamModel{answer: change("replace", "Both.", "x", "a", "b")}
+	dreamOf(t, store, model)
+	if asked := model.asked[0].Messages[1].Content; !strings.Contains(asked, `"rejected_suggestions":["Rejected own."]`) {
+		t.Errorf("the model was shown %s", asked)
+	}
+	if store.created[0].Trust != TrustAgent {
+		t.Errorf("trust %s", store.created[0].Trust)
+	}
+	store.notes[2].Trust, store.created, store.ended = TrustOutside, nil, nil
+	if dreamOf(t, store, model); store.created[0].Trust != TrustOutside {
+		t.Error("a suggestion written beside the words of a stranger has the trust of the tenant")
+	}
+}
+
 func TestDream_Bounds(t *testing.T) {
 	two := []Memory{note("a", ofAgent, TrustPerson, 1, "One."), note("b", ofAgent, TrustPerson, 1, "Two.")}
 	many := []string{}
@@ -179,6 +212,60 @@ func TestDream_Bounds(t *testing.T) {
 	store, model := &fakeDreams{waits: true, owners: []MemoryOwner{ofAgent}, notes: two}, &fakeDreamModel{}
 	if dreamOf(t, store, model); store.ended != nil {
 		t.Error("a night began while a run waits")
+	}
+}
+
+// refusingModel fails for the owners whose notes hold a word, and answers about the others.
+type refusingModel struct {
+	word  string
+	err   error
+	asked []string
+}
+
+func (m *refusingModel) ChatCompletion(_ context.Context, _ string, r inference.ChatRequest) (inference.ChatResponse, error) {
+	m.asked = append(m.asked, r.Messages[1].Content)
+	if strings.Contains(r.Messages[1].Content, m.word) {
+		return inference.ChatResponse{}, m.err
+	}
+	return inference.ChatResponse{Content: `{"changes":[]}`}, nil
+}
+
+// perOwner gives each owner two notes that name it.
+type perOwner struct{ *fakeDreams }
+
+func (perOwner) OwnerMemories(_ context.Context, _ string, o MemoryOwner) ([]Memory, error) {
+	name := o.AgentTypeID + o.Repository
+	return []Memory{note(name+"1", o, TrustPerson, 1, name+" one"), note(name+"2", o, TrustPerson, 1, name+" two")}, nil
+}
+
+// A request that fails is about one owner until several in a row say otherwise.
+func TestDream_RequestFails(t *testing.T) {
+	repo := func(name string) MemoryOwner { return MemoryOwner{Repository: "github.com/acme/" + name} }
+	refused := fmt.Errorf("%w: dial tcp 10.0.0.1", inference.ErrInvalidRequest)
+	for name, tc := range map[string]struct {
+		owners               []MemoryOwner
+		err                  error
+		asked, looked, tried int
+		state, message       string
+	}{
+		"one of three": {[]MemoryOwner{repo("bad"), ofAgent, repo("good")}, refused, 3, 2, 1, "done", "No answer about the notes of github.com/acme/bad. A later night asks again."},
+		"an agent":     {[]MemoryOwner{{AgentTypeID: "at-bad"}, repo("good")}, refused, 2, 1, 1, "done", "No answer about the notes of 1 agent. A later night asks again."},
+		"every one":    {[]MemoryOwner{repo("bad"), repo("bad2")}, refused, 2, 0, 2, "failed", "It could not finish. The model or the store did not answer. No answer about the notes of github.com/acme/bad, github.com/acme/bad2. A later night asks again."},
+		"three in a row": {[]MemoryOwner{ofAgent, repo("bad"), repo("bad2"), repo("bad3"), repo("good")}, refused, 4, 1, 3, "failed",
+			"It could not finish. The model or the store did not answer. No answer about the notes of github.com/acme/bad, github.com/acme/bad2, github.com/acme/bad3. A later night asks again."},
+		"the budget is used up": {[]MemoryOwner{ofAgent, repo("bad"), repo("good")}, inference.ErrBudgetExceeded, 2, 1, 0, "failed", "It could not finish. The model or the store did not answer."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, model := &fakeDreams{owners: tc.owners}, &refusingModel{word: "bad", err: tc.err}
+			types, _ := newModeTestService(t)
+			(&Dreamer{store: perOwner{store}, model: model, tokens: fixedToken{}, logger: types.logger, now: time.Now}).Step(t.Context())
+			if len(model.asked) != tc.asked || len(store.looked) != tc.looked || len(store.tried) != tc.tried {
+				t.Errorf("asked %d, looked at %v, tried %v", len(model.asked), store.looked, store.tried)
+			}
+			if store.ended.State != tc.state || store.ended.Message != tc.message || store.paid != 0 {
+				t.Errorf("the night ended as %s, %q", store.ended.State, store.ended.Message)
+			}
+		})
 	}
 }
 

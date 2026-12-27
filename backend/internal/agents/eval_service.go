@@ -186,6 +186,9 @@ func (s *EvalService) ChangeCase(ctx context.Context, id string, w CaseChange) (
 	if err != nil {
 		return nil, err
 	}
+	if w.UpdatedAt != nil && !w.UpdatedAt.Equal(c.UpdatedAt) {
+		return nil, errCaseChanged
+	}
 	again := body.PrepareCommand != c.PrepareCommand || c.Folder == SealFailed
 	if !body.sameTrial(c.CaseBody) {
 		c.Revision++
@@ -355,7 +358,10 @@ func (s *EvalService) prepareTrial(ctx context.Context, at AgentType, t *EvalTri
 	if err = s.runs.checkFactoryBudget(ctx, at); err != nil {
 		return err
 	}
-	t.Cases, err = s.readyCases(ctx, at)
+	if t.Cases, err = s.readyCases(ctx, at); err != nil {
+		return err
+	}
+	t.Memories, err = s.runs.memoriesToTry(ctx, at)
 	return err
 }
 

@@ -47,9 +47,9 @@ func (c *Controller) memoryFailed(ctx context.Context, w http.ResponseWriter, er
 		apiErr = api.ConflictError("memory_outdated", err.Error(), nil)
 	case errors.Is(err, ErrMemoryLimit):
 		apiErr = api.ConflictError("memory_limit", err.Error(), nil)
-	case errors.Is(err, ErrMemoryChanged), errors.Is(err, errRunProposed):
+	case errors.Is(err, ErrMemoryChanged), errors.Is(err, errRunProposed), errors.Is(err, ErrMemoryDeclined):
 		apiErr = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
-	case errors.Is(err, ErrMemoryNeedsPerson), errors.Is(err, errProposalDelegated), errors.Is(err, ErrForbidden),
+	case errors.Is(err, ErrMemoryNeedsPerson), errors.Is(err, errProposalDelegated), errors.Is(err, errTrialMemories), errors.Is(err, ErrForbidden),
 		errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, errModelNotYours):
 		apiErr = api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 	case errors.Is(err, ErrNotFound):

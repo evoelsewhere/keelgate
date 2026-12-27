@@ -29,19 +29,16 @@ import type { Memory, MemoryChange, MemoryListResponse, MemoryOwner } from '@kee
 import { fmtDate } from '@keelgate/utils';
 import { TabSection } from '../../agents/_components/tab-section';
 import { useRead } from '../../agents/_hooks/use-read';
-import { DEFAULT_DAYS, groupsOf, replacedBy } from '../_lib/memory-words';
+import { daysToConfirm, groupsOf, inUseWords, replacedBy } from '../_lib/memory-words';
 import { changeMemory, isStale, memoryFailure } from '../_services/memories-api';
 import { MemoryEditor } from './memory-editor';
 import { MemoryRow, type MemoryAction } from './memory-row';
 
-/** The request of each action that needs no form. */
-const CHANGE: Record<Exclude<MemoryAction, 'edit'>, Omit<MemoryChange, 'version'>> = {
-  accept: { decision: 'accept' },
-  reject: { decision: 'reject' },
-  retire: { decision: 'retire' },
-  restore: { decision: 'restore' },
-  confirm: { expires_in_days: DEFAULT_DAYS },
-};
+/** The request of an action that needs no form. */
+const changeFor = (m: Memory, action: Exclude<MemoryAction, 'edit'>): MemoryChange => ({
+  version: m.version,
+  ...(action === 'confirm' ? { expires_in_days: daysToConfirm(m) } : { decision: action }),
+});
 
 function Loading() {
   return (
@@ -107,11 +104,14 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
 
   const { waiting, inUse, ended, retired } = groupsOf(data.memories);
 
-  /** What a saved memory is now, as a sentence. */
-  function outcome(m: Memory): string {
+  /** What a saved memory is now, as a sentence. Only the list knows whether a run has a place for it. */
+  function outcome(m: Memory, list: MemoryListResponse | null): string {
     if (m.state === 'rejected') return 'Rejected. You find it under the retired ones.';
     if (m.state === 'retired') return 'Retired. Runs no longer start with it.';
-    return `Saved. Runs of ${noun} start with it until ${fmtDate(m.expires_at, timeZone)}.`;
+    const until = fmtDate(m.expires_at, timeZone);
+    return list?.memories.find(({ id }) => id === m.id)?.left_out
+      ? `Saved, in use until ${until}. No run of ${noun} starts with it, since others come first. Runs find it by searching.`
+      : `Saved. Runs of ${noun} start with it until ${until}.`;
   }
 
   async function act(m: Memory, action: MemoryAction) {
@@ -120,10 +120,9 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
     setProblem(null);
     if (action === 'edit') return setEditing(m);
     setBusy(true);
-    const res = await changeMemory(m.id, { version: m.version, ...CHANGE[action] });
+    const res = await changeMemory(m.id, changeFor(m, action));
     if (res.ok) {
-      await reload();
-      setDone(outcome(res.data));
+      setDone(outcome(res.data, await reload()));
     } else {
       const stale = isStale(res);
       if (stale) await reload();
@@ -150,7 +149,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
     </Card>
   );
 
-  const add = data.can_write && (
+  const add = data.can_write && data.reaches_runs && (
     <Button
       variant="outline"
       size="sm"
@@ -191,6 +190,14 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
       <Stack gap="relaxed" minWidth="none">
         {hidden && <Alert variant="error">{problem.message}</Alert>}
         {error && <Alert variant="error">{`This may be out of date. ${error}`}</Alert>}
+        {!data.reaches_runs && (
+          <Callout variant="warning">
+            <Text size="supporting">
+              No run gets these memories: runs know only repositories on the GitHub host of this
+              platform. You can retire them, and not add others or bring one back.
+            </Text>
+          </Callout>
+        )}
         {!data.can_write && (
           <Text size="caption" color="muted">
             You can read these memories. To change them you need {permission}.
@@ -216,7 +223,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
         ) : (
           <TabSection
             title="In use"
-            aside={`${inUse.length} of ${data.max_active} at most`}
+            aside={inUseWords(data, inUse, 'agent_type_id' in owner)}
             action={add}
           >
             {inUse.length > 0 ? (
@@ -266,8 +273,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
             onClose={() => setEditing(null)}
             onSaved={(m) => {
               setEditing(null);
-              setDone(outcome(m));
-              void reload();
+              void reload().then((list) => setDone(outcome(m, list)));
             }}
           />
         )}

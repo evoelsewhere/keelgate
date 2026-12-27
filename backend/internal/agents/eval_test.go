@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
@@ -155,6 +156,11 @@ type evalBench struct {
 	sealed  int
 	// refused is what the limit of the factory says from the second run on.
 	refused error
+	// ceiling is the budget that ended a run whose end is budget_exhausted.
+	ceiling *inference.RunBudget
+	// late is true while the event that names it is not written, and ended when such a run ended.
+	late  bool
+	ended *time.Time
 }
 
 func newEvalBench(t *testing.T, names ...string) *evalBench {
@@ -245,7 +251,10 @@ func (b *evalBench) readTrialRun(_ context.Context, id string) (*Run, float64, s
 	if len(b.ends) > 0 {
 		state, b.ends = b.ends[0], b.ends[1:]
 	}
-	return &Run{ID: id, State: state}, b.cost, "", nil
+	return &Run{ID: id, State: state, CompletedAt: b.ended}, b.cost, "", nil
+}
+func (b *evalBench) budgetStop(context.Context, string) (*inference.RunBudget, bool, error) {
+	return b.ceiling, !b.late, nil
 }
 func (b *evalBench) checkTrialRun(_ context.Context, runID, _ string) (caseCheck, error) {
 	r := b.results[slices.IndexFunc(b.results, func(r EvalResult) bool { return r.RunID == runID })]
@@ -290,9 +299,12 @@ func TestEvalWorker(t *testing.T) {
 		"a case that never passed": {func(b *evalBench) { b.pass[sideBefore]["b"] = 0 }, TrialDone, TrialNoDifference, map[string]CaseVerdict{"a": CaseSame, "b": CaseUnstable}, 4 + 1},
 		"one run was lost":         {func(b *evalBench) { b.ends = []RunState{RunStateFailed} }, TrialDone, TrialNoDifference, map[string]CaseVerdict{"a": CaseSame, "b": CaseSame}, 9},
 		"every run is lost":        {func(b *evalBench) { b.ends = slices.Repeat([]RunState{RunStateFailed}, 9) }, TrialDone, TrialUnsure, map[string]CaseVerdict{"a": CaseBroken, "b": CaseBroken}, 6},
-		"a run ran out of budget":  {func(b *evalBench) { b.ends = []RunState{RunStateBudgetExhausted} }, TrialDone, TrialNoDifference, map[string]CaseVerdict{"a": CaseUnstable, "b": CaseSame}, 5},
-		"the limit is reached":     {func(b *evalBench) { b.trial.LimitUSD = 1 }, TrialStopped, "", nil, 2},
-		"a case changed meanwhile": {func(b *evalBench) { b.cases[1].Revision = 2 }, TrialDone, TrialUnsure, map[string]CaseVerdict{"a": CaseSame, "b": CaseBroken}, 4},
+		"a run ran out of the budget of the agent": {func(b *evalBench) {
+			b.ends, b.ceiling = []RunState{RunStateBudgetExhausted}, &inference.RunBudget{Scope: "run", Window: "run", LimitUSD: 5}
+		}, TrialDone, TrialNoDifference, map[string]CaseVerdict{"a": CaseUnstable, "b": CaseSame}, 5},
+		"a budget nobody could read": {func(b *evalBench) { b.ends = []RunState{RunStateBudgetExhausted} }, TrialDone, TrialNoDifference, map[string]CaseVerdict{"a": CaseSame, "b": CaseSame}, 9},
+		"the limit is reached":       {func(b *evalBench) { b.trial.LimitUSD = 1 }, TrialStopped, "", nil, 2},
+		"a case changed meanwhile":   {func(b *evalBench) { b.cases[1].Revision = 2 }, TrialDone, TrialUnsure, map[string]CaseVerdict{"a": CaseSame, "b": CaseBroken}, 4},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newEvalBench(t, "a", "b")
@@ -307,6 +319,73 @@ func TestEvalWorker(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A run that a budget stopped says something about its version only when it was the agent's own limit for a run.
+func TestEvalWorker_BudgetStops(t *testing.T) {
+	ceiling := func(window string, limit float64) *inference.RunBudget {
+		return &inference.RunBudget{Window: window, LimitUSD: limit}
+	}
+	for name, tc := range map[string]struct {
+		ceiling *inference.RunBudget
+		state   ResultState
+		reason  string // why the comparison stops, "" when it goes on
+	}{
+		"the agent's own":     {ceiling("run", 0.5), ResultDone, ""},
+		"the comparison's":    {ceiling("run", 2.00004), ResultError, "It reached its limit of 2.00 USD."},
+		"the tenant's":        {ceiling("monthly", 0.5), ResultError, "A budget outside of the comparison is used up, so no run can go on."},
+		"one that is unknown": {nil, ResultError, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newEvalBench(t, "a")
+			b.trial.LimitUSD, b.ceiling, b.cost, b.ends = 2, tc.ceiling, 0.1, []RunState{RunStateBudgetExhausted}
+			b.play()
+			first := b.results[0]
+			if first.State != tc.state || (first.Passed != nil) != (tc.state == ResultDone) {
+				t.Errorf("the result is %+v", first)
+			}
+			if b.trial.StopReason != tc.reason || (b.trial.State == TrialStopped) != (tc.reason != "") || tc.reason != "" && b.started != 1 {
+				t.Errorf("%s %q after %d runs", b.trial.State, b.trial.StopReason, b.started)
+			}
+		})
+	}
+}
+
+// The state of a run is there a moment before the event that names the budget. The result waits for it, and not for ever.
+func TestEvalWorker_WaitsForTheBudget(t *testing.T) {
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		ended time.Time
+		want  ResultState
+	}{"just ended": {now.Add(-time.Second), ResultRunning}, "ended long ago": {now.Add(-time.Hour), ResultError}} {
+		b := newEvalBench(t, "a")
+		b.trial.State, b.late, b.ended, b.ends = TrialRunning, true, &tc.ended, []RunState{RunStateBudgetExhausted}
+		b.results = []EvalResult{{ID: "r", CaseID: "a", Revision: 1, RunID: "run-1", Side: sideBefore, Round: roundBase, State: ResultRunning, StartedAt: now.Add(-2 * time.Hour)}}
+		types, _ := newModeTestService(t)
+		w := &EvalWorker{store: b, runs: b, agents: b, logger: types.logger, now: func() time.Time { return now }}
+		if err := w.advance(t.Context(), b.trial, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.results[0].State; got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
+// The ceiling stands in an event that is written just after the state of the run.
+func TestRunService_BudgetStop(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateBudgetExhausted})
+	if ceiling, recorded, err := f.run.budgetStop(t.Context(), "run-1"); err != nil || recorded || ceiling != nil {
+		t.Errorf("before the event: %+v %t, %v", ceiling, recorded, err)
+	}
+	want := inference.RunBudget{Scope: "run", Window: "run", LimitUSD: 2}
+	if err := recordRunState(t.Context(), repo, nil, "run-1", RunStateBudgetExhausted, &want); err != nil {
+		t.Fatal(err)
+	}
+	if ceiling, recorded, err := f.run.budgetStop(t.Context(), "run-1"); err != nil || !recorded || ceiling == nil || *ceiling != want {
+		t.Errorf("after it: %+v %t, %v", ceiling, recorded, err)
 	}
 }
 
@@ -565,5 +644,72 @@ func TestCheckFirst_VouchesWhileTheFolderIsKept(t *testing.T) {
 	c.f.run.SetEvals(sealStore{})
 	if state := c.start(t); state != RunStateCompleted || beats != 1 || !c.box.volumes["key-1"] {
 		t.Errorf("state %s, vouched for %d, kept %v: %v", state, beats, c.box.volumes, c.runErrors())
+	}
+}
+
+// trialNotes is what the comparison of a run holds.
+type trialNotes struct {
+	evalRuns
+	notes []GivenMemory
+}
+
+func (n trialNotes) TrialMemories(context.Context, string) ([]GivenMemory, error) {
+	return slices.Clone(n.notes), nil
+}
+
+// The runs of a comparison work with the notes of the agent as they were when it began. Nothing they do counts for a note.
+func TestTrial_WorksWithTheMemoriesOfItsAgent(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	parent := seedModeAgentType(t, repo, IdentityModeAutonomous)
+	trial := AgentType{ID: "trial-1", TenantID: "t-1", Slug: "trial-x", TrialOf: parent.ID, State: AgentTypeStateActive, IdentityMode: IdentityModeAutonomous}
+	if err := repo.CreateAgentType(t.Context(), trial); err != nil {
+		t.Fatal(err)
+	}
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: trial.ID, State: RunStateActive, CreatedBy: evalRunCreator})
+	owner := MemoryOwner{AgentTypeID: parent.ID}
+	store := &memNotes{usable: []Memory{note("newer", owner, TrustPerson, 9, "Written since.")}}
+	f.run.SetMemories(store)
+	f.run.SetEvals(trialNotes{notes: []GivenMemory{
+		{ID: "mem-a", MemoryOwner: owner, MemoryBody: MemoryBody{Text: "Run the tests with -p 1."}, Version: 1, Given: givenAtStart, State: MemoryActive},
+		{ID: "mem-b", MemoryOwner: owner, MemoryBody: MemoryBody{Text: "The database needs Docker."}, Version: 1, State: MemoryActive}}})
+
+	block, err := f.run.pickMemories(t.Context(), trial, Run{ID: "run-1"}, nil)
+	if err != nil || !strings.Contains(block, "[mem-a] Run the tests") || strings.Contains(block, "mem-b") || !strings.Contains(block, "1 more did not fit") {
+		t.Errorf("it starts with %q, %v", block, err)
+	}
+	for query, want := range map[string]string{"": "mem-a", "docker": "mem-b", "since": ""} {
+		found, err := f.run.Recall(t.Context(), "run-1", query)
+		got := ""
+		for _, m := range found {
+			got += m.ID
+		}
+		if err != nil || got != want {
+			t.Errorf("a search for %q found %q, %v, want %q", query, got, err, want)
+		}
+	}
+	if err = f.run.MemoryFeedback(t.Context(), "run-1", MemoryFeedbackBody{Memory: "mem-a", Feedback: FeedbackHelped}); !errors.Is(err, errTrialMemories) {
+		t.Errorf("feedback: %v", err)
+	}
+	if len(store.given) != 0 || len(store.feedback) != 0 {
+		t.Errorf("recorded %+v and %+v", store.given, store.feedback)
+	}
+	// The page of the run shows what it started with to who may read the agent.
+	list, err := f.run.RunMemories(withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1"), "run-1")
+	if err != nil || len(list.Memories) != 1 || list.Memories[0].ID != "mem-a" {
+		t.Errorf("the page shows %+v, %v", list, err)
+	}
+}
+
+func TestMemoriesToTry(t *testing.T) {
+	f, _, _, _ := newTestService(t)
+	store := &memNotes{}
+	f.run.SetMemories(store)
+	for i := range maxRunMemories + 1 {
+		store.usable = append(store.usable, note(fmt.Sprintf("m%02d", i), ofAgent, TrustPerson, 1+i, "x"))
+	}
+	store.usable = append(store.usable, note("shop", ofShop, TrustPerson, 1, "x"))
+	got, err := f.run.memoriesToTry(t.Context(), AgentType{ID: ofAgent.AgentTypeID})
+	if err != nil || len(got) != maxRunMemories+1 || got[0] != (TrialMemory{ID: "m10", Version: 1, Start: true}) || got[maxRunMemories] != (TrialMemory{ID: "m00", Version: 1}) {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }

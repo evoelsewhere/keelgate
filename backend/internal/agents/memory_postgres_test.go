@@ -215,3 +215,175 @@ func TestPostgres_CauseBefore(t *testing.T) {
 		t.Errorf("cause %s, %t, %v, want the person's run %s", cause.ID, found, err, person)
 	}
 }
+
+// A person who said no is not asked again about the same words, for a while. What the person writes is not held to it.
+func TestPostgres_DeclinedWords(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state    MemoryState
+		decision string
+	}{"rejected": {MemoryProposed, "reject"}, "retired": {MemoryActive, "retire"}} {
+		t.Run(name, func(t *testing.T) {
+			b, ctx := newMemoryBoard(t), context.Background()
+			own := MemoryOwner{AgentTypeID: b.agent.ID}
+			m := b.add(b.memory(own, tc.state, "The tests need -p 1.", b.run()))
+			if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 1, "user-2", func(m *Memory) error { return MemoryChange{Decision: tc.decision}.apply(m, time.Now()) }); err != nil {
+				t.Fatal(err)
+			}
+			again := func() error {
+				_, _, err := b.r.CreateMemory(ctx, b.memory(own, MemoryProposed, "the tests need  -p 1", b.run()))
+				return err
+			}
+			if err := again(); !errors.Is(err, ErrMemoryDeclined) {
+				t.Errorf("a run proposed it again: %v", err)
+			}
+			b.add(b.memory(own, MemoryProposed, "The tests need Docker.", b.run()))
+			if _, err := b.r.pool.Exec(ctx, `UPDATE memories SET decided_at = now() - interval '91 days' WHERE id = $1`, m.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := again(); err != nil {
+				t.Errorf("three months later: %v", err)
+			}
+		})
+	}
+	b := newMemoryBoard(t)
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	m := b.add(b.memory(own, MemoryProposed, "The tests need -p 1.", b.run()))
+	if _, err := b.r.ChangeMemory(context.Background(), b.tenant, m.ID, 1, "user-2", func(m *Memory) error { m.State = MemoryRejected; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	b.add(b.memory(own, MemoryActive, "The tests need -p 1.", ""))
+	// The words are in use now, so a run hears that they are known.
+	if same, created, err := b.r.CreateMemory(context.Background(), b.memory(own, MemoryProposed, "The tests need -p 1.", b.run())); err != nil || created || same.State != MemoryActive {
+		t.Errorf("a proposal of what is in use: created %t, %+v, %v", created, same, err)
+	}
+}
+
+// joined adds two notes in use and a proposal of the tidying in place of both.
+func (b *memoryBoard) joined(o MemoryOwner) (one, two, proposal *Memory) {
+	b.t.Helper()
+	one, two = b.add(b.memory(o, MemoryActive, "Port is 80.", "")), b.add(b.memory(o, MemoryActive, "Use TLS.", ""))
+	p := b.memory(o, MemoryProposed, "Port is 80, use TLS.", "")
+	p.Trust, p.DreamID, p.Author = TrustAgent, "dream-1", dreamAuthor
+	p.Replaces, p.replacesVersions = []string{one.ID, two.ID}, map[string]int{one.ID: 1, two.ID: 1}
+	return one, two, b.add(p)
+}
+
+func (b *memoryBoard) decide(id, decision string) error {
+	_, err := b.r.ChangeMemory(context.Background(), b.tenant, id, 1, "user-1", func(m *Memory) error {
+		return MemoryChange{Decision: decision}.apply(m, time.Now())
+	})
+	return err
+}
+
+func (b *memoryBoard) inUse() []string {
+	b.t.Helper()
+	notes, err := b.r.UsableMemories(context.Background(), b.tenant, b.agent.ID, nil)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return ids(notes)
+}
+
+// A joined note holds the words of the notes it was written from. One that a person retired since must not come back with it.
+func TestPostgres_JoinedNoteOfARetiredOne(t *testing.T) {
+	b := newMemoryBoard(t)
+	one, two, joined := b.joined(MemoryOwner{AgentTypeID: b.agent.ID})
+	if err := b.decide(one.ID, "retire"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.decide(joined.ID, "accept"); !errors.Is(err, ErrMemoryOutdated) {
+		t.Errorf("accepted over a retired note: %v", err)
+	}
+	if got := b.inUse(); !slices.Equal(got, []string{two.ID}) {
+		t.Errorf("in use: %v, want the other one alone", got)
+	}
+	// Whoever brings the note back means it again.
+	if err := b.decide(one.ID, "restore"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.decide(joined.ID, "accept"); err != nil {
+		t.Errorf("after the restore: %v", err)
+	}
+}
+
+// A rejected proposal that is restored comes into use for the first time, as an accepted one does.
+func TestPostgres_RestoreOfARejectedJoinedNote(t *testing.T) {
+	b := newMemoryBoard(t)
+	one, _, joined := b.joined(MemoryOwner{AgentTypeID: b.agent.ID})
+	for _, decision := range []string{"reject", "restore"} {
+		if err := b.decide(joined.ID, decision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := b.inUse(); !slices.Equal(got, []string{joined.ID}) {
+		t.Fatalf("in use: %v, want the joined one alone", got)
+	}
+	// It has done that. A person who brings one of the old ones back, and later the joined one, keeps both.
+	for _, step := range [][2]string{{one.ID, "restore"}, {joined.ID, "retire"}, {joined.ID, "restore"}} {
+		if err := b.decide(step[0], step[1]); err != nil {
+			t.Fatal(step, err)
+		}
+	}
+	if got := b.inUse(); len(got) != 2 || !slices.Contains(got, one.ID) || !slices.Contains(got, joined.ID) {
+		t.Errorf("in use: %v, want both", got)
+	}
+}
+
+// What a run says about a note counts for the version that it read last, whatever became of the note since.
+func TestPostgres_FeedbackOnTheVersionReadLast(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	m := b.add(b.memory(MemoryOwner{AgentTypeID: b.agent.ID}, MemoryActive, "Use --old.", ""))
+	run, other := b.run(), b.run()
+	give := func(run, given string, m *Memory) {
+		t.Helper()
+		if err := b.r.GiveMemories(ctx, run, given, []Memory{*m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit := func(version int, text string) *Memory {
+		t.Helper()
+		m, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, version, "user-2", func(m *Memory) error { m.Text = text; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	give(run, givenAtStart, m)
+	give(other, givenAtStart, m)
+	second := edit(1, "Use --new.")
+	give(run, givenByRecall, second)
+	give(run, givenByRecall, second)
+	say := func(run string) *Memory {
+		t.Helper()
+		if err := b.r.PutFeedback(ctx, run, m.ID, FeedbackWrong, "There is no --new.", false); err != nil {
+			t.Fatal(err)
+		}
+		now, err := b.r.Memory(ctx, b.tenant, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now
+	}
+	// The other run read the first version alone, so what it says is not about the second.
+	if now := say(other); now.Wrong != 0 || now.Runs != 2 {
+		t.Errorf("a report on the first version counts for the second: %d wrong, %d runs", now.Wrong, now.Runs)
+	}
+	if now := say(run); now.Wrong != 1 || now.Runs != 2 {
+		t.Errorf("%d wrong and %d runs, want 1 and 2", now.Wrong, now.Runs)
+	}
+	given, err := b.r.GivenMemories(ctx, run)
+	if err != nil || len(given) != 2 {
+		t.Fatalf("given %+v, %v", given, err)
+	}
+	if g := given[0]; g.Given != givenAtStart || g.Text != "Use --old." || g.Feedback != "" {
+		t.Errorf("it started with %+v", g)
+	}
+	if g := given[1]; g.Given != givenByRecall || g.Text != "Use --new." || g.Feedback != FeedbackWrong {
+		t.Errorf("it found %+v", g)
+	}
+	// A third version that the run never read takes no report on the second.
+	edit(2, "Use --newest.")
+	if now := say(run); now.Version != 3 || now.Wrong != 0 {
+		t.Errorf("version %d has %d reports of a run that did not read it", now.Version, now.Wrong)
+	}
+}

@@ -9,7 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
+	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // evalBoard is a tenant with an agent, its trial agent and a comparison over real SQL.
@@ -43,10 +45,14 @@ func newEvalBoard(t *testing.T) *evalBoard {
 	return b
 }
 
+func (b *evalBoard) trial() EvalTrial {
+	return EvalTrial{ID: newEvalID("trial"), TenantID: b.tenant, AgentTypeID: b.agent.ID, BeforeKey: "old", AfterKey: "new", LimitUSD: 2.5, CreatedBy: "user-1",
+		Before: AgentVersion{Instructions: "Old."}, After: AgentVersion{Instructions: "New.", Model: "m/two"}, Cases: []TrialCase{{ID: b.c.ID, Name: "n", Revision: 1}}}
+}
+
 func (b *evalBoard) begin() EvalTrial {
 	b.t.Helper()
-	t := EvalTrial{ID: newEvalID("trial"), TenantID: b.tenant, AgentTypeID: b.agent.ID, BeforeKey: "old", AfterKey: "new", LimitUSD: 2.5, CreatedBy: "user-1",
-		Before: AgentVersion{Instructions: "Old."}, After: AgentVersion{Instructions: "New.", Model: "m/two"}, Cases: []TrialCase{{ID: b.c.ID, Name: "n", Revision: 1}}}
+	t := b.trial()
 	if err := b.r.CreateEvalTrial(context.Background(), t); err != nil {
 		b.t.Fatal(err)
 	}
@@ -364,5 +370,204 @@ func TestPostgres_WorksSince(t *testing.T) {
 	}
 	if since, err := b.r.WorksSince(ctx, run); err != nil || since == nil || time.Since(*since) > time.Minute {
 		t.Errorf("works since %v, %v", since, err)
+	}
+}
+
+// boardRuns ends each run of a comparison as it is told, over the real store.
+type boardRuns struct {
+	*PostgresRepository
+	state   RunState
+	cost    float64
+	ceiling *inference.RunBudget
+	began   int
+	asker   caseAsker
+}
+
+func (h *boardRuns) UnpreparedCases(context.Context) ([]EvalCase, error) { return nil, nil }
+func (h *boardRuns) WorkWaits(context.Context) (bool, error)             { return false, nil }
+func (h *boardRuns) startEvalRun(context.Context, evalRun) error         { h.began++; return nil }
+func (h *boardRuns) checkTrialRun(context.Context, string, string) (caseCheck, error) {
+	return caseCheck{passed: true}, nil
+}
+func (h *boardRuns) endTrialRun(context.Context, Run)           {}
+func (h *boardRuns) stopTrialRun(context.Context, string) error { return nil }
+func (h *boardRuns) readTrialRun(_ context.Context, id string) (*Run, float64, string, error) {
+	return &Run{ID: id, State: h.state}, h.cost, "", nil
+}
+func (h *boardRuns) budgetStop(context.Context, string) (*inference.RunBudget, bool, error) {
+	return h.ceiling, true, nil
+}
+
+// play moves a comparison on until it ends.
+func (b *evalBoard) play(h *boardRuns, t EvalTrial) *EvalTrial {
+	b.t.Helper()
+	ctx := context.Background()
+	types, _ := newModeTestService(b.t)
+	w := &EvalWorker{store: h, runs: h, agents: h, asker: h.asker, logger: types.logger, now: time.Now}
+	for range 40 {
+		got, err := b.r.EvalTrial(ctx, b.tenant, t.ID)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		if !got.open() {
+			return got
+		}
+		if err = w.advance(ctx, *got, false); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	b.t.Fatal("the comparison does not end")
+	return nil
+}
+
+func (b *evalBoard) prepared() {
+	b.t.Helper()
+	if _, err := b.r.pool.Exec(context.Background(), `UPDATE eval_cases SET seal_state = 'ready', seal_key = 'k' WHERE id = $1`, b.c.ID); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// A run that a budget outside of the agent cut leaves nothing behind for the next comparison.
+func TestPostgres_ACutRunIsNotUsedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ceiling inference.RunBudget
+		reason  string
+	}{
+		"the limit of the comparison": {inference.RunBudget{Window: "run", LimitUSD: 2.5}, "It reached its limit of 2.50 USD."},
+		"the budget of the tenant":    {inference.RunBudget{Window: "monthly", LimitUSD: 100}, "A budget outside of the comparison is used up, so no run can go on."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newEvalBoard(t)
+			b.prepared()
+			h := &boardRuns{PostgresRepository: b.r, state: RunStateBudgetExhausted, ceiling: &tc.ceiling}
+			if got := b.play(h, b.begin()); got.State != TrialStopped || got.StopReason != tc.reason || h.began != 1 {
+				t.Errorf("the first comparison: %s %q after %d runs", got.State, got.StopReason, h.began)
+			}
+			h.state, h.cost, h.began = RunStateIdle, 0.02, 0
+			if got := b.play(h, b.begin()); got.Verdict != TrialNoDifference || h.began != 4 {
+				t.Errorf("the second comparison: %q after %d runs, want %q after 4", got.Verdict, h.began, TrialNoDifference)
+			}
+		})
+	}
+}
+
+// Both versions get the notes as they were when the comparison began, and results made with other notes are not used again.
+func TestPostgres_TrialMemories(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	b.prepared()
+	notes := &memoryBoard{t: t, r: b.r, tenant: b.tenant, agent: b.agent}
+	t.Cleanup(func() { _, _ = b.r.pool.Exec(ctx, `DELETE FROM memories WHERE tenant_id=$1`, b.tenant) })
+	m := notes.add(notes.memory(MemoryOwner{AgentTypeID: b.agent.ID}, MemoryActive, "Use --old.", ""))
+	f, _, _, _ := newTestService(t)
+	f.run.SetMemories(b.r)
+	begin := func() EvalTrial {
+		t.Helper()
+		memories, err := f.run.memoriesToTry(ctx, b.agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trial := b.trial()
+		trial.Memories = memories
+		if err = b.r.CreateEvalTrial(ctx, trial); err != nil {
+			t.Fatal(err)
+		}
+		return trial
+	}
+	first := begin()
+	edit := func(version int, change MemoryChange) {
+		t.Helper()
+		if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, version, "user-1", func(m *Memory) error { return change.apply(m, time.Now()) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := &boardRuns{PostgresRepository: b.r, state: RunStateIdle}
+	if got := b.play(h, first); got.Verdict != TrialNoDifference || h.began != 4 || len(got.Memories) != 1 {
+		t.Fatalf("the first comparison: %+v after %d runs", got, h.began)
+	}
+	// To vouch for a note changes nothing that a run sees.
+	edit(1, MemoryChange{ExpiresInDays: 30})
+	h.began = 0
+	if b.play(h, begin()); h.began != 1 {
+		t.Errorf("with the same notes %d runs were needed, want the one of the new version", h.began)
+	}
+	edit(1, MemoryChange{Text: new("Use --new.")})
+	h.began = 0
+	if b.play(h, begin()); h.began != 4 {
+		t.Errorf("with other notes %d runs were needed, want all 4", h.began)
+	}
+	results, err := b.r.EvalResults(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	given, err := b.r.TrialMemories(ctx, results[0].RunID)
+	if err != nil || len(given) != 1 || given[0].Text != "Use --old." || given[0].Given != givenAtStart || !given[0].ChangedSince {
+		t.Errorf("a run of the first comparison got %+v, %v", given, err)
+	}
+}
+
+// uselessAsker is a model that charges for answers nobody can read.
+type uselessAsker struct{}
+
+func (uselessAsker) AskAbout(context.Context, string, string, string, []CaseQuestion) ([]CaseAnswer, float64, error) {
+	return nil, 0.75, errChatAnswer
+}
+
+// What the questions cost counts towards the limit of the comparison and the month of the factory, answered or not.
+func TestPostgres_CostOfQuestionsWithoutAnAnswer(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	b.prepared()
+	factory := uuid.NewString()
+	if _, err := b.r.pool.Exec(ctx, `UPDATE agent_types SET factory_id = $2 WHERE id = $1`, b.agent.ID, factory); err != nil {
+		t.Fatal(err)
+	}
+	trial := b.trial()
+	trial.GraderModel, trial.LimitUSD = "m/a", 1.5
+	if err := b.r.CreateEvalTrial(ctx, trial); err != nil {
+		t.Fatal(err)
+	}
+	h := &boardRuns{PostgresRepository: b.r, state: RunStateIdle, asker: uselessAsker{}}
+	got := b.play(h, trial)
+	if got.State != TrialStopped || got.SpentUSD != 1.5 || h.began != 2 {
+		t.Errorf("%s after %d runs, spent %v", got.State, h.began, got.SpentUSD)
+	}
+	if usd, err := NewRepositoryImportStore(b.r.pool).FactoryMonthCost(ctx, b.tenant, factory); err != nil || usd != 1.5 {
+		t.Errorf("the factory paid %v this month, %v, want 1.5", usd, err)
+	}
+}
+
+// An edit of the name or the questions keeps the revision, since earlier results still count. A second person who saw the
+// case before is told of it all the same.
+func TestPostgres_TwoPeopleEditACase(t *testing.T) {
+	b := newEvalBoard(t)
+	b.prepared()
+	types, repo := newModeTestService(t, "agents:write", "agents:read")
+	at := b.agent
+	repo.agentTypes[at.ID] = &at
+	svc := NewEvalService(b.r, types, nil, types.authz, types.logger)
+	ctx := withPrincipalCtx(t.Context(), b.tenant, token.PrincipalTypeHuman, "user-1")
+	seen, err := b.r.EvalCase(ctx, b.tenant, b.c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(edit func(*CaseBody), read time.Time) (*EvalCase, error) {
+		body := seen.CaseBody
+		edit(&body)
+		return svc.ChangeCase(ctx, seen.ID, CaseChange{CaseBody: body, Revision: seen.Revision, UpdatedAt: &read})
+	}
+	first, err := save(func(c *CaseBody) { c.Questions = []CaseQuestion{{Question: "Did it name the caller?", Expect: true}} }, seen.UpdatedAt)
+	if err != nil || first.Revision != seen.Revision || first.UpdatedAt.Equal(seen.UpdatedAt) {
+		t.Fatalf("the first save: %+v, %v", first, err)
+	}
+	if _, err = save(func(c *CaseBody) { c.Name = "Renamed" }, seen.UpdatedAt); !errors.Is(err, ErrEvalConflict) {
+		t.Errorf("the second save threw the first away: %v", err)
+	}
+	// The one who reads it again may save.
+	if _, err = save(func(c *CaseBody) { c.Name = "Renamed" }, first.UpdatedAt); err != nil {
+		t.Error(err)
+	}
+	// What was read a moment ago in the service is held to the same.
+	stale := *seen
+	if err = b.r.PutEvalCase(ctx, stale, stale.Revision, true); !errors.Is(err, ErrEvalConflict) {
+		t.Errorf("a preparation of a case that changed meanwhile: %v", err)
 	}
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memory } from '../_components/memory-mock-data';
 import { changeOf, draftOf, problemsOf, rebase, writeOf } from './memory-form';
-import { groupsOf, lengthOf, whoIs } from './memory-words';
+import { daysToConfirm, groupsOf, lengthOf, whoIs } from './memory-words';
 
 describe('changeOf', () => {
   it('sends the version and only what changed', () => {
@@ -69,6 +69,19 @@ it('writeOf names the owner, or the repository that was typed', () => {
   const body = { text: 'A note', reason: '', sources: ['a', 'b'], expires_in_days: 30 };
   expect(writeOf(draft, { agent_type_id: 'at-1' })).toEqual({ agent_type_id: 'at-1', ...body });
   expect(writeOf({ ...draft, repository: ' o/n ' }, null)).toEqual({ repository: 'o/n', ...body });
+});
+
+it.each([
+  [178.2, 179],
+  [180, 180],
+  [180.4, 180],
+  [90.5, 91],
+  [64, 90],
+  [-4, 90],
+])('a memory with %d days left is confirmed for %d', (left, days) => {
+  const now = Date.parse('2026-12-28T00:00:00Z');
+  const expires_at = new Date(now + left * 86_400_000).toISOString();
+  expect(daysToConfirm(memory({ expires_at }), now)).toBe(days);
 });
 
 it('counts characters as the service does', () => {

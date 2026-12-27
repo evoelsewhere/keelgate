@@ -346,6 +346,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	controller.SetEvals(agents.NewEvalService(repo, atSvc, runSvc, authz, logger))
 	memories := agents.NewMemoryService(repo, atSvc, authz, repo, logger)
 	memories.SetDreamStore(repo)
+	memories.SetGitHubWebURL(cfg.GitHub.WebURL)
 	controller.SetMemories(memories)
 	runSvc.SetTicketTimes(repo)
 	runSvc.SetFactoryRuns(repo)

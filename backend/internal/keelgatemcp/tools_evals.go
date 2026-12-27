@@ -35,7 +35,7 @@ func registerEvalTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	forward(srv, "evals.cases.replace",
-		"Replace the content of a case in full. Read it first and send its revision. Its earlier results do not count any more "+
+		"Replace the content of a case in full. Read it first and send its revision and updated_at. Its earlier results do not count any more "+
 			"when the message or a command changed. Only a person may.",
 		func(ctx context.Context, a replaceCaseArgs) (json.RawMessage, error) {
 			if err := given("id", a.ID, "name", a.Name); err != nil {
@@ -132,7 +132,8 @@ type createCaseArgs struct {
 
 type replaceCaseArgs struct {
 	evalIDArgs
-	Revision int `json:"revision" jsonschema:"the revision you read"`
+	Revision  int    `json:"revision" jsonschema:"the revision you read"`
+	UpdatedAt string `json:"updated_at,omitempty" jsonschema:"the updated_at you read, unchanged; with it, a save over a newer edit is refused"`
 	caseFields
 }
 

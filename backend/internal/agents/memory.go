@@ -22,6 +22,9 @@ const (
 	// maxRunMemories and maxRunMemoryText bound what one run starts with.
 	maxRunMemories   = 10
 	maxRunMemoryText = 5000
+	// keptRunMemories and keptRunMemoryText are the part of them that the notes of the run's repositories take first.
+	keptRunMemories   = 3
+	keptRunMemoryText = 1500
 	// maxActiveMemories bounds the notes in use of one owner, and maxWaitingMemories the proposals that wait there.
 	maxActiveMemories  = 40
 	maxWaitingMemories = 20
@@ -30,6 +33,8 @@ const (
 	maxMemoryDays     = 180
 	// proposalWaits is how long a proposal waits for a person.
 	proposalWaits = 30 * 24 * time.Hour
+	// declinedFor is how long a proposal in the words of a note that a person rejected or retired is refused.
+	declinedFor = 90 * 24 * time.Hour
 )
 
 // MemoryState is where a note stands.
@@ -70,12 +75,14 @@ var (
 	ErrMemoryLimit = errors.New("too many memories")
 	// ErrMemoryKnown is returned when a note in use says the same already.
 	ErrMemoryKnown = errors.New("a memory in use says the same already")
+	// ErrMemoryDeclined is returned for a proposal in the words of a note that a person rejected or retired lately.
+	ErrMemoryDeclined = errors.New("a person rejected or retired a note that says the same; do not propose it again")
 	// ErrMemoryNeedsPerson is returned to an agent or a service that writes or decides a note.
 	ErrMemoryNeedsPerson = errors.New("only a person may write, accept or retire a memory; a run proposes one with its remember tool")
 	// ErrMemoryChanged is returned when the note is not in the version or state the caller saw.
 	ErrMemoryChanged = errors.New("the memory changed since it was read; reload it and try again")
-	// ErrMemoryOutdated is returned for a proposal in place of a note that somebody changed after it was written.
-	ErrMemoryOutdated = errors.New("a memory that this proposal replaces was changed after the proposal was written; reject the proposal, or edit that memory yourself")
+	// ErrMemoryOutdated is returned for a proposal in place of a note that somebody changed or retired after it was written.
+	ErrMemoryOutdated = errors.New("a memory that this proposal replaces was changed or retired after the proposal was written; reject the proposal, and write what is still true yourself")
 )
 
 // MemoryOwner is an agent or a repository, host/owner/name in lower case.
@@ -147,6 +154,9 @@ type Memory struct {
 	Helped int      `json:"helped"`
 	Wrong  int      `json:"wrong"`
 	Wrongs []string `json:"wrongs"`
+	// LeftOut is true in the list of an owner for a note in use that no run starts with, since the others there take the
+	// places. Runs find it with recall.
+	LeftOut bool `json:"left_out,omitempty"`
 	// wrongOutside is true when somebody outside caused one of the runs that called it wrong.
 	wrongOutside bool
 
@@ -206,7 +216,8 @@ func memoryKey(s string) string {
 }
 
 // chooseMemories picks the notes a run starts with: those of its agent before those of its repositories, those a person
-// wrote before accepted ones, and the newest first, up to the limits. left is how many fit no more.
+// wrote before accepted ones, and the newest first, up to the limits. The notes of repositories have some of the places to
+// themselves, so an agent with many of its own cannot keep them all out. left is how many fit no more.
 func chooseMemories(in []Memory) (chosen []Memory, left int) {
 	in = slices.Clone(in)
 	slices.SortStableFunc(in, func(a, b Memory) int {
@@ -215,16 +226,30 @@ func chooseMemories(in []Memory) (chosen []Memory, left int) {
 			compareBool(a.Trust == TrustPerson, b.Trust == TrustPerson),
 			b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.ID, b.ID))
 	})
-	size := 0
-	for _, m := range in {
-		n := utf8.RuneCountInString(m.Text) + utf8.RuneCountInString(m.Reason)
-		if len(chosen) == maxRunMemories || size+n > maxRunMemoryText {
-			left++
-			continue
-		}
-		chosen, size = append(chosen, m), size+n
+	own := slices.IndexFunc(in, func(m Memory) bool { return m.AgentTypeID == "" })
+	if own < 0 {
+		own = len(in)
 	}
-	return chosen, left
+	taken := make([]bool, len(in))
+	places, room := maxRunMemories, maxRunMemoryText
+	take := func(from, to, most, text int) {
+		for i := from; i < to; i++ {
+			n := utf8.RuneCountInString(in[i].Text) + utf8.RuneCountInString(in[i].Reason)
+			if taken[i] || most == 0 || n > text {
+				continue
+			}
+			taken[i], most, text, places, room = true, most-1, text-n, places-1, room-n
+		}
+	}
+	take(own, len(in), keptRunMemories, keptRunMemoryText)
+	take(0, own, places, room)
+	take(own, len(in), places, room)
+	for i, m := range in {
+		if taken[i] {
+			chosen = append(chosen, m)
+		}
+	}
+	return chosen, len(in) - len(chosen)
 }
 
 // compareBool sorts true first.

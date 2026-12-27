@@ -5,6 +5,7 @@ import { agentsRequest } from '@keelgate/server/agents-write';
 import { segment } from '@keelgate/server/path-segment';
 import type {
   CaseBody,
+  CaseChange,
   EvalCase,
   EvalGate,
   EvalsResponse,
@@ -28,11 +29,8 @@ export const createCase = (
   body: CaseBody & { from_run_id?: string },
 ) => agentsRequest<EvalCase>(`${evals(typeId)}/cases`, accessToken, { method: 'POST', body });
 
-export const changeCase = (
-  accessToken: string,
-  id: string,
-  body: CaseBody & { revision: number },
-) => agentsRequest<EvalCase>(evalCase(id), accessToken, { method: 'PUT', body });
+export const changeCase = (accessToken: string, id: string, body: CaseChange) =>
+  agentsRequest<EvalCase>(evalCase(id), accessToken, { method: 'PUT', body });
 
 export const removeCase = (accessToken: string, id: string) =>
   agentsRequest<void>(evalCase(id), accessToken, { method: 'DELETE' });

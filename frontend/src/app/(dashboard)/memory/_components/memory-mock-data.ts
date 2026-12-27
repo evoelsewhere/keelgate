@@ -187,7 +187,23 @@ export const listOf = (memories: Memory[], can_write = true): MemoryListResponse
   can_write,
   max_text: 500,
   max_active: 40,
+  max_start: 10,
+  kept_for_repositories: 3,
+  reaches_runs: true,
 });
+
+/** Twelve in use: the last two come after the ten that a run starts with. */
+export const MANY = Array.from({ length: 12 }, (_, i) =>
+  memory({
+    id: `mem-m${i}`,
+    text: `The tests of package ${i + 1} need the database of the compose file.`,
+    reason: '',
+    sources: [],
+    helped: 0,
+    runs: i < 10 ? 18 : 0,
+    ...(i >= 10 && { left_out: true }),
+  }),
+);
 
 export const REPOSITORIES: MemoryRepository[] = [
   { repository: 'github.com/example-org/dashboard', active: 4, waiting: 0 },

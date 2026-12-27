@@ -28,7 +28,10 @@ const (
 	maxRunsOfOneCase   = 4 * evalTries
 	staleCheckingAfter = 3 * maxCheckTimeout
 	// startingFor is how long a run that is recorded may not exist yet: the process that recorded it is about to create it.
+	// The event that names the budget which stopped a run may be as late.
 	startingFor = time.Minute
+	// limitStep is the smallest difference between two limits in USD that the store keeps.
+	limitStep = 0.0001
 	// maxSealWait is how long the run that prepares a folder may wait for its agent, which is busy.
 	maxSealWait = time.Hour
 )
@@ -93,10 +96,12 @@ type CaseWrite struct {
 	FromRunID string `json:"from_run_id"`
 }
 
-// CaseChange is the body of a change of a case, whole.
+// CaseChange is the body of a change of a case, whole. Revision and UpdatedAt are those that the caller read. The revision
+// alone misses an edit of the name or the questions, after which earlier results still count.
 type CaseChange struct {
 	CaseBody
-	Revision int `json:"revision"`
+	Revision  int        `json:"revision"`
+	UpdatedAt *time.Time `json:"updated_at"`
 }
 
 var (
@@ -104,6 +109,7 @@ var (
 	ErrInvalidEval = errors.New("invalid eval")
 	// ErrEvalConflict is returned when something else is in the way, such as a comparison that runs.
 	ErrEvalConflict = errors.New("not now")
+	errCaseChanged  = fmt.Errorf("%w: the case changed since it was read, or a comparison or its preparation runs", ErrEvalConflict)
 )
 
 func (b CaseBody) clean() (CaseBody, error) {
@@ -160,6 +166,14 @@ type TrialCase struct {
 	Revision int    `json:"revision"`
 }
 
+// TrialMemory is a note that both versions of a comparison work with, as it was when the comparison began.
+type TrialMemory struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	// Start is true for one that each run starts with. The others are there for recall.
+	Start bool `json:"start"`
+}
+
 // EvalTrial is a comparison of two versions.
 type EvalTrial struct {
 	ID          string                 `json:"id"`
@@ -168,6 +182,7 @@ type EvalTrial struct {
 	After       AgentVersion           `json:"after"`
 	Changes     []ConfigChange         `json:"changes"`
 	Cases       []TrialCase            `json:"cases"`
+	Memories    []TrialMemory          `json:"memories"`
 	GraderModel string                 `json:"grader_model,omitempty"`
 	LimitUSD    float64                `json:"limit_usd"`
 	State       TrialState             `json:"state"`
@@ -225,6 +240,8 @@ type EvalResult struct {
 	VersionKey string `json:"-"`
 	// questionsUSD is the part of CostUSD that asking the questions of the case took.
 	questionsUSD float64
+	// stops is why no further run of the comparison can go on, "" when one can.
+	stops string
 }
 
 // CaseAnswer is what a model said to a question about a run.

@@ -3,9 +3,13 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 )
 
 func TestPostgres_Dreams(t *testing.T) {
@@ -67,8 +71,8 @@ func TestPostgres_Dreams(t *testing.T) {
 	p := b.memory(own, MemoryProposed, "Lint, then run the tests.", "")
 	p.Trust, p.DreamID, p.Replaces, p.Author = TrustAgent, night.ID, []string{first.ID, second.ID}, dreamAuthor
 	proposal := b.add(p)
-	if err = b.r.AdviseMemory(ctx, b.tenant, first.ID, "It is gone."); err != nil {
-		t.Fatal(err)
+	if stored, err := b.r.AdviseMemory(ctx, b.tenant, first.ID, 1, "It is gone."); err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 	if m, _ := b.r.Memory(ctx, b.tenant, first.ID); m.Advice != "It is gone." || m.State != MemoryActive {
 		t.Errorf("advised %+v", m)
@@ -161,5 +165,183 @@ func TestPostgres_Dreams(t *testing.T) {
 	}
 	if got, _ := b.r.Dreams(ctx, b.tenant, 1); got[0].State != "failed" || got[0].EndedAt == nil {
 		t.Errorf("a night whose process is gone is %+v", got[0])
+	}
+}
+
+// nightModel answers from the notes that it is shown.
+type nightModel func(notes string) (string, error)
+
+func (f nightModel) ChatCompletion(_ context.Context, _ string, r inference.ChatRequest) (inference.ChatResponse, error) {
+	answer, err := f(r.Messages[1].Content)
+	return inference.ChatResponse{Content: answer, CostUSD: new(0.01)}, err
+}
+
+const noChanges = `{"changes":[]}`
+
+// tidyingNights plays nights for one tenant alone, each under a date of its own.
+func tidyingNights(t *testing.T) (*memoryBoard, func(nightModel) Dream) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	t.Cleanup(func() {
+		for _, table := range []string{"memory_dreams", "memory_dream_owners"} {
+			_, _ = b.r.pool.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id=$1`, b.tenant)
+		}
+	})
+	types, _ := newModeTestService(t)
+	date := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	return b, func(m nightModel) Dream {
+		t.Helper()
+		date = date.AddDate(0, 0, 1)
+		n := Dream{ID: newEvalID("dream"), TenantID: b.tenant, Night: date.Format(time.DateOnly), Model: "m/a"}
+		if begun, err := b.r.BeginDream(ctx, n); err != nil || !begun {
+			t.Fatal(begun, err)
+		}
+		if err := (&Dreamer{store: b.r, model: m, tokens: fixedToken{}, logger: types.logger, now: b.now}).tidy(ctx, DreamSettings{Model: "m/a", LimitUSD: 1}, &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+}
+
+// now is the clock of the database, so that a test does not depend on two clocks that agree.
+func (b *memoryBoard) now() time.Time {
+	b.t.Helper()
+	var at time.Time
+	if err := b.r.pool.QueryRow(context.Background(), `SELECT clock_timestamp()`).Scan(&at); err != nil {
+		b.t.Fatal(err)
+	}
+	return at
+}
+
+// One repository whose request always fails takes no night from the others.
+func TestPostgres_DreamGoesOnPastAFailure(t *testing.T) {
+	b, night := tidyingNights(t)
+	ctx := context.Background()
+	bad, good := MemoryOwner{Repository: "github.com/acme/bad"}, MemoryOwner{Repository: "github.com/acme/good"}
+	for _, o := range []MemoryOwner{good, bad} {
+		for i := range 2 {
+			b.add(b.memory(o, MemoryActive, fmt.Sprintf("%s %d", o.Repository, i), ""))
+		}
+	}
+	asked := []string{}
+	for day := range 4 {
+		night(func(notes string) (string, error) {
+			if strings.Contains(notes, "acme/bad") {
+				asked = append(asked, "bad")
+				return "", inference.ErrInvalidRequest
+			}
+			asked = append(asked, "good")
+			return noChanges, nil
+		})
+		// Somebody works on the other repository every day.
+		notes, err := b.r.OwnerMemories(ctx, b.tenant, good)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = b.r.ChangeMemory(ctx, b.tenant, notes[0].ID, notes[0].Version, "u", func(m *Memory) error { m.Reason = fmt.Sprint(day); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both are asked about each night, in the order of the night before.
+	if want := []string{"bad", "good", "bad", "good", "bad", "good", "bad", "good"}; !slices.Equal(asked, want) {
+		t.Errorf("in four nights it asked about %v", asked)
+	}
+}
+
+// Notes that a night did not get through come back the next night, and a model that never helps is not paid for ever.
+func TestPostgres_DreamComesBackToNotes(t *testing.T) {
+	useless := func(asked *int) nightModel {
+		return func(string) (string, error) { *asked++; return "Sorry, I cannot help.", nil }
+	}
+	t.Run("an answer of no use", func(t *testing.T) {
+		b, night := tidyingNights(t)
+		own, asked := MemoryOwner{AgentTypeID: b.agent.ID}, 0
+		m := b.add(b.memory(own, MemoryActive, "Lint first.", ""))
+		b.add(b.memory(own, MemoryActive, "Run lint before tests.", ""))
+		for range maxDreamTries + 2 {
+			night(useless(&asked))
+		}
+		if asked != maxDreamTries {
+			t.Errorf("asked %d times about the same notes, want %d", asked, maxDreamTries)
+		}
+		// Something new gives it another try, and an answer starts the count again.
+		if _, err := b.r.ChangeMemory(context.Background(), b.tenant, m.ID, 1, "u", func(m *Memory) error { m.Reason = "New."; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		night(useless(&asked))
+		night(useless(&asked))
+		if asked != maxDreamTries+1 {
+			t.Errorf("asked %d times after a change, want once more", asked)
+		}
+	})
+	t.Run("more than a night may propose", func(t *testing.T) {
+		b, night := tidyingNights(t)
+		own, asked := MemoryOwner{AgentTypeID: b.agent.ID}, 0
+		var changes []string
+		for i := range maxDreamProposals + 2 {
+			m := b.add(b.memory(own, MemoryActive, fmt.Sprintf("Note %d.", i), ""))
+			changes = append(changes, fmt.Sprintf(`{"action":"replace","notes":[%q],"text":"Better %d","reason":"r"}`, m.ID, i))
+		}
+		model := func(string) (string, error) { asked++; return `{"changes":[` + strings.Join(changes, ",") + `]}`, nil }
+		first, second := night(model), night(model)
+		if first.Proposals != maxDreamProposals || first.Message != "It stopped at 5 proposals, the most for one night." {
+			t.Errorf("the first night: %+v", first)
+		}
+		// What waits already is neither proposed again nor counted as an answer that broke a rule.
+		if second.Proposals != 2 || second.Dropped != 0 || second.Message != "" {
+			t.Errorf("the second night: %+v", second)
+		}
+		if night(model); asked != 2 {
+			t.Errorf("asked %d times, want 2", asked)
+		}
+	})
+}
+
+// Nobody can open the notes of an agent that is deleted, so no model is paid to read them.
+func TestPostgres_DreamLeavesDeletedAgents(t *testing.T) {
+	b, night := tidyingNights(t)
+	ctx := context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	m := b.add(b.memory(own, MemoryActive, "Lint first.", ""))
+	b.add(b.memory(own, MemoryActive, "Run lint before tests.", ""))
+	b.add(b.memory(ofShop, MemoryActive, "Never push to main.", ""))
+	b.add(b.memory(ofShop, MemoryActive, "Open a pull request.", ""))
+	run := b.run()
+	if err := b.r.GiveMemories(ctx, run, givenAtStart, []Memory{*m}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.PutFeedback(ctx, run, m.ID, FeedbackWrong, "It is gone.", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.r.pool.Exec(ctx, `UPDATE agent_types SET deleted_at = now() WHERE id = $1`, b.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	night(func(notes string) (string, error) { asked = append(asked, notes); return noChanges, nil })
+	if len(asked) != 1 || !strings.Contains(asked[0], "Never push") {
+		t.Errorf("it asked about %q, want the notes of the repository alone", asked)
+	}
+}
+
+// A person corrects a note while the model thinks about its old text. The advice was about that one.
+func TestPostgres_DreamAdvisesOnWhatItRead(t *testing.T) {
+	b, night := tidyingNights(t)
+	ctx := context.Background()
+	m := b.add(b.memory(MemoryOwner{AgentTypeID: b.agent.ID}, MemoryActive, "Use the flag --old.", ""))
+	run := b.run()
+	if err := b.r.GiveMemories(ctx, run, givenAtStart, []Memory{*m}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.PutFeedback(ctx, run, m.ID, FeedbackWrong, "The flag is gone.", false); err != nil {
+		t.Fatal(err)
+	}
+	n := night(func(string) (string, error) {
+		if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 1, "user-2", func(m *Memory) error { m.Text = "Use the flag --new."; return nil }); err != nil {
+			t.Error(err)
+		}
+		return change("retire", "", "The flag is gone.", m.ID), nil
+	})
+	got, err := b.r.Memory(ctx, b.tenant, m.ID)
+	if err != nil || got.Version != 2 || got.Advice != "" || n.Proposals != 0 || n.Dropped != 0 {
+		t.Errorf("version %d carries the advice %q, %v; the night: %+v", got.Version, got.Advice, err, n)
 	}
 }

@@ -1,7 +1,9 @@
 package agents
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -30,6 +33,9 @@ type evalRunner interface {
 	endTrialRun(ctx context.Context, run Run)
 	stopTrialRun(ctx context.Context, runID string) error
 	readTrialRun(ctx context.Context, runID string) (run *Run, costUSD float64, message string, err error)
+	// budgetStop is the ceiling that stopped a run, nil when it could not be read. recorded is false until the run says that a
+	// budget stopped it.
+	budgetStop(ctx context.Context, runID string) (ceiling *inference.RunBudget, recorded bool, err error)
 }
 
 // EvalWorker moves cases and comparisons on.
@@ -197,7 +203,7 @@ func (w *EvalWorker) advance(ctx context.Context, t EvalTrial, preparing bool) e
 	for _, c := range stored {
 		cases[c.ID] = c
 	}
-	spent := 0.0
+	spent, stops := 0.0, ""
 	for i := range results {
 		if r := &results[i]; r.State == ResultRunning || r.State == ResultChecking {
 			settled, settleErr := w.settle(ctx, t, cases[r.CaseID], r)
@@ -205,7 +211,7 @@ func (w *EvalWorker) advance(ctx context.Context, t EvalTrial, preparing bool) e
 				return settleErr
 			}
 		}
-		spent += results[i].CostUSD
+		spent, stops = spent+results[i].CostUSD, cmp.Or(results[i].stops, stops)
 	}
 	next, verdicts, err := w.plan(ctx, t, cases, results)
 	if err != nil {
@@ -215,8 +221,10 @@ func (w *EvalWorker) advance(ctx context.Context, t EvalTrial, preparing bool) e
 	switch {
 	case next == nil:
 		t.State, t.Verdict = TrialDone, trialVerdict(slices.Collect(maps.Values(verdicts)))
+	case stops != "":
+		t.State, t.StopReason = TrialStopped, stops
 	case spent >= t.LimitUSD:
-		t.State, t.StopReason = TrialStopped, fmt.Sprintf("It reached its limit of %.2f USD.", t.LimitUSD)
+		t.State, t.StopReason = TrialStopped, t.limitReached()
 	case preparing:
 		return nil
 	default:
@@ -364,7 +372,7 @@ func (w *EvalWorker) settle(ctx context.Context, t EvalTrial, c EvalCase, r *Eva
 	case run.State == RunStateIdle:
 		return w.check(ctx, t, c, *run, r)
 	case run.State == RunStateBudgetExhausted:
-		return w.finish(ctx, r, ResultDone, false, "The run used up its budget before it was done.")
+		return w.settleBudget(ctx, t, *run, r)
 	case run.State.Terminal():
 		if message == "" {
 			message = "The run ended before its result could be checked."
@@ -377,6 +385,31 @@ func (w *EvalWorker) settle(ctx context.Context, t EvalTrial, c EvalCase, r *Eva
 		return w.finish(ctx, r, ResultDone, false, "The run was not done after "+maxTrialRunTime.String()+".")
 	}
 	return false, nil
+}
+
+// settleBudget settles a run that a budget stopped. The version failed only when that was the agent's own limit for a run,
+// which each run at work has too. Any other budget says nothing about the version, and it would stop the next run as well.
+func (w *EvalWorker) settleBudget(ctx context.Context, t EvalTrial, run Run, r *EvalResult) (bool, error) {
+	ceiling, recorded, err := w.runs.budgetStop(ctx, run.ID)
+	if err != nil || !recorded && run.CompletedAt != nil && w.now().Sub(*run.CompletedAt) < startingFor {
+		return false, err
+	}
+	switch {
+	case ceiling == nil:
+		return w.finish(ctx, r, ResultError, false, "A budget stopped the run, and it is not known which one.")
+	case ceiling.Window != runWindow:
+		r.stops = "A budget outside of the comparison is used up, so no run can go on."
+	case ceiling.LimitUSD < t.LimitUSD-limitStep:
+		return w.finish(ctx, r, ResultDone, false, "The run used up its budget before it was done.")
+	default:
+		r.stops = t.limitReached()
+	}
+	return w.finish(ctx, r, ResultError, false, "The run was stopped before it was done. "+r.stops)
+}
+
+// limitReached is why a comparison stops at its own limit.
+func (t EvalTrial) limitReached() string {
+	return fmt.Sprintf("It reached its limit of %.2f USD.", t.LimitUSD)
 }
 
 // check runs the check of a case where its run worked, asks its questions and ends the run.
@@ -442,6 +475,23 @@ func (s *RunService) readTrialRun(ctx context.Context, runID string) (*Run, floa
 	}
 	_, message, err := s.evalOutcome(ctx, runID)
 	return run, usage[runID].CostUSD, message, err
+}
+
+// runWindow is the window of a ceiling that bounds one run.
+const runWindow = "run"
+
+func (s *RunService) budgetStop(ctx context.Context, runID string) (ceiling *inference.RunBudget, recorded bool, err error) {
+	events, err := s.repo.ListRunEvents(ctx, runID, 0)
+	if err != nil {
+		return nil, false, fmt.Errorf("read what stopped a trial: %w", err)
+	}
+	for _, e := range slices.Backward(events) {
+		var p runStatePayload
+		if e.EventType == "run_state" && json.Unmarshal(e.Payload, &p) == nil && p.State == RunStateBudgetExhausted {
+			return p.Budget, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 func (s *RunService) evalOutcome(ctx context.Context, runID string) (RunState, string, error) {

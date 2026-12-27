@@ -44,12 +44,16 @@ type repositoryContent struct {
 
 // SetRepositoryContent starts runs with what their repositories hold. gitHubWebURL is GitHub's web address.
 func (s *RunService) SetRepositoryContent(r repositoryResolver, connections *ConnectionCatalog, integrationsPath, gitHubWebURL string) {
-	host := "github.com"
-	if u, err := url.Parse(gitHubWebURL); err == nil && u.Host != "" {
-		host = integrations.ObjectHost(u.Host)
-	}
-	s.repositories = &repositoryContent{resolver: r, host: host,
+	s.repositories = &repositoryContent{resolver: r, host: gitHubHost(gitHubWebURL),
 		repos: &repositorySource{connections: connections, integrationsPath: integrationsPath}}
+}
+
+// gitHubHost is the host of GitHub's web address, github.com without one.
+func gitHubHost(webURL string) string {
+	if u, err := url.Parse(webURL); err == nil && u.Host != "" {
+		return integrations.ObjectHost(u.Host)
+	}
+	return "github.com"
 }
 
 // runRepositories are the repositories a run is started for, each with the

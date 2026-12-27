@@ -11,6 +11,7 @@ import {
   DISTANCE,
   ENDED,
   IN_USE,
+  MANY,
   MERGED,
   OUTSIDE,
   PROPOSED,
@@ -83,6 +84,34 @@ describe('MemoryList', () => {
     expect(screen.getByText(RETIRED[0]!.text)).toBeInTheDocument();
   });
 
+  it('says which memories no run starts with, also after a save', async () => {
+    serve(() => [...MANY, memory({ id: 'mem-late', left_out: true })]);
+    render();
+    const inUse = within(await screen.findByRole('region', { name: 'In use' }));
+    expect(
+      inUse.getByText(
+        '13 of 40 at most. A run starts with 10 at most, and memories of its repositories take 3 of the places first.',
+      ),
+    ).toBeInTheDocument();
+    expect(inUse.getAllByText('No run starts with it, since others come first')).toHaveLength(3);
+    await userEvent.click(inUse.getByRole('button', { name: /^Still true: Route.Length/ }));
+    expect(
+      await screen.findByText(/^Saved, in use until .* No run of this agent starts with it/),
+    ).toBeInTheDocument();
+  });
+
+  it('says that no run gets the memories of a repository on another host', async () => {
+    server.use(
+      http.get('/api/agents/memories', () =>
+        HttpResponse.json({ ...listOf([memory()]), reaches_runs: false }),
+      ),
+    );
+    render();
+    expect(await screen.findByText(/^No run gets these memories/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Retire:/ })).toBeInTheDocument();
+  });
+
   it('says how far a source is trusted, and warns of a run from outside', async () => {
     serve(() => [PROPOSED, OUTSIDE]);
     render();
@@ -109,6 +138,12 @@ describe('MemoryList', () => {
     [/^Accept:/, PROPOSED, { version: 1, decision: 'accept' }],
     [/^Reject:/, PROPOSED, { version: 1, decision: 'reject' }],
     [/^Still true:/, memory({ version: 4 }), { version: 4, expires_in_days: 90 }],
+    // It was given 180 days, and a confirmation takes none of them away.
+    [
+      /^Still true:/,
+      memory({ expires_at: new Date(Date.now() + 177.5 * 86_400_000).toISOString() }),
+      { version: 1, expires_in_days: 178 },
+    ],
     [/^Retire:/, memory({ version: 4 }), { version: 4, decision: 'retire' }],
   ])('%s sends the version it saw and nothing else', async (name, m, body) => {
     serve(() => [m]);
@@ -319,6 +354,22 @@ describe('MemoryList', () => {
     expect(proposals.getByText(IN_USE[0]!.text)).toBeInTheDocument();
     expect(proposals.getByText(DISTANCE.text)).toBeInTheDocument();
     expect(proposals.queryByText(IN_USE[1]!.text)).toBeNull();
+  });
+
+  it('says that a memory it was written from is retired since', async () => {
+    serve(() => [MERGED, IN_USE[0]!, { ...DISTANCE, state: 'retired' }]);
+    render();
+    const proposals = within(await screen.findByRole('region', { name: 'Proposals' }));
+    expect(proposals.getByText('Written in place of')).toBeInTheDocument();
+    expect(proposals.getByText('Retired since')).toBeInTheDocument();
+    expect(proposals.getByText(/^It cannot come into use/)).toBeInTheDocument();
+  });
+
+  it('says what the restore of a rejected suggestion would retire', async () => {
+    serve(() => [{ ...MERGED, state: 'rejected' }, IN_USE[0]!, DISTANCE]);
+    render();
+    await press(/^Retired and rejected \(1\)/);
+    expect(screen.getByText('Restoring it would retire these 2')).toBeInTheDocument();
   });
 
   it.each([

@@ -6,6 +6,7 @@ import { writeRequest, type WriteFailure } from '@keelgate/lib/write-request';
 import type {
   AgentType,
   CaseBody,
+  CaseChange,
   EvalCase,
   EvalGate,
   EvalTrial,
@@ -16,7 +17,7 @@ import type {
 export const addCase = (typeId: string, body: CaseBody & { from_run_id?: string }) =>
   writeRequest<EvalCase>('POST', ApiRoute.agentTypes.evalCases(typeId), body);
 
-export const changeCase = (id: string, body: CaseBody & { revision: number }) =>
+export const changeCase = (id: string, body: CaseChange) =>
   writeRequest<EvalCase>('PUT', ApiRoute.evalCases.detail(id), body);
 
 export const removeCase = (id: string) =>

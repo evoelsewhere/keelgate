@@ -1638,6 +1638,8 @@ export interface Memory extends MemoryBody {
   decided_at?: string;
   expires_at: string;
   expired: boolean;
+  /** In use, and still no run starts with it: others take the places. Runs find it by searching. */
+  left_out?: boolean;
   created_at: string;
   updated_at: string;
   runs: number;
@@ -1654,6 +1656,12 @@ export interface MemoryListResponse {
   can_write: boolean;
   max_text: number;
   max_active: number;
+  /** How many memories one run starts with, of its agent and its repositories together. */
+  max_start: number;
+  /** How many of those places the memories of repositories take first. */
+  kept_for_repositories: number;
+  /** False for a repository on a host whose memories no run gets. They can only be retired. */
+  reaches_runs: boolean;
 }
 
 /** POST /api/agents/memories */
@@ -1772,6 +1780,9 @@ export interface EvalCase extends CaseBody {
   updated_at: string;
 }
 
+/** PUT /api/agents/eval-cases/{id}, with the revision and the time of the copy that was edited. */
+export type CaseChange = CaseBody & Pick<EvalCase, 'revision' | 'updated_at'>;
+
 /** The part of an agent that a comparison may change. Mirrors Go: agents.AgentVersion. */
 export interface AgentVersion {
   instructions: string;
@@ -1818,6 +1829,8 @@ export interface EvalTrial {
   after: AgentVersion;
   changes: ConfigChange[];
   cases: { id: string; name: string; revision: number }[];
+  /** The agent's memories in use when it began. Both versions work with them. */
+  memories: { id: string; version: number; start: boolean }[];
   grader_model?: string;
   limit_usd: number;
   state: 'queued' | 'running' | 'done' | 'stopped';

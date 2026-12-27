@@ -184,7 +184,7 @@ export function MemoryEditor({
           {asksRepository && (
             <FormField
               label="Repository"
-              hint="As owner/name. Put the host before it when it is not on GitHub."
+              hint="As owner/name. Runs get the memories of repositories on GitHub alone."
               {...(problems.repository && { error: problems.repository })}
             >
               <Input

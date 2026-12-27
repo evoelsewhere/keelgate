@@ -141,6 +141,9 @@ func (a *ModelAsker) askChat(ctx context.Context, req AskRequest, facts inferenc
 	if err != nil {
 		return reply, err
 	}
+	// The provider charges for an answer of no use too.
+	reply.ModelServed, reply.UsageID, reply.CostUSD = resp.Model, resp.UsageID, resp.CostUSD
+	reply.InputTokens, reply.OutputTokens = resp.Usage.InputTokens, resp.Usage.OutputTokens
 	if resp.FinishReason == inference.FinishReasonLength {
 		return reply, fmt.Errorf("%w: it was cut at its token limit", errChatAnswer)
 	}
@@ -149,8 +152,6 @@ func (a *ModelAsker) askChat(ctx context.Context, req AskRequest, facts inferenc
 		return reply, err
 	}
 	reply.Answers = answers
-	reply.ModelServed, reply.UsageID, reply.CostUSD = resp.Model, resp.UsageID, resp.CostUSD
-	reply.InputTokens, reply.OutputTokens = resp.Usage.InputTokens, resp.Usage.OutputTokens
 	return reply, nil
 }
 

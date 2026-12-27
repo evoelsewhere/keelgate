@@ -21,7 +21,7 @@ const memorySQL = `
 	FROM   memories m
 	JOIN   memory_versions v ON v.memory_id = m.id AND v.version = m.version
 	LEFT   JOIN LATERAL (
-	       SELECT COUNT(*) AS runs,
+	       SELECT COUNT(DISTINCT rm.run_id) AS runs,
 	              COUNT(*) FILTER (WHERE rm.version = m.version AND rm.feedback = 'helped') AS helped,
 	              COUNT(*) FILTER (WHERE rm.version = m.version AND rm.feedback = 'wrong')  AS wrong,
 	              (array_agg(rm.feedback_reason ORDER BY rm.given_at DESC)
@@ -104,6 +104,15 @@ func (r *PostgresRepository) lockMemoryOwner(ctx context.Context, tenantID strin
 	return nil
 }
 
+// declines reports whether a person decided lately against the words of a proposal. What a person writes or accepts is not
+// held to it.
+func (m Memory) declines(proposal Memory, now time.Time) bool {
+	return proposal.State == MemoryProposed && (m.State == MemoryRejected || m.State == MemoryRetired) &&
+		m.decidedSince(now.Add(-declinedFor)) && sameMemory(m.Text, proposal.Text)
+}
+
+func (m Memory) decidedSince(t time.Time) bool { return m.DecidedAt != nil && m.DecidedAt.After(t) }
+
 // roomFor refuses one more note in the state for the owner, and names the note that says the same already.
 func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memory, err error) {
 	notes, err := r.OwnerMemories(ctx, m.TenantID, m.owner())
@@ -114,7 +123,9 @@ func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memor
 	if m.State == MemoryProposed {
 		limit = maxWaitingMemories
 	}
+	declined, now := false, time.Now()
 	for i, x := range notes {
+		declined = declined || x.declines(m, now)
 		if x.ID == m.ID || x.State == MemoryActive && x.Expired {
 			continue
 		}
@@ -124,6 +135,9 @@ func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memor
 		if x.State == m.State {
 			n++
 		}
+	}
+	if declined {
+		return nil, ErrMemoryDeclined
 	}
 	if n >= limit {
 		return nil, fmt.Errorf("%w: %d is the most for one agent or repository", ErrMemoryLimit, limit)
@@ -260,9 +274,11 @@ func (r *PostgresRepository) mayUse(ctx context.Context, m Memory) error {
 	return err
 }
 
-// retireReplaced retires the notes in use that m stands for, when m was a proposal and is accepted.
+// retireReplaced retires the notes in use that m stands for, when m comes into use for the first time: a proposal that is
+// accepted, or a rejected one that is restored. A retired note was in use before and has replaced them already.
 func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memory, by string) error {
-	if before.State != MemoryProposed || m.State != MemoryActive || len(m.Replaces) == 0 {
+	first := before.State == MemoryProposed || before.State == MemoryRejected
+	if !first || m.State != MemoryActive {
 		return nil
 	}
 	for _, id := range m.Replaces {
@@ -273,11 +289,12 @@ func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memor
 		if err != nil {
 			return err
 		}
-		if old.State != MemoryActive || old.owner() != m.owner() {
+		if old.owner() != m.owner() {
 			continue
 		}
-		// A person corrected it since, and the proposal was written from what it said before.
-		if version, known := m.replacesVersions[id]; known && version != old.Version {
+		// The proposal was written from a note in use in this version. A person corrected it since, or took it out of use, and
+		// its text would come back with the proposal.
+		if version, known := m.replacesVersions[id]; old.State != MemoryActive || known && version != old.Version {
 			return ErrMemoryOutdated
 		}
 		if _, err = r.pool.Exec(ctx, `
@@ -307,7 +324,8 @@ func equalStrings(a, b []string) bool {
 	return len(without(a, b))+len(without(b, a)) == 0
 }
 
-// GiveMemories records the notes a run got. A note that the run started with and finds again keeps its record.
+// GiveMemories records the notes a run got, each version once. A note that the run started with and finds again keeps its
+// record. When somebody changed it meanwhile, the run has read both versions.
 func (r *PostgresRepository) GiveMemories(ctx context.Context, runID, given string, notes []Memory) error {
 	ids, versions := make([]string, len(notes)), make([]int, len(notes))
 	for i, m := range notes {
@@ -316,18 +334,19 @@ func (r *PostgresRepository) GiveMemories(ctx context.Context, runID, given stri
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO run_memories (run_id, memory_id, version, given)
 		SELECT $1, n.id, n.version, $2 FROM unnest($3::text[], $4::int[]) AS n(id, version)
-		ON CONFLICT (run_id, memory_id) DO NOTHING`, runID, given, ids, versions)
+		ON CONFLICT (run_id, memory_id, version) DO NOTHING`, runID, given, ids, versions)
 	if err != nil {
 		return fmt.Errorf("record the memories of a run: %w", err)
 	}
 	return nil
 }
 
-// PutFeedback records what a run says about a note it got, and whether somebody outside caused the run. ErrNotFound is
-// returned for a note it did not get.
+// PutFeedback records what a run says about a note it got, for the version that it read last, and whether somebody outside
+// caused the run. ErrNotFound is returned for a note it did not get.
 func (r *PostgresRepository) PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string, outside bool) error {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE run_memories SET feedback = $3, feedback_reason = $4, feedback_at = now(), feedback_outside = $5 WHERE run_id = $1 AND memory_id = $2`,
+		UPDATE run_memories SET feedback = $3, feedback_reason = $4, feedback_at = now(), feedback_outside = $5
+		WHERE  run_id = $1 AND memory_id = $2 AND version = (SELECT MAX(version) FROM run_memories WHERE run_id = $1 AND memory_id = $2)`,
 		runID, memoryID, f, reason, outside)
 	if err != nil {
 		return fmt.Errorf("record memory feedback: %w", err)
@@ -347,7 +366,7 @@ func (r *PostgresRepository) GivenMemories(ctx context.Context, runID string) ([
 		JOIN   memories m ON m.id = rm.memory_id
 		JOIN   memory_versions v ON v.memory_id = rm.memory_id AND v.version = rm.version
 		WHERE  rm.run_id = $1
-		ORDER  BY rm.given DESC, rm.given_at, m.agent_type_id NULLS LAST, rm.memory_id`, runID)
+		ORDER  BY rm.given DESC, rm.given_at, m.agent_type_id NULLS LAST, rm.memory_id, rm.version`, runID)
 	if err != nil {
 		return nil, fmt.Errorf("query the memories of a run: %w", err)
 	}

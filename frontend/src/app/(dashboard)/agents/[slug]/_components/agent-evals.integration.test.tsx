@@ -132,9 +132,12 @@ describe('the cases', () => {
     );
   });
 
-  it('keeps what was typed when somebody else changed the case', async () => {
+  // An edit of the name or the questions keeps the revision.
+  it.each([1, 2])('keeps what was typed when somebody else saved revision %i', async (revision) => {
     let refused = false;
-    serve(() => evalsOf({ cases: [evalCase(refused ? { revision: 2, name: 'Theirs' } : {})] }));
+    const seen = evalCase();
+    const theirs = { ...seen, revision, name: 'Theirs', updated_at: '2026-12-28T01:02:03.456789Z' };
+    serve(() => evalsOf({ cases: [refused ? theirs : seen] }));
     on('put', '/api/agents/eval-cases/case-1', () => {
       if (refused) return HttpResponse.json(evalCase({ revision: 2 }));
       refused = true;
@@ -154,7 +157,10 @@ describe('the cases', () => {
     expect(name).toHaveValue('Mine');
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent.map((s) => (s.body as { revision: number }).revision)).toEqual([1, 2]);
+    expect(sent.map((s) => s.body)).toMatchObject([
+      { revision: 1, updated_at: seen.updated_at },
+      { revision, updated_at: theirs.updated_at },
+    ]);
   });
 
   it('says that a comparison is in the way, which is a 409 too', async () => {
@@ -210,6 +216,9 @@ describe('a new comparison', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(
       dialog.getByText('3 cases are ready, so it takes at least 3 and at most 36 runs.'),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByText(/Both versions work with the memories that the agent has in use now/),
     ).toBeInTheDocument();
     expect(dialog.getByLabelText('Instructions')).toHaveValue(NOW.instructions);
     await userEvent.click(dialog.getByRole('button', { name: 'Compare' }));
@@ -282,6 +291,9 @@ describe('one comparison', () => {
     expect(screen.getByText('2 of 2 passed, 3 results reused')).toBeInTheDocument();
     expect(screen.getByText('0 of 4 passed')).toBeInTheDocument();
     expect(screen.getByText('$1.89 of $20.00')).toBeInTheDocument();
+    expect(
+      screen.getByText('2 in use when it began, the same for both versions'),
+    ).toBeInTheDocument();
     await press(/^Show the runs of Finds the caller/);
     expect(screen.getAllByText(/The change looks right/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/names no caller of Distance/).length).toBeGreaterThan(0);

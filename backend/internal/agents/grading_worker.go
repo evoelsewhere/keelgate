@@ -264,6 +264,8 @@ func (w *GradeWorker) ask(ctx context.Context, job gradeJob, version graderVersi
 		return outcome{record: &r, err: err}
 	}
 	if err != nil {
+		// An answer of no use is charged as well.
+		base.UsageID, base.CostUSD = nonEmpty(reply.UsageID), reply.CostUSD
 		return failed(&base, err)
 	}
 	if reply.TooLarge {

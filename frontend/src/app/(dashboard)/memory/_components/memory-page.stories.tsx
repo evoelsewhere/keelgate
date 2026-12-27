@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import MemoryLayout from '../layout';
 import { MODELS_CATALOGUE } from '../../agents/_components/agents-mock-data';
-import { ALL_MEMORIES, DREAMS, DREAMS_OFF, REPOSITORIES, listOf } from './memory-mock-data';
+import { ALL_MEMORIES, DREAMS, DREAMS_OFF, IN_USE, REPOSITORIES, listOf } from './memory-mock-data';
 import { MemoryPage } from './memory-page';
 
 /** The Memory page: the repositories that have memories, then one repository's list. */
@@ -43,6 +43,36 @@ export const Repository: Story = {
       navigation: {
         pathname: '/memory',
         query: { repository: 'github.com/example-org/platform' },
+      },
+    },
+  },
+};
+
+/** A repository on a host that runs know nothing of: its memories were written before the form refused it. */
+export const OnAnotherHost: Story = {
+  decorators: [
+    dashboardPage({
+      ...ROUTES,
+      'GET /api/agents/memories': {
+        ...listOf(
+          IN_USE.map((m) => ({
+            ...m,
+            agent_type_id: undefined,
+            repository: 'gitlab.example.com/tools/release-notes',
+            runs: 0,
+            helped: 0,
+          })),
+        ),
+        reaches_runs: false,
+      },
+    }),
+  ],
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/memory',
+        query: { repository: 'gitlab.example.com/tools/release-notes' },
       },
     },
   },
