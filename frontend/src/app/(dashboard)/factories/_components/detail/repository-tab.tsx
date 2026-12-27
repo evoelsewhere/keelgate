@@ -123,7 +123,7 @@ export function RepositoryTab({
   );
 
   return (
-    <Stack gap="comfortable" maxWidth="document">
+    <Stack gap="comfortable">
       {refused && brings}
       {proposals.length > 0 && <Proposals proposals={proposals} />}
       <Card>
@@ -136,7 +136,7 @@ export function RepositoryTab({
         <CardContent padded>
           <Stack gap="cozy">
             <Stack direction="horizontal" justify="between" align="start" gap="comfortable">
-              <Stack gap="tight" minWidth="none">
+              <Stack gap="tight" minWidth="none" maxWidth="prose">
                 <Text size="supporting" weight="emphasis">
                   Sync automatically
                 </Text>
@@ -169,7 +169,7 @@ export function RepositoryTab({
               align="start"
               gap="cozy"
             >
-              <Stack gap="tight" minWidth="none">
+              <Stack gap="tight" minWidth="none" maxWidth="prose">
                 <Text size="supporting" weight="emphasis">
                   Disconnect the repository
                 </Text>

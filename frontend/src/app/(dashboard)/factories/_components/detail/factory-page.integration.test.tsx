@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -115,7 +115,7 @@ describe('FactoryPage', () => {
     serve(DESK);
     open(DESK, '?tab=tickets');
     const row = async (title: string) =>
-      (await screen.findByRole('link', { name: title })).closest('tr')!.textContent;
+      (await screen.findByRole('link', { name: title })).closest('[role="row"]')!.textContent;
     expect(await row('Say which address a parcel goes to')).toContain('Build waits for a reply1h');
     expect(await row('Sort the orders by price')).toContain('Build check4m');
     // The last run ended. Whether the result was accepted or merged is not known.
@@ -124,6 +124,18 @@ describe('FactoryPage', () => {
     // Which of its steps the agent worked at is not known, so the agent is named.
     expect(await row('Explain the delivery times')).toContain('Last at Product owner, ended');
     expect(screen.getByText(/Some tickets have others, which are hidden/)).toBeInTheDocument();
+    // The table of the other tabs, which writes no title in capitals.
+    const heads = screen.getAllByRole('columnheader');
+    expect(heads.map((h) => h.textContent)).toEqual([
+      'Ticket',
+      'Title',
+      'Is at',
+      'Since',
+      'Cost',
+      '',
+    ]);
+    expect(heads[0]!.closest('.uppercase')).toBeNull();
+    expect(document.querySelector('th')).toBeNull();
   });
 
   it('holds the tab, the step and the followed ticket in the address', async () => {
@@ -163,6 +175,30 @@ describe('FactoryPage', () => {
     expect(document.querySelectorAll('[data-way]')).toHaveLength(5);
     await userEvent.click(screen.getByRole('button', { name: /PR #168.*Stop following/ }));
     expect(query().get('ticket')).toBeNull();
+  });
+
+  it('keeps the words of the steps readable that a followed ticket did not come to', async () => {
+    serve(DESK);
+    open(DESK, '?ticket=ticket-168');
+    const aside = await node(/^QA: checks/);
+    const spec = await node(/^Spec: works/);
+    // It loses its colour. Less opacity would take the contrast of its words too.
+    await waitFor(() => expect(aside.style.background).toBe('var(--color-surface)'));
+    expect(aside.style.opacity).toBe('');
+    expect(spec.style.background).not.toBe('var(--color-surface)');
+  });
+
+  it('fades the side of the diagram that goes on beyond the frame', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1400);
+    serve(DESK);
+    open(DESK);
+    const frame = await screen.findByRole('group', { name: 'Diagram of the flow' });
+    expect(frame.style.maskImage).toMatch(
+      /^linear-gradient\(to right, black, black .*transparent\)$/,
+    );
+    frame.scrollLeft = 1400 - frame.clientWidth;
+    fireEvent.scroll(frame);
+    expect(frame.style.maskImage).toMatch(/^linear-gradient\(to right, transparent, .*black\)$/);
   });
 
   it('opens a chosen step in a modal, and moves nothing in the diagram', async () => {
@@ -490,10 +526,17 @@ describe('FactoryPage', () => {
   it('changes the name of a factory of the console, and deletes it', async () => {
     serve(SUPPORT, NO_ACTIVITY(SUPPORT), []);
     const asked: string[] = [];
+    let reads = 0;
     server.use(
+      http.get('/api/agents/factories/:id', () => {
+        reads += 1;
+        // The read after the save never answers, so the page stands on the answer to the save.
+        return asked.length > 0 ? new Promise<never>(() => {}) : HttpResponse.json(SUPPORT);
+      }),
       http.patch('/api/agents/factories/:id', async ({ request }) => {
         asked.push(await request.text());
-        return HttpResponse.json({ ...SUPPORT, name: 'Help desk' });
+        const { rights: _, ...answer } = SUPPORT;
+        return HttpResponse.json({ ...answer, name: 'Help desk' });
       }),
       http.delete('/api/agents/factories/:id', ({ request }) => {
         asked.push(new URL(request.url).search);
@@ -507,10 +550,13 @@ describe('FactoryPage', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     await userEvent.clear(name);
     await userEvent.type(name, 'Help desk');
+    const before = reads;
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // The answer says nothing of the rights, and they stay.
     await userEvent.click(
       await screen.findByRole('button', { name: 'More actions for Help desk' }),
     );
+    expect(reads).toBeGreaterThan(before);
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     expect(
       await screen.findByText(/Its 2 agents and 2 triggers go to General and work on as before/),
@@ -715,6 +761,109 @@ describe('FactoryPage', () => {
     );
     open(DESK, '?tab=agents');
     expect(await screen.findByText('One more agent is not shared with you.')).toBeInTheDocument();
+  });
+
+  it('reads its agents and triggers again when one came from elsewhere', async () => {
+    const alone = { ...SUPPORT, agents: SUPPORT.agents.slice(0, 1), triggers: [] };
+    let now: Factory = alone;
+    serve(alone, NO_ACTIVITY(alone), []);
+    server.use(
+      http.get('/api/agents/factories/:id', () => HttpResponse.json(now)),
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({
+          data: now.agents.map((a) => agentOf(a.name, a.name === 'helper' ? 'Helper' : 'Writer')),
+        }),
+      ),
+    );
+    open(alone, '?tab=agents');
+    expect(await screen.findByRole('row', { name: 'Open Helper' })).toBeInTheDocument();
+    now = SUPPORT;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByRole('row', { name: 'Open Writer' })).toBeInTheDocument();
+    expect(screen.queryByText(/not shared with you/)).not.toBeInTheDocument();
+  });
+
+  it('shows no people to who may write every agent and gives nobody access', async () => {
+    serve(SUPPORT, NO_ACTIVITY(SUPPORT), []);
+    open(SUPPORT, '', ['agents:types:read', 'agents:types:write', 'triggers:read']);
+    expect(await screen.findByRole('tab', { name: 'Limits' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'People' })).not.toBeInTheDocument();
+  });
+
+  it('lets go of a trigger that starts none of its agents any more, and says so', async () => {
+    const question = triggerOf('question', 'helper', { source: 'api', imported: false });
+    let stored = question;
+    serve(SUPPORT, NO_ACTIVITY(SUPPORT), []);
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({
+          data: [agentOf('helper', 'Helper'), agentOf('stranger', 'Stranger')],
+        }),
+      ),
+      http.get('/api/triggers', () =>
+        HttpResponse.json({ data: { triggers: [stored], stats: null } }),
+      ),
+      http.get('/api/triggers/routing/candidates', () => HttpResponse.json({ data: [] })),
+      http.get('/api/models', () => HttpResponse.json({ data: [] })),
+      http.get('/api/agents/factories', () => HttpResponse.json({ factories: [SUPPORT] })),
+      http.get('/api/trigger-deliveries', () =>
+        HttpResponse.json({ data: { deliveries: [], next_cursor: null } }),
+      ),
+      http.patch('/api/triggers/:id', async ({ request }) => {
+        const { agent_type_id } = (await request.json()) as { agent_type_id: string };
+        stored = { ...question, agent_type_id, agent_slug: 'stranger' };
+        return HttpResponse.json({ data: stored });
+      }),
+    );
+    open(SUPPORT, '?tab=triggers');
+    await userEvent.click(await screen.findByRole('row', { name: 'Open question' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('tab', { name: 'Configuration' }));
+    await userEvent.click(dialog.getByRole('button', { name: /^Target/ }));
+    await userEvent.click(await dialog.findByRole('radio', { name: /Stranger/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save target' }));
+    expect(
+      await screen.findByText(
+        'question starts no agent of Support any more, so it is not listed here.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('saves where a trigger of the factory sends its message', async () => {
+    const note = triggerOf('note', '', {
+      source: 'api',
+      imported: false,
+      target_kind: 'message',
+      message: { channel: 'slack', integration: 'team-slack', slack_channel: 'C0OLD0001' },
+    });
+    const factory = { ...SUPPORT, triggers: [{ id: note.id, name: note.name }] };
+    const sent = vi.fn();
+    serve(factory, NO_ACTIVITY(factory), [note]);
+    server.use(
+      http.get('/api/trigger-deliveries', () =>
+        HttpResponse.json({ data: { deliveries: [], next_cursor: null } }),
+      ),
+      http.patch('/api/triggers/:id', async ({ request }) => {
+        sent(await request.json());
+        return HttpResponse.json({ data: note });
+      }),
+    );
+    open(factory, '?tab=triggers');
+    await userEvent.click(await screen.findByRole('row', { name: 'Open note' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('tab', { name: 'Configuration' }));
+    await userEvent.click(dialog.getByRole('button', { name: /^Target/ }));
+    const channel = await dialog.findByDisplayValue('C0OLD0001');
+    await userEvent.clear(channel);
+    await userEvent.type(channel, 'C0NEW0001');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save target' }));
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith({
+        message: { channel: 'slack', integration: 'team-slack', slack_channel: 'C0NEW0001' },
+      }),
+    );
+    expect(dialog.queryByText('Editing is not available here.')).not.toBeInTheDocument();
   });
 
   it('lists its own triggers, turns one off, and shows that in the diagram', async () => {

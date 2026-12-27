@@ -129,10 +129,43 @@ describe('a factory without a repository', () => {
     expect(stopped).toHaveBeenCalledTimes(1);
   });
 
-  it('can be exported again after the pull request was closed, and downloaded at any time', () => {
+  it('can be exported again after the pull request was closed', () => {
     open({ ...SUPPORT, export: { ...EXPORT, state: 'closed' } });
-    expect(screen.getByText(/was closed without a merge/)).toBeInTheDocument();
+    // One sentence, not a link beside a text.
+    expect(screen.getByText(/was closed without a merge/).textContent).toBe(
+      'example-org/agents#41 was closed without a merge, so the factory stays here.',
+    );
     expect(screen.getByRole('button', { name: 'Export to a repository' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('href', `${AT}/archive`);
+  });
+
+  it('downloads its files, or says why not', async () => {
+    const saved = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved(this.download);
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:factory');
+    URL.revokeObjectURL = vi.fn();
+    server.use(
+      http.get(`${AT}/archive`, () => new HttpResponse('zip'), { once: true }),
+      http.get(`${AT}/archive`, () =>
+        HttpResponse.json({ message: 'Nothing can be written.' }, { status: 409 }),
+      ),
+    );
+    open();
+    const download = screen.getByRole('button', { name: 'Download' });
+    await userEvent.click(download);
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('factory.zip'));
+    await waitFor(() => expect(download).toBeEnabled());
+    await userEvent.click(download);
+    expect(await screen.findByText('Nothing can be written.')).toBeInTheDocument();
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it('has nothing to download while it is empty', () => {
+    open({ ...SUPPORT, agents: [], triggers: [] });
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(screen.getByText(/There is nothing to download until/)).toBeInTheDocument();
   });
 });

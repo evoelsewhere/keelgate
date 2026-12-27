@@ -28,6 +28,7 @@ import type { ConsoleKind, SourceCategory, TriggerRow } from '../_types';
 import { chatEventLabel } from '../_lib/chat';
 import { messageDestination } from './message-target';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
+import { plural } from '@keelgate/utils';
 import { firedPerBucket, needsAttention } from '../_types/stats';
 import { triggerState } from '../_types/trigger-state';
 import type { TriggerState } from '../_types/trigger-state';
@@ -95,7 +96,7 @@ function triggerSubtitle(row: TriggerDisplayRow, sourceName: (id: string) => str
 function targetLabel(row: TriggerRow): string {
   if (row.message) return messageDestination(row.message);
   return row.routing !== null
-    ? `Routed among ${row.routing.candidates.length} agents`
+    ? plural(row.routing.candidates.length, 'agent', 'agents')
     : row.agentSlug;
 }
 
@@ -135,7 +136,12 @@ function Target({ row, size }: { row: TriggerRow; size: 'supporting' | 'caption'
       ) : (
         <AgentAvatar slug={row.agentSlug} size={20} />
       )}
-      <Text as="span" size={size} truncate title={targetLabel(row)}>
+      <Text
+        as="span"
+        size={size}
+        truncate
+        title={row.routing ? `Routed among ${targetLabel(row)}` : targetLabel(row)}
+      >
         {targetLabel(row)}
       </Text>
     </Stack>

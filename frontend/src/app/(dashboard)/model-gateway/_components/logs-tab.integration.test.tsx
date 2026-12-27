@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
@@ -333,7 +334,7 @@ describe('on a phone', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     const rows = screen.getAllByRole('button', { name: /^View request / });
     expect(rows).toHaveLength(LOG_RECORDS.length);
-    expect(rows[0]).toHaveTextContent(/tokens, [\d.]+m?s, /);
+    expect(recordCard(/^View request /)).toHaveTextContent(/tokens, [\d.]+m?s, /);
     await openFailed();
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });

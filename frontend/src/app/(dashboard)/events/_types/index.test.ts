@@ -193,6 +193,20 @@ describe('eventTone', () => {
   });
 });
 
+describe('a delivery that a limit held back', () => {
+  it.each([
+    ['ticket_limit', 'its ticket has reached the ticket limit'],
+    ['factory_limit', 'its factory has reached its limit'],
+    [undefined, 'a limit was reached'],
+  ])('names the limit of the reason %s', (reason, words) => {
+    const held = event({
+      type: 'triggers.delivery.over_limit.v1',
+      data: { entity: { ...(reason && { reason }) }, occurred_at: '2026-12-06T03:14:07Z' },
+    });
+    expect(eventSummary(held)).toBe(`Delivery started no run: ${words}`);
+  });
+});
+
 describe('memory events', () => {
   const memory = (verb: string, entity: Record<string, unknown>, changed?: string[]) =>
     event({

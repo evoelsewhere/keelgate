@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, EmptyState, NativeSelect, SegmentedControl, Stack, Text } from '@keelgate/hades';
+import { ScrollRow, useIsWide } from '@keelgate/components';
 import type { Factory } from '@keelgate/shared/api';
 import { useHasScopeWithin, useSession } from '../../../_components/permissions-provider';
 import { toAgentTypeRow } from '../../../agents/_types';
@@ -60,6 +61,7 @@ function Deliveries({ factory, parts, model, step, onStep, onChanged }: Deliveri
   const [open, setOpen] = useState<DeliveryRow | null>(null);
   const [notice, setNotice] = useState<TriggerNotice | null>(null);
   const { user } = useSession();
+  const wide = useIsWide();
   const [sources, setSources] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     let mounted = true;
@@ -135,58 +137,57 @@ function Deliveries({ factory, parts, model, step, onStep, onChanged }: Deliveri
       </Stack>
       <DeliveryGrid
         quickFilters={
-          <Stack
-            direction={{ base: 'vertical', md: 'horizontal' }}
-            align="stretch"
-            gap="snug"
-            maxWidth="full"
-          >
-            {/* Each in a box of its own, so that it is as wide as its longest choice. */}
-            {steps.length > 0 && (
+          // On a phone the three are wider than the screen, and the row scrolls.
+          <ScrollRow>
+            <Stack direction="horizontal" gap="snug" style={{ width: 'max-content' }}>
+              {/* Each in a box of its own, so that it is as wide as its longest choice. */}
+              {steps.length > 0 && (
+                // On a phone short enough that the last of them looks in from the edge.
+                <Stack {...(!wide && { style: { maxWidth: 150 } })}>
+                  <NativeSelect
+                    aria-label="Filter deliveries by step"
+                    value={chosen?.id ?? ''}
+                    onChange={(e) => onStep(e.target.value || null)}
+                  >
+                    <option value="">Every step</option>
+                    {steps.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.title}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Stack>
+              )}
               <Stack>
                 <NativeSelect
-                  aria-label="Filter deliveries by step"
-                  value={chosen?.id ?? ''}
-                  onChange={(e) => onStep(e.target.value || null)}
+                  aria-label="Filter deliveries by status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
                 >
-                  <option value="">Every step</option>
-                  {steps.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.title}
+                  {TRIGGER_STATUS_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.value === 'all' ? 'All statuses' : o.label}
                     </option>
                   ))}
                 </NativeSelect>
               </Stack>
-            )}
-            <Stack>
-              <NativeSelect
-                aria-label="Filter deliveries by status"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-              >
-                {TRIGGER_STATUS_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.value === 'all' ? 'All statuses' : o.label}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Stack>
+                <NativeSelect
+                  aria-label="Filter deliveries by person"
+                  value={person}
+                  onChange={(e) => setPerson(e.target.value)}
+                >
+                  <option value="">From anyone</option>
+                  <option value="me">From me</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      From {p.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Stack>
             </Stack>
-            <Stack>
-              <NativeSelect
-                aria-label="Filter deliveries by person"
-                value={person}
-                onChange={(e) => setPerson(e.target.value)}
-              >
-                <option value="">From anyone</option>
-                <option value="me">From me</option>
-                {people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    From {p.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Stack>
-          </Stack>
+          </ScrollRow>
         }
         resetKey={`${chosen?.id ?? ''}/${status}/${person}/${range}`}
         deliveries={feed.deliveries}
@@ -209,6 +210,7 @@ function Deliveries({ factory, parts, model, step, onStep, onChanged }: Deliveri
           onRedeliver={redeliver}
           sourceName={(id) => sources.get(id) ?? id}
           redeliverAllowed={mayRun(open.triggerId)}
+          mayWriteTrigger={owner(open.triggerId)?.canEdit ?? false}
           agents={agents}
           runHref={runHrefFor(owner(open.triggerId))}
         />

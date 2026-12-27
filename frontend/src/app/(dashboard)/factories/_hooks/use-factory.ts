@@ -116,7 +116,21 @@ export function useFactory(id: string) {
   const activity = useFactoryActivity(id);
   // A sync may bring agents and triggers, and changes the time it was applied.
   const applied = factory.data?.import?.applied_at;
-  const { triggers, answered, refresh: refreshTriggers } = useFactoryTriggers(applied);
+  // An agent or a trigger that came or went elsewhere is read too, or it would show as one that is not shared.
+  const members =
+    factory.data &&
+    [...factory.data.agents, ...factory.data.triggers]
+      .map((m) => m.id)
+      .sort()
+      .join();
+  const [seen, setSeen] = useState<{ members: string | null; changes: number }>({
+    members: null,
+    changes: 0,
+  });
+  if (members !== null && members !== seen.members)
+    setSeen({ members, changes: seen.members === null ? 0 : seen.changes + 1 });
+  const version = `${applied ?? ''}/${seen.changes}`;
+  const { triggers, answered, refresh: refreshTriggers } = useFactoryTriggers(version);
   const providers = useProviders(applied);
 
   const [agents, setAgents] = useState<AgentType[] | null>(null);
@@ -132,7 +146,7 @@ export function useFactory(id: string) {
     return () => {
       open = false;
     };
-  }, [applied, agentReads]);
+  }, [version, agentReads]);
   // The builder opens over this page too.
   useEffect(() => onAgentCreated(() => setAgentReads((n) => n + 1)), []);
   const { refresh: refreshFactory } = factory;

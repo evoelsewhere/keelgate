@@ -71,6 +71,8 @@ export interface DeliveryDetailPanelProps {
   onRedeliver?: RedeliverAction;
   /** False when the caller lacks run authority on the trigger's agent. */
   redeliverAllowed?: boolean;
+  /** The caller may write the delivery's trigger, though not every one. */
+  mayWriteTrigger?: boolean;
   /**
    * Jumps to the owning trigger's configuration. Offered only when the caller
    * has somewhere to jump to: the platform page opens the trigger's detail modal, the agent
@@ -95,6 +97,7 @@ export function DeliveryDetailPanel({
   onClose,
   onRedeliver,
   redeliverAllowed = true,
+  mayWriteTrigger = false,
   onOpenTrigger,
   agents,
   runHref,
@@ -127,7 +130,10 @@ export function DeliveryDetailPanel({
   // What the delivery did, read for the whole delivery since the modal is not
   // scoped to one trigger.
   const outcome = deliveryOutcome(delivery);
-  const redeliver = useRedeliver(delivery, onRedeliver);
+  // A replay for every trigger that takes the event is for who may write them all.
+  const redeliverForIt: RedeliverAction | undefined =
+    onRedeliver && ((d, id) => onRedeliver(d, id ?? d.triggerId ?? undefined));
+  const redeliver = useRedeliver(delivery, canWrite ? onRedeliver : redeliverForIt);
   const canRedeliver = onRedeliver !== undefined && outcome.redeliverable;
   const statusLabel = deliveryStatusLabel(delivery.status);
   const via =
@@ -240,7 +246,10 @@ export function DeliveryDetailPanel({
               />
               {canRedeliver && (
                 <Stack direction="horizontal" justify="end">
-                  <RedeliverButton redeliver={redeliver} allowed={canWrite && redeliverAllowed} />
+                  <RedeliverButton
+                    redeliver={redeliver}
+                    allowed={(canWrite || mayWriteTrigger) && redeliverAllowed}
+                  />
                 </Stack>
               )}
             </Stack>

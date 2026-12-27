@@ -37,9 +37,10 @@ export function rangeStart(range: StatsRange, now = Date.now()): string | undefi
   return range === 'all' ? undefined : new Date(now - WINDOW_MS[range]).toISOString();
 }
 
-/** The range as it ends a sentence, e.g. " in the last 7d"; empty for all history. */
+/** The range as it ends a sentence, e.g. " in the last 7 days"; empty for all history. */
 export function rangeSuffix(range: StatsRange): string {
-  return range === 'all' ? '' : ` in the last ${range}`;
+  if (range === 'all') return '';
+  return range === '24h' ? ' in the last 24 hours' : ' in the last 7 days';
 }
 
 /** One bucket of a trigger's outcomes, oldest first. */

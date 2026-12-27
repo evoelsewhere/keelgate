@@ -94,7 +94,7 @@ describe('DeliveryList', () => {
   it('keeps the filter on screen when a filtered page is empty', () => {
     renderList({ deliveries: [], filter: 'missed' });
     expect(screen.getByRole('group', { name: /Filter deliveries by outcome/ })).toBeInTheDocument();
-    expect(screen.getByText('No missed deliveries in the last 24h')).toBeInTheDocument();
+    expect(screen.getByText('No missed deliveries in the last 24 hours')).toBeInTheDocument();
   });
 
   it('opens a row in place and reports it', () => {
@@ -213,6 +213,6 @@ describe('DeliveryList on a narrow screen', () => {
     expect(
       screen.getByRole('combobox', { name: /Filter deliveries by outcome/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText('No missed deliveries in the last 24h')).toBeInTheDocument();
+    expect(screen.getByText('No missed deliveries in the last 24 hours')).toBeInTheDocument();
   });
 });

@@ -8,7 +8,6 @@
 
 import { useMemo, useState } from 'react';
 import {
-  Anchor,
   Button,
   DataTable,
   EmptyState,
@@ -20,9 +19,9 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import Link from 'next/link';
 import type { DataTableColumn } from '@keelgate/hades';
 import { deliveryDotStatus, deliveryFrom, dispatchDuration } from '../_types';
+import { RunLink } from './run-link';
 import { DeliveryFrom } from './delivery-from';
 import type { DeliveryRow } from '../_types';
 import { rangeSuffix } from '../_types/stats';
@@ -194,18 +193,17 @@ function ResultText({
   result: DeliveryResult;
   runHref: DeliveryListProps['runHref'];
 }) {
+  const href = result.runId === undefined ? undefined : runHref?.(result.runId);
   return (
-    <Text as="span" size="supporting" color="muted" truncate title={result.title ?? result.text}>
-      {result.runId !== undefined && runHref !== undefined ? (
-        // A click on the link goes to the run, not into the row.
-        <Anchor asChild>
-          <Link href={runHref(result.runId)} onClick={(e) => e.stopPropagation()}>
-            {result.text}
-          </Link>
-        </Anchor>
-      ) : (
-        result.text
-      )}
+    <Text
+      as="span"
+      size="supporting"
+      color="muted"
+      truncate={href === undefined}
+      {...(href !== undefined && { style: { display: 'block' } })}
+      title={result.title ?? result.text}
+    >
+      {href === undefined ? result.text : <RunLink href={href}>{result.text}</RunLink>}
     </Text>
   );
 }

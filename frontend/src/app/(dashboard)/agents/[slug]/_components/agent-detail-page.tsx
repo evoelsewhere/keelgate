@@ -56,6 +56,7 @@ import { canMove, canStartRun } from '../../_components/agent-actions';
 import { MoveAgentDialog } from '../../_components/move-agent-dialog';
 import { OriginBadge } from '../../../factories/_components/factory-badge';
 import { useFactoryOfAgents } from '../../../factories/_hooks/use-factories';
+import { mayIn } from '../../../factories/_lib/factory-words';
 import { useProposalFactory } from '../../../factories/_hooks/use-proposal-factory';
 
 /** The tab, the open Grader and the runs' grade filter a URL names. Triggers needs `triggers:read`. */
@@ -102,6 +103,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   const [moving, setMoving] = useState(false);
   const [moves, setMoves] = useState(0);
   const factoryOf = useFactoryOfAgents(agent !== null, moves);
+  const home = agent ? factoryOf.get(agent.id) : undefined;
   const locked = useTenantLocked();
   const proposeIn = useProposalFactory(
     'agents',
@@ -223,8 +225,8 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
               status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
               label={AGENT_STATE_LABEL[agent.state]}
             />
-            {(agent.declared || factoryOf.has(agent.id)) && (
-              <OriginBadge factory={factoryOf.get(agent.id)} repository={agent.repository} />
+            {(agent.declared || home) && (
+              <OriginBadge factory={home} repository={agent.repository} />
             )}
           </Stack>
         }
@@ -307,7 +309,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
         </TabsContent>
         {canReadTriggers && (
           <TabsContent value="triggers">
-            <AgentTriggersTab />
+            <AgentTriggersTab mayCreate={home !== undefined && mayIn(home, 'triggers:write')} />
           </TabsContent>
         )}
         <TabsContent value="grades">

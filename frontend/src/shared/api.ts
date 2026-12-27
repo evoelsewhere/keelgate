@@ -2781,7 +2781,7 @@ export interface TriggerDeliveryRun {
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
    * dropped | paused | cancelled | over_limit | alert_over | sent | repeated | no_work. `alert_over` is the end
    * of an alert that no run had to be told of; it counts as skipped. `over_limit` started nothing, as the
-   * ticket's runs reached the tenant's ticket limit; it counts as skipped. `no_work` is a schedule whose command
+   * ticket or the factory is at its limit, which `error` names; it counts as skipped. `no_work` is a schedule whose command
    * found no work: `run_id` is then the run that was checked, which is deleted. `sent` is a message that went out and
    * `repeated` one left out, since the same was said within the hour. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;

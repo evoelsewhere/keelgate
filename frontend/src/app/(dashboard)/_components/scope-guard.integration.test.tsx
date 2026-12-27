@@ -13,6 +13,7 @@ import { screen } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { Text } from '@keelgate/hades';
 import { ScopeGuard } from './scope-guard';
+import FactoriesLayout from '../factories/layout';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -83,6 +84,20 @@ describe('ScopeGuard', () => {
       loaded: true,
     });
     renderGuard('platform:grants:read');
+    expect(screen.getByText('Protected content')).toBeInTheDocument();
+  });
+
+  it('takes any of the other scopes that open the page', () => {
+    vi.mocked(useSession).mockReturnValue({
+      scopes: ['factories:create'],
+      user: null,
+      loaded: true,
+    });
+    renderWithProviders(
+      <FactoriesLayout>
+        <Text>Protected content</Text>
+      </FactoriesLayout>,
+    );
     expect(screen.getByText('Protected content')).toBeInTheDocument();
   });
 });

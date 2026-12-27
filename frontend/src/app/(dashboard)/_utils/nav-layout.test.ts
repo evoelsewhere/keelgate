@@ -43,6 +43,9 @@ describe('isEntryVisible', () => {
     expect(isEntryVisible(entry, ['factories:f-1:read'])).toBe(true);
     expect(isEntryVisible(entry, ['agents:types:read'])).toBe(true);
     expect(isEntryVisible(entry, ['agents:types:coder:read', 'factories:f-1:run'])).toBe(false);
+    const several = { ...entry, orWithin: ['factories:read', 'factories:create'] };
+    expect(isEntryVisible(several, ['factories:create'])).toBe(true);
+    expect(isEntryVisible(several, ['factories:f-1:manage'])).toBe(false);
   });
 
   it('needs a covering scope, or a narrower one when allowNarrowerScope is set', () => {

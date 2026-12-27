@@ -5,12 +5,12 @@
  * The narrow-screen form of a table row, drawn flat: a title with a trailing status or figure, an
  * optional subtitle, and one line of "label value" facts (at most three; the page picks them). The
  * rows share one card, with hairlines between them: `RecordCardList`, or `RecordList`, which uses
- * it. Long values truncate. When `onClick` is given the whole row is the control (role button,
- * keyboard operable, comfortably over 40 px tall), so a tap anywhere opens the record, exactly as
- * a click on a table row does.
+ * it. Long values truncate. When `onClick` is given a button lies under the whole row, so a tap
+ * anywhere opens the record, exactly as a click on a table row does. The controls that the row holds
+ * stand above that button and not in it, and a tap on one is its own.
  */
-import { Children, type KeyboardEvent, type ReactNode } from 'react';
-import { Card, Icon, Stack, Text } from '@keelgate/hades';
+import { Children, type MouseEvent, type ReactNode } from 'react';
+import { Button, Card, Icon, Stack, Text } from '@keelgate/hades';
 
 export interface RecordCardField {
   label: string;
@@ -30,7 +30,7 @@ export interface RecordCardProps {
   trailing?: ReactNode;
   /** Facts under the title, in one line that wraps. */
   fields?: RecordCardField[];
-  /** A footer row for chips or actions. Stop click propagation inside it when `onClick` is set. */
+  /** A footer row for chips or actions. */
   footer?: ReactNode;
   /** Opens the record. Omit for a static card. */
   onClick?: () => void;
@@ -44,6 +44,11 @@ export interface RecordCardProps {
   /** Accessible name when `onClick` is set, for example `View details for ${name}`. */
   label?: string;
 }
+
+const COVER = '[data-slot="record-card-open"]';
+/** What takes a tap itself. A disabled control has a wrapper that says why, which can be focused. */
+const CONTROLS =
+  'a, button, input, select, textarea, label, summary, [role="button"], [role="switch"], [role="checkbox"], [tabindex]';
 
 export function RecordCard({
   title,
@@ -59,7 +64,14 @@ export function RecordCard({
   label,
 }: RecordCardProps) {
   const body = (
-    <Stack gap="snug" minWidth="none" paddingInline="comfortable" paddingBlock="cozy">
+    <Stack
+      gap="snug"
+      minWidth="none"
+      paddingInline="comfortable"
+      paddingBlock="cozy"
+      // Above the button that covers the row.
+      style={{ position: 'relative' }}
+    >
       <Stack direction="horizontal" align="start" justify="between" gap="snug" minWidth="none">
         {leading}
         <Stack gap="tight" grow minWidth="none">
@@ -138,35 +150,38 @@ export function RecordCard({
     </Stack>
   );
 
-  const interactiveProps = onClick
-    ? {
-        role: 'button' as const,
-        tabIndex: 0,
-        'aria-label': label,
-        'aria-expanded': expanded,
-        onClick,
-        onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
-          // Only the card itself: a key pressed on a control inside the footer is that control's.
-          if (event.target !== event.currentTarget) return;
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onClick();
-          }
-        },
-      }
-    : {};
+  // Everything in the row takes the tap, the button under it too, unless it is a control of its own.
+  const open = (event: MouseEvent<HTMLDivElement>) => {
+    const card = event.currentTarget;
+    const target = event.target as Element;
+    // What a menu or a dialog of the row holds is not in it.
+    if (!card.contains(target)) return;
+    // The panel of a tab around the card takes the focus too, and is no control of the card.
+    const control = target.closest(CONTROLS);
+    if (!control || !card.contains(control) || control.matches(COVER)) onClick?.();
+  };
 
-  // No fill or border of its own: the list's card holds both. The focus ring is drawn inside the
-  // row, as on a table row, so the card around the list cannot clip it.
+  // No fill or border of its own: the list's card holds both.
   return (
     <Card
       data-slot="record-card"
       border="none"
       transparent
       interactive={Boolean(onClick)}
-      style={{ outlineColor: 'var(--color-accent)', outlineOffset: -2 }}
-      {...interactiveProps}
+      style={{ position: 'relative' }}
+      {...(onClick && { onClick: open })}
     >
+      {onClick && (
+        <Button
+          variant="ghost"
+          size="tile"
+          data-slot="record-card-open"
+          aria-label={label ?? title}
+          aria-expanded={expanded}
+          // As far from the edge as its focus ring is wide, which the card would clip.
+          style={{ position: 'absolute', inset: 4, height: 'auto', background: 'transparent' }}
+        />
+      )}
       {body}
     </Card>
   );

@@ -1,6 +1,7 @@
 /** Unit tests for the MCP server list and the config mode. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
@@ -84,9 +85,7 @@ describe('the MCP server list', () => {
     page();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('button', { name: 'List view' })).toBeNull();
-    expect(screen.getByLabelText(`Open ${GITHUB.display_name}`)).toHaveTextContent(
-      '24 tools, acts as itself',
-    );
+    expect(recordCard(`Open ${GITHUB.display_name}`)).toHaveTextContent('24 tools, acts as itself');
   });
 
   it('links a server an Integration owns to that Integration, and no other', () => {
@@ -125,11 +124,7 @@ describe('building a client config', () => {
     press('Build client config');
     expect(screen.getByRole('button', { name: 'Show config' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: `Choose ${GITHUB.display_name}` }));
-    fireEvent.click(
-      screen.getByLabelText(`Choose ${MOCK_SERVERS[0]!.display_name}`, {
-        selector: '[role="button"]',
-      }),
-    );
+    press(`Choose ${MOCK_SERVERS[0]!.display_name}`);
     expect(screen.getByRole('status')).toHaveTextContent('2 servers chosen');
     expect(push).not.toHaveBeenCalled();
     press('Show config');

@@ -37,6 +37,11 @@ describe('trialWords', () => {
     expect(trialWords(STOPPED).sentence).toBe(
       'It reached its limit of 2.00 USD. It says nothing about the new version.',
     );
+    const stop_reason =
+      'Not started: the runs of this factory have reached its limit of $50.00 for this month.';
+    expect(trialWords({ ...STOPPED, stop_reason }).sentence).toBe(
+      `${stop_reason} It says nothing about the new version.`,
+    );
   });
 });
 

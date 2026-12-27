@@ -94,6 +94,26 @@ describe('the limits of a factory', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('says in the dialog why a limit that stops agents was not saved', async () => {
+    open({ ...LIMIT, stopped: [] });
+    server.use(
+      http.put(AT, async ({ request }) => {
+        const body = (await request.json()) as { stop_agents?: boolean };
+        return body.stop_agents
+          ? HttpResponse.json({ message: 'the service did not answer' }, { status: 503 })
+          : HttpResponse.json(
+              { message: 'agents use more', details: { agents: LIMIT.stopped } },
+              { status: 409 },
+            );
+      }),
+    );
+    await userEvent.click(await screen.findByRole('radio', { name: /None/ }));
+    await save();
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save and stop 1 agent' }));
+    expect(await dialog.findByText('The service did not answer')).toBeInTheDocument();
+  });
+
   it('keeps what was chosen and is not offered any more', async () => {
     open({
       ...LIMIT,

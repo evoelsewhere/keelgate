@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { PreferencesProvider } from '../../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../../_preferences/preferences.schema';
@@ -183,8 +184,9 @@ describe('Budgets on a phone', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     const cards = screen.getAllByRole('button', { name: /^View / });
     expect(cards).toHaveLength(BUDGET_PRINCIPALS.data.length);
-    expect(cards[0]).toHaveTextContent('Blocked');
-    expect(within(cards[0]!).getByRole('progressbar')).toBeInTheDocument();
+    const first = recordCard(/^View /);
+    expect(first).toHaveTextContent('Blocked');
+    expect(within(first).getByRole('progressbar')).toBeInTheDocument();
     await user.click(cards[0]!);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });

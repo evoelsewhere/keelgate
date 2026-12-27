@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { Button, Stack, StatusDot, Text } from '@keelgate/hades';
+import { Button, Stack, StatusDot, Text, Toggle } from '@keelgate/hades';
 import { RecordCard, RecordCardList } from './record-card';
 import { PHONE } from './story-viewports';
 
@@ -48,6 +48,20 @@ export const Default: Story = { decorators: inList };
 export const Interactive: Story = {
   decorators: inList,
   args: { onClick: () => {}, label: 'View details for nightly-dependency-audit' },
+};
+
+/** Its controls stand above the button that opens the row, and take their own taps. */
+export const WithControls: Story = {
+  decorators: inList,
+  args: {
+    ...Interactive.args,
+    trailing: <Toggle checked onChange={() => {}} aria-label="Disable nightly-dependency-audit" />,
+    footer: (
+      <Button variant="outline" size="sm">
+        Run now
+      </Button>
+    ),
+  },
 };
 
 export const LongIdentifier: Story = {

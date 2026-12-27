@@ -28,11 +28,11 @@ const model = flowModel(DESK, parts, null);
 const onStep = vi.fn();
 let asked: URLSearchParams[];
 
-const open = (step: string | null = null, scopes?: string[]) =>
+const open = (step: string | null = null, scopes?: string[], from = parts) =>
   renderWithProviders(
     <DeliveriesTab
       factory={DESK}
-      parts={parts}
+      parts={from}
       model={model}
       step={step}
       onStep={onStep}
@@ -65,6 +65,11 @@ beforeEach(() => {
 describe('the deliveries of a factory', () => {
   it('are those that reached its triggers and no others', async () => {
     open();
+    expect(await screen.findByText('desk-assigned')).toBeInTheDocument();
+    const says = 'What reached the triggers of this factory';
+    expect(screen.getByText(`${says} in the last 7 days`)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByText(says)).toBeInTheDocument();
     expect(await screen.findByText('desk-assigned')).toBeInTheDocument();
     expect(screen.getAllByText('desk-build')).toHaveLength(2);
     expect(asked[0]!.getAll('trigger_id')).toHaveLength(DESK_TRIGGERS.length);
@@ -99,6 +104,31 @@ describe('the deliveries of a factory', () => {
     await userEvent.click(await screen.findByText('desk-assigned'));
     const panel = within(await screen.findByRole('dialog'));
     expect(panel.getByText(/reached its budget of \$100.00/)).toBeInTheDocument();
+  });
+
+  it('can be sent again by who writes the triggers of the factory alone, for that trigger', async () => {
+    const sent = vi.fn();
+    server.use(
+      http.post('/api/trigger-deliveries/:id/redeliver', async ({ request }) => {
+        sent(await request.json());
+        return HttpResponse.json({ data: { delivery_id: 'd-new' } }, { status: 202 });
+      }),
+    );
+    const scopes = ['triggers:agents:builder:read', 'triggers:agents:builder:write'];
+    const again = async (canEdit: boolean) => {
+      const view = open(null, scopes, {
+        ...parts,
+        triggers: parts.triggers.map((t) => ({ ...t, canEdit })),
+      });
+      await userEvent.click(await screen.findByText('desk-assigned'));
+      return { view, button: await screen.findByRole('button', { name: 'Redeliver' }) };
+    };
+    const reader = await again(false);
+    expect(reader.button).toBeDisabled();
+    reader.view.unmount();
+    const writer = await again(true);
+    await userEvent.click(writer.button);
+    await waitFor(() => expect(sent).toHaveBeenCalledWith({ trigger_id: 'tr-desk-assigned' }));
   });
 
   it('are not shown to who may not see triggers', () => {

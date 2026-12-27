@@ -12,7 +12,6 @@
 
 import { useMemo } from 'react';
 import {
-  Anchor,
   Button,
   Card,
   DataTable,
@@ -22,8 +21,8 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import Link from 'next/link';
 import { RecordCard, TimeAgo } from '@keelgate/components';
+import { RunLink } from './run-link';
 import { useIsWide } from './use-is-wide';
 import { RecordCardView } from './record-card-view';
 import { StatusChip } from './status-chip';
@@ -86,17 +85,15 @@ function Result({
   const { result } = row;
   const href = result.runId === undefined ? undefined : runHref?.(row);
   return (
-    <Text as="span" size={size} color="muted" truncate title={result.title ?? result.text}>
-      {href === undefined ? (
-        result.text
-      ) : (
-        // A click on the link goes to the run, not into the delivery.
-        <Anchor asChild>
-          <Link href={href} onClick={(e) => e.stopPropagation()}>
-            {result.text}
-          </Link>
-        </Anchor>
-      )}
+    <Text
+      as="span"
+      size={size}
+      color="muted"
+      truncate={href === undefined}
+      {...(href !== undefined && { style: { display: 'block' } })}
+      title={result.title ?? result.text}
+    >
+      {href === undefined ? result.text : <RunLink href={href}>{result.text}</RunLink>}
     </Text>
   );
 }
@@ -114,7 +111,7 @@ function makeColumns(runHref: DeliveryGridProps['runHref']): DataTableColumn<Del
       cell: (row) => (
         <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
           <StatusDot status={row.dot} size="sm" aria-hidden />
-          <Text as="span" size="supporting" truncate>
+          <Text as="span" size="supporting" truncate title={row.label}>
             {row.label}
           </Text>
         </Stack>

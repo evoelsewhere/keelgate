@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
 import { NO_FILTERS, eventSummary, principalName } from '../_types';
@@ -274,7 +275,7 @@ describe('EventsPage on a phone', () => {
   it('lists a row per event with who and on what, and no table', () => {
     renderPage(feed());
     expect(screen.queryByRole('table')).toBeNull();
-    const first = screen.getAllByRole('button', { name: /^Open event/ })[0] as HTMLElement;
+    const first = recordCard(/^Open event/);
     expect(within(first).getByText(eventSummary(EVENTS[0]!))).toBeInTheDocument();
     expect(first.textContent).toContain(principalName(EVENTS[0]!));
   });

@@ -34,6 +34,7 @@ import { fmtUsd, plural } from '@keelgate/utils';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { useFactory } from '../../_hooks/use-factory';
 import { useFactoryActions } from '../../_hooks/use-factory-actions';
+import { useMayGiveRoles } from '../../_hooks/use-may-give-roles';
 import { flowModel } from '../../_lib/flow-model';
 import {
   factoryState,
@@ -131,6 +132,7 @@ export function FactoryPage({ id }: { id: string }) {
   const locked = useTenantLocked();
   const may = (right: FactoryRight) => !locked && !!factory && mayIn(factory, right);
   const canManage = may('manage');
+  const givesHere = useMayGiveRoles(id);
   const readsGrants = useHasScope('platform:grants:read');
   const [power, setPower] = useState<'on' | 'off' | null>(null);
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
@@ -138,7 +140,7 @@ export function FactoryPage({ id }: { id: string }) {
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const named = tabOf(params.get('tab'));
   // General has no people of its own: whoever may see every agent sees it.
-  const people = !!factory && !factory.general && (readsGrants || mayIn(factory, 'manage'));
+  const people = !!factory && !factory.general && (readsGrants || givesHere);
   // Who manages a factory of the console can put it into a repository there.
   const canExport = !!factory && !factory.general && !repository && canManage;
   const missing =
@@ -450,7 +452,9 @@ export function FactoryPage({ id }: { id: string }) {
           onClose={() => setDialog(null)}
           onSaved={(saved) => {
             setDialog(null);
-            read.replace(saved);
+            // The answer to a write does not say what the person may do there.
+            read.replace({ ...saved, ...(factory.rights && { rights: factory.rights }) });
+            read.refresh();
           }}
         />
       )}

@@ -385,7 +385,7 @@ export function LimitsTab({ factory, onSaved }: { factory: Factory; onSaved: () 
         </CardContent>
       </Card>
 
-      {problem && <Alert variant="error">{problem}</Alert>}
+      {problem && !stops && <Alert variant="error">{problem}</Alert>}
       {!readOnly && (
         <Stack direction="horizontal" gap="snug" justify="end">
           <Button
@@ -409,7 +409,10 @@ export function LimitsTab({ factory, onSaved }: { factory: Factory; onSaved: () 
             description={`${plural(stops.length, 'agent uses', 'agents use')} more than it allows. No new run of ${stops.length === 1 ? 'it' : 'them'} starts until that is changed. Runs at work go on.`}
           />
           <ModalBody>
-            <OverList agents={stops} />
+            <Stack gap="comfortable">
+              <OverList agents={stops} />
+              {problem && <Alert variant="error">{problem}</Alert>}
+            </Stack>
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" size="sm" onClick={() => setStops(null)}>

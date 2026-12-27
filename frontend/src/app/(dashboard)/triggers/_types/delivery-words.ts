@@ -51,14 +51,20 @@ function statusReason(d: DeliveryRow): string {
 }
 
 /**
- * Whether the ticket limit held a delivery back, so that it started nothing. `d` is a delivery, or
- * one trigger's part of it.
+ * Whether the limit of its ticket or of its factory held a delivery back, so that it started nothing. `d` is a delivery,
+ * or one trigger's part of it.
  */
-export function heldByTicketLimit(d: Pick<DeliveryRow, 'status' | 'runs'>): boolean {
+export function heldByLimit(d: Pick<DeliveryRow, 'status' | 'runs'>): boolean {
   return (
     d.status === 'over_limit' ||
     (d.status === 'skipped' && d.runs.some((r) => r.status === 'over_limit'))
   );
+}
+
+/** Which limit it was. The error names it, behind the step that failed. */
+function limitReached(error: string | null): string {
+  const which = error?.match(/\b(ticket|factory) limit reached\b/)?.[1];
+  return which ? `${capitalise(which)} limit reached` : 'Over a limit';
 }
 
 /** What came of a delivery. Never the payload: that is read on the delivery itself. */
@@ -71,8 +77,8 @@ export function deliveryResult(d: DeliveryRow): DeliveryResult {
   if (d.runs.length > 1) return { text: `${d.runs.length} runs` };
   if (d.runId !== null) return { text: d.runId.slice(0, 8), runId: d.runId };
   const reason = d.error ?? d.reason;
-  if (heldByTicketLimit(d)) {
-    return { text: 'Ticket limit reached', ...(reason && { title: failureSummary(reason) }) };
+  if (heldByLimit(d)) {
+    return { text: limitReached(reason), ...(reason && { title: failureSummary(reason) }) };
   }
   if (reason !== null && reason !== '') {
     return { text: capitalise(failureSummary(reason)), title: reason };

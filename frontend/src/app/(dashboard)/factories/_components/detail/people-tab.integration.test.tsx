@@ -93,8 +93,28 @@ describe('the people of a factory', () => {
     expect(await person('Ida Berg')).toHaveValue('viewer');
   });
 
+  it('does not offer who has a role there already', async () => {
+    const maya = {
+      id: PEOPLE.people[0]!.principal_id,
+      email: 'maya@keelgate.example',
+      display_name: 'Maya Chen',
+    };
+    const ida = { id: 'usr_new', email: 'ida@keelgate.example', display_name: 'Ida Berg' };
+    search.mockResolvedValue({ ok: true, data: [maya, ida] });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add person' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('Ida Berg')).toBeInTheDocument();
+    expect(dialog.queryByText('Maya Chen')).not.toBeInTheDocument();
+    search.mockResolvedValue({ ok: true, data: [maya] });
+    await userEvent.type(dialog.getByRole('searchbox'), 'maya');
+    expect(await dialog.findByText(/Change the role in the list/)).toBeInTheDocument();
+    await userEvent.clear(dialog.getByRole('searchbox'));
+    expect(await dialog.findByText('Everybody is in this factory already.')).toBeInTheDocument();
+  });
+
   it('lets who manages the factory give any role in it', async () => {
-    open([]);
+    open([`factories:${SUPPORT.id}:manage`]);
     await userEvent.selectOptions(await person('Tomas Lind'), 'Manager');
     await waitFor(() => expect(asked).toEqual([`${SUPPORT.id} usr_b2c840 {"role":"manager"}`]));
   });

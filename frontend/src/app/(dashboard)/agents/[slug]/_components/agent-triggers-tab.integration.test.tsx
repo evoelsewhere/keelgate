@@ -57,7 +57,7 @@ function serve(...triggers: (typeof trigger)[][] | [Response]) {
   );
 }
 
-const renderTab = (row: AgentTypeRow = agent) =>
+const renderTab = (row: AgentTypeRow = agent, mayCreate?: boolean, scopes?: string[]) =>
   renderWithProviders(
     <AgentDetailProvider
       initialAgent={row}
@@ -67,11 +67,22 @@ const renderTab = (row: AgentTypeRow = agent) =>
       initialError={null}
       initialStatus="success"
     >
-      <AgentTriggersTab />
+      <AgentTriggersTab {...(mayCreate !== undefined && { mayCreate })} />
     </AgentDetailProvider>,
+    scopes && { scopes },
   );
 
 describe('AgentTriggersTab', () => {
+  it('lets who writes the triggers of the factory make one here', async () => {
+    serve([trigger]);
+    const scopes = [`triggers:agents:${agent.slug}:read`];
+    const { unmount } = renderTab(agent, false, scopes);
+    expect(await screen.findByRole('button', { name: 'New trigger' })).toBeDisabled();
+    unmount();
+    renderTab(agent, true, scopes);
+    expect(await screen.findByRole('button', { name: 'New trigger' })).toBeEnabled();
+  });
+
   it('does not repeat the tab name, and offers New trigger after the search', async () => {
     serve([trigger]);
     renderTab();

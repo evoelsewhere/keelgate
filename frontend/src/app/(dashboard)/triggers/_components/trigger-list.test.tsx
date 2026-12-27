@@ -230,6 +230,11 @@ describe('run authority', () => {
     },
   });
 
+  it('counts the agents of a routed trigger, and says in the tooltip what that is', () => {
+    render(list({ triggers: [routed] }));
+    expect(screen.getByText('2 agents')).toHaveAttribute('title', 'Routed among 2 agents');
+  });
+
   it('lets a routed trigger be toggled only when every candidate can run', () => {
     const view = render(list({ triggers: [routed], canRunAgent: (id) => id === 'at-a' }));
     expect(screen.getByLabelText('Disable routed').hasAttribute('disabled')).toBe(true);

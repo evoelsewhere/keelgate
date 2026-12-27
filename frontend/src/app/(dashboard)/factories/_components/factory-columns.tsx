@@ -8,7 +8,7 @@ import { AgentAvatar, TimeAgo } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import type { Factory, FactoryActivity } from '@keelgate/shared/api';
 import { formatRelativeTime } from '../../agents/_types';
-import { inWork, orMore, waitsForReply, type StateWords } from '../_lib/factory-words';
+import { inWork, mayIn, orMore, waitsForReply, type StateWords } from '../_lib/factory-words';
 import type { FactoryRow } from '../_lib/factory-rows';
 import { FactoryRowActions } from './factory-row-actions';
 
@@ -103,7 +103,8 @@ function ShareBar({ share }: { share: number }) {
 export interface FactoryColumnData {
   /** What all factories cost together. */
   total: number;
-  canWrite: boolean;
+  /** The tenant takes its changes from its configuration repository. */
+  locked: boolean;
   /** The factory that is being synced. */
   syncing: string | null;
   onSync: (factory: Factory) => void;
@@ -111,7 +112,7 @@ export interface FactoryColumnData {
 
 export function factoryColumns({
   total,
-  canWrite,
+  locked,
   syncing,
   onSync,
 }: FactoryColumnData): DataTableColumn<FactoryRow>[] {
@@ -266,7 +267,7 @@ export function factoryColumns({
       cell: ({ factory }) => (
         <FactoryRowActions
           factory={factory}
-          canWrite={canWrite}
+          canWrite={!locked && mayIn(factory, 'manage')}
           busy={syncing === factory.id}
           onSync={onSync}
         />

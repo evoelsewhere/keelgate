@@ -920,7 +920,9 @@ function TriggerDetailModalBody({
           : 'Manual, run on demand';
 
   const enabled = asked?.row === trigger ? asked.enabled : trigger.enabled;
-  const canTurn = canShapeRuns && triggerToggleOpen(trigger, tenantLocked);
+  // To turn it on or off takes less than to write it.
+  const canTurn =
+    (canWrite || trigger.canSwitch) && canRunAgent && triggerToggleOpen(trigger, tenantLocked);
 
   // The newest failure in the history in hand, for the callout: the trigger carries no reason.
   const failedDelivery = history.deliveries.find((d) =>

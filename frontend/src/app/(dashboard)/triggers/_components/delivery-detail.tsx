@@ -22,7 +22,7 @@ import {
   repeatCarriesEvent,
   supersededRuns,
 } from '../_types';
-import { heldByTicketLimit } from '../_types/delivery-words';
+import { heldByLimit } from '../_types/delivery-words';
 import type { DeliveryRow, DeliveryRunRow } from '../_types';
 import { PermissionHint } from '@keelgate/components';
 import { DeliveryRouting } from './delivery-routing';
@@ -84,8 +84,8 @@ export function deliveryOutcome(delivery: DeliveryRow, triggerId?: string): Deli
   // the panel saying nothing on exactly the deliveries opened to ask why.
   // A routed trigger that started nothing under its no-run fallback did what it
   // was set to do, so its reason reads as information rather than a failure.
-  // So did one whose alert was over, and the ticket limit, which says what a person can do about it.
-  const held = heldByTicketLimit(outcome ? { status: outcome.status, runs: [] } : delivery);
+  // So did one whose alert was over, and one that a limit held back, which says what a person can do about it.
+  const held = heldByLimit(outcome ? { status: outcome.status, runs: [] } : delivery);
   const heldError = outcome?.error ?? delivery.error;
   const setNote = held
     ? heldError && failureSummary(heldError).replace(/^./, (c) => c.toUpperCase())

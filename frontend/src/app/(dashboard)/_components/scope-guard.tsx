@@ -18,7 +18,7 @@ import { useSession } from './permissions-provider';
  * the user's own token, so unauthorized users receive no protected data
  * regardless of what this component renders.
  *
- * `within` is another scope that opens the page, also when the principal holds only one below it: the API then
+ * `within` names other scopes that open the page, each also when the principal holds only one below it: the API then
  * narrows what the page shows.
  *
  * Designed for use in page layouts where the sidebar hides the nav entry
@@ -30,7 +30,7 @@ export function ScopeGuard({
   children,
 }: {
   scope: string;
-  within?: string;
+  within?: string | readonly string[];
   children: ReactNode;
 }) {
   const { scopes, loaded } = useSession();
@@ -43,7 +43,8 @@ export function ScopeGuard({
   // missing scope.
   if (!loaded) return <>{children}</>;
 
-  if (!hasScopeCovering(scopes, scope) && !(within && hasScopeWithin(scopes, within))) {
+  const opens = [within ?? []].flat().some((other) => hasScopeWithin(scopes, other));
+  if (!hasScopeCovering(scopes, scope) && !opens) {
     return (
       <Stack direction="vertical" align="center" justify="center" minHeight="full">
         <Text size="lead" weight="emphasis">

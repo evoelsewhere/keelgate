@@ -26,7 +26,12 @@ function startsAgent(target: TargetPatch, agentId: string): boolean {
     : target.agentTypeId === agentId;
 }
 
-export function AgentTriggersTab() {
+export interface AgentTriggersTabProps {
+  /** The caller may make triggers in the agent's factory, though not everywhere. */
+  mayCreate?: boolean;
+}
+
+export function AgentTriggersTab({ mayCreate = false }: AgentTriggersTabProps) {
   const { agent } = useAgentDetailContext();
   // Every tenant agent, so a routed trigger's other candidates show by name.
   const [tenantAgents, setTenantAgents] = useState<AgentTypeRow[]>([]);
@@ -67,6 +72,7 @@ export function AgentTriggersTab() {
           canRun: agent.canRun,
         },
       ]}
+      mayCreate={mayCreate}
       words={WORDS}
       leaves={(t: TriggerRow, target: TargetPatch) =>
         startsAgent(target, agent.id) ? null : `${t.name} no longer starts this agent.`

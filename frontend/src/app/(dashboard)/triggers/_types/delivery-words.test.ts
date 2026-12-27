@@ -25,11 +25,18 @@ describe('deliveryResult', () => {
   const result = (overrides: Parameters<typeof makeDelivery>[0]) =>
     deliveryResult(makeDelivery(overrides));
 
-  it('says that the ticket limit held it back, with what a person can do for the tooltip', () => {
+  it('says which limit held it back, with what a person can do for the tooltip', () => {
     const error = 'start run: ticket limit reached: its limit of $20.00';
     const held = { text: 'Ticket limit reached', title: 'its limit of $20.00' };
     expect(result({ status: 'skipped', error, runs: [run('over_limit')] })).toEqual(held);
     expect(result({ status: 'over_limit', error, runs: [] })).toEqual(held);
+    const factory =
+      'start run: factory limit reached: the runs of this factory have reached $50.00';
+    expect(result({ status: 'over_limit', error: factory, runs: [] })).toEqual({
+      text: 'Factory limit reached',
+      title: 'the runs of this factory have reached $50.00',
+    });
+    expect(result({ status: 'over_limit', runs: [] })).toEqual({ text: 'Over a limit' });
     // Another agent of the trigger was started.
     expect(result({ runId: 'run_1', runs: [run('over_limit')] }).runId).toBe('run_1');
   });

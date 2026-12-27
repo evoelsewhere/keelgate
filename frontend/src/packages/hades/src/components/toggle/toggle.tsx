@@ -40,16 +40,25 @@ const Toggle = React.forwardRef<HTMLButtonElement, ToggleProps>(
         aria-checked={checked}
         disabled={disabled}
         onClick={() => !disabled && onChange(!checked)}
+        // 24 px high for a pointer, and the line it stands in stays as high as the track.
         className={cn(
-          toggleTrackVariants({ checked, disabled }),
+          'group/toggle -my-0.5 inline-flex h-6 shrink-0 items-center',
           TOUCH_MARGIN,
-          'focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-background),0_0_0_4px_var(--color-accent)]',
-          !disabled && 'cursor-pointer',
+          'focus-visible:outline-none',
+          disabled ? 'cursor-not-allowed' : 'cursor-pointer',
           className,
         )}
         {...ariaProps}
       >
-        <span data-slot="toggle-knob" className={cn(toggleKnobVariants({ checked }))} />
+        <span
+          data-slot="toggle-track"
+          className={cn(
+            toggleTrackVariants({ checked, disabled }),
+            'group-focus-visible/toggle:shadow-[0_0_0_2px_var(--color-background),0_0_0_4px_var(--color-accent)]',
+          )}
+        >
+          <span data-slot="toggle-knob" className={cn(toggleKnobVariants({ checked }))} />
+        </span>
       </button>
     );
   },

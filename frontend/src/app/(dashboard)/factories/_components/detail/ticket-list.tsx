@@ -2,23 +2,10 @@
 
 /** @tier 3: factories-scoped. The tickets of a factory and where each is: a table, or rows where that has no room. */
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
-import {
-  Button,
-  Card,
-  Icon,
-  List,
-  ListItem,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRoot,
-  TableRow,
-  Text,
-} from '@keelgate/hades';
+import { Button, Card, DataTable, Icon, List, ListItem, Stack, Text } from '@keelgate/hades';
+import type { DataTableColumn } from '@keelgate/hades';
 import { useFitsTable, useNow } from '@keelgate/components';
 import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing';
@@ -96,6 +83,53 @@ export interface TicketListProps {
   onFollow: (id: string) => void;
 }
 
+const ticketColumns = (
+  model: FlowModel,
+  follow: (t: FactoryTicket) => ReactNode,
+): DataTableColumn<FactoryTicket>[] => [
+  { id: 'ticket', header: 'Ticket', gridWidth: '6rem', cell: (t) => <Ref ticket={t} /> },
+  {
+    id: 'title',
+    header: 'Title',
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '14rem',
+    cell: (t) => (
+      <Text size="supporting" truncate>
+        <Title ticket={t} />
+      </Text>
+    ),
+  },
+  {
+    id: 'place',
+    header: 'Is at',
+    gridWidth: '14.5rem',
+    wrap: true,
+    cell: (t) => <Place ticket={t} model={model} />,
+  },
+  {
+    id: 'since',
+    header: 'Since',
+    gridWidth: '5rem',
+    cell: (t) => (
+      <Text as="span" size="supporting" color="muted" tabular>
+        <Since ticket={t} model={model} />
+      </Text>
+    ),
+  },
+  {
+    id: 'cost',
+    header: 'Cost',
+    gridWidth: '4.5rem',
+    align: 'right',
+    cell: (t) => (
+      <Text as="span" size="supporting" tabular>
+        {fmtUsd(t.cost_usd)}
+      </Text>
+    ),
+  },
+  { id: 'follow', header: '', gridWidth: '3rem', pinEnd: true, cell: follow },
+];
+
 export function TicketList({ model, tickets, onFollow }: TicketListProps) {
   const table = useFitsTable();
   const hidden = tickets.some((t) => t.others_hidden);
@@ -112,51 +146,15 @@ export function TicketList({ model, tickets, onFollow }: TicketListProps) {
   );
   return (
     <Stack gap="snug">
-      <Card>
-        {table ? (
-          <TableRoot>
-            <Table style={{ tableLayout: 'fixed', minWidth: 680 }}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead style={{ width: 100 }}>Ticket</TableHead>
-                  <TableHead aria-label="Title" />
-                  <TableHead style={{ width: 230 }}>Is at</TableHead>
-                  <TableHead style={{ width: 96 }}>Since</TableHead>
-                  <TableHead style={{ width: 84 }}>Cost</TableHead>
-                  <TableHead style={{ width: 52 }} aria-label="Follow" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tickets.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell>
-                      <Ref ticket={t} />
-                    </TableCell>
-                    <TableCell>
-                      <Text size="supporting" truncate>
-                        <Title ticket={t} />
-                      </Text>
-                    </TableCell>
-                    <TableCell>
-                      <Place ticket={t} model={model} />
-                    </TableCell>
-                    <TableCell>
-                      <Text as="span" size="supporting" color="muted" tabular>
-                        <Since ticket={t} model={model} />
-                      </Text>
-                    </TableCell>
-                    <TableCell>
-                      <Text as="span" size="supporting" tabular>
-                        {fmtUsd(t.cost_usd)}
-                      </Text>
-                    </TableCell>
-                    <TableCell>{follow(t)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableRoot>
-        ) : (
+      {table ? (
+        <DataTable
+          data={tickets}
+          columns={ticketColumns(model, follow)}
+          getRowKey={(t) => t.id}
+          columnToggle={false}
+        />
+      ) : (
+        <Card>
           <List separator gap="none" aria-label="Tickets">
             {tickets.map((t) => (
               <ListItem key={t.id}>
@@ -187,8 +185,8 @@ export function TicketList({ model, tickets, onFollow }: TicketListProps) {
               </ListItem>
             ))}
           </List>
-        )}
-      </Card>
+        </Card>
+      )}
       {hidden && (
         <Text size="caption" color="subtle">
           Places and costs come from the runs you may see. Some tickets have others, which are

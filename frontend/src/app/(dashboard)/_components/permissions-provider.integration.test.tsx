@@ -13,16 +13,17 @@ import { render, screen, waitFor, act } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '@keelgate/test-utils';
 import { createSessionUser } from '@keelgate/test-utils/factories/session';
-import { Text } from '@keelgate/hades';
+import { Button, Text } from '@keelgate/hades';
 import { PermissionsProvider, useSession, useTenantLocked } from './permissions-provider';
 
 // ── Test consumer ─────────────────────────────────────────────────────────────
 
 function Consumer() {
-  const { scopes, user, loaded, tenants, tenantId } = useSession();
+  const { scopes, user, loaded, tenants, tenantId, refresh } = useSession();
   const locked = useTenantLocked();
   return (
     <>
+      <Button onClick={refresh}>Read again</Button>
       <Text data-testid="locked">{String(locked)}</Text>
       <Text data-testid="loaded">{String(loaded)}</Text>
       <Text data-testid="scopes">{scopes.join(',')}</Text>
@@ -70,6 +71,23 @@ describe('PermissionsProvider', () => {
         'platform:grants:read,platform:grants:write',
       );
     });
+  });
+
+  it('reads the session again when asked, and keeps the scopes until it is read', async () => {
+    let scopes = ['factories:create'];
+    server.use(
+      http.get('/api/auth/session', () =>
+        HttpResponse.json({ user: createSessionUser(), permissions: { scopes } }),
+      ),
+    );
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('scopes').textContent).toBe('factories:create'));
+    scopes = ['factories:create', 'factories:f-1:manage'];
+    act(() => screen.getByRole('button', { name: 'Read again' }).click());
+    expect(screen.getByTestId('scopes').textContent).toBe('factories:create');
+    await waitFor(() =>
+      expect(screen.getByTestId('scopes').textContent).toContain('factories:f-1:manage'),
+    );
   });
 
   it('extracts user from data.user in the response', async () => {

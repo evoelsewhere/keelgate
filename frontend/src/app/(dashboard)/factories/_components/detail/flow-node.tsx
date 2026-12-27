@@ -47,7 +47,7 @@ export function KindChip({
 }
 
 /** The tickets at work in a step: their numbers, or how many when there are more than two. */
-function TicketBadge({ tickets }: { tickets: FactoryTicket[] }) {
+function TicketBadge({ tickets, dimmed }: { tickets: FactoryTicket[]; dimmed: boolean }) {
   const refs = tickets.map(ticketRef);
   const short = refs.every((r) => r !== null && r.length <= REF_MAX);
   const text =
@@ -69,8 +69,8 @@ function TicketBadge({ tickets }: { tickets: FactoryTicket[] }) {
         gap: 5,
         paddingInline: 8,
         borderRadius: 11,
-        border: '1px solid var(--color-accent)',
-        background: tint('var(--color-accent)', 16, 'var(--color-background)'),
+        border: `1px solid ${tint('var(--color-accent)', dimmed ? 40 : 100)}`,
+        background: tint('var(--color-accent)', dimmed ? 4 : 16, 'var(--color-background)'),
         pointerEvents: 'none',
       }}
     >
@@ -168,11 +168,11 @@ export function FlowNodeButton({
         width: placed.w,
         height: placed.h,
         borderRadius: 10,
-        border: `${selected ? 2 : 1}px ${quiet ? 'dashed' : 'solid'} ${tint(color, selected ? 100 : 58)}`,
-        background: fillOf(color),
+        border: `${selected ? 2 : 1}px ${quiet ? 'dashed' : 'solid'} ${tint(color, selected ? 100 : dimmed ? 30 : 58)}`,
+        // A dimmed step loses its colour and not its contrast: its words stay readable.
+        background: dimmed ? 'var(--color-surface)' : fillOf(color),
         ...(selected && { outline: `3px solid ${tint(color, 28)}`, outlineOffset: 2 }),
-        opacity: dimmed ? 0.35 : 1,
-        transition: 'opacity 150ms',
+        transition: 'background-color 150ms, border-color 150ms',
       }}
     >
       <Stack
@@ -183,7 +183,9 @@ export function FlowNodeButton({
         minWidth="none"
         style={{ width: '100%', paddingLeft: 10 - (selected ? 1 : 0) }}
       >
-        <KindChip kind={node.kind} {...(node.origin && { origin: node.origin })} />
+        <Stack style={{ opacity: dimmed ? 0.4 : 1 }}>
+          <KindChip kind={node.kind} {...(node.origin && { origin: node.origin })} />
+        </Stack>
         <Stack
           gap="none"
           align="start"
@@ -195,8 +197,8 @@ export function FlowNodeButton({
               key={i}
               as="span"
               mono
-              weight="heavy"
-              {...(quiet && { color: 'muted' as const })}
+              weight={dimmed ? 'regular' : 'heavy'}
+              {...((quiet || dimmed) && { color: 'muted' as const })}
               style={{ fontSize: TITLE_SIZE, lineHeight: '18px', whiteSpace: 'pre' }}
             >
               {text}
@@ -221,7 +223,7 @@ export function FlowNodeButton({
         </Stack>
       </Stack>
       {tickets.some(isMoving) && <WorkLight w={placed.w} h={placed.h} />}
-      {tickets.length > 0 && <TicketBadge tickets={tickets} />}
+      {tickets.length > 0 && <TicketBadge tickets={tickets} dimmed={dimmed} />}
     </Button>
   );
 }
