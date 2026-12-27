@@ -345,7 +345,7 @@ function hookState(over: Partial<UseRunReturn>): UseRunReturn {
     connectionStatus: 'open',
     liveActivity: null,
     addHumanMessage: () => {},
-    closedDraft: null,
+    refusedAsEnded: false,
     returned: null,
     loadStatus: null,
     retryLoad: () => {},

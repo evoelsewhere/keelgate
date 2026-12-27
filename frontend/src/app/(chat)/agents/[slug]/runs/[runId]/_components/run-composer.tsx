@@ -108,29 +108,25 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
     isStarting,
     isPending,
     stopError,
-    closedDraft,
+    refusedAsEnded,
     returned = null,
     agentType,
   } = useRunContext();
   const phone = useRunLayout() === 'phone';
-  const [draft, setDraft] = useState<MentionFieldValue>(() =>
-    closedDraft ? { text: closedDraft, mentions: [] } : EMPTY_MENTION_VALUE,
+  // The refusal of an ended run can come after the page took its composer away.
+  const [draft, setDraft] = useState<MentionFieldValue>(
+    (refusedAsEnded && returned?.draft) || EMPTY_MENTION_VALUE,
   );
   const [problem, setProblem] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   // A message the run refused comes back into the field, before anything typed since.
   const [seenReturned, setSeenReturned] = useState(returned);
-  const [seenDraft, setSeenDraft] = useState(closedDraft);
   if (returned !== seenReturned) {
     setSeenReturned(returned);
-    setSeenDraft(closedDraft);
     if (returned) {
       setDraft(after(returned.draft, draft));
       setProblem(returned.error);
     }
-  } else if (closedDraft !== seenDraft) {
-    setSeenDraft(closedDraft);
-    if (closedDraft) setDraft({ text: closedDraft, mentions: [] });
   }
   // The list of things to tag is for those who may start runs of this agent.
   const search = useTagSearch(agentType?.can_run ? agentType.id : undefined, run.id);
@@ -150,7 +146,7 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
     return () => move.cancel();
   }, [enterFrom]);
 
-  const closed = !!closedDraft;
+  const closed = refusedAsEnded;
   const allowed = canSteer !== false;
   const ready = !!text.trim() && allowed && !isStarting && !closed;
   const working = run.state === 'active';

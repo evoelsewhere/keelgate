@@ -114,7 +114,7 @@ export function RunPage({
   const ctx = useRunContext();
   const live = !ENDED.has(ctx.runState ?? 'pending');
   // A message an ended run refused stays in its composer until the reader leaves.
-  const composing = live || !!ctx.closedDraft;
+  const composing = live || ctx.refusedAsEnded;
   const now = useNow(live);
   const canRaiseBudget = useHasScope('platform:budgets:write');
   // The view and its rows rebuild when the run changes, not on the clock's tick or with each word

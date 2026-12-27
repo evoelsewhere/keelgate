@@ -209,7 +209,14 @@ describe('useRun — server event envelope', () => {
   it('hands back a message the ended run refused, and does not keep it in the thread', async () => {
     server.use(
       http.post('/api/agents/runs/:runId/messages', () =>
-        HttpResponse.json({ code: 'run_closed', message: 'run is closed' }, { status: 409 }),
+        HttpResponse.json(
+          {
+            code: 'conflict',
+            message: 'run is not accepting messages',
+            details: { reason: 'run_closed' },
+          },
+          { status: 409 },
+        ),
       ),
     );
     const { result } = renderHook(() => useRun('run-1', 'slug'));
@@ -220,7 +227,8 @@ describe('useRun — server event envelope', () => {
       FakeEventSource.instances[0].open();
       result.current.addHumanMessage('one more thing');
     });
-    await waitFor(() => expect(result.current.closedDraft).toBe('one more thing'));
+    await waitFor(() => expect(result.current.refusedAsEnded).toBe(true));
+    expect(result.current.returned?.draft).toEqual({ text: 'one more thing', mentions: [] });
     expect(result.current.turns).toEqual([]);
     expect(result.current.isPending).toBe(false);
   });
