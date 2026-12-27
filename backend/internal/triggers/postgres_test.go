@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -2016,12 +2017,9 @@ func TestPostgres_UpdateDeliveryOutcome_PreservesRunID(t *testing.T) {
 	}
 }
 
-// TestPostgres_TrimPending_LeavesAConcurrentlyClaimedRow forces the READ
-// COMMITTED race the outer claimed_at IS NULL predicate defends against: a
-// worker claims a row after TrimPending's subquery has selected it but before
-// the DELETE reaches it. Without the outer predicate the just-claimed row is
-// deleted anyway, giving one fire both a 'dropped' (evicted) and a live
-// worker's 'dispatched'.
+// A worker claims a row while a trim wants to evict it. The trim leaves the row
+// and does not wait: deleting it would give one fire both a 'dropped' (evicted)
+// and a live worker's 'dispatched'.
 func TestPostgres_TrimPending_LeavesAConcurrentlyClaimedRow(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
@@ -2029,11 +2027,8 @@ func TestPostgres_TrimPending_LeavesAConcurrentlyClaimedRow(t *testing.T) {
 	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 1)
 	fillSlots(t, r, tenant, s.ID, tr.ID, 1)
 
-	// Three waiting rows, inserted oldest-first. TrimPending(depth=2) orders by
-	// enqueued_at DESC and offsets depth-1=1, so it targets the two OLDEST
-	// (oldest and middle) for eviction. We claim the oldest under an
-	// uncommitted transaction so it is still claimed_at IS NULL in the trim's
-	// snapshot but locked, forcing the DELETE to block and then re-check.
+	// Three waiting rows, inserted oldest-first. TrimPending(depth=2) targets the
+	// two oldest for eviction.
 	oldest := newPending(tenant, tr.ID)
 	if err := r.EnqueuePending(ctx, oldest); err != nil {
 		t.Fatalf("enqueue oldest: %v", err)
@@ -2044,68 +2039,35 @@ func TestPostgres_TrimPending_LeavesAConcurrentlyClaimedRow(t *testing.T) {
 		}
 	}
 
-	// A worker's claim on the oldest row, held open so the trim blocks on it.
+	// The claim is not committed, so the trim still sees the oldest row waiting.
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		t.Fatalf("begin claim tx: %v", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx,
+	if _, err = tx.Exec(ctx,
 		`UPDATE trigger_pending_deliveries SET claimed_at = now() WHERE id = $1`, oldest.ID); err != nil {
 		t.Fatalf("claim oldest: %v", err)
 	}
-
-	trimErr := make(chan error, 1)
-	go func() {
-		_, err := r.TrimPending(ctx, tr.ID, 2)
-		trimErr <- err
-	}()
-
-	// Wait until the trim's DELETE is actually blocked on the claimed row,
-	// rather than sleeping a guessed interval — otherwise the trim could finish
-	// (excluding the row via its own snapshot) before the claim commits and the
-	// EPQ path we are testing never runs.
-	waitForBlockedLock(t, r.pool)
-
-	// Commit the claim: the trim unblocks and re-checks the now-claimed row.
-	if err := tx.Commit(ctx); err != nil {
+	trimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	evicted, err := r.TrimPending(trimCtx, tr.ID, 2)
+	if err != nil {
+		t.Fatalf("TrimPending waited for the claim: %v", err)
+	}
+	if len(evicted) != 1 || evicted[0].ID == oldest.ID {
+		t.Errorf("evicted %+v, want the one row that nobody claims", evicted)
+	}
+	if err = tx.Commit(ctx); err != nil {
 		t.Fatalf("commit claim: %v", err)
 	}
-	if err := <-trimErr; err != nil {
-		t.Fatalf("TrimPending: %v", err)
-	}
-
-	// The claimed row must survive: the worker that claimed it will dispatch and
-	// release it; the trim must not have deleted it out from under that worker.
 	var alive bool
-	if err := r.pool.QueryRow(ctx,
+	if err = r.pool.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM trigger_pending_deliveries WHERE id = $1)`, oldest.ID).Scan(&alive); err != nil {
 		t.Fatalf("check survival: %v", err)
 	}
 	if !alive {
 		t.Error("TrimPending deleted a row a concurrent worker had already claimed")
-	}
-}
-
-// waitForBlockedLock blocks until some backend is waiting on a lock, the signal
-// that the concurrent DELETE has reached the claimed row and parked.
-func waitForBlockedLock(t *testing.T, pool *storage.Pool) {
-	t.Helper()
-	ctx := context.Background()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var blocked int
-		if err := pool.QueryRow(ctx,
-			`SELECT count(*) FROM pg_locks WHERE NOT granted`).Scan(&blocked); err != nil {
-			t.Fatalf("poll pg_locks: %v", err)
-		}
-		if blocked > 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for the trim DELETE to block on the claimed row")
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -3453,5 +3415,99 @@ func TestPostgres_TakeOverAndReleaseTrigger(t *testing.T) {
 	}
 	if got, err := r.GetTrigger(ctx, tenant, tr.ID); err != nil || got.Source != declarative.SourceAPI || got.ResourceUID != "" {
 		t.Errorf("released = %+v, %v", got, err)
+	}
+}
+
+// Two deliveries on a full backlog evict at the same time. The second must not
+// wait for the first, which holds what it evicted until its fan-out is stored.
+func TestPostgres_TrimPendingDoesNotWaitForAnotherEviction(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSource(t, r, tenant)
+	tr := seedPendingTrigger(t, r, tenant, s.ID, "full", 1)
+	for range 6 {
+		if err := r.EnqueuePending(ctx, newPending(tenant, tr.ID)); err != nil {
+			t.Fatalf("EnqueuePending: %v", err)
+		}
+	}
+	evicted := map[string]int{}
+	trim := func(ctx context.Context) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		rows, err := r.TrimPending(ctx, tr.ID, 3)
+		if err != nil {
+			t.Fatalf("TrimPending: %v", err)
+		}
+		for _, p := range rows {
+			evicted[p.ID]++
+		}
+	}
+	err := r.InTransaction(ctx, func(first context.Context) error {
+		trim(first)
+		if len(evicted) == 0 {
+			t.Fatal("the first evicted nothing")
+		}
+		trim(ctx)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("InTransaction: %v", err)
+	}
+	for id, n := range evicted {
+		if n != 1 {
+			t.Errorf("%s was evicted %d times", id, n)
+		}
+	}
+	if left := pgCount(t, r, countPending, tenant); left+len(evicted) != 6 {
+		t.Errorf("%d wait and %d are evicted, want 6 together", left, len(evicted))
+	}
+}
+
+// A burst of deliveries on triggers whose backlog is full: each evicts fires of
+// the same older deliveries. They must not wait for each other in a circle, which
+// Postgres breaks after a second by failing one of them.
+func TestPostgres_IngestOnFullBacklogsAnswersAtOnce(t *testing.T) {
+	r, tenant := testRepo(t)
+	s := seedSignedSource(t, r, tenant)
+	for range 6 {
+		tr := seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "")
+		if _, err := r.pool.Exec(context.Background(), `UPDATE triggers SET max_queue_depth = 2 WHERE id = $1`, tr.ID); err != nil {
+			t.Fatalf("shorten the backlog: %v", err)
+		}
+	}
+	svc := pgService(t, &faultyRepo{postgresRepository: r})
+	const n = 120
+	start := time.Now()
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Go(func() {
+			for i := range next {
+				body := prBody("opened-"+strconv.Itoa(i), "main")
+				headers := sign(pgHookSecret, body)
+				headers.Set("X-GitHub-Delivery", "d-"+strconv.Itoa(i))
+				if out, err := svc.Ingest(context.Background(), s.ID, headers, body); err != nil || out.Outcome != IngestAccepted {
+					t.Errorf("delivery %d: %v, %v", i, out.Outcome, err)
+				}
+			}
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	if took := time.Since(start); took > 6*time.Second {
+		t.Errorf("%d deliveries took %s", n, took)
+	}
+	// Every fire has its outcome or still waits, and no delivery that lost all of them reads as in progress.
+	if got := pgCount(t, r, `SELECT (SELECT count(*) FROM trigger_pending_deliveries WHERE tenant_id = $1) +
+		(SELECT count(*) FROM trigger_delivery_runs WHERE tenant_id = $1 AND status = 'dropped')`, tenant); got != n*6 {
+		t.Errorf("%d fires are accounted for, want %d", got, n*6)
+	}
+	if got := pgCount(t, r, `SELECT count(*) FROM trigger_deliveries d WHERE tenant_id = $1 AND status = 'verified'
+		AND NOT EXISTS (SELECT 1 FROM trigger_pending_deliveries p WHERE p.delivery_id = d.id)`, tenant); got != 0 {
+		t.Errorf("%d deliveries read as in progress and have no fire left", got)
 	}
 }

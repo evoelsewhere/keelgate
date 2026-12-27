@@ -2,6 +2,8 @@ package triggers
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -194,10 +196,34 @@ func (o outcomeRecorder) insert(ctx context.Context, dr *DeliveryRun) bool {
 
 // derive recomputes a delivery's summary status from its per-trigger outcomes.
 func (o outcomeRecorder) derive(ctx context.Context, deliveryID string) {
+	if owed, ok := ctx.Value(owedDerivesKey{}).(owedDerives); ok {
+		owed[deliveryID] = true
+		return
+	}
 	if err := o.repo.DeriveDeliveryStatus(ctx, deliveryID); err != nil {
 		o.logger.Error(ctx, "failed to derive delivery status",
 			logging.Field{Key: "delivery_id", Value: deliveryID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
+	}
+}
+
+// owedDerives are the deliveries that a fan-out still has to derive.
+type owedDerives map[string]bool
+
+type owedDerivesKey struct{}
+
+// deriveLast runs a fan-out and derives the deliveries it touched after it, in
+// the order of their ids.
+//
+// A fan-out on a full backlog evicts fires of older deliveries, and deriving one
+// locks its row until the transaction ends. Deliveries that arrive at once evict
+// fires of the same older ones: derived on the way, each held rows the others
+// waited for, and Postgres broke the circle only after a second, again and again.
+func (o outcomeRecorder) deriveLast(ctx context.Context, fanOut func(ctx context.Context)) {
+	owed := owedDerives{}
+	fanOut(context.WithValue(ctx, owedDerivesKey{}, owed))
+	for _, id := range slices.Sorted(maps.Keys(owed)) {
+		o.derive(ctx, id)
 	}
 }

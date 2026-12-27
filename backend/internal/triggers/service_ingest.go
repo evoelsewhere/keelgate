@@ -665,7 +665,7 @@ func (s *Service) storeDelivery(ctx context.Context, d *Delivery, plan fanOutPla
 			return insertErr
 		}
 		s.recordTicket(ctx, d, plan.ticket)
-		queued = s.storeFanOut(ctx, d.ID, plan)
+		s.outcomes.deriveLast(ctx, func(ctx context.Context) { queued = s.storeFanOut(ctx, d.ID, plan) })
 		return nil
 	})
 	return inserted, queued, err

@@ -2111,6 +2111,11 @@ func (r *postgresRepository) EnqueueCoalescing(ctx context.Context, p *PendingDe
 // briefly exceed the ceiling; the next admission trims it back. Bounding the
 // backlog is the guarantee, not bounding it to the exact row.
 //
+// SKIP LOCKED, as deliveries that arrive at once all find the same oldest rows.
+// Without it each waits until the one before has stored its whole fan-out, and a
+// burst on a full backlog keeps its senders waiting until they give up. A row
+// another admission holds is being evicted by that one.
+//
 // The outer DELETE repeats claimed_at IS NULL rather than trusting the
 // subquery's copy of it, for the same reason ClaimPending re-checks its own
 // predicate: under READ COMMITTED a concurrent claim can lock and stamp a row
@@ -2124,12 +2129,17 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		DELETE FROM trigger_pending_deliveries
 		WHERE  claimed_at IS NULL
 		  AND  id IN (
-		    SELECT id FROM trigger_pending_deliveries
-		    WHERE  trigger_id = $1 AND claimed_at IS NULL
-		    ORDER  BY enqueued_at DESC
-		    OFFSET $3
+		    SELECT p.id FROM trigger_pending_deliveries p
+		    WHERE  p.claimed_at IS NULL
+		      AND  p.id IN (
+		        SELECT id FROM trigger_pending_deliveries
+		        WHERE  trigger_id = $1 AND claimed_at IS NULL
+		        ORDER  BY enqueued_at DESC
+		        OFFSET $3
+		      )
+		      AND  p.id NOT IN (`+startingNextSQL+`)
+		    FOR UPDATE SKIP LOCKED
 		)
-		  AND  id NOT IN (`+startingNextSQL+`)
 		RETURNING `+pendingColumns+`
 	`, triggerID, StaleClaimWindow.Seconds(), offset)
 	if err != nil {

@@ -266,17 +266,19 @@ func (s *Service) fanOutEvent(ctx context.Context, deliveryID string, head event
 	defer cancel()
 
 	doc := decodeBody(envelope)
-	var queued int
-	for _, t := range triggers {
-		if s.fireInSavepoint(ctx, t, deliveryID, func(ctx context.Context) (bool, error) {
-			return s.fireOnEvent(ctx, t, deliveryID, head, envelope, doc)
-		}) {
-			queued++
+	s.outcomes.deriveLast(ctx, func(ctx context.Context) {
+		var queued int
+		for _, t := range triggers {
+			if s.fireInSavepoint(ctx, t, deliveryID, func(ctx context.Context) (bool, error) {
+				return s.fireOnEvent(ctx, t, deliveryID, head, envelope, doc)
+			}) {
+				queued++
+			}
 		}
-	}
-	if queued == 0 {
-		s.outcomes.derive(ctx, deliveryID)
-	}
+		if queued == 0 {
+			s.outcomes.derive(ctx, deliveryID)
+		}
+	})
 }
 
 // fireOnEvent records why a trigger declines the event, or admits its fire.
