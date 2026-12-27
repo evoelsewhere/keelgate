@@ -188,6 +188,17 @@ func TestFactories_SetLimit(t *testing.T) {
 	}
 }
 
+// Who may write agents of one mode alone does not take away what bounds those of the other.
+func TestFactories_SetLimitTakesTheManager(t *testing.T) {
+	for scope, want := range map[string]error{"agents:types:delegated:write": ErrIdentityModeWriteForbidden, "agents:types:write": nil, "factories:f-1:manage": nil} {
+		s, _ := newFactories(t, scope)
+		s.SetLimitedAgents(agentsOfTenant{}, nil)
+		if _, err := s.SetLimit(patCtx("t1"), "t1", "f-1", "bob", FactoryLimitWrite{}); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", scope, err, want)
+		}
+	}
+}
+
 func TestImports_PassTheLimitOn(t *testing.T) {
 	h := newImports(t)
 	h.store.limit = onlyModels("anthropic/haiku")

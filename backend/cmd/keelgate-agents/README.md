@@ -325,8 +325,8 @@ runs, memory and grant stay as they are. A move is a change of the agent's row a
 not there, or that a repository holds, is refused. A new trigger chooses among the agents of one factory. One whose agents
 came to be in several goes on working, and may lose candidates and not gain any.
 
-`POST /api/v1/factories` makes one without a repository, `PATCH` renames it, and `DELETE` deletes it. That needs the right to
-write agents. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
+`POST /api/v1/factories` makes one without a repository, which takes the right to write agents of either identity mode, or
+`factories:create`. `PATCH` renames it, and `DELETE` deletes it, which is for who manages it. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
 trigger or run is deleted with a factory.
 
 ### Access
@@ -352,7 +352,8 @@ trigger or run is deleted with a factory.
 - **The scope names the id.** The vocabulary is one for every tenant, and two may have a factory with one name. General has the
   same id everywhere, so it has no scope: it takes `agents:types:read`.
 - Whoever holds `agents:types:read` sees every factory, and `agents:types:write` and `triggers:write` cover every factory, as
-  before.
+  before. The right to write agents of one identity mode, such as `agents:types:delegated:write`, manages no factory: a factory
+  and its limit are about agents of both.
 - **What bounds a person stays.** Nobody gives an autonomous agent or a trigger a scope that they do not hold.
 - **To move an agent** takes the right to write it in both factories, since the people of the new one get to it.
 - **A trigger that starts agents of several factories** is seen with the right in one of them. To fire, switch or change it

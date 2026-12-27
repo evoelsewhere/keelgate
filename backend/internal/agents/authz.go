@@ -241,9 +241,13 @@ func (a *Authz) heldScopes(ctx context.Context) ([]string, error) {
 	return held, nil
 }
 
-// checkFactoryManage returns nil if the principal may change the factory: they manage it, or may write agents everywhere.
+// checkFactoryManage returns nil if the principal may change the factory: they manage it, or may write agents of both identity
+// modes everywhere. One mode is not enough, since a factory and its limit are about agents of either.
 func (a *Authz) checkFactoryManage(ctx context.Context, id string) error {
-	err := a.checkAnyAgentTypeWrite(ctx)
+	err := a.checkAgentTypeModeWrite(ctx, IdentityModeDelegated)
+	if err == nil {
+		err = a.checkAgentTypeModeWrite(ctx, IdentityModeAutonomous)
+	}
 	if !errors.Is(err, ErrIdentityModeWriteForbidden) {
 		return err
 	}

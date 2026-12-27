@@ -161,7 +161,7 @@ func TestFactories_EveryAgentAndTriggerIsInOne(t *testing.T) {
 }
 
 func TestFactories_Write(t *testing.T) {
-	const right = "agents:types:delegated:write"
+	const right = "agents:types:write"
 	name := func(n string) FactoryChange { return FactoryChange{Name: &n} }
 	for what, tc := range map[string]struct {
 		scopes []string
@@ -311,7 +311,7 @@ func TestFactories_ListHoldsWhatTheCallerMaySee(t *testing.T) {
 
 // The scopes of factories are published again when one comes or goes, and not by a rename.
 func TestFactories_PublishTheirScopes(t *testing.T) {
-	s, _ := newFactories(t, "agents:types:autonomous:write")
+	s, _ := newFactories(t, "agents:types:write")
 	published := 0
 	s.scopesChanged = func() { published++ }
 	f, err := s.Create(t.Context(), "t1", "u", FactoryWrite{Name: "Docs"})
@@ -342,7 +342,8 @@ func TestFactories_WhoMayWriteThem(t *testing.T) {
 	deletes := func(s *FactoryService) error { return s.Delete(t.Context(), "t1", "f-1", true) }
 	for scope, want := range map[string][3]bool{
 		"agents:types:write":                {true, true, true},
-		"agents:types:delegated:write":      {true, true, true},
+		"agents:types:delegated:write":      {true, false, false},
+		"agents:types:autonomous:write":     {true, false, false},
 		"factories:create":                  {true, false, false},
 		"factories:f-1:manage":              {false, true, true},
 		"factories:imp-1:manage":            {false, false, false},
@@ -377,8 +378,11 @@ func TestFactories_SayWhatTheCallerMayDo(t *testing.T) {
 		"the builder of one": {policy.FactoryRoles[2].Scopes("f-1"), map[string][]string{
 			"f-1": {"read", "run", "triggers:switch", "agents:delegated:write"}, "imp-1": {"read"}, "general": {"read"},
 		}},
+		"who writes agents of both modes": {[]string{"agents:types:delegated:write", "agents:types:autonomous:write"}, map[string][]string{
+			"f-1": {"read", "agents:delegated:write", "agents:autonomous:write", "manage"},
+		}},
 		"who writes delegated agents": {[]string{"agents:types:delegated:write"}, map[string][]string{
-			"f-1": {"read", "agents:delegated:write", "manage"}, "general": {"read", "agents:delegated:write", "manage"},
+			"f-1": {"read", "agents:delegated:write"}, "general": {"read", "agents:delegated:write"},
 		}},
 	} {
 		s, _ := newFactories(t, tc.held...)
@@ -405,13 +409,22 @@ func (m *fakeManagers) MakeManager(_ context.Context, tenantID, factoryID, userI
 }
 
 func TestFactories_WhoeverMakesOneManagesIt(t *testing.T) {
+	for _, scope := range []string{"factories:create", "agents:types:delegated:write"} {
+		s, _ := newFactories(t, scope)
+		managers := &fakeManagers{}
+		s.SetManagers(managers)
+		f, err := s.Create(patCtx("t1"), "t1", "ann", FactoryWrite{Name: "Docs"})
+		if err != nil || !slices.Equal(managers.made, []string{"t1 " + f.ID + " ann"}) {
+			t.Fatalf("%s: made %q, %v", scope, managers.made, err)
+		}
+		s.authz = NewAuthz(coversEvaluator{granted: append(policy.FactoryManager().Scopes(f.ID), scope)})
+		if _, err = s.Update(patCtx("t1"), "t1", f.ID, FactoryChange{Name: new("Guides")}); err != nil {
+			t.Errorf("%s: its maker renames it: %v", scope, err)
+		}
+	}
 	s, store := newFactories(t, "factories:create")
 	managers := &fakeManagers{}
 	s.SetManagers(managers)
-	f, err := s.Create(patCtx("t1"), "t1", "ann", FactoryWrite{Name: "Docs"})
-	if err != nil || !slices.Equal(managers.made, []string{"t1 " + f.ID + " ann"}) {
-		t.Fatalf("made %q, %v", managers.made, err)
-	}
 	before := len(store.own)
 	managers.err = errors.New("policy service down")
 	if _, err := s.Create(patCtx("t1"), "t1", "ann", FactoryWrite{Name: "Guides"}); !errors.Is(err, errFactoryManager) || len(store.own) != before {

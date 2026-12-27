@@ -203,7 +203,7 @@ func factoryRights(held []string, id string) []string {
 	delegated, autonomous := covers("agents:types:delegated:write"), covers("agents:types:autonomous:write")
 	wide := map[string]bool{
 		policy.FactoryRead: covers("agents:types:read"), policy.FactoryRun: covers("agents:runs:write"),
-		policy.FactoryDelegatedWrite: delegated, policy.FactoryAutonomousWrite: autonomous, policy.FactoryManage: delegated || autonomous,
+		policy.FactoryDelegatedWrite: delegated, policy.FactoryAutonomousWrite: autonomous, policy.FactoryManage: delegated && autonomous,
 		policy.FactoryTriggersSwitch: covers("triggers:write"), policy.FactoryTriggersWrite: covers("triggers:write"),
 	}
 	var out []string
