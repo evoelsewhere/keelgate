@@ -572,6 +572,7 @@ export function TriggersPage({
           }}
           onRedeliver={redeliver}
           redeliverAllowed={canRunOwner(shownDelivery.triggerId)}
+          mayWriteTrigger={triggers.find((t) => t.id === shownDelivery.triggerId)?.canEdit ?? false}
           agents={agents}
           runHref={runHrefFor(triggers.find((t) => t.id === shownDelivery.triggerId))}
           onOpenTrigger={(triggerId) => {

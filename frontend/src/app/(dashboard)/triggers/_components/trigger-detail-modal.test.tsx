@@ -727,6 +727,14 @@ describe('permissions', () => {
   const eventTrigger = trigger({ kind: 'event', sourceId: '', eventType: 'agents.run.failed.v1' });
 
   const NO_EVENTS = ['triggers:read', 'triggers:write'];
+
+  it('lets who may only switch the trigger do that and nothing else', async () => {
+    renderWith(['triggers:agents:coder:read'], trigger({ canSwitch: true }));
+    expect(screen.getByRole('switch', { name: /^Disable/ })).toBeEnabled();
+    await openSection('Trigger');
+    expect(screen.getByLabelText(/Trigger name/)).toBeDisabled();
+  });
+
   const LOCK_NOTE = 'Event triggers need the events:read permission to edit.';
 
   it('makes an event trigger read only without events:read, except its name', async () => {

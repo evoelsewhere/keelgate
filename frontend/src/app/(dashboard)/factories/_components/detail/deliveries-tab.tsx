@@ -209,6 +209,7 @@ function Deliveries({ factory, parts, model, step, onStep, onChanged }: Deliveri
           onRedeliver={redeliver}
           sourceName={(id) => sources.get(id) ?? id}
           redeliverAllowed={mayRun(open.triggerId)}
+          mayWriteTrigger={owner(open.triggerId)?.canEdit ?? false}
           agents={agents}
           runHref={runHrefFor(owner(open.triggerId))}
         />

@@ -159,6 +159,7 @@ export function TriggerSection({
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
+    saveMessage,
     redeliver,
     fireManualTrigger,
     deleteCandidate,
@@ -321,6 +322,7 @@ export function TriggerSection({
           }
           return failure;
         }}
+        onSaveMessage={saveMessage}
         onRedeliver={redeliver}
         onRotateSecret={rotateSecret}
         onSaveAttribution={saveAttribution}
@@ -336,6 +338,9 @@ export function TriggerSection({
           onClose={() => setDetailDelivery(null)}
           onRedeliver={redeliver}
           redeliverAllowed={canRunTrigger(triggers.find((t) => t.id === detailDelivery.triggerId))}
+          mayWriteTrigger={
+            triggers.find((t) => t.id === detailDelivery.triggerId)?.canEdit ?? false
+          }
           agents={agents}
           runHref={runHrefFor(triggers.find((t) => t.id === detailDelivery.triggerId))}
           onOpenTrigger={(triggerId) => {

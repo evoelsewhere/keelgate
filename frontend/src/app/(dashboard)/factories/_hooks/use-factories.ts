@@ -31,10 +31,7 @@ export function useFactories() {
   return { factories, error, refresh };
 }
 
-export interface FactoryRef {
-  id: string;
-  name: string;
-}
+export type FactoryRef = Pick<Factory, 'id' | 'name' | 'rights'>;
 
 /**
  * The factory each agent is in, by the agent's id, without those in General. It is read only when `needed` and again when
@@ -57,8 +54,8 @@ export function useFactoryOfAgents(needed: boolean, version = 0): ReadonlyMap<st
       new Map(
         factories
           .filter((f) => !f.general)
-          .flatMap(({ id, name, agents }) =>
-            agents.map((agent): [string, FactoryRef] => [agent.id, { id, name }]),
+          .flatMap((factory) =>
+            factory.agents.map((agent): [string, FactoryRef] => [agent.id, factory]),
           ),
       ),
     [factories],
