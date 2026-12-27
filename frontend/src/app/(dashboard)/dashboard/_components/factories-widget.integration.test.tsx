@@ -14,7 +14,7 @@ import { FactoriesWidget } from './factories-widget';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-const LIST = '/api/agents/repository-imports';
+const LIST = '/api/agents/factories';
 const answer = (path: string, body: unknown, status = 200) =>
   server.use(http.get(path, () => HttpResponse.json(body as object, { status })));
 const show = (scopes?: string[]) =>
@@ -27,7 +27,7 @@ const show = (scopes?: string[]) =>
 
 describe('FactoriesWidget', () => {
   it('says what a factory works on, and leads to it', async () => {
-    answer(LIST, { imports: [DESK] });
+    answer(LIST, { factories: [DESK] });
     answer(`${LIST}/${DESK.id}/activity`, DESK_ACTIVITY());
     show(['agents:types:read']);
     expect(await screen.findByText(/^4 tickets in work, 1 waits for a reply, /)).toBeVisible();
@@ -38,14 +38,14 @@ describe('FactoriesWidget', () => {
   });
 
   it('names a fault, and never shows figures that did not load as nothing', async () => {
-    answer(LIST, { imports: [ALERT_DESK] });
+    answer(LIST, { factories: [ALERT_DESK] });
     answer(`${LIST}/${ALERT_DESK.id}/activity`, {}, 502);
     show(['agents:types:read']);
     expect(await screen.findByText(/not applied, its figures did not load$/)).toBeVisible();
   });
 
   it('says that a factory is turned off when none of its triggers is on', async () => {
-    answer(LIST, { imports: [DESK] });
+    answer(LIST, { factories: [DESK] });
     answer(`${LIST}/${DESK.id}/activity`, DESK_ACTIVITY());
     answer('/api/triggers', {
       data: { triggers: DESK_TRIGGERS.map((t) => ({ ...t, enabled: false })), stats: null },
@@ -55,8 +55,8 @@ describe('FactoriesWidget', () => {
   });
 
   it('says that there is none', async () => {
-    answer(LIST, { imports: [] });
+    answer(LIST, { factories: [] });
     show();
-    expect(await screen.findByText('No factory is imported yet')).toBeVisible();
+    expect(await screen.findByText('No factory yet')).toBeVisible();
   });
 });

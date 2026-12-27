@@ -1,14 +1,14 @@
 /**
- * What a factory's diagram shows, from what the console knows: the flow of keelgate.yml, the agents, the triggers and
+ * What a factory's diagram shows, from what the console knows: its flow, the agents, the triggers and
  * what the runs recorded. Without a flow the steps are the agents, joined by the handovers that runs left.
  */
 
 import type {
   AgentType,
+  Factory,
   FactoryActivity,
   FactoryTicket,
   FlowStepKind,
-  RepositoryImport,
 } from '@keelgate/shared/api';
 import type { IconName } from '@keelgate/hades';
 import { PROVIDERS } from '../../triggers/_lib/providers';
@@ -60,7 +60,7 @@ export interface FlowModel {
   /** The starts, then the steps in the order of the work. */
   nodes: FlowNode[];
   edges: LayoutEdge[];
-  /** Drawn from the triggers and the runs, since keelgate.yml has no flow. */
+  /** Drawn from the triggers and the runs, since the factory has no flow. */
   observed: boolean;
 }
 
@@ -80,9 +80,9 @@ export const isStart = (n: Pick<FlowNode, 'kind'>) => n.kind === 'trigger';
 const allOff = (triggers: FlowTrigger[]) =>
   triggers.length > 0 && triggers.every((t) => t.trigger !== null && !t.trigger.enabled);
 
-function resolver(factory: RepositoryImport, parts: FactoryParts) {
+function resolver(factory: Factory, parts: FactoryParts) {
   const idOf = (kind: 'agents' | 'triggers', name: string) =>
-    factory.items.find((i) => i.kind === kind && i.name === name)?.id;
+    factory[kind].find((m) => m.name === name)?.id;
   const agent = (name: string): FlowAgent => {
     const id = idOf('agents', name);
     const found = (id && parts.agents?.find((a) => a.id === id)) || null;
@@ -119,7 +119,7 @@ function unnamedStart(id: string, triggers: FlowTrigger[], line?: string): FlowN
 
 const withOff = (lines: string[], off: boolean) => (off ? [...lines, 'off'] : lines);
 
-function declaredFlow(factory: RepositoryImport, parts: FactoryParts): FlowModel {
+function declaredFlow(factory: Factory, parts: FactoryParts): FlowModel {
   const flow = factory.flow!;
   const find = resolver(factory, parts);
   const lanes = flow.lanes?.length ? flow.lanes : [''];
@@ -207,20 +207,19 @@ function orderHandovers(names: string[], handovers: FactoryActivity['handovers']
 }
 
 function observedFlow(
-  factory: RepositoryImport,
+  factory: Factory,
   parts: FactoryParts,
   activity: FactoryActivity | null,
 ): FlowModel {
   const find = resolver(factory, parts);
-  const names = factory.items.flatMap((i) => (i.kind === 'agents' ? [i.name] : []));
-  const nameOf = new Map(factory.items.map((i) => [i.id, i.name]));
+  const names = factory.agents.map((a) => a.name);
+  const nameOf = new Map(factory.agents.map((a) => [a.id, a.name]));
   const { edges, order } = orderHandovers(names, activity?.handovers ?? []);
 
   // Triggers that start the same agents share a node.
   const groups = new Map<string, { targets: string[]; triggers: FlowTrigger[] }>();
-  for (const item of factory.items) {
-    if (item.kind !== 'triggers') continue;
-    const found = find.trigger(item.name);
+  for (const { name } of factory.triggers) {
+    const found = find.trigger(name);
     if (!found.trigger) continue;
     const targets = runTargets(found.trigger)
       .flatMap((id) => nameOf.get(id) ?? [])
@@ -281,7 +280,7 @@ function withOrigin(node: FlowNode, providers: FactoryParts['providers']): FlowN
 }
 
 export function flowModel(
-  factory: RepositoryImport,
+  factory: Factory,
   parts: FactoryParts,
   activity: FactoryActivity | null,
 ): FlowModel {

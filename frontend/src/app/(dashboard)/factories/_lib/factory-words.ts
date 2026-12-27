@@ -1,23 +1,24 @@
 // The words for how a factory is doing and where its tickets are. They say what the runs show and no more: whether a
 // check passed or a pull request was merged is not known.
 
-import type { FactoryActivity, FactoryTicket, RepositoryImport } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, FactoryMember, FactoryTicket } from '@keelgate/shared/api';
 import { shortElapsed } from '../../agents/_types';
 import type { TriggerRow } from '../../triggers/_types';
 import type { FlowModel } from './flow-model';
-import { appliedIds, importState, refusedItems } from './repository-import';
+import { importState, refusedItems } from './repository-import';
 
 export interface StateWords {
   text: string;
   tone: 'healthy' | 'degraded' | 'error' | 'pending' | 'idle';
 }
 
+/** The ids of the agents or the triggers of a factory. */
+export const memberIds = (members: readonly FactoryMember[]): ReadonlySet<string> =>
+  new Set(members.map((m) => m.id));
+
 /** The triggers of the factory that the viewer may see. */
-export function factoryTriggers(
-  factory: RepositoryImport,
-  triggers: TriggerRow[] | null,
-): TriggerRow[] {
-  const ids = appliedIds(factory, 'triggers');
+export function factoryTriggers(factory: Factory, triggers: TriggerRow[] | null): TriggerRow[] {
+  const ids = memberIds(factory.triggers);
   return triggers?.filter((t) => ids.has(t.id)) ?? [];
 }
 
@@ -26,20 +27,23 @@ export const isOff = (triggers: TriggerRow[]) =>
   triggers.length > 0 && triggers.every((t) => !t.enabled);
 
 /** The state of a factory, the most urgent first. */
-export function factoryState(factory: RepositoryImport, triggers: TriggerRow[]): StateWords {
-  switch (importState(factory)) {
+export function factoryState(factory: Factory, triggers: TriggerRow[]): StateWords {
+  const { import: repository } = factory;
+  const settled: StateWords = isOff(triggers)
+    ? { text: 'Turned off', tone: 'idle' }
+    : { text: repository ? 'In step' : 'Ready', tone: 'healthy' };
+  if (!repository) return factory.agents.length > 0 ? settled : { text: 'Empty', tone: 'idle' };
+  switch (importState(repository)) {
     case 'error':
       return { text: 'Not synced', tone: 'error' };
     case 'refused': {
-      const n = refusedItems(factory).length;
-      return { text: `${n} of ${factory.items.length} not applied`, tone: 'degraded' };
+      const n = refusedItems(repository).length;
+      return { text: `${n} of ${repository.items.length} not applied`, tone: 'degraded' };
     }
     case 'working':
       return { text: 'Applying the changes', tone: 'pending' };
     case 'synced':
-      return isOff(triggers)
-        ? { text: 'Turned off', tone: 'idle' }
-        : { text: 'In step', tone: 'healthy' };
+      return settled;
   }
 }
 

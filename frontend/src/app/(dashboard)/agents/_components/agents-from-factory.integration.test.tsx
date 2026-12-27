@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
 import { AgentsShell } from './agents-shell';
 import { AGENT_ROWS, RUN_ROWS, mockRunArgs } from './agents-mock-data';
 import { mockInsightsResponse } from './agents-insights-mock-data';
-import { DESK, applied } from '../../factories/_components/factories-mock-data';
+import { DESK } from '../../factories/_components/factories-mock-data';
 
 const [first, second, ...others] = AGENT_ROWS;
 const declared = { declared: true, repository: 'github.com/example-org/issue-desk' };
@@ -35,9 +35,9 @@ describe('agents that a factory brought', () => {
     nav.push.mockClear();
     server.use(
       http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })),
-      http.get('/api/agents/repository-imports', () =>
+      http.get('/api/agents/factories', () =>
         HttpResponse.json({
-          imports: [{ ...DESK, items: [applied('agents', first!.slug, { id: first!.id })] }],
+          factories: [{ ...DESK, agents: [{ id: first!.id, name: first!.slug }] }],
         }),
       ),
     );

@@ -4,6 +4,7 @@ import type {
   AgentInsightsResponse,
   AgentRunStats,
   AgentType,
+  Factory,
   FactoryActivity,
   FactoryStepFigures,
   FactoryTicket,
@@ -317,7 +318,24 @@ export const applied = (
   ...more,
 });
 
-export const DESK: RepositoryImport = {
+/** The factory of a repository, with the members that its sync applied. */
+export function factoryOf(repository: RepositoryImport): Factory {
+  const members = (kind: RepositoryImportItem['kind']) =>
+    repository.items.flatMap((i) => (i.kind === kind && i.id ? [{ id: i.id, name: i.name }] : []));
+  const { id, name, description, flow, created_at } = repository;
+  return {
+    id,
+    name,
+    ...(description && { description }),
+    ...(flow && { flow }),
+    agents: members('agents'),
+    triggers: members('triggers'),
+    import: repository,
+    created_at,
+  };
+}
+
+const DESK_IMPORT: RepositoryImport = {
   id: 'factory-desk',
   name: 'Issue desk',
   description: 'Takes an issue to a pull request that is ready to merge.',
@@ -342,6 +360,8 @@ export const DESK: RepositoryImport = {
   created_at: minutesAgo(20 * DAY),
 };
 
+export const DESK = factoryOf(DESK_IMPORT);
+
 function withoutFlow(factory: RepositoryImport): RepositoryImport {
   const rest = { ...factory };
   delete rest.flow;
@@ -349,7 +369,7 @@ function withoutFlow(factory: RepositoryImport): RepositoryImport {
 }
 
 /** The same repository before its author wrote down the flow. */
-export const DESK_WITHOUT_FLOW: RepositoryImport = withoutFlow({ ...DESK, id: 'factory-plain' });
+export const DESK_WITHOUT_FLOW = factoryOf(withoutFlow({ ...DESK_IMPORT, id: 'factory-plain' }));
 
 // ── What it did ───────────────────────────────────────────────────────────────
 
@@ -539,16 +559,15 @@ export const PLAIN_ACTIVITY = (): FactoryActivity => ({
   })),
 });
 
-export const NO_ACTIVITY = (factory: RepositoryImport): FactoryActivity => ({
+export const NO_ACTIVITY = (factory: Factory): FactoryActivity => ({
   since: minutesAgo(7 * DAY),
   runs: 0,
   cost_usd: 0,
   capped: false,
   others_hidden: false,
-  steps: (
-    factory.flow?.steps.map((s) => s.id) ??
-    factory.items.filter((i) => i.kind === 'agents').map((i) => i.name)
-  ).map((id) => figures(id, 0, null, null, 0)),
+  steps: (factory.flow?.steps.map((s) => s.id) ?? factory.agents.map((a) => a.name)).map((id) =>
+    figures(id, 0, null, null, 0),
+  ),
   handovers: [],
   tickets: [],
   tickets_since: minutesAgo(30 * DAY),
@@ -557,8 +576,8 @@ export const NO_ACTIVITY = (factory: RepositoryImport): FactoryActivity => ({
 
 // ── Other factories ───────────────────────────────────────────────────────────
 
-export const RELEASE_NOTES: RepositoryImport = {
-  ...DESK,
+export const RELEASE_NOTES = factoryOf({
+  ...DESK_IMPORT,
   id: 'factory-notes',
   name: 'Release notes',
   description: 'Writes the notes of a release and asks a person to publish them.',
@@ -569,11 +588,11 @@ export const RELEASE_NOTES: RepositoryImport = {
     ],
   },
   items: [applied('agents', 'writer'), applied('triggers', 'tag-pushed')],
-};
+});
 
 /** One part was refused, and its triggers are off. */
-export const ALERT_DESK: RepositoryImport = {
-  ...withoutFlow(DESK),
+export const ALERT_DESK = factoryOf({
+  ...withoutFlow(DESK_IMPORT),
   id: 'factory-alerts',
   name: 'Alert desk',
   description: 'Looks into an alert, writes down the cause and proposes a fix.',
@@ -599,17 +618,44 @@ export const ALERT_DESK: RepositoryImport = {
     },
     applied('triggers', 'alert-fired'),
   ],
-};
+});
 
 /** The last commit has a mistake in keelgate.yml. */
-export const BROKEN: RepositoryImport = {
-  ...DESK,
+export const BROKEN = factoryOf({
+  ...DESK_IMPORT,
   id: 'factory-broken',
   name: 'Docs desk',
   description: 'Keeps the guides in step with the code.',
   repository: 'example-org/docs-desk',
   error:
     'the repository cannot be imported: keelgate.yml: flow, step "check" names the agent "tester", which the repository does not hold\nkeelgate.yml: flow, step "merge" stands in the lane "Persons", which lanes does not list',
+});
+
+/** Made in the console: no repository, and no flow that anybody wrote down. */
+export const SUPPORT: Factory = {
+  id: 'factory-support',
+  name: 'Support',
+  description: 'Answers questions of customers and hands the hard ones to a person.',
+  agents: [
+    { id: 'at-helper', name: 'helper' },
+    { id: 'at-writer', name: 'writer' },
+  ],
+  triggers: [
+    { id: 'tr-question', name: 'question' },
+    { id: 'tr-any-comment', name: 'any-comment', shared: true },
+  ],
+  created_at: minutesAgo(3 * DAY),
+};
+
+/** What is in no other factory. */
+export const GENERAL: Factory = {
+  id: 'general',
+  name: 'General',
+  description: 'Agents that are in no other factory.',
+  general: true,
+  agents: [{ id: 'at-notes', name: 'notes' }],
+  triggers: [],
+  created_at: '0001-01-01T00:00:00Z',
 };
 
 // ── Routes ────────────────────────────────────────────────────────────────────
@@ -649,18 +695,18 @@ export const DESK_RUN_STATS = {
 } as unknown as AgentRunStats;
 
 export function factoryRoutes(
-  factories: [RepositoryImport, FactoryActivity][],
+  factories: [Factory, FactoryActivity][],
   {
     agents = DESK_AGENTS,
     triggers = DESK_TRIGGERS,
   }: { agents?: AgentType[]; triggers?: Trigger[] } = {},
 ): MockRoutes {
   return {
-    'GET /api/agents/repository-imports': { imports: factories.map(([f]) => f) },
+    'GET /api/agents/factories': { factories: factories.map(([f]) => f) },
     ...Object.fromEntries(
       factories.flatMap(([f, activity]) => [
-        [`GET /api/agents/repository-imports/${f.id}`, f],
-        [`GET /api/agents/repository-imports/${f.id}/activity`, activity],
+        [`GET /api/agents/factories/${f.id}`, f],
+        [`GET /api/agents/factories/${f.id}/activity`, activity],
       ]),
     ),
     'GET /api/agents/types': { data: agents },

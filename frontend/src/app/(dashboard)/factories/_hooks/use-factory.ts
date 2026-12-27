@@ -4,13 +4,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { AgentType, FactoryActivity, RepositoryImport } from '@keelgate/shared/api';
+import type { AgentType, FactoryActivity, Factory } from '@keelgate/shared/api';
 import type { WriteResult } from '@keelgate/lib/write-request';
 import { useHasScope } from '../../_components/permissions-provider';
 import { fetchRead } from '../../agents/_services/agents-api';
 import { listSources, listTriggers } from '../../triggers/_services/triggers-api';
 import { toTriggerRow, type TriggerRow } from '../../triggers/_types';
-import { readActivity, readImport } from '../_services/factories-api';
+import { readActivity, readFactory } from '../_services/factories-api';
 
 const FACTORY_MS = 10_000;
 const ACTIVITY_MS = 20_000;
@@ -108,13 +108,13 @@ function useProviders(version?: string) {
 }
 
 export function useFactory(id: string) {
-  const factory = useRepeated<RepositoryImport>(
-    useCallback(() => readImport(id), [id]),
+  const factory = useRepeated<Factory>(
+    useCallback(() => readFactory(id), [id]),
     FACTORY_MS,
   );
   const activity = useFactoryActivity(id);
   // A sync may bring agents and triggers, and changes the time it was applied.
-  const applied = factory.data?.applied_at;
+  const applied = factory.data?.import?.applied_at;
   const { triggers, answered, refresh: refreshTriggers } = useFactoryTriggers(applied);
   const providers = useProviders(applied);
 

@@ -23,7 +23,9 @@ func (c *Controller) bootRepositoryImports(mux *api.Mux) {
 	mux.Handle("POST /api/v1/repository-imports/preview", c.handlePreviewRepositoryImport)
 	mux.Handle("GET /api/v1/repository-imports/branches", c.handleRepositoryImportBranches)
 	mux.Handle("GET /api/v1/repository-imports/{id}", c.handleGetRepositoryImport)
-	mux.Handle("GET /api/v1/repository-imports/{id}/activity", c.handleFactoryActivity)
+	if c.factories != nil {
+		mux.Handle("GET /api/v1/repository-imports/{id}/activity", c.handleFactoryActivity)
+	}
 	mux.Handle("PATCH /api/v1/repository-imports/{id}", c.handleFollowRepositoryImport)
 	mux.Handle("POST /api/v1/repository-imports/{id}/apply", c.handleApplyRepositoryImport)
 	mux.Handle("DELETE /api/v1/repository-imports/{id}", c.handleDisconnectRepositoryImport)

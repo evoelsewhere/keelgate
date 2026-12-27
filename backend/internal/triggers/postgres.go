@@ -623,7 +623,8 @@ func (r *postgresRepository) TakeOverTrigger(ctx context.Context, tenantID, name
 }
 
 func (r *postgresRepository) ReleaseTriggers(ctx context.Context, tenantID, uids string) error {
-	if _, err := r.pool.Exec(ctx, `UPDATE triggers SET source = 'api', resource_uid = NULL, repository = NULL, updated_at = now()
+	if _, err := r.pool.Exec(ctx, `UPDATE triggers SET source = 'api', resource_uid = NULL, repository = NULL, updated_at = now(),
+			factory_id = CASE WHEN right($2, 1) = ':' THEN split_part(resource_uid, ':', 2) ELSE factory_id END
 		WHERE tenant_id = $1 AND source = 'declared' AND (resource_uid = $2 OR right($2, 1) = ':' AND starts_with(resource_uid, $2))`, tenantID, uids); err != nil {
 		return fmt.Errorf("release triggers: %w", err)
 	}

@@ -8,7 +8,7 @@ import { DESK } from '../factories-mock-data';
 import { FULL_PREVIEW, IMPORT_PREVIEW } from './imports-mock-data';
 
 const routes = (overrides: MockRoutes = {}): MockRoutes => ({
-  'GET /api/agents/repository-imports': { imports: [] },
+  'GET /api/agents/factories': { factories: [] },
   'GET /api/triggers': { data: { triggers: [], stats: null } },
   'GET /api/agents/connectors': {
     data: [{ name: 'github-example-org', adapter: 'github_app', actions: [], baseline: [] }],
@@ -18,7 +18,7 @@ const routes = (overrides: MockRoutes = {}): MockRoutes => ({
   },
   'GET /api/agents/repository-import-branches': { branches: ['live', 'main'], default: 'main' },
   'POST /api/agents/repository-import-preview': IMPORT_PREVIEW,
-  'POST /api/agents/repository-imports': DESK,
+  'POST /api/agents/repository-imports': DESK.import,
   ...overrides,
 });
 

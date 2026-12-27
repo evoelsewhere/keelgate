@@ -7,7 +7,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   Alert,
   Button,
@@ -30,7 +30,7 @@ import { useFactory } from '../../_hooks/use-factory';
 import { useFactoryActions } from '../../_hooks/use-factory-actions';
 import { flowModel } from '../../_lib/flow-model';
 import { factoryState, factoryTriggers, inWork, isOff, orMore } from '../../_lib/factory-words';
-import { appliedIds, errorLines, refusedItems } from '../../_lib/repository-import';
+import { errorLines, refusedItems } from '../../_lib/repository-import';
 import { useCanImport } from '../use-can-import';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
@@ -78,7 +78,6 @@ function Count({ children }: { children: ReactNode }) {
 }
 
 export function FactoryPage({ id }: { id: string }) {
-  const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? '';
   const {
@@ -91,8 +90,11 @@ export function FactoryPage({ id }: { id: string }) {
     refreshTriggers,
   } = useFactory(id);
   const factory = read.data;
+  const repository = factory?.import;
   const actions = useFactoryActions(id, (next) => {
-    read.replace(next);
+    // The members follow with the next read.
+    if (factory) read.replace({ ...factory, import: next });
+    read.refresh();
     activity.refresh();
   });
   const canWrite = useCanImport();
@@ -101,7 +103,9 @@ export function FactoryPage({ id }: { id: string }) {
   const [power, setPower] = useState<'on' | 'off' | null>(null);
 
   const params = useMemo(() => new URLSearchParams(search), [search]);
-  const tab = tabOf(params.get('tab'));
+  const named = tabOf(params.get('tab'));
+  // Without a repository there is no tab for it.
+  const tab = named === 'repository' && factory && !repository ? 'flow' : named;
 
   // The history API changes only the query, which Next passes on to useSearchParams without asking the server. Another tab
   // is a place to come back from; a step or a ticket is not.
@@ -135,7 +139,7 @@ export function FactoryPage({ id }: { id: string }) {
         <EmptyState
           icon={gone ? 'search-x' : 'triangle-alert'}
           title={gone ? 'Factory not found' : 'The factory did not load'}
-          description={gone ? 'Its repository may have been disconnected.' : read.error}
+          description={gone ? 'It may have been deleted.' : read.error}
           action={
             <Stack direction="horizontal" gap="snug" wrap justify="center">
               {!gone && <Button onClick={read.refresh}>Try again</Button>}
@@ -151,13 +155,13 @@ export function FactoryPage({ id }: { id: string }) {
 
   const mine = factoryTriggers(factory, triggers);
   const running = mine.filter((t) => t.enabled);
-  const refused = refusedItems(factory);
+  const refused = repository ? refusedItems(repository) : [];
   const tickets = activity.data?.tickets ?? [];
   const working = activity.data ? inWork(activity.data) : null;
 
-  const synced = factory.checked_at ? (
+  const synced = repository?.checked_at ? (
     <>
-      {factory.error ? 'checked' : 'synced'} <TimeAgo at={factory.checked_at} />
+      {repository.error ? 'checked' : 'synced'} <TimeAgo at={repository.checked_at} />
     </>
   ) : (
     'not synced yet'
@@ -170,17 +174,21 @@ export function FactoryPage({ id }: { id: string }) {
         status={<FactoryState {...factoryState(factory, mine)} />}
         {...(factory.description && { description: factory.description })}
         facts={[
-          {
-            label: 'Repository',
-            value: (
-              <NewTabLink href={`https://github.com/${factory.repository}`}>
-                {factory.repository}
-                {factory.branch && `@${factory.branch}`}
-              </NewTabLink>
-            ),
-            mono: true,
-          },
-          { label: 'Last sync', value: actions.busy === 'sync' ? 'syncing…' : synced },
+          ...(repository
+            ? [
+                {
+                  label: 'Repository',
+                  value: (
+                    <NewTabLink href={`https://github.com/${repository.repository}`}>
+                      {repository.repository}
+                      {repository.branch && `@${repository.branch}`}
+                    </NewTabLink>
+                  ),
+                  mono: true,
+                },
+                { label: 'Last sync', value: actions.busy === 'sync' ? 'syncing…' : synced },
+              ]
+            : []),
           ...(activity.data
             ? [
                 {
@@ -196,7 +204,7 @@ export function FactoryPage({ id }: { id: string }) {
         ]}
         actions={
           <>
-            {canWrite && (
+            {canWrite && repository && (
               <Button
                 variant="outline"
                 disabled={actions.busy !== null}
@@ -217,10 +225,10 @@ export function FactoryPage({ id }: { id: string }) {
       {actions.problem?.action === 'sync' && (
         <Alert variant="error">{actions.problem.message}</Alert>
       )}
-      {factory.error && (
+      {repository?.error && (
         <Alert variant="error">
           <Stack gap="tight">
-            {errorLines(factory.error).map((line) => (
+            {errorLines(repository.error).map((line) => (
               <Text key={line} size="supporting" style={{ overflowWrap: 'anywhere' }}>
                 {line}
               </Text>
@@ -258,25 +266,34 @@ export function FactoryPage({ id }: { id: string }) {
           </TabsTrigger>
           <TabsTrigger value="agents">
             Agents
-            <Count>{appliedIds(factory, 'agents').size}</Count>
+            <Count>{factory.agents.length}</Count>
           </TabsTrigger>
           <TabsTrigger value="triggers">
             Triggers
-            <Count>{appliedIds(factory, 'triggers').size}</Count>
+            <Count>{factory.triggers.length}</Count>
           </TabsTrigger>
-          <TabsTrigger value="repository">Repository</TabsTrigger>
+          {repository && <TabsTrigger value="repository">Repository</TabsTrigger>}
         </TabsList>
         <TabsContent value="flow">
-          <FlowTab
-            model={model}
-            activity={activity.data}
-            activityError={activity.error}
-            selected={params.get('step')}
-            onSelect={(step) => go({ step })}
-            followed={params.get('ticket')}
-            onFollow={(ticket) => go({ ticket })}
-            onAllTickets={() => setTab('tickets')}
-          />
+          {model.nodes.length === 0 ? (
+            <EmptyState
+              icon="place-factories"
+              title="Nobody works here yet"
+              description="The diagram shows the agents of the factory, what starts them and how they hand work over."
+            />
+          ) : (
+            <FlowTab
+              model={model}
+              inRepository={repository !== undefined}
+              activity={activity.data}
+              activityError={activity.error}
+              selected={params.get('step')}
+              onSelect={(step) => go({ step })}
+              followed={params.get('ticket')}
+              onFollow={(ticket) => go({ ticket })}
+              onAllTickets={() => setTab('tickets')}
+            />
+          )}
         </TabsContent>
         <TabsContent value="tickets">
           {tickets.length > 0 ? (
@@ -303,15 +320,21 @@ export function FactoryPage({ id }: { id: string }) {
         <TabsContent value="triggers">
           <TriggersTab factory={factory} parts={parts} onChanged={refreshTriggers} />
         </TabsContent>
-        <TabsContent value="repository">
-          <RepositoryTab
-            factory={factory}
-            parts={parts}
-            actions={actions}
-            canWrite={canWrite}
-            onDisconnected={() => router.push(APP_ROUTES.factories.list)}
-          />
-        </TabsContent>
+        {repository && (
+          <TabsContent value="repository">
+            <RepositoryTab
+              factory={repository}
+              parts={parts}
+              actions={actions}
+              canWrite={canWrite}
+              onDisconnected={() => {
+                // The factory stays, and has no repository to show.
+                setTab('flow');
+                read.refresh();
+              }}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       {power && (
@@ -319,7 +342,7 @@ export function FactoryPage({ id }: { id: string }) {
           name={factory.name}
           to={power}
           triggers={power === 'off' ? running : mine}
-          newStartOn={!factory.start_disabled && factory.follow}
+          newStartOn={!!repository && !repository.start_disabled && repository.follow}
           onClose={() => setPower(null)}
           onChanged={refreshTriggers}
         />

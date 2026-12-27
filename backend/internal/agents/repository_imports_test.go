@@ -86,6 +86,13 @@ type memImports struct {
 	busy map[string]bool
 	// saves counts the writes, and stopAt is the one that fails, as when the service dies.
 	saves, stopAt int
+	// kept are the factories that stay when their repository is disconnected.
+	kept []string
+}
+
+func (m *memImports) KeepFactory(_ context.Context, i *RepositoryImport) error {
+	m.kept = append(m.kept, i.ID+" "+i.Name)
+	return nil
 }
 
 var errStopped = errors.New("stopped")
@@ -500,6 +507,9 @@ func TestImportDisconnectKeepsTheItems(t *testing.T) {
 	}
 	if len(h.store.rows) != 0 {
 		t.Error("the import is still there")
+	}
+	if want := []string{imp.ID + " " + imp.Name}; !slices.Equal(h.store.kept, want) {
+		t.Errorf("kept %q, want its factory %q", h.store.kept, want)
 	}
 }
 
