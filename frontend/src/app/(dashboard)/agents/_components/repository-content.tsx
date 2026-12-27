@@ -175,13 +175,18 @@ function DefaultsDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** The agents page's way into the organization's defaults. */
-export function AgentDefaultsButton() {
+/** `narrow` leaves the word out, where the buttons of the header share the width of a phone. */
+export function AgentDefaultsButton({ narrow = false }: { narrow?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="ghost" onClick={() => setOpen(true)}>
+      <Button
+        variant="ghost"
+        {...(narrow && { size: 'icon', 'aria-label': 'Defaults' })}
+        onClick={() => setOpen(true)}
+      >
         <Icon name="sliders-horizontal" size="xs" label="" />
-        Defaults
+        {!narrow && 'Defaults'}
       </Button>
       {open && <DefaultsDialog onClose={() => setOpen(false)} />}
     </>

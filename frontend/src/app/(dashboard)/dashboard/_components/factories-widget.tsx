@@ -6,7 +6,7 @@ import { Stack, StatusDot } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { fmtUsd, plural } from '@keelgate/utils';
-import type { FactoryActivity, RepositoryImport, TriggerList } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, TriggerList } from '@keelgate/shared/api';
 import { useHasScope } from '../../_components/permissions-provider';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
 import {
@@ -38,10 +38,8 @@ export function factoryWords(a: FactoryActivity): string {
     .join(', ');
 }
 
-function FactoryRow({ factory, triggers }: { factory: RepositoryImport; triggers: TriggerRow[] }) {
-  const { resource } = useResource<FactoryActivity>(
-    ApiRoute.repositoryImports.activity(factory.id),
-  );
+function FactoryRow({ factory, triggers }: { factory: Factory; triggers: TriggerRow[] }) {
+  const { resource } = useResource<FactoryActivity>(ApiRoute.factories.activity(factory.id));
   const state = factoryState(factory, triggers);
   const figures =
     resource.status === 'ready'
@@ -77,17 +75,13 @@ export function FactoriesWidget({ period }: { period: DashboardPeriod }) {
   const triggers =
     resource.status === 'ready' ? resource.data.data.triggers.map(toTriggerRow) : null;
   return (
-    <Loaded<{ imports: RepositoryImport[] }>
-      url={ApiRoute.repositoryImports.list()}
-      what="Factories"
-      rows={2}
-    >
-      {({ imports }) =>
-        imports.length === 0 ? (
-          <WidgetEmpty>No factory is imported yet</WidgetEmpty>
+    <Loaded<{ factories: Factory[] }> url={ApiRoute.factories.list()} what="Factories" rows={2}>
+      {({ factories }) =>
+        factories.length === 0 ? (
+          <WidgetEmpty>No factory yet</WidgetEmpty>
         ) : (
           <LinkRows>
-            {imports.slice(0, SHOWN).map((f) => (
+            {factories.slice(0, SHOWN).map((f) => (
               <FactoryRow key={f.id} factory={f} triggers={factoryTriggers(f, triggers)} />
             ))}
           </LinkRows>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FactoryActivity, RepositoryImport } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity } from '@keelgate/shared/api';
 import { toTriggerRow } from '../../triggers/_types';
 import {
   DESK,
@@ -59,7 +59,7 @@ describe('a flow of keelgate.yml', () => {
     const blind = flowModel(DESK, { ...PARTS, triggers: null }, null);
     expect(blind.nodes.some((n) => n.off)).toBe(false);
     // The step before starts it too, however it does that.
-    const after: RepositoryImport = {
+    const after: Factory = {
       ...DESK,
       flow: {
         starts: [{ title: 'By hand', triggers: ['desk-new'], next: [{ step: 'b' }] }],

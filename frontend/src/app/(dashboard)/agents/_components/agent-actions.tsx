@@ -22,6 +22,10 @@ import type { AgentListRow } from '../_types';
 /** A run starts only for a person who may start it, of an agent that is healthy. */
 export const canStartRun = (agent: AgentListRow) => agent.canRun && agent.state === 'active';
 
+/** An agent moves here for a person who may change it. One of a repository moves there. */
+export const canMove = (agent: Pick<AgentListRow, 'canEdit' | 'declared' | 'state'>) =>
+  agent.canEdit && !agent.declared && agent.state === 'active';
+
 /** Why the start control is off for an agent that is not healthy; a missing permission has its own hint. */
 const notHealthy = (agent: AgentListRow) =>
   agent.state === 'provisioning'
@@ -63,9 +67,12 @@ export function StartRunButton({
 export function AgentRowActions({
   agent,
   onRun,
+  onMove,
 }: {
   agent: AgentListRow;
   onRun: (agent: AgentListRow) => void;
+  /** Left out where the person cannot move it. */
+  onMove?: ((agent: AgentListRow) => void) | undefined;
 }) {
   return (
     // A press here, or in the menu it opens, must not also open the row.
@@ -84,6 +91,9 @@ export function AgentRowActions({
           <DropdownMenuItem disabled={!canStartRun(agent)} onSelect={() => onRun(agent)}>
             Start run
           </DropdownMenuItem>
+          {onMove && (
+            <DropdownMenuItem onSelect={() => onMove(agent)}>Move to a factory</DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </Stack>

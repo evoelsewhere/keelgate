@@ -29,11 +29,13 @@ import {
   mockRunArgs,
   mockRunStats,
 } from '../agents-mock-data';
+import { DESK, SUPPORT } from '../../../factories/_components/factories-mock-data';
 import { AgentBuilderRoot } from './agent-builder-root';
 
 const made = AGENT_TYPES[0]!;
 let agents: typeof AGENT_TYPES;
 let reads: string[];
+let sent: { factory_id?: string } | null;
 
 /** Leaves the builder's address as the browser's Back does, with no press inside the builder. */
 const leave = () => act(() => window.history.replaceState(null, '', '/agents'));
@@ -47,6 +49,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/agents?agent=drf_1');
   agents = [];
   reads = [];
+  sent = null;
   const payload = {
     name: 'Docs Writer',
     slug: 'docs-writer',
@@ -65,7 +68,8 @@ beforeEach(() => {
       reads.push('list');
       return HttpResponse.json({ data: agents });
     }),
-    http.post('/api/agents/types', () => {
+    http.post('/api/agents/types', async ({ request }) => {
+      sent = (await request.json()) as typeof sent;
       agents = [made];
       return HttpResponse.json({ data: made });
     }),
@@ -77,6 +81,7 @@ beforeEach(() => {
     http.get('/api/agents/insights', () => new HttpResponse(null, { status: 503 })),
     http.get('/api/models', () => HttpResponse.json({ data: MODELS_CATALOGUE })),
     http.get('/api/agents/connectors', none),
+    http.get('/api/agents/factories', () => HttpResponse.json({ factories: [SUPPORT, DESK] })),
     http.get('/api/agents/environments', none),
     http.get('/api/skills/bundles', none),
     http.get('/api/agents/mcp-tools', () => HttpResponse.json({ servers: [], catalog: [] })),
@@ -101,6 +106,43 @@ async function create() {
   await userEvent.click(button);
   await screen.findByText('Agent created');
 }
+
+describe('the factory of a new agent', () => {
+  const choice = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'Factory' });
+  const toIdentity = async () => {
+    await userEvent.click((await screen.findAllByRole('button', { name: /Identity/ }))[0]!);
+    const select = await choice();
+    await waitFor(() => expect(select).toBeEnabled());
+    return select;
+  };
+
+  it('is General until another is chosen, and a repository’s cannot be', async () => {
+    const select = await toIdentity();
+    expect(select.value).toBe('general');
+    expect(screen.getByRole('option', { name: 'Issue desk (from a repository)' })).toBeDisabled();
+    await userEvent.selectOptions(select, 'Support');
+    await userEvent.click((await screen.findAllByRole('button', { name: /Review & create/ }))[0]!);
+    expect(await screen.findByText('Support')).toBeInTheDocument();
+    await create();
+    expect(sent?.factory_id).toBe(SUPPORT.id);
+  });
+
+  it('is the one the builder was opened from', async () => {
+    leave();
+    act(() => window.history.replaceState(null, '', `/agents?agent=new&factory=${SUPPORT.id}`));
+    const select = await choice();
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select.value).toBe(SUPPORT.id);
+  });
+
+  it('is General when the one it was opened from takes no agent here', async () => {
+    leave();
+    act(() => window.history.replaceState(null, '', `/agents?agent=new&factory=${DESK.id}`));
+    const select = await choice();
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select.value).toBe('general');
+  });
+});
 
 describe('the agents list behind the builder', () => {
   it('has the new agent and its run figures once the builder closes', async () => {

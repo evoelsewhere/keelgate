@@ -122,6 +122,8 @@ type RoutingConfig struct {
 	// candidateSlugs maps each candidate to the slug its run scopes are keyed
 	// on. Filled when the trigger is created or read, never from a request.
 	candidateSlugs map[string]string
+	// factories are those of the candidates, once they are resolved for a caller.
+	factories map[string]bool
 }
 
 // joins reports whether deliveries may join open runs.

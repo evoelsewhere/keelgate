@@ -196,6 +196,8 @@ type repositoryImportStore interface {
 	ListRepositoryImports(ctx context.Context, tenantID string) ([]RepositoryImport, error)
 	SaveRepositoryImport(ctx context.Context, i *RepositoryImport) error
 	DeleteRepositoryImport(ctx context.Context, tenantID, id string) error
+	// KeepFactory stores the import's factory without the repository.
+	KeepFactory(ctx context.Context, i *RepositoryImport) error
 	// ClaimDueRepositoryImports locks up to limit imports that are due.
 	ClaimDueRepositoryImports(ctx context.Context, every, lease time.Duration, limit int) ([]RepositoryImport, error)
 }
@@ -414,7 +416,7 @@ func (s *RepositoryImportService) SetFollow(ctx context.Context, tenantID, id st
 	return imp, s.store.SaveRepositoryImport(ctx, imp)
 }
 
-// Disconnect forgets the import. Its items stay, as items that the console can edit.
+// Disconnect forgets the import. Its items stay, as items that the console can edit, and so does the factory they are in.
 func (s *RepositoryImportService) Disconnect(ctx context.Context, tenantID, id string) error {
 	imp, err := s.lock(ctx, tenantID, id)
 	if err != nil {
@@ -431,6 +433,10 @@ func (s *RepositoryImportService) Disconnect(ctx context.Context, tenantID, id s
 		if err = s.store.SaveRepositoryImport(ctx, imp); err != nil {
 			return err
 		}
+	}
+	// First, so that no agent is without its factory in between.
+	if err = s.store.KeepFactory(ctx, imp); err != nil {
+		return err
 	}
 	for _, kind := range importKinds {
 		if err = s.appliers[kind].Release(ctx, tenantID, declarative.RepositoryUIDs(imp.ID)); err != nil {

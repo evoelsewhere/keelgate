@@ -4,30 +4,34 @@
 
 import { useMemo } from 'react';
 import { EmptyState } from '@keelgate/hades';
-import type { RepositoryImport } from '@keelgate/shared/api';
+import type { Factory } from '@keelgate/shared/api';
 import { toAgentTypeRow } from '../../../agents/_types';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { TriggerSection } from '../../../triggers/_components/trigger-section';
 import type { FactoryParts } from '../../_lib/flow-model';
-import { appliedIds } from '../../_lib/repository-import';
+import { memberIds } from '../../_lib/factory-words';
 
 const WORDS = {
   none: 'No triggers yet',
-  noneHint: 'The repository has brought none that was applied, so a person starts its agents.',
+  noneHint: 'Without one a person starts its agents.',
   deleteNote: '',
 };
 
 export interface TriggersTabProps {
-  factory: RepositoryImport;
+  factory: Factory;
   parts: FactoryParts;
-  /** A trigger was turned on or off, which the diagram and the state of the factory show too. */
+  /** A trigger came, went or was turned on or off, which the diagram and the state of the factory show too. */
   onChanged: () => void;
 }
 
 export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
   const allowed = useHasScope('triggers:read');
-  const ids = useMemo(() => appliedIds(factory, 'triggers'), [factory]);
+  const ids = useMemo(() => memberIds(factory.triggers), [factory]);
   const agents = useMemo(() => (parts.agents ?? []).map(toAgentTypeRow), [parts.agents]);
+  const own = useMemo(() => {
+    const members = memberIds(factory.agents);
+    return agents.filter((a) => members.has(a.id));
+  }, [factory, agents]);
   if (!allowed) {
     return (
       <EmptyState
@@ -40,7 +44,10 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
   return (
     <TriggerSection
       only={ids}
+      hideOrigin={factory.import !== undefined}
       agents={agents}
+      // The triggers of a repository's factory are added there.
+      {...(!factory.import && { createFor: own, factoryId: factory.id })}
       canRunAgent={(id) => agents.some((a) => a.id === id && a.canRun)}
       words={WORDS}
       onChanged={onChanged}

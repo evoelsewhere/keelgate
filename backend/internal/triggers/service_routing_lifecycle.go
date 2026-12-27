@@ -39,7 +39,9 @@ type RoutingCandidate struct {
 	Description  string `json:"description"`
 	IdentityMode string `json:"identity_mode,omitempty"`
 	Runnable     bool   `json:"runnable"`
-	Reason       string `json:"reason,omitempty"`
+	// FactoryID is the factory the agent is in, "" for General. The candidates of a trigger are of one factory.
+	FactoryID string `json:"factory_id"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // delegatedCandidateReason is shown for a delegated agent, which no trigger may start (ADR Decision 18).
@@ -58,7 +60,7 @@ func (s *TriggerService) RoutingCandidates(ctx context.Context) ([]RoutingCandid
 	}
 	out := make([]RoutingCandidate, 0, len(types))
 	for _, at := range types {
-		c := RoutingCandidate{ID: at.ID, Slug: at.Slug, Name: at.Name, Description: at.Description, IdentityMode: at.IdentityMode}
+		c := RoutingCandidate{ID: at.ID, Slug: at.Slug, Name: at.Name, Description: at.Description, IdentityMode: at.IdentityMode, FactoryID: at.FactoryID}
 		switch {
 		case at.IdentityMode == agentsclient.IdentityModeDelegated:
 			c.Reason = delegatedCandidateReason
@@ -80,14 +82,28 @@ func resolveRouting(ctx context.Context, raw *RoutingConfig, bind binder) (*Rout
 		return nil, err
 	}
 	r.candidateSlugs = make(map[string]string, len(r.Candidates))
+	r.factories = map[string]bool{}
 	for _, id := range r.Candidates {
 		at, err := bind(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		r.candidateSlugs[id] = at.Slug
+		r.factories[at.FactoryID] = true
 	}
 	return r, nil
+}
+
+// oneFactory refuses a choice among agents of several factories. A trigger that crosses factories already may lose candidates
+// and stay as it is, so that an edit of something else is not refused: before is what it chooses among now.
+func (r *RoutingConfig) oneFactory(before *RoutingConfig) error {
+	if len(r.factories) < 2 {
+		return nil
+	}
+	if before != nil && !slices.ContainsFunc(r.Candidates, func(id string) bool { return !slices.Contains(before.Candidates, id) }) {
+		return nil
+	}
+	return errRoutingFactories
 }
 
 // applyTargetUpdate gives the trigger the target the request names, and the
@@ -196,7 +212,11 @@ func (s *TriggerService) applyRouting(ctx context.Context, t *Trigger, raw *Rout
 	if err != nil || raw == nil {
 		return principal, err
 	}
+	before := t.Routing
 	if t.Routing, err = resolveRouting(ctx, raw, s.callerBinder(t.TenantID)); err != nil {
+		return "", err
+	}
+	if err = t.Routing.oneFactory(before); err != nil {
 		return "", err
 	}
 	// A chat trigger's join key reads only chat and meta fields.

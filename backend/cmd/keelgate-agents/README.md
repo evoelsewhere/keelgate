@@ -307,10 +307,32 @@ Only the runs the caller may read count, `runs` says how many, and `others_hidde
 runs may hold one of those. A terminated run is deleted and is not counted. A read takes the newest 200 runs, and `capped`
 says that there are older ones.
 
-## Factories: `keelgate.yml`
+## Factories
 
-A factory is a repository that holds environments, agents and triggers. `keelgate.yml` at its root says where they are. A
-person imports it in the console under **Factories**, with **Import factory**, or with the MCP tool `agents.imports.create`.
+A factory is a team of agents with the triggers that start them. `GET /api/v1/factories` lists them with their members.
+
+- **Every agent is in one.** An agent that an import holds is in the factory of that import. For any other the row names it,
+  as `factory_id`. One that names none, or a factory that is gone, is in **General**, whose id is `general`. General is no
+  row: it cannot be renamed or deleted, and the list leaves it out while it holds nothing.
+- **A trigger is in the factories of the agents it starts.** When it starts agents of several, each lists it as `shared`.
+  Only a trigger that starts no agent, such as one that sends a message, names a factory of its own.
+- **A factory can have a repository.** `import` is set then, its name, description and flow come from there, and it changes
+  only there. When the repository is disconnected, the factory stays with the same id, its flow and its members, and all of it
+  can be changed here.
+
+`factory_id` in the create of an agent names its factory, and in an update moves the agent. Its triggers go with it, and its
+runs, memory and grant stay as they are. A move is a change of the agent's row and no new version of it. A factory that is
+not there, or that a repository holds, is refused. A new trigger chooses among the agents of one factory. One whose agents
+came to be in several goes on working, and may lose candidates and not gain any.
+
+`POST /api/v1/factories` makes one without a repository, `PATCH` renames it, and `DELETE` deletes it. That needs the right to
+write agents. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
+trigger or run is deleted with a factory.
+
+### From a repository: `keelgate.yml`
+
+A repository can hold the environments, agents and triggers of a factory. `keelgate.yml` at its root says where they are. A
+person imports it in the console under **Factories**, with **Import**, or with the MCP tool `agents.imports.create`.
 
 ```yaml
 version: 1
@@ -409,7 +431,7 @@ Without `flow` the console draws one step for each agent, from the triggers and 
 
 ### What the agents of a factory did
 
-`GET /api/v1/repository-imports/{id}/activity` says where the tickets are and how each step did. It counts the runs of the
+`GET /api/v1/factories/{id}/activity` says where the tickets are and how each step did. It counts the runs of the
 factory's agents that the caller may read, as the run list does, and `others_hidden` says that there are others.
 
 - **The step of a run** is the step that its trigger starts with this agent. For any other trigger, and for a run that a

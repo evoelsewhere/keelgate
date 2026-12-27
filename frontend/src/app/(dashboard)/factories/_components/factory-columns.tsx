@@ -6,7 +6,7 @@ import { Badge, Icon, IconTile, Skeleton, Stack, StatusDot, Text } from '@keelga
 import type { DataTableColumn } from '@keelgate/hades';
 import { AgentAvatar, TimeAgo } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
-import type { FactoryActivity, RepositoryImport } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity } from '@keelgate/shared/api';
 import { formatRelativeTime } from '../../agents/_types';
 import { inWork, orMore, waitsForReply, type StateWords } from '../_lib/factory-words';
 import type { FactoryRow } from '../_lib/factory-rows';
@@ -106,7 +106,7 @@ export interface FactoryColumnData {
   canWrite: boolean;
   /** The factory that is being synced. */
   syncing: string | null;
-  onSync: (factory: RepositoryImport) => void;
+  onSync: (factory: Factory) => void;
 }
 
 export function factoryColumns({
@@ -124,9 +124,10 @@ export function factoryColumns({
       locked: true,
       wrap: true,
       sortable: true,
-      sortAccessor: (row) => row.factory.name,
+      // General is what is left over, so it comes last.
+      sortAccessor: ({ factory }) => (factory.general ? '\uffff' : factory.name),
       cell: ({ factory }) => {
-        const says = factory.description || factory.repository;
+        const says = factory.description || factory.import?.repository || '';
         return (
           <Stack direction="horizontal" align="center" gap="cozy" minWidth="none" title={says}>
             <IconTile>
@@ -231,10 +232,10 @@ export function factoryColumns({
       minWidth: '10rem',
       defaultVisible: false,
       sortable: true,
-      sortAccessor: (row) => row.factory.repository,
+      sortAccessor: (row) => row.factory.import?.repository ?? '',
       cell: ({ factory }) => (
-        <Text mono size="caption" color="muted" truncate title={factory.repository}>
-          {factory.repository}
+        <Text mono size="caption" color="muted" truncate title={factory.import?.repository}>
+          {factory.import?.repository ?? '–'}
         </Text>
       ),
     },
@@ -245,11 +246,11 @@ export function factoryColumns({
       minWidth: '6rem',
       defaultVisible: false,
       sortable: true,
-      sortAccessor: (row) => row.factory.checked_at ?? '',
+      sortAccessor: (row) => row.factory.import?.checked_at ?? '',
       cell: ({ factory }) => (
         <Text size="supporting" color="muted">
-          {factory.checked_at ? (
-            <TimeAgo at={factory.checked_at} format={formatRelativeTime} />
+          {factory.import?.checked_at ? (
+            <TimeAgo at={factory.import.checked_at} format={formatRelativeTime} />
           ) : (
             'not yet'
           )}

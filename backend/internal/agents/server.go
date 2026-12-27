@@ -45,6 +45,7 @@ type Controller struct {
 	services          *TeamServices
 	suggestions       *SuggestionService
 	repositoryImports *RepositoryImportService
+	factories         *FactoryService
 	// defaults adds the routes of the tenant's agent defaults when set.
 	defaults *AgentDefaultsService
 }
@@ -169,6 +170,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootAgentConfigs(mux)
 	c.bootMemories(mux)
 	c.bootEvals(mux)
+	c.bootFactories(mux)
 	c.bootRepositoryImports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/runtime-capacity", c.handleCapacity)
@@ -1433,7 +1435,7 @@ func attachmentDeletedMessage(err error) string {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles, ErrUnknownScope} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles, ErrUnknownScope, ErrUnknownFactory} {
 		if errors.Is(err, target) {
 			return true
 		}

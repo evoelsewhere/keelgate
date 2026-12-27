@@ -14,23 +14,22 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// testFactory is build, check, review and merge, with a reviewer who also decides at the start.
-func testFactory(flow bool) *RepositoryImport {
-	item := func(kind, name string) ImportItem {
-		return ImportItem{Kind: kind, Name: name, ID: "id-" + name, Outcome: declarative.OutcomeProjected}
+// testFactory is build, check, review and merge, with a reviewer who also decides at the start. The trigger "refused" of its
+// flow was never applied.
+func testFactory(flow bool) *Factory {
+	members := func(names ...string) (out []FactoryMember) {
+		for _, name := range names {
+			out = append(out, FactoryMember{ID: "id-" + name, Name: name})
+		}
+		return out
 	}
-	imp := &RepositoryImport{ID: "imp-1", TenantID: "t1", Items: []ImportItem{
-		item(declarative.KindAgents, "po"), item(declarative.KindAgents, "builder"), item(declarative.KindAgents, "tester"), item(declarative.KindAgents, "guard"),
-		item(declarative.KindTriggers, "new"), item(declarative.KindTriggers, "to-build"), item(declarative.KindTriggers, "to-check"),
-		item(declarative.KindTriggers, "to-review"), {Kind: declarative.KindTriggers, Name: "refused"},
-	}}
+	f := &Factory{ID: "f-1", TenantID: "t1", Agents: members("po", "builder", "tester", "guard"), Triggers: members("new", "to-build", "to-check", "to-review")}
 	if flow {
 		to := func(id string) []repoimport.FlowLink { return []repoimport.FlowLink{{Step: id}} }
-		imp.Flow = &repoimport.Flow{
+		f.Flow = &repoimport.Flow{
 			Starts: []repoimport.FlowStart{{Title: "New", Triggers: []string{"new"}, Next: append(to("decide"), to("build")...)}},
 			Steps: []repoimport.FlowStep{
 				{ID: "decide", Agents: []string{"po"}, Next: to("build")},
@@ -41,7 +40,7 @@ func testFactory(flow bool) *RepositoryImport {
 			},
 		}
 	}
-	return imp
+	return f
 }
 
 func TestFactoryPlan_StepOf(t *testing.T) {
@@ -105,14 +104,14 @@ func way(ticket string, stops ...string) []factoryRun {
 	return out
 }
 
-func readFigures(t *testing.T, imp *RepositoryImport, tickets ...[]factoryRun) FactoryActivity {
+func readFigures(t *testing.T, f *Factory, tickets ...[]factoryRun) FactoryActivity {
 	t.Helper()
 	svc, _, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:read"}})
 	runs := slices.Concat(tickets...)
 	slices.SortStableFunc(runs, func(a, b factoryRun) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	svc.run.SetFactoryRuns(&fakeFactoryRuns{runs: runs})
 	svc.run.SetTickets(&fakeTickets{}, fakeStages{})
-	out, err := svc.run.FactoryActivity(patCtx("t1"), imp, factoryNow)
+	out, err := svc.run.FactoryActivity(patCtx("t1"), f, factoryNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,18 +238,16 @@ func TestFactoryActivity_Bounds(t *testing.T) {
 }
 
 func TestFactoryActivity_Request(t *testing.T) {
-	h := newImports(t)
-	imp := *testFactory(true)
-	h.store.rows[imp.ID] = imp
 	for name, tc := range map[string]struct {
-		tenant, id string
-		err        error
-		status     int
+		under, tenant, id string
+		err               error
+		status            int
 	}{
-		"its tenant":      {"t1", "imp-1", nil, http.StatusOK},
-		"another tenant":  {"t2", "imp-1", nil, http.StatusNotFound},
-		"another import":  {"t1", "imp-9", nil, http.StatusNotFound},
-		"a database down": {"t1", "imp-1", errors.New("database down"), http.StatusInternalServerError},
+		"its tenant":      {"factories", "t1", "imp-1", nil, http.StatusOK},
+		"the import":      {"repository-imports", "t1", "imp-1", nil, http.StatusOK},
+		"another tenant":  {"factories", "t2", "imp-1", nil, http.StatusNotFound},
+		"another factory": {"factories", "t1", "imp-9", nil, http.StatusNotFound},
+		"a database down": {"factories", "t1", "imp-1", errors.New("database down"), http.StatusInternalServerError},
 	} {
 		svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:builder:read"}})
 		seedAgentType(t, repo, AgentType{ID: "id-builder", TenantID: "t1", Slug: "builder"})
@@ -258,11 +255,16 @@ func TestFactoryActivity_Request(t *testing.T) {
 		runs := &fakeFactoryRuns{err: tc.err}
 		svc.run.SetFactoryRuns(runs)
 		svc.run.SetTickets(&fakeTickets{}, fakeStages{})
-		c := &Controller{runs: svc.run, repositoryImports: h.RepositoryImportService, logger: logging.NewLoggerWithOutput(io.Discard)}
+		factories := NewFactoryService(&memFactories{
+			imports: []RepositoryImport{{ID: "imp-1", TenantID: "t1", Name: "Desk"}},
+			agents:  []memberAgent{{"id-builder", "builder", "imp-1"}},
+		}, nil, lockedTenants{})
+		c := &Controller{runs: svc.run, repositoryImports: &RepositoryImportService{}, factories: factories, logger: logging.NewLoggerWithOutput(io.Discard)}
 		mux := api.NewMux(t.Context(), c.logger)
 		c.bootRepositoryImports(mux)
+		c.bootFactories(mux)
 		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequestWithContext(patCtx(tc.tenant), http.MethodGet, "/api/v1/repository-imports/"+tc.id+"/activity", nil))
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(patCtx(tc.tenant), http.MethodGet, "/api/v1/"+tc.under+"/"+tc.id+"/activity", nil))
 		if w.Code != tc.status {
 			t.Errorf("%s: %d %s, want %d", name, w.Code, w.Body, tc.status)
 		}

@@ -1,12 +1,11 @@
 'use client';
 
 /**
- * @tier 3: factories-scoped. The /factories page: the figures of the last 7 days, then every repository that brings
- * agents, as a table from 1100 px and as a row list below it, and the import of another one.
+ * @tier 3: factories-scoped. The /factories page: the figures of the last 7 days, then every factory as a table from
+ * 1100 px and as a row list below it. A new one is made here or imported from a repository.
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Alert,
@@ -31,7 +30,7 @@ import {
   useIsWide,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { RepositoryImport } from '@keelgate/shared/api';
+import type { Factory } from '@keelgate/shared/api';
 import { useTenantLocked } from '../../_components/permissions-provider';
 import { useFactories } from '../_hooks/use-factories';
 import { useFactoriesActivity } from '../_hooks/use-factories-activity';
@@ -46,6 +45,7 @@ import {
 import { applyImport } from '../_services/factories-api';
 import { FactoriesFigures } from './factories-figures';
 import { factoryColumns } from './factory-columns';
+import { FactoryDialog } from './factory-dialog';
 import { FactoryRecordCard } from './factory-record-card';
 import { ImportDialog } from './imports/import-dialog';
 import { useCanImport } from './use-can-import';
@@ -64,7 +64,7 @@ export function FactoriesPage() {
   );
   const canWrite = useCanImport();
   const locked = useTenantLocked();
-  const [importing, setImporting] = useState(false);
+  const [dialog, setDialog] = useState<'new' | 'import' | null>(null);
   const [filter, setFilter] = useState<FactoryFilter>('all');
   const [search, setSearch] = useState('');
   const [syncing, setSyncing] = useState<string | null>(null);
@@ -77,7 +77,7 @@ export function FactoriesPage() {
   const total = totalsOf(rows).cost;
 
   const sync = useCallback(
-    async (factory: RepositoryImport) => {
+    async (factory: Factory) => {
       setSyncing(factory.id);
       setProblem(null);
       const res = await applyImport(factory.id);
@@ -104,11 +104,18 @@ export function FactoriesPage() {
   };
   const open = (id: string) => router.push(APP_ROUTES.factories.detail(id));
 
+  const newButton = (
+    <PermissionHint allowed={canWrite} action="create factories">
+      <Button fullWidth={!wide} disabled={!canWrite} onClick={() => setDialog('new')}>
+        <Icon name="plus" size="xs" />
+        New factory
+      </Button>
+    </PermissionHint>
+  );
   const importButton = (
     <PermissionHint allowed={canWrite} action="import factories">
-      <Button fullWidth={!wide} disabled={!canWrite} onClick={() => setImporting(true)}>
-        <Icon name="plus" size="xs" />
-        Import factory
+      <Button variant="outline" disabled={!canWrite} onClick={() => setDialog('import')}>
+        Import
       </Button>
     </PermissionHint>
   );
@@ -214,8 +221,12 @@ export function FactoriesPage() {
       <PageHeader
         title="Factories"
         description={WHAT}
-        // Where there is none yet, the empty state offers it, so it shows once and does not move under the pointer.
-        {...(!locked && (factories?.length || error) && { primaryAction: importButton })}
+        // Where there is none yet, the empty state offers them, so they show once and do not move under the pointer.
+        {...(!locked &&
+          (factories?.length || error) && {
+            primaryAction: newButton,
+            actions: importButton,
+          })}
       />
       {locked && <ManagedInGitCallout subject="Agents in this tenant" />}
       {problem && <Alert variant="error">{problem}</Alert>}
@@ -224,17 +235,12 @@ export function FactoriesPage() {
         <EmptyState
           icon="place-factories"
           title="No factories yet"
-          description="A factory is a GitHub repository with agents, the triggers that start them and the sandboxes they work in. Import one and they work through a job together: one writes, another checks, a person decides."
+          description="A factory is a team of agents, with the triggers that start them. They work through a job together: one writes, another checks, a person decides. Make one here, or import one from a GitHub repository."
           {...(!locked && {
             action: (
               <Stack direction="horizontal" gap="snug" justify="center" wrap>
+                {newButton}
                 {importButton}
-                {canWrite && (
-                  // One agent on its own needs no repository.
-                  <Button variant="outline" asChild>
-                    <Link href={APP_ROUTES.agents.new}>New agent</Link>
-                  </Button>
-                )}
               </Stack>
             ),
           })}
@@ -246,9 +252,12 @@ export function FactoriesPage() {
         </>
       )}
 
-      {importing && (
+      {dialog === 'new' && (
+        <FactoryDialog onClose={() => setDialog(null)} onSaved={(made) => open(made.id)} />
+      )}
+      {dialog === 'import' && (
         <ImportDialog
-          onClose={() => setImporting(false)}
+          onClose={() => setDialog(null)}
           onImported={(imported) => open(imported.id)}
           onUnanswered={refresh}
         />

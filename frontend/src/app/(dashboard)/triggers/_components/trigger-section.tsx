@@ -62,13 +62,17 @@ export interface TriggerSectionWords {
 export interface TriggerSectionProps {
   /** Only the triggers that start this agent, with their recent deliveries. */
   agentTypeId?: string;
-  /** Only the triggers with these ids, which all come from one place, so that no row says it. */
+  /** Only the triggers with these ids. */
   only?: ReadonlySet<string>;
+  /** Leaves out which triggers are managed in git, where all of them come from one repository. */
+  hideOrigin?: boolean;
   /** The agents a trigger can name, by which the list and the dialogs show them. */
   agents: TriggerWizardAgent[];
   canRunAgent: (agentTypeId: string) => boolean;
   /** The agents a new trigger may start. Without it none can be made here. */
   createFor?: TriggerWizardAgent[];
+  /** The factory a new trigger is made in, where a model may choose among its agents. */
+  factoryId?: string;
   words: TriggerSectionWords;
   /** Says what to tell the person when an edit takes the trigger out of this list, else null. */
   leaves?: (trigger: TriggerRow, target: TargetPatch) => string | null;
@@ -79,9 +83,11 @@ export interface TriggerSectionProps {
 export function TriggerSection({
   agentTypeId,
   only,
+  hideOrigin = false,
   agents,
   canRunAgent,
   createFor,
+  factoryId,
   words,
   leaves,
   onChanged,
@@ -267,7 +273,7 @@ export function TriggerSection({
           canRunAgent={canRunAgent}
           emptyMessage={words.none}
           hideAgent={agentTypeId !== undefined}
-          hideOrigin={only !== undefined}
+          hideOrigin={hideOrigin}
           window={statsWindow}
           toolbarActions={createButton}
         />
@@ -339,6 +345,7 @@ export function TriggerSection({
       {wizardOpen && createFor && (
         <TriggerWizard
           agents={createFor}
+          {...(factoryId && { factoryId, allowRouting: true })}
           sources={sources}
           ingestHost={ingestHost}
           onCreate={create}

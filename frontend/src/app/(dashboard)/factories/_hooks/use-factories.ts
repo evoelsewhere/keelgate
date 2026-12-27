@@ -1,27 +1,27 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { RepositoryImport } from '@keelgate/shared/api';
-import { listImports } from '../_services/factories-api';
+import type { Factory } from '@keelgate/shared/api';
+import { listFactories } from '../_services/factories-api';
 
 /** How often a factory that is not finished is read again. */
 const POLL_MS = 10_000;
 
 /** The tenant's factories, null until they are read. */
 export function useFactories() {
-  const [factories, setFactories] = useState<RepositoryImport[] | null>(null);
+  const [factories, setFactories] = useState<Factory[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
-    void listImports().then((res) => {
-      if (res.ok) setFactories(res.data.imports);
+    void listFactories().then((res) => {
+      if (res.ok) setFactories(res.data.factories);
       setError(res.ok ? null : res.message);
     });
   }, []);
 
   useEffect(refresh, [refresh]);
 
-  const unfinished = factories?.some((i) => !i.settled) ?? false;
+  const unfinished = factories?.some((f) => f.import && !f.import.settled) ?? false;
   useEffect(() => {
     if (!unfinished) return;
     const timer = setInterval(refresh, POLL_MS);
@@ -37,29 +37,29 @@ export interface FactoryRef {
 }
 
 /**
- * The factory each agent came from, by the agent's id. It is read only when `needed`, and stays empty
- * when it cannot be read: the pages that use it are about something else.
+ * The factory each agent is in, by the agent's id, without those in General. It is read only when `needed` and again when
+ * `version` changes, and stays empty when it cannot be read: the pages that use it are about something else.
  */
-export function useFactoryOfAgents(needed: boolean): ReadonlyMap<string, FactoryRef> {
-  const [factories, setFactories] = useState<RepositoryImport[]>([]);
+export function useFactoryOfAgents(needed: boolean, version = 0): ReadonlyMap<string, FactoryRef> {
+  const [factories, setFactories] = useState<Factory[]>([]);
   useEffect(() => {
     if (!needed) return;
     let open = true;
-    void listImports().then((res) => {
-      if (open && res.ok) setFactories(res.data.imports);
+    void listFactories().then((res) => {
+      if (open && res.ok) setFactories(res.data.factories);
     });
     return () => {
       open = false;
     };
-  }, [needed]);
+  }, [needed, version]);
   return useMemo(
     () =>
       new Map(
-        factories.flatMap(({ id, name, items }) =>
-          items.flatMap((item): [string, FactoryRef][] =>
-            item.kind === 'agents' && item.id ? [[item.id, { id, name }]] : [],
+        factories
+          .filter((f) => !f.general)
+          .flatMap(({ id, name, agents }) =>
+            agents.map((agent): [string, FactoryRef] => [agent.id, { id, name }]),
           ),
-        ),
       ),
     [factories],
   );

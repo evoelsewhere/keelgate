@@ -44,6 +44,19 @@ beforeEach(() => {
   mockCreateTrigger.mockResolvedValue(trigger() as never);
 });
 
+describe('the factory of a trigger', () => {
+  it('is sent with a message, which starts no agent', async () => {
+    const message = { channel: 'slack' as const, integration: 'team', slack_channel: 'C0123ABCD' };
+    await createFromWizardDraft(
+      draft({ targetKind: 'message', agentTypeId: '', message, factoryId: 'f-1' }),
+      OPTIONS,
+    );
+    expect(mockCreateTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({ target_kind: 'message', message, factory_id: 'f-1' }),
+    );
+  });
+});
+
 describe('webhook drafts', () => {
   it('uses an existing source without creating one', async () => {
     const result = await createFromWizardDraft(draft(), OPTIONS);

@@ -144,7 +144,7 @@ export function RepositoryTab({
                 </Text>
                 <Text size="caption" color="muted">
                   The agents, environments and triggers stay and no longer change with the
-                  repository. It is no longer under Factories.
+                  repository. The factory stays, and you change it here.
                 </Text>
               </Stack>
               <Stack shrink>

@@ -3,7 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
-import type { FactoryActivity, Flow, RepositoryImport } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, Flow } from '@keelgate/shared/api';
 import { FactoryPage } from './factory-page';
 import {
   ALERT_DESK,
@@ -18,6 +18,8 @@ import {
   RELEASE_NOTES,
   agentOf,
   applied,
+  SUPPORT,
+  factoryOf,
   factoryRoutes,
   ticketOf,
   triggerOf,
@@ -34,7 +36,7 @@ export default meta;
 type Story = StoryObj<typeof FactoryPage>;
 
 function story(
-  factory: RepositoryImport,
+  factory: Factory,
   activity: FactoryActivity,
   {
     query = {},
@@ -161,11 +163,33 @@ export const SomeAgentsHidden: Story = story(DESK, DESK_ACTIVITY(), {
   agents: DESK_AGENTS.slice(0, 3),
 });
 
+/** Made in the console: there is no repository to sync, and the diagram comes from what runs left. */
+export const WithoutRepository: Story = story(
+  SUPPORT,
+  {
+    ...NO_ACTIVITY(SUPPORT),
+    runs: 12,
+    cost_usd: 1.84,
+    handovers: [{ from: 'helper', to: 'writer', runs: 4 }],
+  },
+  {
+    agents: [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')],
+    triggers: [
+      triggerOf('question', 'helper', { event_type: 'issues', source: 'api', imported: false }),
+      triggerOf('any-comment', ['helper', 'builder'], {
+        event_type: 'issue_comment',
+        source: 'api',
+        imported: false,
+      }),
+    ],
+  },
+);
+
 export const Repository: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'repository' } });
 
 const WORDY = 'Checks the migration of every database';
-const LONG_NAMES: RepositoryImport = {
-  ...DESK,
+const LONG_NAMES = factoryOf({
+  ...DESK.import!,
   name: 'The factory that keeps the long names of a careful author',
   description:
     'Reads every request that comes in, compares it with what was promised before, and passes it to the people who know the answer.',
@@ -213,7 +237,7 @@ const LONG_NAMES: RepositoryImport = {
     applied('triggers', 'desk-assigned'),
     applied('triggers', 'a-trigger-with-a-name-that-goes-on-for-a-while-and-then-some'),
   ],
-};
+});
 
 export const LongNames: Story = story(
   LONG_NAMES,
@@ -277,7 +301,7 @@ export const ReadOnly: Story = story(
 );
 
 export const Loading: Story = story(DESK, DESK_ACTIVITY(), {
-  routes: { [`GET /api/agents/repository-imports/${DESK.id}`]: () => new Promise(() => {}) },
+  routes: { [`GET /api/agents/factories/${DESK.id}`]: () => new Promise(() => {}) },
 });
 
 const refuse = (status: number, message: string) => () =>
@@ -288,20 +312,61 @@ const refuse = (status: number, message: string) => () =>
 
 export const NotLoaded: Story = story(DESK, DESK_ACTIVITY(), {
   routes: {
-    [`GET /api/agents/repository-imports/${DESK.id}`]: refuse(503, 'the service did not answer'),
+    [`GET /api/agents/factories/${DESK.id}`]: refuse(503, 'the service did not answer'),
   },
 });
 
 export const NotFound: Story = story(DESK, DESK_ACTIVITY(), {
-  routes: { [`GET /api/agents/repository-imports/${DESK.id}`]: refuse(404, 'import not found') },
+  routes: { [`GET /api/agents/factories/${DESK.id}`]: refuse(404, 'factory not found') },
 });
 
 /** The factory is there, and what it did cannot be read. */
 export const ActivityFailed: Story = story(DESK, DESK_ACTIVITY(), {
   routes: {
-    [`GET /api/agents/repository-imports/${DESK.id}/activity`]: refuse(
+    [`GET /api/agents/factories/${DESK.id}/activity`]: refuse(
       500,
       'failed to read what the agents of the import did',
     ),
   },
 });
+
+const OURS = [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')].map((a) => ({
+  ...a,
+  source: 'api' as const,
+  can_edit: true,
+}));
+const OUR_TRIGGERS = [
+  triggerOf('question', 'helper', { source: 'api' }),
+  triggerOf('any-comment', ['helper', 'writer'], { source: 'api' }),
+];
+const DOCS: Factory = { ...SUPPORT, id: 'factory-docs', name: 'Docs', agents: [], triggers: [] };
+
+const ofTheConsole = (tab: string): Story =>
+  story(SUPPORT, NO_ACTIVITY(SUPPORT), {
+    query: { tab },
+    agents: OURS,
+    triggers: OUR_TRIGGERS,
+    routes: { 'GET /api/agents/factories': { factories: [DESK, DOCS, SUPPORT] } },
+  });
+
+/** A factory of the console takes new agents and triggers here. */
+export const ConsoleAgents: Story = ofTheConsole('agents');
+export const ConsoleTriggers: Story = ofTheConsole('triggers');
+
+/** Just made: what to do next. */
+export const ConsoleEmpty: Story = story(DOCS, NO_ACTIVITY(DOCS), {
+  query: { tab: 'agents' },
+  agents: OURS,
+  triggers: [],
+});
+
+export const DeleteFactory: Story = {
+  ...ConsoleAgents,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'More actions for Support' }),
+    );
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'Delete' }));
+    await within(document.body).findByRole('dialog');
+  },
+};

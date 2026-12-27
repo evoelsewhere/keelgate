@@ -1,6 +1,6 @@
 // The factories as the rows of their list, and the figures above it.
 
-import type { FactoryActivity, RepositoryImport } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity } from '@keelgate/shared/api';
 import type { TriggerRow } from '../../triggers/_types';
 import {
   factoryState,
@@ -11,7 +11,7 @@ import {
 } from './factory-words';
 
 export interface FactoryRow {
-  factory: RepositoryImport;
+  factory: Factory;
   state: StateWords;
   /** The slugs of its agents. */
   agents: string[];
@@ -21,16 +21,15 @@ export interface FactoryRow {
 }
 
 export function factoryRow(
-  factory: RepositoryImport,
+  factory: Factory,
   triggers: TriggerRow[] | null,
   figures: FactoryRow['figures'],
 ): FactoryRow {
-  const of = (kind: 'agents' | 'triggers') => factory.items.filter((i) => i.kind === kind);
   return {
     factory,
     state: factoryState(factory, factoryTriggers(factory, triggers)),
-    agents: of('agents').map((i) => i.name),
-    triggers: of('triggers').length,
+    agents: factory.agents.map((a) => a.name),
+    triggers: factory.triggers.length,
     figures,
   };
 }
@@ -56,9 +55,12 @@ export const FACTORY_FILTERS: Record<
 
 export function matchesFactory({ factory, agents }: FactoryRow, query: string): boolean {
   const q = query.toLowerCase();
-  return [factory.name, factory.repository, factory.description ?? '', ...agents].some((text) =>
-    text.toLowerCase().includes(q),
-  );
+  return [
+    factory.name,
+    factory.import?.repository ?? '',
+    factory.description ?? '',
+    ...agents,
+  ].some((text) => text.toLowerCase().includes(q));
 }
 
 export interface FactoryTotals {

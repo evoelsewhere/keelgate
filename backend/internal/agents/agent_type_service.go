@@ -559,6 +559,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		Environments:      validated.environments,
 		Bundles:           bundles,
 		RepositoryContent: req.RepositoryContent,
+		FactoryID:         factoryColumn(req.FactoryID),
 		Guardrails:        guardrailsOrDefault(req.Guardrails),
 		MaxConcurrentRuns: maxRuns,
 		IdleTimeoutSecs:   req.IdleTimeoutSecs,
@@ -1042,6 +1043,9 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	}
 	if req.RepositoryContent.Set {
 		at.RepositoryContent, at.RepositoryContentEffective = req.RepositoryContent.Value, nil
+	}
+	if req.FactoryID != nil {
+		at.FactoryID = factoryColumn(*req.FactoryID)
 	}
 }
 

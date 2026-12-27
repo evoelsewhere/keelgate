@@ -5,18 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// What the agents of an import from a repository did, for the page of a factory: where each ticket is, and the figures of
-// each step. The steps are those of keelgate.yml, or one for each agent when it names none.
+// What the agents of a factory did, for its page: where each ticket is, and the figures of each step. The steps are those of
+// its flow, or one for each agent when it has none.
 
 const (
 	// factoryFiguresWindow is what the figures of the steps cover, and factoryTicketsWindow how long ago a ticket's last run
@@ -32,7 +29,7 @@ const (
 
 var errSpanFactoryActivity = errors.New("read the activity of a factory")
 
-// FactoryActivity is what the runs of an import's agents say. It counts the runs the caller may read.
+// FactoryActivity is what the runs of a factory's agents say. It counts the runs the caller may read.
 type FactoryActivity struct {
 	// Since is the start of the window of Runs, CostUSD, Steps and Handovers.
 	Since   time.Time `json:"since"`
@@ -53,7 +50,7 @@ type FactoryActivity struct {
 
 // FactoryStep is the figures of one step.
 type FactoryStep struct {
-	// Step is the id of the step, or the name of the agent when the import has no flow. It is "" for the runs whose step
+	// Step is the id of the step, or the name of the agent when the factory has no flow. It is "" for the runs whose step
 	// is not known, as when a person started an agent that works at several.
 	Step string `json:"step"`
 	Runs int    `json:"runs"`
@@ -64,7 +61,7 @@ type FactoryStep struct {
 	CostUSD  float64 `json:"cost_usd"`
 }
 
-// FactoryHandover counts how often an agent's work started a run of another agent. Only an import without a flow has them.
+// FactoryHandover counts how often an agent's work started a run of another agent. Only a factory without a flow has them.
 type FactoryHandover struct {
 	From string `json:"from"`
 	To   string `json:"to"`
@@ -115,33 +112,30 @@ type factoryPlan struct {
 	byAgent, byTrigger map[string][]string
 	// before are the steps that lead to a step.
 	before map[string]map[string]bool
-	// observed says that the import has no flow, so its handovers are read from the runs.
+	// observed says that the factory has no flow, so its handovers are read from the runs.
 	observed bool
 }
 
-func newFactoryPlan(imp *RepositoryImport) factoryPlan {
-	p := factoryPlan{byAgent: map[string][]string{}, byTrigger: map[string][]string{}, before: map[string]map[string]bool{}, observed: imp.Flow == nil}
-	agents, triggers := appliedIDs(imp.Items, declarative.KindAgents), appliedIDs(imp.Items, declarative.KindTriggers)
-	for _, item := range imp.Items {
-		if item.Kind != declarative.KindAgents || item.ID == "" {
-			continue
-		}
-		p.agents = append(p.agents, item.ID)
+func newFactoryPlan(f *Factory) factoryPlan {
+	p := factoryPlan{byAgent: map[string][]string{}, byTrigger: map[string][]string{}, before: map[string]map[string]bool{}, observed: f.Flow == nil}
+	for _, agent := range f.Agents {
+		p.agents = append(p.agents, agent.ID)
 		if p.observed {
-			p.steps = append(p.steps, item.Name)
-			p.byAgent[item.ID] = []string{item.Name}
+			p.steps = append(p.steps, agent.Name)
+			p.byAgent[agent.ID] = []string{agent.Name}
 		}
 	}
 	if p.observed {
 		return p
 	}
-	for _, s := range imp.Flow.Steps {
+	agents, triggers := memberIDs(f.Agents), memberIDs(f.Triggers)
+	for _, s := range f.Flow.Steps {
 		p.steps = append(p.steps, s.ID)
 		addStep(p.byAgent, agents, s.Agents, s.ID)
 		addStep(p.byTrigger, triggers, s.Triggers, s.ID)
-		p.mark(imp.Flow, s.ID, s.Next)
+		p.mark(f.Flow, s.ID, s.Next)
 	}
-	for _, start := range imp.Flow.Starts {
+	for _, start := range f.Flow.Starts {
 		for _, l := range start.Next {
 			addStep(p.byTrigger, triggers, start.Triggers, l.Step)
 		}
@@ -149,13 +143,11 @@ func newFactoryPlan(imp *RepositoryImport) factoryPlan {
 	return p
 }
 
-// appliedIDs are the ids of the items of a kind that exist, by name.
-func appliedIDs(items []ImportItem, kind string) map[string]string {
+// memberIDs are the ids of members by name.
+func memberIDs(members []FactoryMember) map[string]string {
 	out := map[string]string{}
-	for _, item := range items {
-		if item.Kind == kind && item.ID != "" {
-			out[item.Name] = item.ID
-		}
+	for _, m := range members {
+		out[m.Name] = m.ID
 	}
 	return out
 }
@@ -199,30 +191,30 @@ func (p factoryPlan) stepOf(agentID, triggerID string) string {
 	return ""
 }
 
-// FactoryActivity reads the activity of an import under the caller's run list scope.
-func (s *RunService) FactoryActivity(ctx context.Context, imp *RepositoryImport, now time.Time) (FactoryActivity, error) {
+// FactoryActivity reads the activity of a factory under the caller's run list scope.
+func (s *RunService) FactoryActivity(ctx context.Context, f *Factory, now time.Time) (FactoryActivity, error) {
 	ctx, span := agentsTracer.Start(ctx, "agents.FactoryActivity")
 	defer span.End()
-	out, err := s.factoryActivity(ctx, imp, now)
+	out, err := s.factoryActivity(ctx, f, now)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanFactoryActivity)
 	}
 	return out, err
 }
 
-func (s *RunService) factoryActivity(ctx context.Context, imp *RepositoryImport, now time.Time) (FactoryActivity, error) {
+func (s *RunService) factoryActivity(ctx context.Context, f *Factory, now time.Time) (FactoryActivity, error) {
 	out := FactoryActivity{Since: now.Add(-factoryFiguresWindow).UTC(), TicketsSince: now.Add(-factoryTicketsWindow).UTC(),
 		Steps: []FactoryStep{}, Handovers: []FactoryHandover{}, Tickets: []FactoryTicket{}}
-	plan := newFactoryPlan(imp)
+	plan := newFactoryPlan(f)
 	if len(plan.agents) == 0 {
 		return out, nil
 	}
-	scope, err := s.readableRunScope(ctx, imp.TenantID)
+	scope, err := s.readableRunScope(ctx, f.TenantID)
 	if err != nil {
 		return out, err
 	}
 	// One run past the cap says whether there are more.
-	runs, err := s.factoryRuns.factoryRuns(ctx, imp.TenantID, scope, plan.agents, out.Since, maxFactoryRuns+1)
+	runs, err := s.factoryRuns.factoryRuns(ctx, f.TenantID, scope, plan.agents, out.Since, maxFactoryRuns+1)
 	if err != nil {
 		return out, err
 	}
@@ -230,10 +222,10 @@ func (s *RunService) factoryActivity(ctx context.Context, imp *RepositoryImport,
 		runs = runs[:maxFactoryRuns]
 	}
 	slices.Reverse(runs)
-	if err := s.addFactoryFigures(ctx, imp.TenantID, plan, runs, &out); err != nil {
+	if err := s.addFactoryFigures(ctx, f.TenantID, plan, runs, &out); err != nil {
 		return out, err
 	}
-	return out, s.addFactoryTickets(ctx, imp.TenantID, scope, plan, &out)
+	return out, s.addFactoryTickets(ctx, f.TenantID, scope, plan, &out)
 }
 
 // addFactoryFigures counts runs, which stand oldest first.
@@ -437,20 +429,4 @@ func ofFactory(plan factoryPlan, all []ticketRun) (runs map[string][]ticketRun, 
 		}
 	}
 	return runs, hidden, readable
-}
-
-// handleFactoryActivity handles GET /api/v1/repository-imports/{id}/activity.
-func (c *Controller) handleFactoryActivity(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	imp, err := c.repositoryImports.Get(ctx, tenantFromContext(ctx), r.PathValue("id"))
-	if err != nil {
-		c.importRefused(ctx, w, err)
-		return
-	}
-	out, err := c.runs.FactoryActivity(ctx, imp, time.Now())
-	if err != nil {
-		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to read what the agents of the import did", nil), err)
-		return
-	}
-	api.JSON(ctx, w, c.logger, http.StatusOK, out)
 }

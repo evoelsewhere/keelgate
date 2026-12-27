@@ -43,6 +43,7 @@ export function TriggerWizard({
   sources,
   ingestHost,
   allowRouting = false,
+  factoryId,
   onCreate,
   sourceRemoval,
   onClose,
@@ -61,7 +62,7 @@ export function TriggerWizard({
   const [created, setCreated] = useState<Created | null>(null);
   const [createdSource, setCreatedSource] = useState<CreatedSource | null>(null);
 
-  const routing = useRoutingOptions(allowRouting && kind !== null);
+  const routing = useRoutingOptions(allowRouting && kind !== null, factoryId);
   // A retry must not reuse a source that was deleted after the failed attempt created it.
   const removal = useMemo<SourceRemoval | undefined>(
     () =>
@@ -143,8 +144,12 @@ export function TriggerWizard({
     }
     setPending(true);
     setError(null);
+    const draft = toDraft(definition, state, sources);
     const result = await onCreate(
-      reuseCreatedSource(toDraft(definition, state, sources), createdSource),
+      reuseCreatedSource(
+        { ...draft, ...(factoryId && draft.targetKind === 'message' && { factoryId }) },
+        createdSource,
+      ),
     );
     setPending(false);
     if (!result.ok) {
@@ -167,6 +172,7 @@ export function TriggerWizard({
     isLast,
     step,
     sources,
+    factoryId,
     onCreate,
     createdSource,
   ]);

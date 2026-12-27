@@ -7,6 +7,7 @@ import {
   BROKEN,
   DESK,
   DESK_TRIGGERS,
+  SUPPORT,
   ticketOf,
 } from '../_components/factories-mock-data';
 import { factoryState, factoryTriggers, placeWords, ticketName, ticketRef } from './factory-words';
@@ -64,9 +65,14 @@ describe('factoryState', () => {
   it('gives the most urgent of its states', () => {
     expect(factoryState(BROKEN, off).text).toBe('Not synced');
     expect(factoryState(ALERT_DESK, off).text).toBe('2 of 4 not applied');
-    expect(factoryState({ ...DESK, settled: false }, off).text).toBe('Applying the changes');
+    expect(factoryState({ ...DESK, import: { ...DESK.import!, settled: false } }, off).text).toBe(
+      'Applying the changes',
+    );
     expect(factoryState(DESK, off).text).toBe('Turned off');
     expect(factoryState(DESK, triggers).text).toBe('In step');
+    // One of the console has no repository to be in step with.
+    expect(factoryState(SUPPORT, []).text).toBe('Ready');
+    expect(factoryState({ ...SUPPORT, agents: [] }, [])).toEqual({ text: 'Empty', tone: 'idle' });
     // Without a trigger to see, nothing is said about them.
     expect(factoryState(DESK, factoryTriggers(DESK, null)).text).toBe('In step');
   });

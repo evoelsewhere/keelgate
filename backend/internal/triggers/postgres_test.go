@@ -3416,6 +3416,18 @@ func TestPostgres_TakeOverAndReleaseTrigger(t *testing.T) {
 	if got, err := r.GetTrigger(ctx, tenant, tr.ID); err != nil || got.Source != declarative.SourceAPI || got.ResourceUID != "" {
 		t.Errorf("released = %+v, %v", got, err)
 	}
+	// The factory of the import stays, and a trigger that starts no agent stays in it.
+	var factory string
+	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(factory_id, '') FROM triggers WHERE id = $1`, tr.ID).Scan(&factory); err != nil || factory != "imp-1" {
+		t.Errorf("the released trigger names factory %q, %v", factory, err)
+	}
+	// One trigger that is given back keeps what it had.
+	if err := errors.Join(r.TakeOverTrigger(ctx, tenant, tr.Name, "repository:imp-2:triggers/x"), r.ReleaseTriggers(ctx, tenant, "repository:imp-2:triggers/x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(factory_id, '') FROM triggers WHERE id = $1`, tr.ID).Scan(&factory); err != nil || factory != "imp-1" {
+		t.Errorf("a trigger that was given back names factory %q, %v", factory, err)
+	}
 }
 
 // Two deliveries on a full backlog evict at the same time. The second must not

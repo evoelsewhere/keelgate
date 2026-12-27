@@ -22,7 +22,7 @@ export function FactoryRecordCard({ row, onOpen }: { row: FactoryRow; onOpen: ()
       title={factory.name}
       subtitle={
         <Text size="caption" color="muted">
-          {factory.description || factory.repository}
+          {factory.description || factory.import?.repository}
         </Text>
       }
       trailing={<FactoryStateBadge {...row.state} />}

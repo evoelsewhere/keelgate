@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
-import type { RepositoryImport } from '@keelgate/shared/api';
+import type { Factory } from '@keelgate/shared/api';
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
@@ -22,11 +22,11 @@ function renderPage({ scopes = WRITER, apiAuthoring = true } = {}) {
   return renderWithProviders(<FactoriesPage />, { scopes, apiAuthoring });
 }
 
-const imports = (...list: RepositoryImport[]) =>
-  http.get('/api/agents/repository-imports', () => HttpResponse.json({ imports: list }));
+const imports = (...list: Factory[]) =>
+  http.get('/api/agents/factories', () => HttpResponse.json({ factories: list }));
 
 async function preview() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Import factory' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
   const dialog = within(await screen.findByRole('dialog'));
   await dialog.findByRole('option', { name: 'example-org/agents' });
   await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'example-org/agents');
@@ -40,9 +40,7 @@ describe('the import of a factory', () => {
     nav.push.mockClear();
     server.use(
       imports(),
-      http.get('/api/agents/repository-imports/:id/activity', () =>
-        HttpResponse.json(NO_ACTIVITY(DESK)),
-      ),
+      http.get('/api/agents/factories/:id/activity', () => HttpResponse.json(NO_ACTIVITY(DESK))),
       http.get('/api/agents/connectors', () =>
         HttpResponse.json({ data: [{ name: 'github-example-org', adapter: 'github_app' }] }),
       ),
@@ -138,8 +136,8 @@ describe('the import of a factory', () => {
         landed = true;
         return new HttpResponse('<html></html>', { status: 503 });
       }),
-      http.get('/api/agents/repository-imports', () =>
-        HttpResponse.json({ imports: landed ? [DESK] : [] }),
+      http.get('/api/agents/factories', () =>
+        HttpResponse.json({ factories: landed ? [DESK] : [] }),
       ),
     );
     renderPage();
@@ -166,7 +164,7 @@ describe('the import of a factory', () => {
       }),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Import factory' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
     const dialog = within(await screen.findByRole('dialog'));
     await dialog.findByRole('option', { name: 'example-org/agents' });
     expect(dialog.getByLabelText('Branch')).toBeDisabled();
@@ -233,12 +231,12 @@ describe('the import of a factory', () => {
 
   it('says to whom the import belongs, and leaves it out of a locked tenant', async () => {
     const view = renderPage({ scopes: ['agents:types:read'] });
-    expect(await screen.findByRole('button', { name: 'Import factory' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Import' })).toBeDisabled();
     view.unmount();
 
     renderPage({ apiAuthoring: false });
     await screen.findByText(/Agents in this tenant are managed in git/);
     expect(await screen.findByText('No factories yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Import factory' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
   });
 });

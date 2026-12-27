@@ -196,6 +196,7 @@ export type AgentListRow = Pick<
   | 'state'
   | 'createdAt'
   | 'canRun'
+  | 'canEdit'
   | 'declared'
   | 'repository'
 >;
@@ -213,6 +214,7 @@ export function toAgentListRow(a: AgentTypeRow): AgentListRow {
     state: a.state,
     createdAt: a.createdAt,
     canRun: a.canRun,
+    canEdit: a.canEdit,
     declared: a.declared,
     repository: a.repository,
   };

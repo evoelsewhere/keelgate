@@ -13,6 +13,7 @@ import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { hasScopeCovering } from '@keelgate/lib/permissions';
 import { deriveSlug, slugInput } from '@keelgate/lib/slug';
 import { usePermissions } from '../../_components/permissions-provider';
+import { GENERAL_FACTORY } from '@keelgate/shared/api';
 import type {
   AgentEnvironment,
   AgentFramework,
@@ -23,6 +24,7 @@ import type {
   ConnectivityMode,
   CreateAgentTypeRequest,
   Environment,
+  Factory,
   McpCatalogTool,
   McpServer,
   ModelObject,
@@ -60,6 +62,8 @@ import {
   type AgentTypeRow,
   type LoopGuardrailValues,
 } from '../_types';
+import { listFactories } from '../../factories/_services/factories-api';
+import { takesAgents } from '../../factories/_lib/factory-words';
 import { useBundleCatalogue } from './use-bundle-catalogue';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -85,6 +89,8 @@ export const BUILDER_STEPS = [
 ] as const;
 
 export interface BuilderFields extends LoopGuardrailValues, AgentBudgetValues {
+  /** The factory it is made in. */
+  factoryId: string;
   name: string;
   slug: string;
   slugEdited: boolean;
@@ -114,6 +120,8 @@ export interface BuilderFields extends LoopGuardrailValues, AgentBudgetValues {
   idleTimeoutSecs: string;
 }
 
+type CatalogueName = 'models' | 'connections' | 'mcp' | 'environments' | 'bundles' | 'factories';
+
 export interface BuilderCatalogues {
   models: ModelObject[];
   connections: ConnectionCatalogEntry[];
@@ -121,8 +129,10 @@ export interface BuilderCatalogues {
   mcpCatalog: McpCatalogTool[];
   environments: Environment[];
   bundles: SkillBundle[];
-  status: Record<'models' | 'connections' | 'mcp' | 'environments' | 'bundles', LoadStatus>;
-  errors: Partial<Record<'models' | 'connections' | 'mcp' | 'environments' | 'bundles', string>>;
+  /** Every factory, those of repositories too, which take no agent here. */
+  factories: Factory[];
+  status: Record<CatalogueName, LoadStatus>;
+  errors: Partial<Record<CatalogueName, string>>;
 }
 
 /**
@@ -170,6 +180,7 @@ export interface AgentBuilderStateShape {
 }
 
 const EMPTY_FIELDS: BuilderFields = {
+  factoryId: GENERAL_FACTORY,
   name: '',
   slug: '',
   slugEdited: false,
@@ -227,6 +238,7 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     .map((h) => h.trim())
     .filter(Boolean);
   const payload: DraftPayload = {
+    factory_id: fields.factoryId,
     name: fields.name,
     slug: fields.slug,
     description: fields.description || undefined,
@@ -271,6 +283,7 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
 function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: number } {
   const fields: BuilderFields = {
     ...EMPTY_FIELDS,
+    factoryId: payload.factory_id || GENERAL_FACTORY,
     name: payload.name ?? '',
     slug: payload.slug ?? '',
     slugEdited: (payload.slug ?? '') !== deriveSlug(payload.name ?? '', AGENT_SLUG_MAX_LENGTH),
@@ -314,10 +327,15 @@ const SAVE_DEADLINE_MS = 2500;
 export function useAgentBuilder(params: {
   /** null = fresh builder; an id = resume that draft. */
   initialDraftId: string | null;
+  /** The factory a fresh builder is opened from. */
+  factoryId?: string | null;
 }): AgentBuilderStateShape {
-  const { initialDraftId } = params;
+  const { initialDraftId, factoryId } = params;
 
-  const [fields, setFields] = useState<BuilderFields>(EMPTY_FIELDS);
+  const [fields, setFields] = useState<BuilderFields>(() => ({
+    ...EMPTY_FIELDS,
+    ...(factoryId && { factoryId }),
+  }));
   const [step, setStep] = useState(0);
   const [maxVisited, setMaxVisited] = useState(0);
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -334,6 +352,7 @@ export function useAgentBuilder(params: {
     mcpCatalog: [],
     environments: [],
     bundles: [],
+    factories: [],
     // Mount is open: the catalogues start loading immediately, so the
     // initial status is 'loading' rather than set from inside the effect.
     status: {
@@ -342,6 +361,7 @@ export function useAgentBuilder(params: {
       mcp: 'loading',
       environments: 'loading',
       bundles: 'loading',
+      factories: 'loading',
     },
     errors: {},
   });
@@ -388,13 +408,18 @@ export function useAgentBuilder(params: {
     return fields;
   }, [fields, identityModeAccess]);
 
-  // A resumed draft may name a level its model no longer takes. Nothing offers it, so it is not sent.
+  // A resumed draft may name a level its model no longer takes, or a factory that is gone. Nothing offers them, so they
+  // are not sent.
+  const factoriesRead = catalogues.status.factories === 'success';
   const resolvedFields = useMemo<BuilderFields>(() => {
-    const model = catalogues.models.find((m) => m.id === modeFields.modelId);
-    if (!model) return modeFields;
-    const { effort, dropped } = effortForModel(modeFields.reasoningEffort, model);
-    return dropped ? { ...modeFields, reasoningEffort: effort } : modeFields;
-  }, [modeFields, catalogues.models]);
+    let known = modeFields;
+    if (factoriesRead && !takesAgents(catalogues.factories, known.factoryId))
+      known = { ...known, factoryId: GENERAL_FACTORY };
+    const model = catalogues.models.find((m) => m.id === known.modelId);
+    if (!model) return known;
+    const { effort, dropped } = effortForModel(known.reasoningEffort, model);
+    return dropped ? { ...known, reasoningEffort: effort } : known;
+  }, [modeFields, catalogues.models, catalogues.factories, factoriesRead]);
 
   // Refs the debounced saver reads without re-arming on every keystroke.
   // Synced on commit — the debounce fires long after, so it always sees the
@@ -457,6 +482,14 @@ export function useAgentBuilder(params: {
         environments: data,
         status: { ...c.status, environments: error ? 'error' : 'success' },
         errors: { ...c.errors, environments: error ?? undefined },
+      })),
+    );
+    void listFactories().then((res) =>
+      setCatalogues((c) => ({
+        ...c,
+        factories: res.ok ? res.data.factories : [],
+        status: { ...c.status, factories: res.ok ? 'success' : 'error' },
+        errors: { ...c.errors, factories: res.ok ? undefined : res.message },
       })),
     );
   }, [reloadModels]);
