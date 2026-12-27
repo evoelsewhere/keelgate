@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
-import type { ModelHealth, PlatformHealth, RunActivity } from '@keelgate/shared/api';
+import type { ModelHealth, PlatformHealth, RunActivity, TriggerList } from '@keelgate/shared/api';
 import { ResourceProvider } from '../_hooks/use-resource';
 import {
   mockActivity,
@@ -17,6 +17,7 @@ import {
   mockPlatformHealth,
   mockQueue,
 } from './monitoring-mock-data';
+import { TriggersWidget } from './platform-widgets';
 import {
   AgentHealthWidget,
   FailuresWidget,
@@ -86,6 +87,59 @@ describe('RunTrendWidget', () => {
     answer(ACTIVITY, { ...mockActivity('7d'), ...none } satisfies RunActivity);
     show(<RunTrendWidget period="7d" />);
     expect(await screen.findByText('No run ended in this period')).toBeInTheDocument();
+  });
+});
+
+describe('TriggersWidget', () => {
+  const listed = (deliveries: number, [started, failed, other]: [number, number, number]) => ({
+    triggers: [
+      {
+        id: 'trg_1',
+        name: 'pr-review',
+        kind: 'webhook',
+        enabled: true,
+        stats: {
+          last_fired_at: null,
+          deliveries: started + failed + other,
+          started,
+          failed,
+          status_counts: {},
+          buckets: [{ start: '2026-12-20T00:00:00Z', started, failed, other }],
+        },
+      },
+    ],
+    // The figures of the organization: also of repeats, of events nothing listens for and of
+    // triggers that are gone.
+    stats: {
+      deliveries,
+      started: started + 6,
+      failed: failed + 2,
+      dispatch_p50_ms: null,
+      dispatch_p95_ms: null,
+    } satisfies TriggerList['stats'],
+  });
+
+  it('says how the deliveries above the chart and the outcomes in it are counted', async () => {
+    answer('/api/triggers', listed(40, [3, 0, 2]));
+    show(<TriggersWidget period="24h" />);
+    expect(await screen.findByText(/^40 deliveries received\. The chart counts/)).toBeVisible();
+    // The outcomes stand in the legend alone, so no other figure can disagree with it.
+    expect(screen.getByText('Started 3')).toBeInTheDocument();
+    expect(screen.queryByText(/9 started/)).toBeNull();
+  });
+
+  it('explains nothing where the two are the same', async () => {
+    answer('/api/triggers', listed(5, [3, 0, 2]));
+    show(<TriggersWidget period="24h" />);
+    expect(await screen.findByText('5 deliveries received')).toBeInTheDocument();
+  });
+
+  it('says that no delivery reached a trigger', async () => {
+    answer('/api/triggers', listed(1, [0, 0, 0]));
+    show(<TriggersWidget period="24h" />);
+    expect(
+      await screen.findByText('1 delivery received, none reached a trigger below'),
+    ).toBeInTheDocument();
   });
 });
 

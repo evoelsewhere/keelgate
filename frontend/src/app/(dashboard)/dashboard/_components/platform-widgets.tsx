@@ -10,7 +10,7 @@ import type { EventPage, Integration, Trigger, TriggerList } from '@keelgate/sha
 import { eventSummary, eventTone, principalName } from '../../events/_types';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
 import { fmtDuration } from '../../model-gateway/_components/analytics/chart-format';
-import { deliveryBuckets, failingSince } from '../_lib/monitoring';
+import { countOf, deliveryBuckets, failingSince } from '../_lib/monitoring';
 import { triggerWindow } from '../_lib/widgets';
 import { BucketChart } from './bucket-chart';
 import { LinkRow, LinkRows, Loaded, WidgetEmpty } from './widget-parts';
@@ -29,6 +29,17 @@ function triggerDetail(t: Trigger): string {
   ]
     .filter(Boolean)
     .join(', ');
+}
+
+/**
+ * How many deliveries arrived. The chart counts outcomes, one for each listed trigger that a
+ * delivery reached, so where the two differ the line says what they count.
+ */
+function received(deliveries: number, outcomes: number): string {
+  const arrived = `${countOf(deliveries, 'delivery', 'deliveries')} received`;
+  if (deliveries === outcomes) return arrived;
+  if (outcomes === 0) return `${arrived}, none reached a trigger below`;
+  return `${arrived}. The chart counts each one once for every trigger it reached, and not at all if it reached none.`;
 }
 
 /** What a delivery's way to its run took, in the middle and at worst for 95%. */
@@ -63,6 +74,7 @@ export function TriggersWidget({ period }: { period: DashboardPeriod }) {
           )
           .slice(0, 6);
         const buckets = deliveryBuckets(triggers);
+        const outcomes = buckets.reduce((n, b) => n + b.started + b.failed + b.skipped, 0);
         /** "14:00", or "Dec 20, 12:00" over several days. */
         const at = (iso: string, withDay = window === '7d') =>
           new Date(iso).toLocaleString('en-US', {
@@ -76,10 +88,10 @@ export function TriggersWidget({ period }: { period: DashboardPeriod }) {
           <Stack gap="snug">
             {stats && (
               <Text size="supporting" color="muted" tabular>
-                {`${count(stats.deliveries)} received, ${count(stats.started)} started, ${count(stats.failed)} failed`}
+                {received(stats.deliveries, outcomes)}
               </Text>
             )}
-            {buckets.some((b) => b.started + b.failed + b.skipped > 0) && (
+            {outcomes > 0 && (
               <BucketChart
                 height={120}
                 label={`Deliveries in the last ${window === '7d' ? '7 days' : '24 hours'}, by what came of them`}
