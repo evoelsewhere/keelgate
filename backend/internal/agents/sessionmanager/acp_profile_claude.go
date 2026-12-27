@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -114,6 +115,14 @@ var claudeOfflineEnv = []string{
 	"ENABLE_TOOL_SEARCH=false",
 }
 
+// claudeToolTimeouts make Claude Code wait for a tool as long as Codex does. It
+// gives a request to an HTTP server 60 seconds otherwise, and ends a call of one
+// that says nothing for 5 minutes.
+var claudeToolTimeouts = []string{
+	fmt.Sprintf("MCP_TOOL_TIMEOUT=%d", codexToolTimeoutSecs*1000),
+	fmt.Sprintf("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=%d", codexToolTimeoutSecs*1000),
+}
+
 // Command is the adapter; CLAUDE_CODE_EXECUTABLE in Prepare names the claude it runs.
 func (p *claudeProfile) Command(string) (string, []string) { return claudeACPBinary, nil }
 
@@ -129,7 +138,7 @@ func (p *claudeProfile) Prepare(workDir string) ([]string, error) {
 	if err := writeClaudeUserSettings(workDir); err != nil {
 		return nil, fmt.Errorf("write claude user settings: %w", err)
 	}
-	env := append(append([]string{}, claudeOfflineEnv...), p.cfg.ExtraEnv...)
+	env := slices.Concat(claudeOfflineEnv, claudeToolTimeouts, p.cfg.ExtraEnv)
 	env = append(env, "CLAUDE_CODE_EXECUTABLE="+claudePath)
 	if p.cfg.RepositoryContentOff {
 		env = append(env, "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1")

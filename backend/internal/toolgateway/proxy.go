@@ -10,6 +10,7 @@ package toolgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,8 +23,23 @@ import (
 // proxyClientName identifies the gateway to upstreams in the MCP handshake.
 const proxyClientName = "keelgate-tool-gateway-proxy"
 
-// defaultCallTimeout bounds a single upstream tools/call.
-const defaultCallTimeout = 60 * time.Second
+const (
+	// connectTimeout bounds what comes before an upstream tools/call: the
+	// connection and the list of tools.
+	connectTimeout = 60 * time.Second
+	// DefaultCallTimeout bounds a single upstream tools/call.
+	DefaultCallTimeout = 10 * time.Minute
+	// MaxCallTimeout stays below what the harnesses wait for a tool of the
+	// gateway, 13 minutes, so that the gateway is the one that says what happened.
+	MaxCallTimeout = 12 * time.Minute
+)
+
+// ToolTimeoutError is a tools/call that the upstream did not answer in time.
+type ToolTimeoutError struct{ After time.Duration }
+
+func (e *ToolTimeoutError) Error() string {
+	return fmt.Sprintf("the tool did not answer within %s. It may still be running, or have done its work: check before you call it again", e.After)
+}
 
 // Proxy forwards MCP operations to upstream servers.
 type Proxy struct {
@@ -36,7 +52,7 @@ type Proxy struct {
 
 // NewProxy constructs a Proxy.
 func NewProxy(creds UpstreamCredentials, version string, logger logging.Logger) *Proxy {
-	return &Proxy{creds: creds, version: version, timeout: defaultCallTimeout, logger: logger, console: NewConsoleEndpoints(&httpclient.EndpointGuard{})}
+	return &Proxy{creds: creds, version: version, timeout: DefaultCallTimeout, logger: logger, console: NewConsoleEndpoints(&httpclient.EndpointGuard{})}
 }
 
 // WithConsoleEndpoints dials the servers made in the console through console.
@@ -45,10 +61,16 @@ func (p *Proxy) WithConsoleEndpoints(console *ConsoleEndpoints) *Proxy {
 	return p
 }
 
+// WithCallTimeout changes how long a tool may take, up to MaxCallTimeout.
+func (p *Proxy) WithCallTimeout(timeout time.Duration) *Proxy {
+	p.timeout = min(timeout, MaxCallTimeout)
+	return p
+}
+
 // CallTool forwards a tools/call to the upstream server and returns the result.
 // UpstreamCredentials decides what the upstream sees of the caller.
 func (p *Proxy) CallTool(ctx context.Context, srv Server, toolName string, args json.RawMessage, caller *Caller) (*sdk.CallToolResult, error) {
-	cctx, cancel := context.WithTimeout(ctx, p.timeout)
+	cctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 
 	headers, err := p.creds.Headers(ctx, srv, caller)
@@ -86,8 +108,13 @@ func (p *Proxy) CallTool(ctx context.Context, srv Server, toolName string, args 
 		}
 	}
 
-	res, err := session.CallTool(cctx, &sdk.CallToolParams{Name: toolName, Arguments: arguments})
+	callCtx, cancelCall := context.WithTimeout(ctx, p.timeout)
+	defer cancelCall()
+	res, err := session.CallTool(callCtx, &sdk.CallToolParams{Name: toolName, Arguments: arguments})
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			return nil, &ToolTimeoutError{After: p.timeout}
+		}
 		return nil, fmt.Errorf("upstream tools/call %q: %w", toolName, upstream.upstreamError(err))
 	}
 	return res, nil

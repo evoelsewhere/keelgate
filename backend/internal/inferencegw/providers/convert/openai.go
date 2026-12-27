@@ -546,6 +546,7 @@ func AnthropicEventToOpenAIChunk(event anthropic.MessageStreamEventUnion, s *Ant
 		}
 
 	case "message_delta":
+		latePromptCounts(event.Usage, &s.InputTokens, &s.CacheReadTokens, &s.CacheCreationTokens)
 		promptTokens := s.InputTokens + s.CacheReadTokens + s.CacheCreationTokens
 		return &openai.ChatCompletionChunk{
 			ID:    s.MessageID,
@@ -576,6 +577,21 @@ func AnthropicEventToOpenAIChunk(event anthropic.MessageStreamEventUnion, s *Ant
 	}
 
 	return nil, false
+}
+
+// latePromptCounts takes the prompt counts of a message_delta over those of
+// message_start, as the SDK does when it accumulates a message. The counts are
+// cumulative, and some providers know the prompt's only at the end.
+func latePromptCounts(u anthropic.MessageDeltaUsage, input, cacheRead, cacheWrite *int64) {
+	if u.JSON.InputTokens.Valid() {
+		*input = u.InputTokens
+	}
+	if u.JSON.CacheReadInputTokens.Valid() {
+		*cacheRead = u.CacheReadInputTokens
+	}
+	if u.JSON.CacheCreationInputTokens.Valid() {
+		*cacheWrite = u.CacheCreationInputTokens
+	}
 }
 
 // mapAnthropicStopReason translates Anthropic stop reasons to OpenAI finish_reason values.

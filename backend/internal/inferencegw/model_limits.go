@@ -64,15 +64,31 @@ var modelFactsJSON []byte
 
 // facts are what models.dev says of a model: context window, most output
 // tokens, 1 for a model that sees pictures, and the prices in USD per 1M tokens
-// of input, output, cache read and cache write, which many lack.
-type facts [7]float64
+// of input, output, cache read and cache write, which many lack. Then for each
+// price tier the prompt tokens it starts above and the same four prices.
+type facts []float64
+
+const (
+	factPrices = 3 // where the prices of facts start
+	factTiers  = 7 // where the price tiers start
+	factTier   = 5 // how long a tier is
+)
 
 // price is the price of a model, nil when it is not known.
 func (f facts) price() *ModelPriceEntry {
-	if f[3] == 0 && f[4] == 0 {
+	if len(f) < factTiers {
 		return nil
 	}
-	return &ModelPriceEntry{InputCostPer1M: f[3], OutputCostPer1M: f[4], CacheReadCostPer1M: f[5], CacheWriteCostPer1M: f[6]}
+	p := f[factPrices:]
+	out := &ModelPriceEntry{InputCostPer1M: p[0], OutputCostPer1M: p[1], CacheReadCostPer1M: p[2], CacheWriteCostPer1M: p[3]}
+	for t := range slices.Chunk(f[factTiers:], factTier) {
+		if len(t) == factTier {
+			out.PriceTiers = append(out.PriceTiers, PriceTier{
+				AbovePromptTokens: int64(t[0]), InputCostPer1M: t[1], OutputCostPer1M: t[2], CacheReadCostPer1M: t[3], CacheWriteCostPer1M: t[4],
+			})
+		}
+	}
+	return out
 }
 
 // modelFacts are the facts by host and model.
@@ -112,11 +128,11 @@ func factsOf(models map[string]facts, id string) (facts, bool) {
 	_, last, _ := strings.Cut(bare, "/")
 	_, unprefixed, _ := strings.Cut(bare, ".")
 	for _, candidate := range []string{id, bare, last, unprefixed, bare + "@default"} {
-		if f, ok := models[candidate]; ok && candidate != "" {
+		if f, ok := models[candidate]; ok && candidate != "" && len(f) >= factPrices {
 			return f, true
 		}
 	}
-	return facts{}, false
+	return nil, false
 }
 
 // withFacts completes the models a provider listed with what models.dev says of

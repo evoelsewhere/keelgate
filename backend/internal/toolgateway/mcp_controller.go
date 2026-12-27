@@ -318,6 +318,9 @@ func (c *MCPController) handleToolsCall(ctx context.Context, w http.ResponseWrit
 		if errors.Is(err, ErrCredentialUnavailable) {
 			msg = "upstream credential unavailable"
 		}
+		if timeout, ok := errors.AsType[*ToolTimeoutError](err); ok {
+			msg = timeout.Error()
+		}
 		c.writeRPCError(ctx, w, req.ID, -32603, msg)
 		return
 	}

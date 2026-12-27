@@ -10,6 +10,8 @@ import (
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared/constant"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 )
 
 const blockTypeToolUse = "tool_use"
@@ -140,6 +142,26 @@ func newMessageItem(id, status string, content []responses.ResponseOutputMessage
 	var item responses.ResponseOutputItemUnion
 	if err := json.Unmarshal(cleaned, &item); err != nil {
 		panic(fmt.Sprintf("newMessageItem: unmarshal into ResponseOutputItemUnion: %v", err))
+	}
+	return item
+}
+
+func reasoningItemID(completionID string) string { return "rs_" + completionID }
+
+// newReasoningItem is a reasoning item that a client gives back with its next
+// request, as Codex does unread. Text is empty while the item is in progress.
+func newReasoningItem(completionID, text string) responses.ResponseOutputItemUnion {
+	fields := map[string]any{"type": "reasoning", "id": reasoningItemID(completionID), "summary": []any{}}
+	if text != "" {
+		fields["encrypted_content"] = inferencegw.BridgedReasoning(text)
+	}
+	b, err := json.Marshal(fields)
+	if err != nil {
+		panic(fmt.Sprintf("newReasoningItem: marshal: %v", err))
+	}
+	var item responses.ResponseOutputItemUnion
+	if err := json.Unmarshal(b, &item); err != nil {
+		panic(fmt.Sprintf("newReasoningItem: unmarshal into ResponseOutputItemUnion: %v", err))
 	}
 	return item
 }
@@ -417,6 +439,8 @@ func extractContentBlocks(parts responses.ResponseInputMessageContentListParam) 
 		switch {
 		case part.OfInputText != nil:
 			blocks = append(blocks, anthropic.NewTextBlock(part.OfInputText.Text))
+		case outputText(part) != "":
+			blocks = append(blocks, anthropic.NewTextBlock(outputText(part)))
 		case part.OfInputImage != nil:
 			if b := responseImageToAnthropicBlock(part.OfInputImage); b != nil {
 				blocks = append(blocks, *b)
@@ -470,7 +494,23 @@ func extractEasyMessageText(m *responses.EasyInputMessageParam) string {
 	return extractContentListText(m.Content.OfInputItemContentList)
 }
 
-// extractContentListText concatenates only the input_text parts of a content
+// outputText is the text of an output_text part, "" for any other. A client gives
+// earlier answers back with such parts, and the SDK keeps them only as JSON.
+func outputText(part responses.ResponseInputContentUnionParam) string {
+	if part.OfInputText != nil || part.OfInputImage != nil || part.OfInputFile != nil {
+		return ""
+	}
+	var wire struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if raw, err := json.Marshal(part); err != nil || json.Unmarshal(raw, &wire) != nil || wire.Type != "output_text" {
+		return ""
+	}
+	return wire.Text
+}
+
+// extractContentListText concatenates only the text parts of a content
 // list. Used for system/developer role extraction where only text is valid,
 // and by the Chat Completions bridge.
 func extractContentListText(parts responses.ResponseInputMessageContentListParam) string {
@@ -479,6 +519,7 @@ func extractContentListText(parts responses.ResponseInputMessageContentListParam
 		if part.OfInputText != nil {
 			sb.WriteString(part.OfInputText.Text)
 		}
+		sb.WriteString(outputText(part))
 	}
 	return sb.String()
 }
@@ -697,6 +738,7 @@ func AnthropicEventToResponsesEvents(event anthropic.MessageStreamEventUnion, s 
 		return s.handleContentBlockStop(event)
 	case "message_delta":
 		s.outputTokens = event.Usage.OutputTokens
+		latePromptCounts(event.Usage, &s.inputTokens, &s.cacheReadTokens, &s.cacheWriteTokens)
 		s.stopReason = string(event.Delta.StopReason)
 		return nil
 	case "message_stop":
@@ -763,7 +805,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 				ItemID:         s.MessageID,
 				OutputIndex:    0,
 				ContentIndex:   0,
-				Text:           event.Delta.Text,
+				Delta:          event.Delta.Text,
 			},
 		}
 	case "input_json_delta":
@@ -776,7 +818,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 					SequenceNumber: s.nextSeq(),
 					ItemID:         t.id,
 					OutputIndex:    outputIdx,
-					Arguments:      event.Delta.PartialJSON,
+					Delta:          event.Delta.PartialJSON,
 				},
 			}
 		}

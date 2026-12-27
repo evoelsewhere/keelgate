@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/respjson"
 	"github.com/openai/openai-go/v3/responses"
 	"go.opentelemetry.io/otel/codes"
@@ -38,6 +39,8 @@ type streamTally struct {
 	// usageSeen and finishSeen report that the provider sent its token counts
 	// and the end of its answer.
 	usageSeen, finishSeen bool
+	// anthropicWrites reports that Anthropic's API counted the cache writes.
+	anthropicWrites bool
 	// failedUsage is what a response.failed event reported.
 	failedUsage      responses.ResponseUsage
 	failedCacheWrite int
@@ -47,6 +50,7 @@ type streamTally struct {
 func (t *streamTally) complete() bool { return t.usageSeen && t.finishSeen }
 
 func (t *streamTally) chat(r OpenAIStreamResult) {
+	t.anthropicWrites = t.anthropicWrites || r.CacheCreationTokens > 0
 	if r.Chunk == nil {
 		return
 	}
@@ -66,6 +70,21 @@ func (t *streamTally) chat(r OpenAIStreamResult) {
 	}
 }
 
+// LargestUsage is the larger of a and b in each count. OpenAI sends the usage of
+// a stream once, at its end. Others, such as xAI, send the counts so far with
+// every chunk, so the chunks of one stream must not be added up.
+func LargestUsage(a, b openai.CompletionUsage) openai.CompletionUsage {
+	out := openai.CompletionUsage{
+		PromptTokens:     max(a.PromptTokens, b.PromptTokens),
+		CompletionTokens: max(a.CompletionTokens, b.CompletionTokens),
+		TotalTokens:      max(a.TotalTokens, b.TotalTokens),
+	}
+	out.PromptTokensDetails.CachedTokens = max(a.PromptTokensDetails.CachedTokens, b.PromptTokensDetails.CachedTokens)
+	out.PromptTokensDetails.CacheWriteTokens = max(a.PromptTokensDetails.CacheWriteTokens, b.PromptTokensDetails.CacheWriteTokens)
+	out.CompletionTokensDetails.ReasoningTokens = max(a.CompletionTokensDetails.ReasoningTokens, b.CompletionTokensDetails.ReasoningTokens)
+	return out
+}
+
 // chatReasoning reads the two names providers give a chat delta's reasoning
 // text. The SDK has no field for either.
 func chatReasoning(extra map[string]respjson.Field) (reasoningContent, reasoning string) {
@@ -81,6 +100,7 @@ func chatReasoning(extra map[string]respjson.Field) (reasoningContent, reasoning
 // messages reads an Anthropic event. Its message_start counts the prompt, and
 // only message_delta counts the output.
 func (t *streamTally) messages(e AnthropicStreamEvent) {
+	t.anthropicWrites = true
 	switch e.Event.Type {
 	case "content_block_start":
 		t.outputBytes += len(e.Event.ContentBlock.Text)
@@ -93,12 +113,14 @@ func (t *streamTally) messages(e AnthropicStreamEvent) {
 }
 
 func (t *streamTally) responses(r ResponsesStreamResult) {
+	t.anthropicWrites = t.anthropicWrites || r.CacheCreationTokens > 0
 	switch kind := r.Event.Type; {
 	case kind == "response.completed" || kind == "response.incomplete":
 		u := r.Event.Response.Usage
 		t.usageSeen, t.finishSeen = u.InputTokens > 0 || u.OutputTokens > 0, true
 	case kind == "response.failed":
-		t.failedUsage, t.failedCacheWrite = r.Event.Response.Usage, int(r.CacheCreationTokens)
+		u := r.Event.Response.Usage
+		t.failedUsage, t.failedCacheWrite = u, cacheWriteTokens(r.CacheCreationTokens, u.InputTokensDetails.CacheWriteTokens)
 	case strings.HasSuffix(kind, ".delta") && !strings.Contains(kind, "audio"):
 		t.outputBytes += len(r.Event.Delta)
 	}
@@ -107,7 +129,7 @@ func (t *streamTally) responses(r ResponsesStreamResult) {
 // streamStatus is how a stream that reached a provider ended. A client that
 // leaves after the answer and its counts arrived had a finished call.
 func streamStatus(ctx context.Context, tally *streamTally, streamErr error) UsageStatus {
-	gone := ctx.Err() != nil || errors.Is(streamErr, errClientDisconnected)
+	gone := streamErr == nil && ctx.Err() != nil || errors.Is(streamErr, errClientDisconnected)
 	switch {
 	case tally.complete() && (gone || streamErr == nil):
 		return UsageStatusSuccess
@@ -204,6 +226,8 @@ type unfinishedStream struct {
 	start      time.Time
 	status     UsageStatus
 	counts     tokenCounts
+	// anthropicWrites is that of the stream's tally.
+	anthropicWrites bool
 	// err is why the stream ended, read for a provider error only.
 	err error
 }
@@ -211,8 +235,8 @@ type unfinishedStream struct {
 // recordUnfinished records a stream that ended early and charges the tokens it
 // used up to there.
 func (s *Service) recordUnfinished(ctx context.Context, span trace.Span, u unfinishedStream) {
-	pricing := s.resolvePricing(u.target.Provider, u.target.ModelID)
 	c := u.counts
+	pricing := s.resolvePricing(u.target.Provider, u.target.ModelID).forPrompt(c.prompt+c.cacheRead+c.cacheWrite).forWrites(c.cacheWrite, u.anthropicWrites)
 	rec := InferenceUsageRecord{
 		ID:                           uuid.NewString(),
 		TenantID:                     u.principal.TenantID,

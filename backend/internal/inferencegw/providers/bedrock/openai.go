@@ -45,8 +45,8 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 	}
 }
 
-// wrapCompletion adapts a provider that speaks OpenAI natively, and so never
-// reports a cache-write bucket of its own.
+// wrapCompletion adapts a provider that speaks OpenAI natively, whose usage holds
+// every count.
 func wrapCompletion(resp *openai.ChatCompletion, err error) (*inferencegw.OpenAIResult, error) {
 	if err != nil {
 		return nil, err

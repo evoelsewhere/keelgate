@@ -160,6 +160,20 @@ func connectorClientErrorResponse(err error) *api.APIError {
 	return nil
 }
 
+// isProviderError reports a call that a provider failed. In the middle of a
+// stream the error is the connector's own, which the service has not wrapped.
+func isProviderError(err error) bool {
+	_, ok := errors.AsType[*ConnectorError](err)
+	return ok || errors.Is(err, ErrProviderError)
+}
+
+func providerErrorResponse(err error) *api.APIError {
+	if connErr, ok := errors.AsType[*ConnectorError](err); ok && connErr.ProviderMessage != "" {
+		return api.ServiceUnavailableError("provider_error", connErr.ProviderMessage, map[string]any{"error_code": connErr.Code})
+	}
+	return api.ServiceUnavailableError("provider_error", "upstream provider returned an error", nil)
+}
+
 // inferenceErrorResponse maps service-layer sentinel errors to API error responses.
 // Shared by every dialect handler (chat completions, messages, embeddings, responses).
 func inferenceErrorResponse(err error) *api.APIError {
@@ -207,13 +221,8 @@ func inferenceErrorResponse(err error) *api.APIError {
 		return api.ServiceUnavailableError("no_providers", "no inference providers are currently available", nil)
 	case errors.Is(err, ErrRoutingFailed):
 		return api.ServiceUnavailableError("routing_failed", "unable to route request to any provider", nil)
-	case errors.Is(err, ErrProviderError):
-		var connErr *ConnectorError
-		if errors.As(err, &connErr) && connErr.ProviderMessage != "" {
-			details := map[string]any{"error_code": connErr.Code}
-			return api.ServiceUnavailableError("provider_error", connErr.ProviderMessage, details)
-		}
-		return api.ServiceUnavailableError("provider_error", "upstream provider returned an error", nil)
+	case isProviderError(err):
+		return providerErrorResponse(err)
 	case errors.Is(err, ErrInvalidRequest):
 		return api.BadRequestError("invalid_request", "request validation failed", nil)
 	default:

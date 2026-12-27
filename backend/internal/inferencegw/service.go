@@ -57,6 +57,8 @@ type Service struct {
 	budgetCounter SpendCounter
 	roleCache     *roleCache
 	logger        logging.Logger
+	// maxSilence is how long a provider may send nothing in a stream.
+	maxSilence time.Duration
 	// events records budget events. Nil records nothing.
 	events *storage.Pool
 	// metrics counts persisted usage. Nil records nothing.
@@ -84,7 +86,15 @@ func NewService(
 		budgetCounter: budgetCounter,
 		roleCache:     newRoleCache(roleCacheTTL),
 		logger:        logger,
+		maxSilence:    DefaultMaxSilence,
 	}
+}
+
+// WithMaxSilence changes how long a provider may send nothing in a stream. A
+// limit of 0 or less is none.
+func (s *Service) WithMaxSilence(limit time.Duration) *Service {
+	s.maxSilence = limit
+	return s
 }
 
 // ─── ListModels ───────────────────────────────────────────────────────────────
@@ -258,9 +268,9 @@ func (s *Service) ChatCompletion(
 		totalTokens = promptTokens + completionTokens
 	}
 	cacheReadTokens := int(resp.Usage.PromptTokensDetails.CachedTokens)
-	cacheCreationTokens := int(result.CacheCreationTokens)
+	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.PromptTokensDetails.CacheWriteTokens)
 
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens).forWrites(cacheCreationTokens, result.CacheCreationTokens > 0)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -397,8 +407,11 @@ func (s *Service) ChatCompletionStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
 			q := streamParams
 			q.Model = target.ModelID
-			ch, err := c.ChatCompletionStream(s.withReasoning(ctx, target), q)
-			return awaitFirst(ctx, ch, err, func(r OpenAIStreamResult) error { return r.Err })
+			return openStream(ctx, s, target,
+				func(ctx context.Context) (<-chan OpenAIStreamResult, error) {
+					return c.ChatCompletionStream(s.withReasoning(ctx, target), q)
+				},
+				func(r OpenAIStreamResult) error { return r.Err }, func(err error) OpenAIStreamResult { return OpenAIStreamResult{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -433,7 +446,7 @@ func (s *Service) ChatCompletionStream(
 			}
 			s.recordUnfinished(writeCtx, span, unfinishedStream{
 				principal: p, dialect: DialectOpenAI, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
-				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr, anthropicWrites: tally.anthropicWrites,
 				counts: estimateUnfinished(params, counts, tally.outputBytes),
 			})
 			return
@@ -451,7 +464,7 @@ func (s *Service) ChatCompletionStream(
 
 		span.SetStatus(codes.Ok, "")
 
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(promptTokens).forWrites(cacheCreationTokens, tally.anthropicWrites)
 		uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -507,8 +520,18 @@ func (s *Service) ChatCompletionStream(
 // as canceled rather than as a provider failure.
 var errClientDisconnected = errors.New("client disconnected")
 
-// drainOpenAIStream forwards chunks from upstream to out, accumulating token
-// usage counts. Both the outer receive and inner forward check ctx so a
+// endedBy is why a stream ended with err. A client that left before is the cause
+// of what follows. Ask before the client is told: it leaves then, and the end of
+// its request ends ctx too.
+func endedBy(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return errClientDisconnected
+	}
+	return err
+}
+
+// drainOpenAIStream forwards chunks from upstream to out and returns the token
+// counts of the call. Both the outer receive and inner forward check ctx so a
 // client disconnect is detected promptly even when upstream is idle.
 func drainOpenAIStream(
 	ctx context.Context,
@@ -516,6 +539,7 @@ func drainOpenAIStream(
 	out chan<- OpenAIStreamResult,
 	observe ...func(OpenAIStreamResult),
 ) (promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens int, streamErr error) {
+	var usage openai.CompletionUsage
 	for {
 		select {
 		case result, ok := <-upstream:
@@ -526,22 +550,19 @@ func drainOpenAIStream(
 				see(result)
 			}
 			if result.Err != nil {
-				streamErr = result.Err
+				streamErr = endedBy(ctx, result.Err)
 				select {
 				case out <- result:
 				case <-ctx.Done():
 				}
 				return
 			}
-			// Accumulate usage — some providers send it only in the final chunk.
-			// Additive accumulation handles providers that split across chunks.
 			if result.Chunk != nil {
-				promptTokens += int(result.Chunk.Usage.PromptTokens)
-				completionTokens += int(result.Chunk.Usage.CompletionTokens)
-				totalTokens += int(result.Chunk.Usage.TotalTokens)
-				cacheReadTokens += int(result.Chunk.Usage.PromptTokensDetails.CachedTokens)
+				usage = LargestUsage(usage, result.Chunk.Usage)
+				promptTokens, completionTokens = int(usage.PromptTokens), int(usage.CompletionTokens)
+				totalTokens, cacheReadTokens = int(usage.TotalTokens), int(usage.PromptTokensDetails.CachedTokens)
 			}
-			cacheCreationTokens += int(result.CacheCreationTokens)
+			cacheCreationTokens = max(cacheCreationTokens, cacheWriteTokens(result.CacheCreationTokens, usage.PromptTokensDetails.CacheWriteTokens))
 			select {
 			case out <- result:
 			case <-ctx.Done():
@@ -583,7 +604,7 @@ func drainAnthropicStream(
 				see(ev)
 			}
 			if ev.Err != nil {
-				streamErr = ev.Err
+				streamErr = endedBy(ctx, ev.Err)
 				select {
 				case out <- ev:
 				case <-ctx.Done():
@@ -1633,6 +1654,7 @@ type resolvedPricing struct {
 	cacheReadCostPer1M  float64
 	cacheWriteCostPer1M float64
 	priceUnknown        bool
+	tiers               []PriceTier
 }
 
 // resolvePricing looks up the effective price for a provider+model pair from
@@ -1648,7 +1670,15 @@ func (s *Service) resolvePricing(provider ProviderName, modelID string) resolved
 		outputCostPer1M:     p.OutputCostPerMillion,
 		cacheReadCostPer1M:  p.CacheReadCostPerMillion,
 		cacheWriteCostPer1M: p.CacheWriteCostPerMillion,
+		tiers:               p.PriceTiers,
 	}
+}
+
+// cacheWriteTokens is how many tokens of its prompt a call wrote to the cache:
+// bridged when a bridge to Anthropic's API counted them, and otherwise reported,
+// which OpenAI sends as cache_write_tokens. Both are part of prompt_tokens.
+func cacheWriteTokens(bridged, reported int64) int {
+	return int(max(bridged, reported))
 }
 
 // disjointPromptTokens subtracts the cache buckets an OpenAI-dialect provider
@@ -1981,7 +2011,7 @@ func (s *Service) Embeddings(
 	}
 
 	promptTokens := int(resp.Usage.PromptTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens)
 	estimatedCost := pricing.estimatedCostUSD(promptTokens, 0, 0, 0)
 
 	rec := InferenceUsageRecord{
@@ -2087,7 +2117,7 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 
 	inputTokens := int(result.InputTokens)
 	outputTokens := int(result.OutputTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(inputTokens)
 	estimatedCost := pricing.estimatedCostUSD(inputTokens, outputTokens, 0, 0)
 
 	recordSpanUsage(span, usedTarget.ModelID, inputTokens, outputTokens, 0, 0)
@@ -2184,12 +2214,13 @@ func (s *Service) Responses(
 		return nil, fmt.Errorf("%w: %w", ErrRoutingFailed, err)
 	}
 	nameModelSpan(span, "chat", params.Model)
+	callCtx, params := takeBridgedReasoning(ctx, params)
 
 	result, usedTarget, retryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
 		func(c ProviderConnector, target RouteTarget) (*ResponsesResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.Responses(s.withReasoning(ctx, target), q)
+			return c.Responses(s.withReasoning(callCtx, target), q)
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -2210,8 +2241,8 @@ func (s *Service) Responses(
 		totalTokens = promptTokens + completionTokens
 	}
 	cacheReadTokens := int(resp.Usage.InputTokensDetails.CachedTokens)
-	cacheCreationTokens := int(result.CacheCreationTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.InputTokensDetails.CacheWriteTokens)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens).forWrites(cacheCreationTokens, result.CacheCreationTokens > 0)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2311,13 +2342,17 @@ func (s *Service) ResponsesStream(
 		return nil, fmt.Errorf("%w: %w", ErrRoutingFailed, err)
 	}
 	nameModelSpan(span, "chat", params.Model)
+	callCtx, params := takeBridgedReasoning(ctx, params)
 
 	upstream, usedTarget, streamRetryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
 		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			ch, err := c.ResponsesStream(s.withReasoning(ctx, target), q)
-			return awaitFirst(ctx, ch, err, func(r ResponsesStreamResult) error { return r.Err })
+			return openStream(callCtx, s, target,
+				func(ctx context.Context) (<-chan ResponsesStreamResult, error) {
+					return c.ResponsesStream(s.withReasoning(ctx, target), q)
+				},
+				func(r ResponsesStreamResult) error { return r.Err }, func(err error) ResponsesStreamResult { return ResponsesStreamResult{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -2354,7 +2389,7 @@ func (s *Service) ResponsesStream(
 			}
 			s.recordUnfinished(writeCtx, span, unfinishedStream{
 				principal: p, dialect: DialectResponses, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
-				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr, anthropicWrites: tally.anthropicWrites,
 				counts: estimateUnfinished(params, counts, tally.outputBytes),
 			})
 			return
@@ -2367,7 +2402,7 @@ func (s *Service) ResponsesStream(
 			inputTokens, outputTokens = c.prompt, c.completion
 		}
 		totalTokens := inputTokens + outputTokens
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(inputTokens).forWrites(cacheCreationTokens, tally.anthropicWrites)
 		uncachedInputTokens := disjointPromptTokens(inputTokens, cacheReadTokens, cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(uncachedInputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2434,7 +2469,7 @@ func drainResponsesStream(
 				see(result)
 			}
 			if result.Err != nil {
-				streamErr = result.Err
+				streamErr = endedBy(ctx, result.Err)
 				responsesStreamTrySend(ctx, out, result)
 				return
 			}
@@ -2444,7 +2479,7 @@ func drainResponsesStream(
 				inputTokens = int(result.Event.Response.Usage.InputTokens)
 				outputTokens = int(result.Event.Response.Usage.OutputTokens)
 				cacheReadTokens = int(result.Event.Response.Usage.InputTokensDetails.CachedTokens)
-				cacheCreationTokens = int(result.CacheCreationTokens)
+				cacheCreationTokens = cacheWriteTokens(result.CacheCreationTokens, result.Event.Response.Usage.InputTokensDetails.CacheWriteTokens)
 			}
 			// response.incomplete means the model hit max_output_tokens — it is a
 			// successful, billable completion. Forward it and let the caller decide
@@ -2572,7 +2607,7 @@ func (s *Service) AnthropicMessages(
 	completionTokens := int(msg.Usage.OutputTokens)
 	cacheReadTokens := int(msg.Usage.CacheReadInputTokens)
 	cacheCreationTokens := int(msg.Usage.CacheCreationInputTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens + cacheReadTokens + cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
 	recordSpanUsage(span, usedTarget.ModelID, promptTokens+cacheReadTokens+cacheCreationTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
@@ -2689,8 +2724,11 @@ func (s *Service) AnthropicMessagesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan AnthropicStreamEvent, error) {
 			q := params
 			q.Model = target.ModelID
-			ch, err := c.AnthropicMessagesStream(ctx, q)
-			return awaitFirst(ctx, ch, err, func(e AnthropicStreamEvent) error { return e.Err })
+			return openStream(ctx, s, target,
+				func(ctx context.Context) (<-chan AnthropicStreamEvent, error) {
+					return c.AnthropicMessagesStream(ctx, q)
+				},
+				func(e AnthropicStreamEvent) error { return e.Err }, func(err error) AnthropicStreamEvent { return AnthropicStreamEvent{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -2728,7 +2766,7 @@ func (s *Service) AnthropicMessagesStream(
 			}
 			s.recordUnfinished(writeCtx, span, unfinishedStream{
 				principal: p, dialect: DialectAnthropic, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
-				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr, anthropicWrites: tally.anthropicWrites,
 				counts: estimateUnfinished(params, counts, tally.outputBytes),
 			})
 			return
@@ -2745,7 +2783,7 @@ func (s *Service) AnthropicMessagesStream(
 			c := tally.settle(params, tokenCounts{prompt: promptTokens, cacheRead: cacheReadTokens, cacheWrite: cacheCreationTokens})
 			promptTokens, completionTokens = c.prompt, c.completion
 		}
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(promptTokens + cacheReadTokens + cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
 		recordSpanUsage(span, capturedTarget.ModelID, promptTokens+cacheReadTokens+cacheCreationTokens, completionTokens, cacheReadTokens, cacheCreationTokens)

@@ -2,8 +2,6 @@ package bridge
 
 import (
 	"context"
-	"errors"
-	"io"
 
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
@@ -21,6 +19,8 @@ type ChatCompletionsResponsesBridge struct {
 	client   *openai.Client
 	provider inferencegw.ProviderName
 	logger   logging.Logger
+	// givesBackReasoning is set for an endpoint that takes reasoning_content.
+	givesBackReasoning bool
 }
 
 // NewChatCompletionsResponsesBridge constructs a bridge for the given OpenAI-compatible client.
@@ -36,6 +36,24 @@ func NewChatCompletionsResponsesBridge(
 	}
 }
 
+// GivingBackReasoning makes the bridge send the reasoning of earlier turns that
+// a request gives back, when the endpoint takes it.
+func (b *ChatCompletionsResponsesBridge) GivingBackReasoning(takesIt bool) *ChatCompletionsResponsesBridge {
+	b.givesBackReasoning = takesIt
+	return b
+}
+
+func (b *ChatCompletionsResponsesBridge) chatParams(ctx context.Context, params responses.ResponseNewParams) (openai.ChatCompletionNewParams, error) {
+	if !b.givesBackReasoning {
+		ctx = inferencegw.WithoutBridgedReasoning(ctx)
+	}
+	out, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
+	if err != nil {
+		return out, convert.WrapTranslationError(b.provider, err)
+	}
+	return out, nil
+}
+
 // Execute translates a Responses API request to Chat Completions, executes it,
 // and translates the result back to a Responses API response.
 func (b *ChatCompletionsResponsesBridge) Execute(ctx context.Context, params responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
@@ -43,9 +61,9 @@ func (b *ChatCompletionsResponsesBridge) Execute(ctx context.Context, params res
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
+	ccParams, err := b.chatParams(ctx, params)
 	if err != nil {
-		return nil, convert.WrapTranslationError(b.provider, err)
+		return nil, err
 	}
 
 	completion, err := b.client.Chat.Completions.New(ctx, ccParams)
@@ -68,9 +86,9 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
+	ccParams, err := b.chatParams(ctx, params)
 	if err != nil {
-		return nil, convert.WrapTranslationError(b.provider, err)
+		return nil, err
 	}
 
 	// Request usage in the trailing chunk so token counts are available for billing.
@@ -95,17 +113,13 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 				ch <- inferencegw.ResponsesStreamResult{Event: ev}
 			}
 		}
-		// Flush the deferred response.completed if the usage chunk never arrived
-		// (provider doesn't support stream_options) — ensures the terminal event
-		// is always emitted with whatever token counts are available.
-		if ev := state.FlushPendingCompletion(0, 0, 0); ev != nil {
+		// A provider that ends without a chunk of usage alone still gets its
+		// terminal event, with the counts that did arrive.
+		if ev := state.FlushPendingCompletion(); ev != nil {
 			completed = true
 			ch <- inferencegw.ResponsesStreamResult{Event: *ev}
 		}
-		// Suppress trailing errors after a terminal response.completed event —
-		// the client has the final response and emitting an error here confuses
-		// SDKs that latch on the first terminal event.
-		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
+		if err := unfinished(b.provider, stream.Err(), completed); err != nil {
 			b.logger.Error(ctx, "bridge: chat completions responses stream error",
 				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)

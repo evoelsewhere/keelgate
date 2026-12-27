@@ -131,12 +131,16 @@ def build(catalog, commit):
     )
 
 
+def four_prices(cost):
+    return [cost.get(kind) or 0 for kind in ("input", "output", "cache_read", "cache_write")]
+
+
 def facts(catalog, models_dev, commit):
     """The context window, the most output tokens and whether it sees pictures, of each model by the provider's host.
 
     After them the prices in USD per 1M tokens, where there are any: input, output, cache read and cache write. A plan
-    that is paid by the month has a price of 0 for each token, which says nothing of its cost, so it has none here. A
-    model with a higher price for long prompts has its lowest one.
+    that is paid by the month has a price of 0 for each token, which says nothing of its cost, so it has none here.
+    Then, for each higher price of longer prompts, the prompt tokens it starts above and the same four prices.
     """
     # A cloud without one host is found by its type.
     types = {"bedrock": "bedrock", "foundry": "azure"}
@@ -153,11 +157,13 @@ def facts(catalog, models_dev, commit):
             if limit.get("context"):
                 sees = "image" in m.get("modalities", {}).get("input", [])
                 cost = m.get("cost") or {}
-                prices = [cost.get(kind) or 0 for kind in ("input", "output", "cache_read", "cache_write")]
-                known.setdefault(
-                    m["id"],
-                    [int(limit["context"]), int(limit.get("output") or 0), int(sees)] + (prices if any(prices[:2]) else []),
-                )
+                prices = four_prices(cost)
+                if not any(prices[:2]):
+                    prices = []
+                for tier in cost.get("tiers") or [] if prices else []:
+                    if tier["tier"]["type"] == "context":
+                        prices += [int(tier["tier"]["size"])] + four_prices(tier)
+                known.setdefault(m["id"], [int(limit["context"]), int(limit.get("output") or 0), int(sees)] + prices)
     return {
         "source": f"{REPOSITORY}/blob/{commit}/{MODELS}",
         "license": "From models.dev, Copyright (c) 2025 models.dev, MIT. Changed: reduced to what keelgate needs.",

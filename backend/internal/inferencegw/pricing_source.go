@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +38,7 @@ type ModelPriceEntry struct {
 	OutputCostPer1M     float64
 	CacheReadCostPer1M  float64
 	CacheWriteCostPer1M float64
+	PriceTiers          []PriceTier
 	// Non-token dimensions — 0 when not present in the source:
 	ImageInputCost       float64 // USD per image input (per-unit, not scaled)
 	ImageOutputCost      float64 // USD per image output (per-unit, not scaled)
@@ -95,6 +98,52 @@ type liteLLMEntry struct {
 	SupportsXHighReasoningEffort bool     `json:"supports_xhigh_reasoning_effort"`
 	SupportsMaxReasoningEffort   bool     `json:"supports_max_reasoning_effort"`
 	ReasoningEffortLevels        []string `json:"reasoning_effort_levels"`
+}
+
+// tierKey matches the prices of longer prompts, such as
+// "input_cost_per_token_above_272k_tokens". The keys of other service tiers go
+// on after it.
+var tierKey = regexp.MustCompile(`^(input_cost_per_token|output_cost_per_token|cache_read_input_token_cost|cache_creation_input_token_cost)_above_(\d+)k_tokens$`)
+
+// priceTiers reads the prices of longer prompts of an entry, shortest first.
+func priceTiers(entry json.RawMessage) []PriceTier {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(entry, &fields) != nil {
+		return nil
+	}
+	byLimit := map[int64]*PriceTier{}
+	for key, raw := range fields {
+		m := tierKey.FindStringSubmatch(key)
+		if m == nil {
+			continue
+		}
+		thousands, err := strconv.ParseInt(m[2], 10, 32)
+		var perToken float64
+		if err != nil || json.Unmarshal(raw, &perToken) != nil {
+			continue
+		}
+		t := byLimit[thousands]
+		if t == nil {
+			t = &PriceTier{AbovePromptTokens: thousands * 1000}
+			byLimit[thousands] = t
+		}
+		price := perToken * 1_000_000
+		switch m[1] {
+		case "input_cost_per_token":
+			t.InputCostPer1M = price
+		case "output_cost_per_token":
+			t.OutputCostPer1M = price
+		case "cache_read_input_token_cost":
+			t.CacheReadCostPer1M = price
+		case "cache_creation_input_token_cost":
+			t.CacheWriteCostPer1M = price
+		}
+	}
+	var out []PriceTier
+	for _, limit := range slices.Sorted(maps.Keys(byLimit)) {
+		out = append(out, *byLimit[limit])
+	}
+	return out
 }
 
 // reasoningEfforts are the levels of the platform's vocabulary that the entry
@@ -458,6 +507,7 @@ func (s *LiteLLMPricingSource) Fetch(ctx context.Context) ([]ModelPriceEntry, er
 			OutputCostPer1M:     entry.OutputCostPerToken * perTokenToPerMillion,
 			CacheReadCostPer1M:  entry.CacheReadInputTokenCost * perTokenToPerMillion,
 			CacheWriteCostPer1M: entry.CacheCreationInputTokenCost * perTokenToPerMillion,
+			PriceTiers:          priceTiers(v),
 			ReasoningEfforts:    entry.reasoningEfforts(),
 		}
 		applyNonTokenCosts(&e, entry)

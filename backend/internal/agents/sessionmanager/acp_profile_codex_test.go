@@ -33,7 +33,7 @@ func testCodexProfile() *codexProfile {
 
 // The adapter runs through the sandbox wrapper with a keelgate-owned CODEX_HOME.
 // config.toml carries the instructions and the runtime server with the run
-// token's env_vars; session/new carries only the gateway servers.
+// token's env_vars, and the time of the gateway servers, which session/new carries.
 func TestCodexProfile_Launch(t *testing.T) {
 	a := newFakeACPAgent(t)
 	workDir := t.TempDir()
@@ -74,8 +74,9 @@ func TestCodexProfile_Launch(t *testing.T) {
 	if strings.Index(got, "developer_instructions") > strings.Index(got, "[") {
 		t.Error("developer_instructions must come before the first table")
 	}
-	if strings.Contains(got, "mcp_servers.github") {
-		t.Error("config.toml declares a gateway server; those come from session/new")
+	// Merged with the server of session/new, which has no field for the time.
+	if want := "[mcp_servers.\"github\"]\nurl = \"http://tool-gateway.test/run/run-1/v1/mcp/github\"\ntool_timeout_sec = 780\n"; !strings.Contains(got, want) || env["DISABLE_MCP_CONFIG_FILTERING"] != "true" {
+		t.Errorf("filtering off = %q and config.toml, want it to have %q:\n%s", env["DISABLE_MCP_CONFIG_FILTERING"], want, got)
 	}
 
 	var init struct {
@@ -103,6 +104,17 @@ func TestCodexProfile_Launch(t *testing.T) {
 	}
 	if v := mode.ValueId; v == nil || v.ConfigId != "mode" || v.Value != "agent-full-access" {
 		t.Errorf("set_config_option = %+v, want mode agent-full-access", v)
+	}
+}
+
+func TestCodexProfile_AGatewayServerNamedAsTheRuntimeServerIsLeftOut(t *testing.T) {
+	p := testCodexProfile()
+	p.cfg.MCPServers = []string{"runtime", "github"}
+	if servers := p.SessionParams(t.TempDir()).MCPServers; len(servers) != 1 || servers[0].Http.Name != "github" {
+		t.Errorf("session/new servers = %+v, want github alone", servers)
+	}
+	if got := codexGatewayMCPTOML(p.cfg); strings.Contains(got, "runtime\"") || !strings.Contains(got, "github") {
+		t.Errorf("tables = %s, want that of github alone", got)
 	}
 }
 
