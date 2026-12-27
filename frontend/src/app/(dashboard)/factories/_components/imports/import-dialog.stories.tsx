@@ -36,9 +36,7 @@ export default meta;
 type Story = StoryObj<typeof FactoriesPage>;
 
 const openDialog = async (canvasElement: HTMLElement) => {
-  await userEvent.click(
-    await within(canvasElement).findByRole('button', { name: 'Import factory' }),
-  );
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Import' }));
   const dialog = within(await within(document.body).findByRole('dialog'));
   await dialog.findByRole('option', { name: 'example-org/agents' });
   return dialog;

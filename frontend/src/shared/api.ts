@@ -617,6 +617,8 @@ export interface AgentEnvironment {
 export type RunModelChoice = 'allowed' | 'fixed';
 
 export interface AgentType {
+  /** The factory it is in, empty for General. */
+  factory_id?: string;
   id: string;
   tenant_id: string;
   name: string;
@@ -1887,6 +1889,8 @@ export interface TriggerRetention {
 
 /** Request body for POST /api/agents/types. */
 export interface CreateAgentTypeRequest {
+  /** The factory to make it in. Left out, it is in General. */
+  factory_id?: string;
   /** Null takes the tenant's default. */
   repository_content?: boolean | null;
   name: string;
@@ -2028,6 +2032,8 @@ export interface EffectiveAccessPreviewRequest {
 
 /** Request body for PATCH /api/agents/types/:id. */
 export interface UpdateAgentTypeRequest {
+  /** Moves the agent to this factory, `general` for none. Its triggers go with it. */
+  factory_id?: string;
   /** Saves a version that the agent's gate holds back because no comparison tried it. */
   untried_reason?: string;
   /** Null takes the tenant's default. */
@@ -2508,6 +2514,8 @@ export interface TriggerRouting {
  * triggers.RoutingCandidate, from GET /api/v1/triggers/routing/candidates.
  */
 export interface TriggerRoutingCandidate {
+  /** The factory it is in, empty for General. */
+  factory_id?: string;
   id: string;
   slug: string;
   name: string;
@@ -2567,6 +2575,8 @@ export interface TriggerCreateRequest {
   routing?: TriggerRouting;
   /** With `target_kind` "message", on webhook and event triggers. An empty `prompt_template` is then the default text. */
   message?: TriggerMessageRequest;
+  /** The factory of a trigger that sends a message. Any other is in the factory of its agents. */
+  factory_id?: string;
   /**
    * Ignored by the backend, which resolves the canonical slug from
    * `agent_type_id` server-side. Optional and retained only for backward
@@ -4085,6 +4095,15 @@ export interface FactoryMember {
   name: string;
   /** The trigger starts agents of other factories too. */
   shared?: boolean;
+}
+
+/** The id of the factory that holds what is in no other one. Mirrors Go: agents.GeneralFactory. */
+export const GENERAL_FACTORY = 'general';
+
+/** Mirrors Go: agents.FactoryWrite, and agents.FactoryChange when only some of it is sent. */
+export interface FactoryWrite {
+  name: string;
+  description?: string;
 }
 
 /** A team of agents with the triggers that start them. Mirrors Go: agents.Factory. */

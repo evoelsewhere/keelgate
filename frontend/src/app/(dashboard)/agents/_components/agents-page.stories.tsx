@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import { AgentsShell } from './agents-shell';
+import { DESK, SUPPORT } from '../../factories/_components/factories-mock-data';
 import { AgentBuilderRoot } from './builder/agent-builder-root';
 import {
   AGENT_ROWS,
@@ -34,6 +35,12 @@ import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 /** The routes the list page calls on mount and on refresh, and the insights for each period. */
 function listRoutes(overrides: MockRoutes = {}): MockRoutes {
   return {
+    'GET /api/agents/factories': {
+      factories: [
+        DESK,
+        { ...SUPPORT, agents: AGENT_TYPES.slice(0, 2).map((a) => ({ id: a.id, name: a.slug })) },
+      ],
+    },
     'GET /api/agents/types/drafts': { data: DRAFTS },
     'GET /api/agent-defaults': { data: { repository_content: true } },
     'GET /api/agents/types': { data: AGENT_TYPES },

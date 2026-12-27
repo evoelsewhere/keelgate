@@ -27,7 +27,13 @@ export interface FactoryRowActionsProps {
 export function FactoryRowActions({ factory, canWrite, busy, onSync }: FactoryRowActionsProps) {
   return (
     // A press here, or in the menu it opens, must not also open the row.
-    <Stack direction="horizontal" justify="end" gap="tight" onClick={(e) => e.stopPropagation()}>
+    <Stack
+      direction="horizontal"
+      grow
+      justify="end"
+      gap="tight"
+      onClick={(e) => e.stopPropagation()}
+    >
       {factory.import && (
         <PermissionHint allowed={canWrite} action="sync factories">
           <Button

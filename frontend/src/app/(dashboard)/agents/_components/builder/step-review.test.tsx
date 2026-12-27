@@ -32,6 +32,7 @@ const builder = {
     models: [],
     environments: [{ id: 'env-go', name: 'Go services' }],
     bundles: BUNDLE_FIXTURES,
+    factories: [],
     status: { environments: 'success', bundles: 'success' },
   },
   goTo: vi.fn(),

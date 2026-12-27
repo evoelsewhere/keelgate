@@ -124,7 +124,8 @@ export function factoryColumns({
       locked: true,
       wrap: true,
       sortable: true,
-      sortAccessor: (row) => row.factory.name,
+      // General is what is left over, so it comes last.
+      sortAccessor: ({ factory }) => (factory.general ? '\uffff' : factory.name),
       cell: ({ factory }) => {
         const says = factory.description || factory.import?.repository || '';
         return (

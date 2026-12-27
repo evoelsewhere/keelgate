@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { PHONE } from '@keelgate/components/story-viewports';
 import type { Factory, FactoryActivity } from '@keelgate/shared/api';
@@ -48,6 +49,16 @@ export const Several: Story = {
       }),
     ),
   ],
+};
+
+export const NewFactory: Story = {
+  ...Several,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'New factory' }),
+    );
+    await within(document.body).findByRole('dialog');
+  },
 };
 
 export const SeveralPhone: Story = { ...Several, ...PHONE };

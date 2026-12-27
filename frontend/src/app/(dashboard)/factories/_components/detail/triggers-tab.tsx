@@ -20,7 +20,7 @@ const WORDS = {
 export interface TriggersTabProps {
   factory: Factory;
   parts: FactoryParts;
-  /** A trigger was turned on or off, which the diagram and the state of the factory show too. */
+  /** A trigger came, went or was turned on or off, which the diagram and the state of the factory show too. */
   onChanged: () => void;
 }
 
@@ -28,6 +28,10 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
   const allowed = useHasScope('triggers:read');
   const ids = useMemo(() => memberIds(factory.triggers), [factory]);
   const agents = useMemo(() => (parts.agents ?? []).map(toAgentTypeRow), [parts.agents]);
+  const own = useMemo(() => {
+    const members = memberIds(factory.agents);
+    return agents.filter((a) => members.has(a.id));
+  }, [factory, agents]);
   if (!allowed) {
     return (
       <EmptyState
@@ -42,6 +46,8 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
       only={ids}
       hideOrigin={factory.import !== undefined}
       agents={agents}
+      // The triggers of a repository's factory are added there.
+      {...(!factory.import && { createFor: own, factoryId: factory.id })}
       canRunAgent={(id) => agents.some((a) => a.id === id && a.canRun)}
       words={WORDS}
       onChanged={onChanged}

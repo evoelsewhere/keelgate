@@ -113,6 +113,8 @@ type AgentType struct {
 	CanRun bool `json:"can_run"`
 	// CanEdit reports whether that bearer may change the type. Absent reads as false.
 	CanEdit bool `json:"can_edit"`
+	// FactoryID is the factory the agent is in, "" for General.
+	FactoryID string `json:"factory_id"`
 	// MCPTools are the agent's governed tool grants, as mcp:<server>:<tool>:use scopes.
 	MCPTools []string `json:"mcp_tools"`
 	// EffectiveConnectors are the agent's own connectors merged with its environments', by connection.

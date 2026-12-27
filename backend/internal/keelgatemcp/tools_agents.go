@@ -172,6 +172,7 @@ type createAgentArgs struct {
 	IdleTimeoutSecs   int              `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run of the agent may stay idle before its session closes, when a person or another agent starts it (not a trigger, which sets its own), 1 to 86400 (0 = install default)"`
 	Bundles           []string         `json:"bundles,omitempty" jsonschema:"slugs of the skill bundles the agent gets. Call catalogs.bundles.list"`
 	RepositoryContent *bool            `json:"repository_content,omitempty" jsonschema:"whether runs use the skills, commands, agents and rules their repositories hold; omit for the tenant's default"`
+	FactoryID         string           `json:"factory_id,omitempty" jsonschema:"the factory to make it in, from factories.list; omit for General. One that comes from a repository takes no agent"`
 	Guardrails        *guardrailsArg   `json:"guardrails,omitempty" jsonschema:"loop-guard thresholds for this agent's runs; omitted fields take the platform defaults"`
 }
 
@@ -234,6 +235,7 @@ type updateAgentArgs struct {
 	Environments      *[]environmentRef `json:"environments,omitempty" jsonschema:"replacement set of attached environments; mark one is_default. An empty array leaves the built-in default. Call agents.environments.list for ids"`
 	Bundles           *[]string         `json:"bundles,omitempty" jsonschema:"replacement set of skill bundles, by slug. An empty array clears them. Call catalogs.bundles.list"`
 	RepositoryContent *bool             `json:"repository_content,omitempty" jsonschema:"whether runs use the skills, commands, agents and rules their repositories hold"`
+	FactoryID         *string           `json:"factory_id,omitempty" jsonschema:"moves the agent to this factory, from factories.list; general for none. Its triggers go with it, and whoever may see the factory sees the agent"`
 }
 
 // agentSummaryFields are the fields agents.list returns for every agent.

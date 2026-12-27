@@ -7,6 +7,7 @@ import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { AgentType, FactoryActivity, Factory } from '@keelgate/shared/api';
 import type { WriteResult } from '@keelgate/lib/write-request';
 import { useHasScope } from '../../_components/permissions-provider';
+import { onAgentCreated } from '../../agents/_lib/agent-created';
 import { fetchRead } from '../../agents/_services/agents-api';
 import { listSources, listTriggers } from '../../triggers/_services/triggers-api';
 import { toTriggerRow, type TriggerRow } from '../../triggers/_types';
@@ -120,6 +121,7 @@ export function useFactory(id: string) {
 
   const [agents, setAgents] = useState<AgentType[] | null>(null);
   const [agentsAnswered, setAgentsAnswered] = useState(false);
+  const [agentReads, setAgentReads] = useState(0);
   useEffect(() => {
     let open = true;
     void fetchRead<{ data: AgentType[] }>(ApiRoute.agentTypes.list()).then(({ data }) => {
@@ -130,7 +132,17 @@ export function useFactory(id: string) {
     return () => {
       open = false;
     };
-  }, [applied]);
+  }, [applied, agentReads]);
+  // The builder opens over this page too.
+  useEffect(() => onAgentCreated(() => setAgentReads((n) => n + 1)), []);
+  const { refresh: refreshFactory } = factory;
+  useEffect(() => {
+    if (agentReads > 0) refreshFactory();
+  }, [agentReads, refreshFactory]);
+  const refreshMembers = useCallback(() => {
+    setAgentReads((n) => n + 1);
+    refreshTriggers();
+  }, [refreshTriggers]);
 
   // Without the names and states of its parts the diagram would show something else for a moment.
   const partsAnswered = answered && agentsAnswered && providers !== null;
@@ -141,6 +153,8 @@ export function useFactory(id: string) {
     triggers,
     providers: providers ?? NO_PROVIDERS,
     partsAnswered,
+    /** After an agent or a trigger came, went or moved. */
+    refreshMembers,
     refreshTriggers,
   };
 }

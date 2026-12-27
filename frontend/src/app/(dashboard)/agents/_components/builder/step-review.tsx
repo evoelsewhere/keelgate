@@ -83,6 +83,10 @@ export function StepReview() {
           rows={[
             { label: 'Name', value: fields.name || 'Not set' },
             { label: 'Slug', value: fields.slug || 'Not set', mono: fields.slug.length > 0 },
+            {
+              label: 'Factory',
+              value: catalogues.factories.find((f) => f.id === fields.factoryId)?.name ?? 'General',
+            },
             { label: 'Acts as', value: ACTS_AS[fields.identityMode] },
           ]}
         />

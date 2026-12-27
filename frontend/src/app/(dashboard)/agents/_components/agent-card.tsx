@@ -74,14 +74,14 @@ export function AgentCard({ agent, liveRuns, spend, factory, origin, onRun }: Ag
               />
             </Stack>
           </Stack>
-          {(agent.identityMode === 'delegated' || (origin && agent.declared)) && (
+          {(agent.identityMode === 'delegated' || (origin && (agent.declared || factory))) && (
             <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
               {agent.identityMode === 'delegated' && (
                 <Text size="caption" color="subtle">
                   Delegated
                 </Text>
               )}
-              {origin && agent.declared && (
+              {origin && (agent.declared || factory) && (
                 <OriginBadge factory={factory} repository={agent.repository} />
               )}
             </Stack>

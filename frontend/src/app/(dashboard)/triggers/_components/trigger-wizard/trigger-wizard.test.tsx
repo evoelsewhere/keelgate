@@ -1028,7 +1028,23 @@ describe('let keelgate choose', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(routingOptions.useRoutingOptions).toHaveBeenLastCalledWith(routed);
+    expect(routingOptions.useRoutingOptions).toHaveBeenLastCalledWith(routed, undefined);
+  });
+
+  it('asks for the candidates of the factory it is opened from', () => {
+    render(
+      <TriggerWizard
+        initialKind="webhook"
+        agents={CONTEXT.agents}
+        sources={CONTEXT.sources}
+        ingestHost={CONTEXT.ingestHost}
+        allowRouting
+        factoryId="f-1"
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(routingOptions.useRoutingOptions).toHaveBeenLastCalledWith(true, 'f-1');
   });
 
   const routingContext = (models: { id: string; name: string }[]): WizardContext => ({

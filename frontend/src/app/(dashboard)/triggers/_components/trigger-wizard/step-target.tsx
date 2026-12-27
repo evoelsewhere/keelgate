@@ -31,6 +31,7 @@ import type { DataTableColumn, IconName } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { TriggerRoutingConfidence } from '@keelgate/shared/api';
 import {
+  inAnotherFactory,
   joinable,
   needsDescription,
   noRouterModels,
@@ -616,6 +617,7 @@ function CandidatePicker({ routing, onRouting, options }: ChooseProps) {
   const [page, setPage] = useState(0);
   const list = options.candidates;
   const agents = list.status === 'ready' ? list.items : [];
+  const chosen = agents.filter((a) => routing.candidateIds.includes(a.id));
   const q = query.trim().toLowerCase();
   const matching =
     q === ''
@@ -647,7 +649,7 @@ function CandidatePicker({ routing, onRouting, options }: ChooseProps) {
       </Stack>
       <Text size="caption" color="subtle">
         {productName} routes on each agent’s description, so a clear description routes better. Only
-        agents this trigger may run can be picked.
+        agents this trigger may run can be picked, and all of one factory.
       </Text>
       {list.status === 'loading' && (
         <Text size="caption" color="subtle">
@@ -682,6 +684,7 @@ function CandidatePicker({ routing, onRouting, options }: ChooseProps) {
             key={a.id}
             agent={a}
             checked={routing.candidateIds.includes(a.id)}
+            elsewhere={inAnotherFactory(a, chosen)}
             onToggle={(on) => toggle(a.id, on)}
           />
         ))}
@@ -700,14 +703,17 @@ function CandidatePicker({ routing, onRouting, options }: ChooseProps) {
 function CandidateCard({
   agent: a,
   checked,
+  elsewhere,
   onToggle,
 }: {
   agent: RoutingAgent;
   checked: boolean;
+  /** It is in another factory than those chosen. */
+  elsewhere: boolean;
   onToggle: (on: boolean) => void;
 }) {
   const { productName } = useBrand();
-  const enabled = a.runnable;
+  const enabled = a.runnable && !elsewhere;
   return (
     <OptionRow
       control={
@@ -732,9 +738,10 @@ function CandidateCard({
               {a.description}
             </Text>
           )}
-          {!enabled && a.reason !== undefined && (
+          {!enabled && (a.reason !== undefined || elsewhere) && (
             <Text size="caption" color="subtle">
-              Cannot be picked: {a.reason}.
+              Cannot be picked:{' '}
+              {a.runnable ? 'it is in another factory than those picked' : a.reason}.
             </Text>
           )}
           {enabled && needsDescription(a) && (

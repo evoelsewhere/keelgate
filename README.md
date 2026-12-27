@@ -14,7 +14,7 @@ It starts each agent when there is work, runs it in its own sandbox on a host yo
   <img src=".github/assets/factories-light.png" alt="A factory in the console. Triggers from GitHub and a schedule start the work. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check goes back, twice at most, and a person has the last word. Badges show where each ticket is." width="100%">
 </picture>
 
-A factory is a repository: its agents, triggers and flow are files that you review like code. Import one in the console, or start from [keelgate-factory](https://github.com/evoelsewhere/keelgate-factory).
+Make a factory in the console, or keep it in a repository, where its agents, triggers and flow are files that you review like code. Import yours, or start from [keelgate-factory](https://github.com/evoelsewhere/keelgate-factory).
 
 Triggers for these platforms are built in.
 

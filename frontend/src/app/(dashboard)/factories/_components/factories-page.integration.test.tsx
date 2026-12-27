@@ -154,7 +154,33 @@ describe('FactoriesPage', () => {
     serve([]);
     renderWithProviders(<FactoriesPage />);
     expect(await screen.findByText('No factories yet')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Import factory' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'New factory' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Import' })).toHaveLength(1);
+  });
+
+  it('makes a factory, says why one was refused, and opens the new one', async () => {
+    serve([DESK]);
+    const sent: unknown[] = [];
+    server.use(
+      http.post('/api/agents/factories', async ({ request }) => {
+        sent.push(await request.json());
+        return sent.length === 1
+          ? HttpResponse.json({ message: 'another factory has this name' }, { status: 409 })
+          : HttpResponse.json({ ...SUPPORT, id: 'factory-new' }, { status: 201 });
+      }),
+    );
+    renderWithProviders(<FactoriesPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New factory' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('button', { name: 'Create factory' })).toBeDisabled();
+    await userEvent.type(dialog.getByLabelText(/^Name/), ' Support ');
+    await userEvent.type(dialog.getByLabelText('Description'), 'Answers questions.');
+    await userEvent.click(dialog.getByRole('button', { name: 'Create factory' }));
+    expect(await dialog.findByText('Another factory has this name')).toBeInTheDocument();
+    expect(nav.push).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Create factory' }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/factories/factory-new'));
+    expect(sent[1]).toEqual({ name: 'Support', description: 'Answers questions.' });
   });
 
   it('says that the list did not load, and reads it again', async () => {

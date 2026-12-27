@@ -1,7 +1,13 @@
 // The words for how a factory is doing and where its tickets are. They say what the runs show and no more: whether a
 // check passed or a pull request was merged is not known.
 
-import type { Factory, FactoryActivity, FactoryMember, FactoryTicket } from '@keelgate/shared/api';
+import {
+  GENERAL_FACTORY,
+  type Factory,
+  type FactoryActivity,
+  type FactoryMember,
+  type FactoryTicket,
+} from '@keelgate/shared/api';
 import { shortElapsed } from '../../agents/_types';
 import type { TriggerRow } from '../../triggers/_types';
 import type { FlowModel } from './flow-model';
@@ -15,6 +21,10 @@ export interface StateWords {
 /** The ids of the agents or the triggers of a factory. */
 export const memberIds = (members: readonly FactoryMember[]): ReadonlySet<string> =>
   new Set(members.map((m) => m.id));
+
+/** Whether an agent can be put into the factory here. General need not be in the list, which leaves it out while it is empty. */
+export const takesAgents = (factories: readonly Factory[], id: string): boolean =>
+  id === GENERAL_FACTORY || factories.some((f) => f.id === id && !f.import);
 
 /** The triggers of the factory that the viewer may see. */
 export function factoryTriggers(factory: Factory, triggers: TriggerRow[] | null): TriggerRow[] {

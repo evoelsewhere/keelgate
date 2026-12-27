@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { GENERAL_FACTORY } from '@keelgate/shared/api';
 import { listModels, listRoutingCandidates } from '../../_services/triggers-api';
 import { chatModelsOf, decisionModelsOf, toRoutingAgent } from './wizard-state';
 import type { RoutingOptions } from './types';
@@ -17,8 +18,14 @@ const LOADING: RoutingOptions = {
   chatModels: { status: 'loading' },
 };
 
-/** Undefined while `enabled` is false, so the Target step offers one agent only. */
-export function useRoutingOptions(enabled: boolean): RoutingOptions | undefined {
+/**
+ * Undefined while `enabled` is false, so the Target step offers one agent only. With `factoryId` the candidates are the agents
+ * of that factory.
+ */
+export function useRoutingOptions(
+  enabled: boolean,
+  factoryId?: string,
+): RoutingOptions | undefined {
   const [options, setOptions] = useState<RoutingOptions>(LOADING);
   useEffect(() => {
     if (!enabled) return;
@@ -29,7 +36,12 @@ export function useRoutingOptions(enabled: boolean): RoutingOptions | undefined 
         candidates:
           candidates.error !== null
             ? { status: 'error', message: candidates.error }
-            : { status: 'ready', items: candidates.candidates.map(toRoutingAgent) },
+            : {
+                status: 'ready',
+                items: candidates.candidates
+                  .filter((c) => !factoryId || (c.factory_id || GENERAL_FACTORY) === factoryId)
+                  .map(toRoutingAgent),
+              },
         models:
           models.error !== null
             ? { status: 'error', message: models.error }
@@ -43,6 +55,6 @@ export function useRoutingOptions(enabled: boolean): RoutingOptions | undefined 
     return () => {
       live = false;
     };
-  }, [enabled]);
+  }, [enabled, factoryId]);
   return enabled ? options : undefined;
 }

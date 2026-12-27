@@ -415,6 +415,9 @@ func updateTriggerBody(a updateTriggerArgs) map[string]any {
 	if a.AlertOver != nil {
 		body["alert_over"] = *a.AlertOver
 	}
+	if a.FactoryID != nil {
+		body["factory_id"] = *a.FactoryID
+	}
 	if a.ScheduleConfig != nil {
 		body["schedule_config"] = a.ScheduleConfig
 	}
@@ -508,6 +511,7 @@ type createTriggerArgs struct {
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"optional: only these senders can fire it; a sender passes when its id or any of its roles is listed"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"optional: start one run for a burst of events with the same rendered key (webhook and event triggers only)"`
 	AlertOver         string              `json:"alert_over,omitempty" jsonschema:"what a trigger on alert.firing does when the alert is over: tell, cancel or ignore; omitted, it hears only the fires and starts a run for each"`
+	FactoryID         string              `json:"factory_id,omitempty" jsonschema:"the factory of a trigger with target_kind message, from factories.list; omit for General. Any other trigger is in the factory of its agents"`
 	TargetKind        string              `json:"target_kind,omitempty" jsonschema:"agent (default) starts agent_type_id; routed chooses among routing.candidates for each event; message sends a message and starts nothing (webhook and event triggers only)"`
 	Message           *messageConfig      `json:"message,omitempty" jsonschema:"where a trigger with target_kind message sends; prompt_template is then the text, and empty takes a default with the title and the link. Only a person may set it"`
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"the candidates and settings of a routed trigger; required when target_kind is routed"`
@@ -528,6 +532,7 @@ type updateTriggerArgs struct {
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"replaces the sender restriction; ids and roles both empty removes it"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"replaces the coalescing setting; an empty object removes it"`
 	AlertOver         *string             `json:"alert_over,omitempty" jsonschema:"replaces what the trigger does when an alert is over: tell, cancel or ignore; an empty string removes it"`
+	FactoryID         *string             `json:"factory_id,omitempty" jsonschema:"moves a trigger that sends a message to this factory; general for none"`
 	TargetKind        *string             `json:"target_kind,omitempty" jsonschema:"agent starts agent_type_id; routed chooses among routing.candidates; a switch needs the new target in the same call"`
 	AgentTypeID       *string             `json:"agent_type_id,omitempty" jsonschema:"the agent a trigger of one agent starts"`
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"replaces a routed trigger's routing object, or the target when target_kind is routed"`

@@ -329,3 +329,44 @@ export const ActivityFailed: Story = story(DESK, DESK_ACTIVITY(), {
     ),
   },
 });
+
+const OURS = [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')].map((a) => ({
+  ...a,
+  source: 'api' as const,
+  can_edit: true,
+}));
+const OUR_TRIGGERS = [
+  triggerOf('question', 'helper', { source: 'api' }),
+  triggerOf('any-comment', ['helper', 'writer'], { source: 'api' }),
+];
+const DOCS: Factory = { ...SUPPORT, id: 'factory-docs', name: 'Docs', agents: [], triggers: [] };
+
+const ofTheConsole = (tab: string): Story =>
+  story(SUPPORT, NO_ACTIVITY(SUPPORT), {
+    query: { tab },
+    agents: OURS,
+    triggers: OUR_TRIGGERS,
+    routes: { 'GET /api/agents/factories': { factories: [DESK, DOCS, SUPPORT] } },
+  });
+
+/** A factory of the console takes new agents and triggers here. */
+export const ConsoleAgents: Story = ofTheConsole('agents');
+export const ConsoleTriggers: Story = ofTheConsole('triggers');
+
+/** Just made: what to do next. */
+export const ConsoleEmpty: Story = story(DOCS, NO_ACTIVITY(DOCS), {
+  query: { tab: 'agents' },
+  agents: OURS,
+  triggers: [],
+});
+
+export const DeleteFactory: Story = {
+  ...ConsoleAgents,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'More actions for Support' }),
+    );
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'Delete' }));
+    await within(document.body).findByRole('dialog');
+  },
+};

@@ -521,6 +521,9 @@ type Trigger struct {
 	// Message is where a message trigger sends; nil on every other trigger. The prompt template is then the text, and
 	// an empty one is the default text.
 	Message *MessageTarget `json:"message,omitempty"`
+	// FactoryID is the factory of a trigger that starts no agent. Any other is in the factories of its agents, and this is
+	// empty.
+	FactoryID string `json:"factory_id,omitempty"`
 	// IgnoreOwnRuns skips an event about a run this trigger started or messaged.
 	// Set on event triggers only.
 	IgnoreOwnRuns *bool `json:"ignore_own_runs,omitempty"`
@@ -779,6 +782,8 @@ type CreateTriggerRequest struct {
 	Routing    *RoutingConfig `json:"routing,omitempty"`
 	// Message is set with target_kind "message", for webhook and event triggers. PromptTemplate may then be empty.
 	Message *MessageRequest `json:"message,omitempty"`
+	// FactoryID is the factory of a trigger that starts no agent. Omitted, it is in General.
+	FactoryID string `json:"factory_id,omitempty"`
 	// IgnoreOwnRuns applies to event triggers only. Omitted, it is on.
 	IgnoreOwnRuns *bool `json:"ignore_own_runs,omitempty"`
 
@@ -840,6 +845,8 @@ type UpdateTriggerRequest struct {
 	Routing *RoutingConfig `json:"routing,omitempty"`
 	// Message replaces where a message trigger sends.
 	Message *MessageRequest `json:"message,omitempty"`
+	// FactoryID moves a trigger that starts no agent to another factory.
+	FactoryID *string `json:"factory_id,omitempty"`
 	// IgnoreOwnRuns applies to event triggers only.
 	IgnoreOwnRuns *bool `json:"ignore_own_runs,omitempty"`
 	// Editable after creation with exactly the create-time bounds. Changes
