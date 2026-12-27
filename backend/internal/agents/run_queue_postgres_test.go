@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -889,5 +890,55 @@ func TestPostgres_TouchActiveRunKeepsASilentRunFromTheReaper(t *testing.T) {
 		if run.State != want {
 			t.Errorf("run %d state = %s, want %s", i, run.State, want)
 		}
+	}
+}
+
+func TestPostgres_EndedRuns(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	var ids, want []string
+	for _, state := range AllRunStates() {
+		id := queueRun(t, r, tenant, at.ID, time.Now(), nil)
+		ageRun(t, r, id, state, 0)
+		ids = append(ids, id)
+		if state.Terminal() {
+			want = append(want, id)
+		}
+	}
+	got, err := r.EndedRuns(context.Background(), append(ids, uuid.NewString()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) || len(want) == 0 {
+		t.Errorf("ended = %v, want %v", got, want)
+	}
+}
+
+func TestPostgres_HostInstances(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM runtime_instances WHERE tenant_id = $1`, tenant) })
+	add := func(n int, kind, state string) string {
+		id := fmt.Sprintf("%s-%d", tenant, n)
+		if _, err := r.pool.Exec(ctx, `INSERT INTO runtime_instances (id, tenant_id, kind, addr, state) VALUES ($1, $2, $3, $4, $5)`,
+			id, tenant, kind, fmt.Sprintf("172.30.7.%d", n), state); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	want := []string{add(1, "agent", "bound"), add(2, "agent", "draining")}
+	add(3, "agent", "lost")
+	add(4, "pool", "ready")
+	add(5, "sandbox", "ready")
+	got, err := r.HostInstances(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = slices.DeleteFunc(got, func(id string) bool { return !strings.HasPrefix(id, tenant) })
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("instances = %v, want %v", got, want)
 	}
 }

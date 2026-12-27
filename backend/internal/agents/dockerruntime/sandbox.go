@@ -405,7 +405,7 @@ func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec 
 		Name: SandboxContainerName(req.RunID), Image: req.Image, Command: req.Command, Env: req.Env, User: req.User,
 		Labels: labels, Mounts: mounts, Memory: req.Memory, MemoryReservation: req.Memory, NanoCPUs: req.NanoCPUs, PidsLimit: req.PidsLimit,
 		ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, Init: true,
-		StopTimeout: 10 * time.Second,
+		StopTimeout: 10 * time.Second, LogBytes: instanceLogBytes,
 	}
 }
 
@@ -557,4 +557,22 @@ func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (boo
 	// A sandbox removed by hand leaves its services.
 	defer d.lockRun(runID)()
 	return false, d.removeServices(ctx, tenantID, runID)
+}
+
+// RunsWithContainer returns the runs that a container of the runtime belongs to: a sandbox, one of its services, or the
+// throwaway container that prepares its folders. A stopped container counts.
+func (d *Driver) RunsWithContainer(ctx context.Context) (map[string]bool, error) {
+	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true"})
+	if err != nil {
+		return nil, fmt.Errorf("list the containers of runs: %w", err)
+	}
+	out := map[string]bool{}
+	for _, c := range infos {
+		for _, label := range []string{LabelRun, LabelSandboxRun} {
+			if id := c.Labels[label]; id != "" {
+				out[id] = true
+			}
+		}
+	}
+	return out, nil
 }

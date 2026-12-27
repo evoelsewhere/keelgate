@@ -106,6 +106,8 @@ type mockRepository struct {
 
 	// sandboxRows lists the runs with a sandbox row, which the registry holds in Postgres.
 	sandboxRows func() []string
+	// hostInstances are the instances bound to an agent.
+	hostInstances []string
 
 	// Run stats: the canned result and the arguments the service passed.
 	statsResult  RunStats
@@ -1039,6 +1041,19 @@ func (m *mockRepository) EndedRunsWithSandbox(context.Context) ([]Run, error) {
 	return out, nil
 }
 
+func (m *mockRepository) HostInstances(context.Context) ([]string, error) {
+	return m.hostInstances, nil
+}
+
+func (m *mockRepository) EndedRuns(_ context.Context, ids []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		r, ok := m.runs[id]
+		return !ok || !r.State.Terminal()
+	}), nil
+}
+
 func (m *mockRepository) ListRunEvents(_ context.Context, runID string, afterSeqNo int64) ([]RunEvent, error) {
 	if m.listRunEventsErr != nil {
 		return nil, m.listRunEventsErr
@@ -1171,8 +1186,9 @@ type mockRuntime struct {
 	imageLookups        atomic.Int32
 	provisionSandboxErr error
 	deleteSandboxErr    error
-	// sandboxes are the runs whose sandbox container exists.
-	sandboxes map[string]bool
+	// sandboxes are the runs whose sandbox container exists, and containersErr fails the listing of them.
+	sandboxes     map[string]bool
+	containersErr error
 	// agentBudget is the budget the agent's grant carries.
 	agentBudget *AgentBudget
 }
@@ -1406,6 +1422,12 @@ func (m *mockRuntime) DeleteSandbox(_ context.Context, runID, _ string) (bool, e
 	return true, nil
 }
 
+func (m *mockRuntime) RunsWithContainer(context.Context) (map[string]bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.sandboxes), m.containersErr
+}
+
 func (m *mockRuntime) GetAgentBudget(_ context.Context, _ AgentType) (*AgentBudget, error) {
 	return m.agentBudget, nil
 }
@@ -1428,9 +1450,13 @@ func (m *mockRuntime) UnknownScopes(_ context.Context, at AgentType) ([]string, 
 
 type mockSMClient struct {
 	// hosted is what Sessions answers. Without one the instance gives no list. onSessions runs before it.
-	hosted           []string
-	sessionsErr      error
-	onSessions       func()
+	hosted      []string
+	sessionsErr error
+	onSessions  func()
+	// runFolders are the runs that left folders on every instance, and deletedFolders those asked to delete.
+	runFolders       []string
+	runFoldersErr    error
+	deletedFolders   []string
 	mu               sync.Mutex
 	sessions         []sessionmanager.CreateSessionRequest
 	sentMessages     []string
@@ -1521,6 +1547,19 @@ func (m *mockSMClient) Sessions(context.Context, sessionmanager.Target) ([]strin
 		return nil, sessionmanager.ErrUnexpectedStatus
 	}
 	return m.hosted, m.sessionsErr
+}
+
+func (m *mockSMClient) RunFolders(context.Context, sessionmanager.Target) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.runFolders), m.runFoldersErr
+}
+
+func (m *mockSMClient) DeleteRunFolders(_ context.Context, _ sessionmanager.Target, runID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deletedFolders = append(m.deletedFolders, runID)
+	return nil
 }
 
 func (m *mockSMClient) Bound(_ context.Context, _ sessionmanager.Target) (bool, error) {

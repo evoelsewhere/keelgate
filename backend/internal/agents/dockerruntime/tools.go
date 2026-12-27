@@ -23,7 +23,7 @@ const (
 
 const (
 	toolVolumePrefix = "kg-software-"
-	// toolVolumeGrace is how long a tool volume stays after the sweep first saw no sandbox mount it.
+	// toolVolumeGrace is how long a tool volume stays after a sweep first saw no sandbox mount it.
 	toolVolumeGrace = 14 * 24 * time.Hour
 	// toolFillTimeout bounds the copy of one tool into its volume.
 	toolFillTimeout = 10 * time.Minute
@@ -114,13 +114,16 @@ func (d *Driver) ensureTool(ctx context.Context, t ToolSpec) (string, error) {
 		return "", fmt.Errorf("image %s: %w", t.Image, err)
 	}
 	volume := toolVolume(t, imageID)
+	// A use restarts the sweep's clock, also one too short for a sweep to see. It comes before the look at the volume,
+	// which another process may be removing.
+	if err = d.reg.UseToolVolume(ctx, volume); err != nil {
+		return "", err
+	}
 	held, err := d.holdsToolVolume(ctx, volume)
 	if err != nil {
 		return "", err
 	}
 	d.mu.Lock()
-	// A use restarts the sweep's clock, also one too short for a sweep to see.
-	delete(d.toolUnused, volume)
 	if held && d.toolFilled[volume] {
 		d.mu.Unlock()
 		return volume, nil
@@ -200,35 +203,32 @@ func (d *Driver) holdsToolVolume(ctx context.Context, volume string) (bool, erro
 
 // sweepToolVolumes removes the tool volumes that no sandbox has mounted for toolVolumeGrace. The caller holds
 // volumeUse for writing, so no launch is between filling a volume and mounting it. A volume a container mounts,
-// running or not, is in use.
+// running or not, is in use. The registry holds since when a volume is unused, so a restart does not start the time again.
 func (d *Driver) sweepToolVolumes(ctx context.Context, lister VolumeLister, infos []ContainerInfo) error {
 	vols, err := lister.ListVolumes(ctx, map[string]string{LabelToolVolume: "true"})
 	if err != nil {
 		return fmt.Errorf("list tool volumes: %w", err)
 	}
 	mounted := mountedVolumes(infos)
+	unused := slices.DeleteFunc(vols, func(v string) bool { return mounted[v] })
 	now := d.now()
-	d.mu.Lock()
-	since := make(map[string]time.Time, len(vols))
-	var expired []string
-	for _, v := range vols {
-		if mounted[v] {
-			continue
-		}
-		first, seen := d.toolUnused[v]
-		if !seen {
-			first = now
-		}
-		since[v] = first
-		if now.Sub(first) >= toolVolumeGrace {
-			expired = append(expired, v)
-			delete(d.toolFilled, v)
-		}
+	before := now.Add(-toolVolumeGrace)
+	expired, err := d.reg.UnusedToolVolumes(ctx, unused, now, before)
+	if err != nil {
+		return err
 	}
-	d.toolUnused = since
-	d.mu.Unlock()
+	var errs []error
 	for _, v := range expired {
-		d.dropVolume(ctx, v)
+		d.mu.Lock()
+		delete(d.toolFilled, v)
+		d.mu.Unlock()
+		errs = append(errs, d.reg.RemoveToolVolume(ctx, v, before, func(ctx context.Context) error {
+			if removeErr := d.engine.RemoveVolume(ctx, v); removeErr != nil && !errors.Is(removeErr, ErrNotFound) {
+				return fmt.Errorf("remove tool volume %s: %w", v, removeErr)
+			}
+			d.logger.Info(ctx, "removed a tool volume without use", fieldVolume(v))
+			return nil
+		}))
 	}
-	return nil
+	return errors.Join(errs...)
 }

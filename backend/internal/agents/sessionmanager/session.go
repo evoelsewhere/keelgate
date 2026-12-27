@@ -256,6 +256,9 @@ type Registry struct {
 	sessions map[string]*session
 	// unreported holds each session from its start until the end of its run is reported, so past its time in sessions.
 	unreported map[string]*session
+	// deleting holds the ended runs whose folders are being deleted, which deleteMu does one by one.
+	deleting map[string]bool
+	deleteMu sync.Mutex
 	// reports counts the drains and the reports of runs' ends still on their way. A drain counts from before its
 	// session can leave the registry, so that CloseAll also waits for one that is closing.
 	reports sync.WaitGroup
@@ -281,6 +284,7 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		startLimit:    sessionStartLimit,
 		sessions:      make(map[string]*session),
 		unreported:    make(map[string]*session),
+		deleting:      make(map[string]bool),
 
 		workLimit:          workHoldLimit,
 		triggeredWorkLimit: triggeredWorkHoldLimit,
@@ -385,6 +389,9 @@ func (reg *Registry) register(ctx context.Context, cfg SessionConfig) (*session,
 
 	if reg.draining.Load() {
 		return nil, ErrDraining
+	}
+	if reg.deleting[cfg.RunID] {
+		return nil, ErrStartAborted
 	}
 	workDir := filepath.Join(reg.workspaces, cfg.RunID)
 	if err := os.MkdirAll(workDir, 0o700); err != nil {

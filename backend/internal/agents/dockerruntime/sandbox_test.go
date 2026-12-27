@@ -256,3 +256,34 @@ func TestSandboxThatNeverServesReportsItsState(t *testing.T) {
 		t.Fatalf("err = %v, want a NotReadyError", err)
 	}
 }
+
+// A sandbox, its services and a stopped container all keep the run's folders in use.
+func TestRunsWithContainer(t *testing.T) {
+	d, eng, _ := softwareDriver(t, nil)
+	provision(t, d, softwareRequest(boundHost(t, d).ID, database()))
+	runs := func() map[string]bool {
+		t.Helper()
+		got, err := d.RunsWithContainer(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := runs(); len(got) != 1 || !got["run-1"] {
+		t.Fatalf("runs = %v", got)
+	}
+	// The sandbox was removed by hand and left a service, which has stopped.
+	if err := eng.RemoveContainer(t.Context(), SandboxContainerName("run-1")); err != nil {
+		t.Fatal(err)
+	}
+	exit(eng, serviceName, 1, false)
+	if got := runs(); !got["run-1"] {
+		t.Fatalf("runs = %v with a service left", got)
+	}
+	if _, err := d.DeleteSandbox(t.Context(), "acme", "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := runs(); len(got) != 0 {
+		t.Errorf("runs = %v after the sandbox is gone", got)
+	}
+}

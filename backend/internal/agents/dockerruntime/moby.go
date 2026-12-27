@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -22,6 +23,8 @@ import (
 // socket all serve it. keelgate-agents reaches it through the socket proxy (cmd/keelgate-agents/README.md).
 type Moby struct {
 	cli *client.Client
+	// logDriver is the engine's default log driver as Info last read it. Empty before, and on an engine that names none.
+	logDriver atomic.Pointer[string]
 }
 
 // NewMoby connects to the engine at host, such as "unix:///var/run/docker.sock" or "tcp://socket-proxy:2375".
@@ -68,6 +71,7 @@ func (m *Moby) Info(ctx context.Context) (EngineInfo, error) {
 		return EngineInfo{}, err
 	}
 	in := res.Info
+	m.logDriver.Store(&in.LoggingDriver)
 	out := EngineInfo{
 		APIVersion: ping.APIVersion, CgroupVersion: in.CgroupVersion, MemTotal: in.MemTotal, NCPU: in.NCPU,
 		Name: strings.TrimSpace(in.Name + " " + in.ServerVersion),
@@ -215,8 +219,9 @@ func containerConfigs(spec ContainerSpec) (*container.Config, *container.HostCon
 		Resources:     container.Resources{Memory: spec.Memory, MemoryReservation: spec.MemoryReservation, NanoCPUs: spec.NanoCPUs},
 	}
 	if spec.LogBytes > 0 {
+		// Two files, because a single one is emptied when it is full.
 		host.LogConfig = container.LogConfig{Type: "json-file", Config: map[string]string{
-			"max-size": strconv.FormatInt(spec.LogBytes, 10), "max-file": "1",
+			"max-size": strconv.FormatInt(spec.LogBytes/2, 10), "max-file": "2",
 		}}
 	}
 	switch {
@@ -255,6 +260,19 @@ func containerConfigs(spec ContainerSpec) (*container.Config, *container.HostCon
 	return cfg, host, netCfg
 }
 
+// logConfigFor fits a bounded log to the engine's default driver. An administrator who set another one than Docker's
+// reads the logs there, and only the two that write files of their own on the host take a size.
+func logConfigFor(driver string, bounded container.LogConfig) container.LogConfig {
+	switch {
+	case bounded.Type == "", driver == "", driver == "json-file":
+		return bounded
+	case driver == "local":
+		bounded.Type = driver
+		return bounded
+	}
+	return container.LogConfig{}
+}
+
 func toMount(m Mount) mount.Mount {
 	if m.Tmpfs {
 		opts := &mount.TmpfsOptions{SizeBytes: m.TmpfsSize, Mode: os.FileMode(m.TmpfsMode)}
@@ -270,6 +288,9 @@ func toMount(m Mount) mount.Mount {
 
 func (m *Moby) CreateContainer(ctx context.Context, spec ContainerSpec) (string, error) {
 	cfg, host, netCfg := containerConfigs(spec)
+	if driver := m.logDriver.Load(); driver != nil {
+		host.LogConfig = logConfigFor(*driver, host.LogConfig)
+	}
 	res, err := m.cli.ContainerCreate(ctx, client.ContainerCreateOptions{Config: cfg, HostConfig: host, NetworkingConfig: netCfg, Name: spec.Name})
 	if err != nil {
 		return "", mapErr(err)

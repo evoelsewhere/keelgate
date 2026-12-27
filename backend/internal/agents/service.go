@@ -40,6 +40,8 @@ type provisioner interface {
 	SandboxEnvironment(ctx context.Context, runID, tenantID string) (envID string, live bool, err error)
 	// DeleteSandbox reports whether there was a sandbox to delete.
 	DeleteSandbox(ctx context.Context, runID, tenantID string) (bool, error)
+	// RunsWithContainer returns the runs that a container on the host belongs to, a stopped one included.
+	RunsWithContainer(ctx context.Context) (map[string]bool, error)
 }
 
 // smClient abstracts sessionmanager.Client so it can be replaced in tests.
@@ -52,6 +54,9 @@ type smClient interface {
 	Memory(ctx context.Context, target sessionmanager.Target) (sessionmanager.Memory, error)
 	// Sessions returns the runs the target still answers for.
 	Sessions(ctx context.Context, target sessionmanager.Target) ([]string, error)
+	// RunFolders returns the runs that left folders on the target, and DeleteRunFolders has it delete those of one.
+	RunFolders(ctx context.Context, target sessionmanager.Target) ([]string, error)
+	DeleteRunFolders(ctx context.Context, target sessionmanager.Target, runID string) error
 	// Bound reports whether the target serves the agent's sessions.
 	Bound(ctx context.Context, target sessionmanager.Target) (bool, error)
 }

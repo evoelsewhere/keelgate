@@ -325,11 +325,54 @@ type fakeRegistry struct {
 	rows   map[string]Record
 	seq    int
 	events []string
+	// toolUnused is since when each tool volume is unused.
+	toolUnused map[string]time.Time
 	// deletedInTx reports a delete that ran in the transaction of its caller.
 	deletedInTx bool
 }
 
-func newFakeRegistry() *fakeRegistry { return &fakeRegistry{rows: map[string]Record{}} }
+func newFakeRegistry() *fakeRegistry {
+	return &fakeRegistry{rows: map[string]Record{}, toolUnused: map[string]time.Time{}}
+}
+
+func (r *fakeRegistry) UseToolVolume(_ context.Context, volume string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.toolUnused, volume)
+	return nil
+}
+
+func (r *fakeRegistry) UnusedToolVolumes(_ context.Context, volumes []string, now, before time.Time) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	since := map[string]time.Time{}
+	var out []string
+	for _, v := range volumes {
+		first, seen := r.toolUnused[v]
+		if !seen {
+			first = now
+		}
+		since[v] = first
+		if !first.After(before) {
+			out = append(out, v)
+		}
+	}
+	r.toolUnused = since
+	return out, nil
+}
+
+func (r *fakeRegistry) RemoveToolVolume(ctx context.Context, volume string, before time.Time, remove func(context.Context) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if since, ok := r.toolUnused[volume]; !ok || since.After(before) {
+		return nil
+	}
+	if err := remove(ctx); err != nil {
+		return err
+	}
+	delete(r.toolUnused, volume)
+	return nil
+}
 
 func (r *fakeRegistry) Insert(_ context.Context, rec Record) error {
 	r.mu.Lock()

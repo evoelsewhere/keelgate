@@ -231,3 +231,57 @@ func (r *RuntimeRegistry) LookupInstance(ctx context.Context, tenantID string, a
 	}
 	return rec, nil
 }
+
+// UseToolVolume forgets since when the tool volume is unused. The delete waits for the row lock of RemoveToolVolume.
+func (r *RuntimeRegistry) UseToolVolume(ctx context.Context, volume string) error {
+	if _, err := r.pool.Exec(ctx, `DELETE FROM unused_tool_volumes WHERE volume = $1`, volume); err != nil {
+		return fmt.Errorf("record the use of a tool volume: %w", err)
+	}
+	return nil
+}
+
+// UnusedToolVolumes records the volumes as unused, from now for those that were not yet, and forgets every other. It
+// returns those unused since before or longer.
+func (r *RuntimeRegistry) UnusedToolVolumes(ctx context.Context, volumes []string, now, before time.Time) ([]string, error) {
+	// A nil list would be NULL, which no row compares with.
+	volumes = append([]string{}, volumes...)
+	if _, err := r.pool.Exec(ctx, `DELETE FROM unused_tool_volumes WHERE volume <> ALL($1::text[])`, volumes); err != nil {
+		return nil, fmt.Errorf("forget the tool volumes in use: %w", err)
+	}
+	if _, err := r.pool.Exec(ctx, `
+		INSERT INTO unused_tool_volumes (volume, unused_since) SELECT unnest($1::text[]), $2
+		ON CONFLICT (volume) DO NOTHING`, volumes, now); err != nil {
+		return nil, fmt.Errorf("record the unused tool volumes: %w", err)
+	}
+	rows, err := r.pool.Query(ctx, `SELECT volume FROM unused_tool_volumes WHERE volume = ANY($1) AND unused_since <= $2 ORDER BY volume`, volumes, before)
+	if err != nil {
+		return nil, fmt.Errorf("query the unused tool volumes: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read the unused tool volumes: %w", err)
+	}
+	return out, nil
+}
+
+// RemoveToolVolume calls remove while it holds the row of a volume that is still unused since before or longer, and
+// deletes the row when that succeeds.
+func (r *RuntimeRegistry) RemoveToolVolume(ctx context.Context, volume string, before time.Time, remove func(context.Context) error) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		var held bool
+		err := r.pool.QueryRow(ctx, `SELECT true FROM unused_tool_volumes WHERE volume = $1 AND unused_since <= $2 FOR UPDATE`, volume, before).Scan(&held)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock an unused tool volume: %w", err)
+		}
+		if err = remove(ctx); err != nil {
+			return err
+		}
+		if _, err = r.pool.Exec(ctx, `DELETE FROM unused_tool_volumes WHERE volume = $1`, volume); err != nil {
+			return fmt.Errorf("forget a removed tool volume: %w", err)
+		}
+		return nil
+	})
+}

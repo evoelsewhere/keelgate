@@ -95,15 +95,38 @@ or volume the registry does not know is removed, and each tenant's pool is toppe
 | Tenant network table | `runtime.tenantNetworksPath` | `{"networks":[{"tenant","subnet"}]}`, rewritten whenever a tenant network is created or found, and at startup. The proxy reads it to tie a source address to a tenant |
 | Tenant CA | `<runtime.tenantCADir>/<tenant>.ca.crt` and `.ca.key` | created with the tenant's network when missing; the proxy signs with it, and a sandbox mounts its own `.ca.crt` by subpath, never the volume's root, which holds the keys |
 | Pool and agent container | `kg-i-<key>` | hardened baseline below; one per instance, hosts every run placed on it |
-| Workspace volume | `kg-ws-<key>` | mounted at `/workspaces`; removed with its container |
+| Workspace volume | `kg-ws-<key>` | mounted at `/workspaces`; holds the folders of the runs on that container; removed with it |
 | Sandbox container | `sandbox-<run>` | mounts the host instance's workspace volume by subpath, scoped to the run |
 | Sandbox volume | `kg-sbx-<run>` | the sandbox's HOME, caches and installs; removed with the sandbox |
+| Software volume | `kg-software-<name>-<version>-<image id>` | one tool of the catalogue, mounted read-only by every sandbox that selects it; removed after 14 days without use |
 
 Hardening baseline of every container: a non-root user (`agents.sessionManager.user`), the engine's default seccomp
 profile, `no-new-privileges`, every capability dropped (which includes `NET_RAW` and `NET_ADMIN`, so a container can neither
 forge a source address nor rewrite its interface), a read-only root filesystem with tmpfs mounts for `/tmp` and the home
 directory, memory and process limits, and no engine socket. The images must own `/workspaces` as that user, so a new
 workspace volume starts writable by it.
+
+The engine keeps 20 MB of the log of an agent or sandbox container and 10 MB of a service's, in two files, when its default
+log driver is `json-file` or `local`. With another driver the logs go where that one sends them.
+
+### What is deleted while the service runs
+
+**The folders of an ended run.** A run has up to four on its workspace volume: `<run>`, `.tmp/<run>`, `.runlocal/<run>` and
+`.runconfig/<run>`. Once a minute keelgate-agents asks each agent container which runs left folders there, and has it
+delete those of a run that meets all of this:
+
+- its row says that it ended (`completed`, `failed`, `budget_exhausted` or `terminated`), which nothing takes back. A run
+  that waits, starts, has its check run first, works or is idle keeps them, and so does one without a row;
+- no container on the host, running or stopped, carries its id: no sandbox, service or helper;
+- the agent container has no session for it and has reported its end, which it checks itself when it is asked to delete.
+
+When one of these cannot be found out, nothing goes until the next pass. Deleting that is cut short is taken up again, since
+what is left on the volume is what is asked for.
+
+**A software volume that no container has mounted for 14 days.** `unused_tool_volumes` holds since when each is unused, so a
+restart does not start the time again. A sandbox that needs the volume takes its row away first. The sweep, every 5 minutes at
+most, holds the row while it removes the volume, so a volume is never removed under a sandbox that starts, also with two
+processes. The next sandbox that needs a removed one fills it again from its image.
 
 ## Placement and the host memory budget
 

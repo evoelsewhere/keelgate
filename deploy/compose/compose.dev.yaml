@@ -7,6 +7,11 @@
 # Dex answers on https://dex.<KEELGATE_HOST>:5556/dex. The wildcard DNS record points that name at
 # 127.0.0.1, which a container cannot use, so the control network gives Dex the same name as an alias.
 
+# As in compose.yaml, whose anchors this file cannot use.
+x-log: &log
+  driver: json-file
+  options: {max-size: 20m, max-file: "3"}
+
 # The local CA that `make setup-tls` writes. Go reads extra roots from SSL_CERT_DIR, Node from NODE_EXTRA_CA_CERTS.
 services:
   postgres:
@@ -47,6 +52,7 @@ services:
   # corporate directory does. Test user: dev@local.keelgate.evoelsewhere.asia / password.
   glauth:
     image: ghcr.io/glauth/glauth:v2.5.4
+    logging: *log
     restart: unless-stopped
     networks: [keelgate-control]
     # entrypoint.sh substitutes the password hash into the committed config at start (the image has no sed).
@@ -67,6 +73,7 @@ services:
   # without a cloud account. Public client `keelgate-local`, no secret.
   dex:
     image: ghcr.io/dexidp/dex:v2.45.1
+    logging: *log
     restart: unless-stopped
     command: ["dex", "serve", "/etc/dex/config.yaml"]
     # On Linux a bind-mounted file keeps its host owner, so `make up` sets KEELGATE_UID and KEELGATE_GID
@@ -99,6 +106,7 @@ services:
   # in config/internal.platform.observability.yaml to the same URL.
   lgtm:
     image: grafana/otel-lgtm:0.38.1
+    logging: *log
     profiles: [observability]
     restart: unless-stopped
     networks: [keelgate-control]

@@ -193,6 +193,8 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /health", c.handleHealth)
 	mux.Handle("GET /memory", c.handleMemory)
 	mux.Handle("GET /sessions", c.handleListSessions)
+	mux.Handle("GET /run-folders", c.handleListRunFolders)
+	mux.Handle("DELETE /run-folders/{runID}", c.handleDeleteRunFolders)
 	mux.Handle("GET /health/bound", c.handleBound)
 	mux.Handle("POST /session", c.handleCreateSession)
 	mux.Handle("POST /session/{runID}/messages", c.handleSendMessage)
