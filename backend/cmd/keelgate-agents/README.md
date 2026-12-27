@@ -98,6 +98,7 @@ or volume the registry does not know is removed, and each tenant's pool is toppe
 | Workspace volume | `kg-ws-<key>` | mounted at `/workspaces`; removed with its container |
 | Sandbox container | `sandbox-<run>` | mounts the host instance's workspace volume by subpath, scoped to the run |
 | Sandbox volume | `kg-sbx-<run>` | the sandbox's HOME, caches and installs; removed with the sandbox |
+| Software volume | `kg-software-<name>-<version>-<image id>` | one tool of the catalogue, mounted read-only by every sandbox that selects it; removed after 14 days without use |
 
 Hardening baseline of every container: a non-root user (`agents.sessionManager.user`), the engine's default seccomp
 profile, `no-new-privileges`, every capability dropped (which includes `NET_RAW` and `NET_ADMIN`, so a container can neither
@@ -107,6 +108,13 @@ workspace volume starts writable by it.
 
 The engine keeps 20 MB of the log of an agent or sandbox container and 10 MB of a service's, in two files, when its default
 log driver is `json-file` or `local`. With another driver the logs go where that one sends them.
+
+### What is deleted while the service runs
+
+**A software volume that no container has mounted for 14 days.** `unused_tool_volumes` holds since when each is unused, so a
+restart does not start the time again. A sandbox that needs the volume takes its row away first. The sweep, every 5 minutes at
+most, holds the row while it removes the volume, so a volume is never removed under a sandbox that starts, also with two
+processes. The next sandbox that needs a removed one fills it again from its image.
 
 ## Placement and the host memory budget
 

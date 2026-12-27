@@ -195,3 +195,79 @@ func TestPostgres_RuntimeRegistryPublishesBindLossAndRemove(t *testing.T) {
 		t.Errorf("bind message = %+v", sig.payloads[0])
 	}
 }
+
+// The time without use of a tool volume starts once, ends with a use, and a volume in use is never removed.
+func TestPostgres_RuntimeRegistryUnusedToolVolumes(t *testing.T) {
+	r, _, _ := testRuntimeRegistry(t)
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(context.Background(), `DELETE FROM unused_tool_volumes`) })
+	start := time.Now().UTC().Truncate(time.Second)
+	const day = 24 * time.Hour
+	a, b := "kg-software-a-"+uuid.NewString(), "kg-software-b-"+uuid.NewString()
+	sweep := func(at time.Time, volumes ...string) []string {
+		t.Helper()
+		out, err := r.UnusedToolVolumes(ctx, volumes, at, at.Add(-14*day))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := sweep(start, a, b); len(got) != 0 {
+		t.Fatalf("unused from now on, and already expired: %v", got)
+	}
+	if err := r.UseToolVolume(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got := sweep(start.Add(14*day), a, b); !slices.Equal(got, []string{a}) {
+		t.Fatalf("expired = %v, want only %s", got, a)
+	}
+	removed := 0
+	remove := func(context.Context) error { removed++; return nil }
+	expired := func(volume string) error { return r.RemoveToolVolume(ctx, volume, start, remove) }
+	if err := expired(b); err != nil || removed != 0 {
+		t.Fatalf("a volume used since was removed (%d), %v", removed, err)
+	}
+	failed := errors.New("in use")
+	if err := r.RemoveToolVolume(ctx, a, start, func(context.Context) error { return failed }); !errors.Is(err, failed) {
+		t.Fatalf("error = %v", err)
+	}
+	// The failure kept its time.
+	if got := sweep(start.Add(15*day), a, b); !slices.Equal(got, []string{a}) {
+		t.Fatalf("expired after a failed removal = %v, want %s", got, a)
+	}
+	// Mounted again, and so not among the unused ones: the time starts anew.
+	sweep(start.Add(16*day), b)
+	if got := sweep(start.Add(17*day), a, b); len(got) != 0 {
+		t.Fatalf("expired = %v right after a use", got)
+	}
+	if got := sweep(start.Add(18 * day)); len(got) != 0 {
+		t.Fatalf("expired without any volume = %v", got)
+	}
+}
+
+// A use in another process waits for a removal that has begun, and finds the volume gone instead of half there.
+func TestPostgres_RuntimeRegistryUseWaitsForARemoval(t *testing.T) {
+	r, _, _ := testRuntimeRegistry(t)
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(context.Background(), `DELETE FROM unused_tool_volumes`) })
+	volume, now := "kg-software-c-"+uuid.NewString(), time.Now()
+	if _, err := r.UnusedToolVolumes(ctx, []string{volume}, now, now); err != nil {
+		t.Fatal(err)
+	}
+	used := make(chan error, 1)
+	err := r.RemoveToolVolume(ctx, volume, now, func(context.Context) error {
+		go func() { used <- r.UseToolVolume(ctx, volume) }()
+		select {
+		case <-used:
+			t.Error("the use did not wait for the removal")
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = <-used; err != nil {
+		t.Fatal(err)
+	}
+}

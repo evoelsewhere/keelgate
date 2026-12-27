@@ -108,11 +108,9 @@ type Driver struct {
 
 	// runLocks serializes the changes to a run's services with the removal of its sandbox.
 	runLocks map[string]*runLock
-	// fills holds the tool volumes being filled, toolFilled those filled, and toolUnused when the sweep first saw
-	// each tool volume that no container mounts.
+	// fills holds the tool volumes being filled, and toolFilled those filled.
 	fills      map[string]*fill
 	toolFilled map[string]bool
-	toolUnused map[string]time.Time
 
 	// usageSink takes what each removed sandbox used.
 	usageSink func(context.Context, SandboxUsage)

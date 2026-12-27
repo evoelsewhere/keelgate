@@ -77,6 +77,13 @@ The pause is a row in Postgres, so it holds while the services restart, and it e
 come. `runs_at_work` counts the runs of every organization that are starting, work a turn or finish one. A run that waits for
 a reply does not count. A pause cannot be declared in a file, which would pause again each time it is applied.
 
+## Images of old releases
+
+keelgate deletes no image, so those of earlier releases stay on the host, the ones of sandboxes and software included. After
+an update, `docker image prune` removes those that lost their tag, as with `KEELGATE_TAG=latest`. With a fixed tag it takes
+`docker image prune -a`, which removes every image that no container uses at that moment, also those of other programs on
+the host. What a later sandbox needs is pulled again.
+
 ## Logs
 
 Docker keeps at most 3 files of 20 MB of the log of each service, and 2 files of 10 MB for each agent and sandbox

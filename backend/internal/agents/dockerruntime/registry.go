@@ -86,4 +86,13 @@ type Registry interface {
 	ListAll(ctx context.Context) ([]Record, error)
 	// Delete removes an instance's row and publishes the removal. A missing row is not an error.
 	Delete(ctx context.Context, id string) error
+
+	// UseToolVolume forgets since when the tool volume is unused. It waits for a RemoveToolVolume of the volume.
+	UseToolVolume(ctx context.Context, volume string) error
+	// UnusedToolVolumes records the volumes as unused, from now for those that were not yet, and forgets every other. It
+	// returns those unused since before or longer.
+	UnusedToolVolumes(ctx context.Context, volumes []string, now, before time.Time) ([]string, error)
+	// RemoveToolVolume calls remove when the volume is still recorded as unused since before or longer, and forgets the
+	// volume when that succeeds. No UseToolVolume of the volume returns meanwhile, in any process.
+	RemoveToolVolume(ctx context.Context, volume string, before time.Time, remove func(context.Context) error) error
 }
