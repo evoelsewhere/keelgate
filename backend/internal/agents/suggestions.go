@@ -261,13 +261,18 @@ func (s *SuggestionService) readable(ctx context.Context, tenantID, connection, 
 
 // mayReadContents checks the caller's scope for the contents of one repository of the connection.
 func (s *SuggestionService) mayReadContents(ctx context.Context, connection, repo string) (bool, error) {
-	category, verb, _ := strings.Cut(platformconns.ActionGitHubContentsRead, ":")
+	return s.mayUse(ctx, connection, repo, platformconns.ActionGitHubContentsRead)
+}
+
+// mayUse checks the caller's scope for an action on one repository of the connection.
+func (s *SuggestionService) mayUse(ctx context.Context, connection, repo, action string) (bool, error) {
+	category, verb, _ := strings.Cut(action, ":")
 	decision, err := s.src.Policy.Check(ctx, policy.CheckInput{
 		Claims: claimsFromContext(ctx), Delegation: policy.DelegationFromContext(ctx), ResourceType: "connection",
 		PathSegments: []string{connection, category, repo}, Action: verb,
 	})
 	if err != nil {
-		return false, fmt.Errorf("authz check repository contents: %w", err)
+		return false, fmt.Errorf("authz check %s of a repository: %w", action, err)
 	}
 	return decision.Allow, nil
 }

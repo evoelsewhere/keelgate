@@ -6,6 +6,8 @@ import type {
   AgentType,
   Factory,
   FactoryActivity,
+  FactoryExport,
+  FactoryFiles,
   FactoryLimitState,
   FactoryPeople,
   FactoryRight,
@@ -811,6 +813,40 @@ export const OFFERS: MockRoutes = {
     })),
   },
   'GET /api/skills/bundles': { data: [{ slug: 'house-style', name: 'House style' }] },
+};
+
+/** A pull request that waits for its merge. */
+export const EXPORT: FactoryExport = {
+  connection: 'github-example-org',
+  repository: 'example-org/agents',
+  branch: 'main',
+  number: 41,
+  url: 'https://github.com/example-org/agents/pull/41',
+  state: 'open',
+  opened_by: { id: 'usr_42b7e9', name: 'Dev Operator' },
+  opened_at: minutesAgo(25),
+};
+
+/** What an export of Support holds, and what stays. */
+export const FILES: FactoryFiles = {
+  files: [
+    'keelgate.yml',
+    'keelgate/agents/helper.yaml',
+    'keelgate/agents/writer.yaml',
+    'keelgate/environments/web.yaml',
+    'keelgate/triggers/question.yaml',
+  ].map((path) => ({ path, content: '' })),
+  left_out: [
+    { kind: 'triggers', name: 'any-comment', why: 'It starts agents of other factories too.' },
+    {
+      kind: 'triggers',
+      name: 'Tell the team',
+      why: 'In a file a name has small letters, digits and hyphens only, and at most 63 of them. Rename it first.',
+    },
+  ],
+  notes: [
+    'The environments follow the repository too, also for agents of other factories that run in them.',
+  ],
 };
 
 export function factoryRoutes(

@@ -271,8 +271,13 @@ linters:
           # layered merge, strict key validation, and yaml:"-" secret field
           # protection. Importing yaml directly means raw documents are decoded
           # without any of those guarantees.
+          # repoimport writes the files of people's repositories, which hold
+          # no configuration of a service, and needs the nodes of a document
+          # to keep the order of its fields. It reads them with the strict
+          # loader of declarative/manifest.
           files:
             - "!**/platform/config/**"
+            - "!**/agents/repoimport/**"
           deny:
             - pkg: "gopkg.in/yaml.v2"
               desc: >
@@ -450,6 +455,13 @@ linters:
         linters:
           - gocritic
         text: "product name must come from internal/platform/brand"
+
+      # The folder of a repository, beside keelgate.yml: a path, not prose.
+      - path: "internal/agents/repoimport/write.go"
+        linters:
+          - gocritic
+        text: "product name must come from internal/platform/brand"
+        source: 'const DefaultFolder = "keelgate"'
 
       # codexProvider and evoProvider are config-table keys, not prose; each rule matches the declaration line only.
       - path: "internal/agents/sessionmanager/acp_profile_codex.go"

@@ -117,6 +117,22 @@ type ImportApplier interface {
 	Holder(ctx context.Context, tenantID, name string) (Holding, error)
 	// Release turns every item of an import into one built through the API. uids is what RepositoryUIDs returns.
 	Release(ctx context.Context, tenantID, uids string) error
+	// Export returns the item with the id as its resource would be written in a repository, or ErrNoItem.
+	Export(ctx context.Context, tenantID, id string) (Exported, error)
+}
+
+// ErrNoItem is returned by an Export of an item that is not there.
+var ErrNoItem = errors.New("there is no such item")
+
+// Exported is an item as a resource of a repository.
+type Exported struct {
+	Name string `json:"name"`
+	// Spec is the spec of its resource. An item that names another one calls it by its name.
+	Spec json.RawMessage `json:"spec,omitempty"`
+	// Unsaid says why a file cannot hold the item, "" when it can. Spec is then empty.
+	Unsaid string `json:"unsaid,omitempty"`
+	// Environments are the ids of the environments that an agent runs in.
+	Environments []string `json:"environments,omitempty"`
 }
 
 // ErrInUse is wrapped by a Delete refused because another item still uses this one.

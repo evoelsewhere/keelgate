@@ -172,6 +172,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootEvals(mux)
 	c.bootFactories(mux)
 	c.bootRepositoryImports(mux)
+	c.bootFactoryExports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/runtime-capacity", c.handleCapacity)
 	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)

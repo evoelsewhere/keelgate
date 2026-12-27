@@ -112,6 +112,11 @@ func Read(open Open, tenant string) (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parse(raw, file, files, tenant)
+}
+
+// parse checks the resources of files, which file names, and how they fit together.
+func parse(raw []byte, file File, files map[string][]byte, tenant string) (*Bundle, error) {
 	set, err := manifest.LoadRepository(files, tenant, kinds[0].manifest, kinds[1].manifest, kinds[2].manifest)
 	if err != nil {
 		return nil, invalid("%s", err)

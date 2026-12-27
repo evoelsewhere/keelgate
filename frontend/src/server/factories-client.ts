@@ -1,11 +1,16 @@
 /** The routes of keelgate-agents for factories. Server-side only. */
 import 'server-only';
 
+import { config } from '@keelgate/server/config';
+import { ApiError } from '@keelgate/server/api-error';
 import { agentsRequest } from '@keelgate/server/agents-write';
 import { segment } from '@keelgate/server/path-segment';
 import type {
   Factory,
   FactoryActivity,
+  FactoryExport,
+  FactoryExportRequest,
+  FactoryFiles,
   FactoryLimit,
   FactoryLimitState,
   FactoryWrite,
@@ -49,3 +54,35 @@ export const setLimit = (
     method: 'PUT',
     body,
   });
+
+/** Opening a pull request reads the repository first. */
+const EXPORT_TIMEOUT_MS = 120_000;
+
+/** The files of the pull request, without what another repository holds. */
+export const getFiles = (accessToken: string, id: string) =>
+  agentsRequest<FactoryFiles>(`${FACTORIES}/${segment(id)}/export?for=repository`, accessToken);
+
+export const openExport = (accessToken: string, id: string, body: FactoryExportRequest) =>
+  agentsRequest<FactoryExport>(`${FACTORIES}/${segment(id)}/export`, accessToken, {
+    method: 'POST',
+    body,
+    timeoutMs: EXPORT_TIMEOUT_MS,
+  });
+
+export const cancelExport = (accessToken: string, id: string) =>
+  agentsRequest<void>(`${FACTORIES}/${segment(id)}/export`, accessToken, { method: 'DELETE' });
+
+/** The files as a ZIP, unread. */
+export async function getArchive(accessToken: string, id: string): Promise<Response> {
+  const response = await fetch(
+    `${config.keelgateAgentsUrl}${FACTORIES}/${segment(id)}/export/archive`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS),
+    },
+  );
+  if (response.ok) return response;
+  const err = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
+  throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+}

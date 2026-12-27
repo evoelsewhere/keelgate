@@ -140,6 +140,9 @@ func (s *RepositoryImportStore) DeleteFactory(ctx context.Context, tenantID, id 
 		if _, err := tx.Exec(ctx, `DELETE FROM factories WHERE tenant_id = $1 AND id::text = $2`, tenantID, id); err != nil {
 			return fmt.Errorf("delete factory: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM factory_exports WHERE tenant_id = $1 AND factory_id::text = $2`, tenantID, id); err != nil {
+			return fmt.Errorf("delete the export of a factory: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM factory_limits WHERE tenant_id = $1 AND factory_id = $2`, tenantID, id); err != nil {
 			return fmt.Errorf("delete the limit of a factory: %w", err)
 		}
