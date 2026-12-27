@@ -42,9 +42,10 @@ func (a *alertmanagerAdapter) Verify(secret string, headers http.Header, _ []byt
 
 // DeliveryID derives a content-hash dedup key for an Alertmanager delivery:
 // sha256(receiver || 0 || groupKey || 0 || status || 0 || body), hex-encoded.
-// Alertmanager emits no per-delivery id, so redeliveries triggered by
-// repeat_interval re-post identical bodies and dedupe automatically; a
-// firing → resolved transition changes status and produces a distinct hash.
+// Alertmanager emits no per-delivery id, so the reminders of repeat_interval
+// re-post identical bodies and are repeats of the first one (ReminderWindow says
+// who still hears them); a firing → resolved transition changes status and
+// produces a distinct hash.
 //
 // The receiver field is included so two Alertmanager instances that happen to
 // share a groupKey (uncommon but possible in shared-tenant setups) do not
@@ -80,6 +81,16 @@ func (a *alertmanagerAdapter) DeliveryID(_ http.Header, body []byte) string {
 	h.Write(body)
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// alertmanagerRetryWindow covers a retry of a delivery that got no answer, and
+// the copy of a second Alertmanager of the same cluster, which waits 15 seconds
+// for each one before it. A reminder comes with the next group_interval at the
+// earliest, 5 minutes by default.
+const alertmanagerRetryWindow = time.Minute
+
+// ReminderWindow is how long after an alert the same body is a retry. Later it is
+// the reminder that the alert still fires.
+func (a *alertmanagerAdapter) ReminderWindow() time.Duration { return alertmanagerRetryWindow }
 
 // EventType derives the event type from the payload's top-level `status`,
 // namespaced as "alert.firing" or "alert.resolved" so it never collides with

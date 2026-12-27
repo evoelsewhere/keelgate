@@ -200,6 +200,21 @@ func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter S
 // body stands for the event during a window. 0 means that they have one.
 type bodyNamedEvents interface{ RepeatWindow() time.Duration }
 
+// alertReminder is an adapter whose tool sends an alert again, with the same
+// body, for as long as it fires.
+type alertReminder interface{ ReminderWindow() time.Duration }
+
+// remindsOfAlert reports whether a repeat of original says that its alert still
+// fires, and is no retry of the last arrival.
+func (s *Service) remindsOfAlert(ctx context.Context, adapter SourceAdapter, original *Delivery, eventType string) (bool, error) {
+	a, ok := adapter.(alertReminder)
+	if !ok || eventType != eventAlertFiring {
+		return false, nil
+	}
+	retry, err := s.repo.ArrivedWithin(ctx, original.ID, a.ReminderWindow())
+	return err == nil && !retry, err
+}
+
 // eventIdentifier is an adapter whose delivery id tells two events with one body apart.
 type eventIdentifier interface{ IDDistinguishesEvents() bool }
 
@@ -474,6 +489,13 @@ func (s *Service) recordAccepted(ctx context.Context, sourceID string) {
 // the two to be compared. In both, this body is the only copy there is: a
 // person replaying this row is how that event still gets to run.
 func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, original, attempted *Delivery, body []byte, r repeat) (IngestResult, error) {
+	reminder, err := s.remindsOfAlert(ctx, adapter, original, attempted.EventType)
+	if err != nil {
+		return IngestResult{}, err
+	}
+	if reminder {
+		r.reason = "the sender says again that the alert still fires"
+	}
 	dup := &Delivery{
 		ID:                 uuid.NewString(),
 		TenantID:           src.TenantID,
@@ -501,9 +523,13 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 	// A trigger with dedupe on records nothing here: the duplicate delivery row
 	// is the acknowledgement, and adding a per-trigger row saying "did nothing"
 	// to every trigger on a noisy source is noise, not audit.
+	//
+	// The reminder of an alert is also news for a trigger that follows the alert
+	// and still works on it.
 	plan, err := s.prepareFanOut(ctx, src, adapter, arrival{
 		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType, body: body, sender: dup.Sender,
-	}, func(t Trigger) bool { return !t.DedupeEnabled })
+		reminder: reminder,
+	}, func(t Trigger) bool { return !t.DedupeEnabled || (reminder && t.followsAlerts()) })
 	if err != nil {
 		return IngestResult{}, err
 	}
@@ -534,6 +560,9 @@ type arrival struct {
 	truncated bool
 	// replay marks a stored delivery a person sent again. It gets a run of its own.
 	replay bool
+	// reminder marks a repeat which says that an alert still fires. A trigger that
+	// drops repeats hears it only while it works on the alert.
+	reminder bool
 	// sender is who the delivery row names, nil when it names nobody.
 	sender *DeliverySender
 }
@@ -592,11 +621,10 @@ func (s *Service) prepareFanOut(
 
 	addEventSummary(meta, adapter, eventType, doc)
 
-	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, src.ID)
+	triggers, err := s.listeners(ctx, src, a, alert, considers)
 	if err != nil {
-		return fanOutPlan{}, fmt.Errorf("list triggers: %w", err)
+		return fanOutPlan{}, err
 	}
-	triggers = listening(triggers, eventType, a.replay, considers)
 
 	// Two reasons a listening trigger does not fire, and an admin needs to tell
 	// them apart because the fixes differ:
@@ -749,6 +777,32 @@ func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deli
 		}
 	}
 	return stored
+}
+
+// listeners returns the triggers of a source that an arrival is offered to. One
+// that drops repeats is offered a reminder only while it works on the alert.
+func (s *Service) listeners(ctx context.Context, src WebhookSource, a arrival, alert alertFollower, considers func(Trigger) bool) ([]Trigger, error) {
+	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, src.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list triggers: %w", err)
+	}
+	triggers = listening(triggers, a.eventType, a.replay, considers)
+	if !a.reminder {
+		return triggers, nil
+	}
+	var out []Trigger
+	for _, t := range triggers {
+		ongoing := !t.DedupeEnabled
+		if !ongoing {
+			if ongoing, err = s.repo.AlertOngoing(ctx, t.ID, alertKey(alert.alert.Key)); err != nil {
+				return nil, err
+			}
+		}
+		if ongoing {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 // listening keeps the triggers a delivery is offered to: those that want its

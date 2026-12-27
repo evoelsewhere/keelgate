@@ -389,3 +389,54 @@ func TestPostgres_AFullBacklogKeepsWhatAnOpenRunIsTold(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgres_AlertOngoing(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 16)
+	other := seedAlertTrigger(t, r, tenant, 16)
+	seedAlertRun(t, r, tr, "open", "active")
+	seedAlertRun(t, r, tr, "ended", "completed")
+	admitAlertNews(t, r, tr, "firing", "waits")
+	admitAlertNews(t, r, tr, "resolved", "over")
+	seedAlertRun(t, r, other, "elsewhere", "active")
+	for key, want := range map[string]bool{"open": true, "ended": false, "waits": true, "over": false, "elsewhere": false, "unknown": false} {
+		if got, err := r.AlertOngoing(ctx, tr.ID, key); err != nil || got != want {
+			t.Errorf("AlertOngoing(%s) = %v, %v, want %v", key, got, err, want)
+		}
+	}
+}
+
+// What the sender sent counts, also as a repeat, and what a person replayed does not.
+func TestPostgres_ArrivedWithin(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSource(t, r, tenant)
+	insert := func(original *string, by string, ago time.Duration) string {
+		t.Helper()
+		d := &Delivery{
+			ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, Kind: KindWebhook, ProviderDeliveryID: uuid.NewString(),
+			EventType: eventAlertFiring, Status: StatusVerified, RedeliveryOf: original, FiredBy: by,
+		}
+		if inserted, err := r.InsertDelivery(ctx, d); err != nil || !inserted {
+			t.Fatalf("InsertDelivery = %v, %v", inserted, err)
+		}
+		if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET received_at = now() - make_interval(secs => $2) WHERE id = $1`, d.ID, ago.Seconds()); err != nil {
+			t.Fatalf("age the delivery: %v", err)
+		}
+		return d.ID
+	}
+	check := func(id string, want bool) {
+		t.Helper()
+		if got, err := r.ArrivedWithin(ctx, id, time.Minute); err != nil || got != want {
+			t.Errorf("ArrivedWithin = %v, %v, want %v", got, err, want)
+		}
+	}
+	check(insert(nil, "", 10*time.Second), true)
+	id := insert(nil, "", time.Hour)
+	check(id, false)
+	insert(&id, "user-1", 0)
+	check(id, false)
+	insert(&id, "", 10*time.Second)
+	check(id, true)
+}

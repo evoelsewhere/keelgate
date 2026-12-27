@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -68,6 +69,29 @@ func (r *postgresRepository) AlertKnown(ctx context.Context, triggerID, key stri
 		return false, fmt.Errorf("look up an alert: %w", err)
 	}
 	return known, nil
+}
+
+func (r *postgresRepository) AlertOngoing(ctx context.Context, triggerID, key string) (ongoing bool, err error) {
+	if err = r.pool.QueryRow(ctx, `
+		SELECT EXISTS (`+openAlertRunsSQL+`) OR EXISTS (
+		           SELECT 1 FROM trigger_pending_deliveries c
+		           WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts)
+		FROM   (VALUES ($1::text, $2::text, '')) AS p (trigger_id, coalesce_key, delivery_id)
+	`, triggerID, key).Scan(&ongoing); err != nil {
+		return false, fmt.Errorf("look up what an alert started: %w", err)
+	}
+	return ongoing, nil
+}
+
+func (r *postgresRepository) ArrivedWithin(ctx context.Context, deliveryID string, d time.Duration) (arrived bool, err error) {
+	if err = r.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM trigger_deliveries
+		               WHERE  (id = $1 OR redelivery_of = $1) AND fired_by IS NULL
+		                 AND  received_at > now() - make_interval(secs => $2))
+	`, deliveryID, d.Seconds()).Scan(&arrived); err != nil {
+		return false, fmt.Errorf("look up the last arrival of a delivery: %w", err)
+	}
+	return arrived, nil
 }
 
 // EnqueueAlert locks the trigger first, as EnqueueCoalescing does, so that two

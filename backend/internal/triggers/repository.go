@@ -314,6 +314,10 @@ type PendingQueue interface {
 	WaitingAlert(ctx context.Context, triggerID, key string) (*PendingDelivery, error)
 	// AlertKnown reports whether the trigger took a message of this alert before.
 	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
+	// AlertOngoing reports whether the alert has an open run of the trigger, or a fire that is to start one.
+	AlertOngoing(ctx context.Context, triggerID, key string) (bool, error)
+	// ArrivedWithin reports whether the sender sent the delivery, or a repeat of it, within the last d.
+	ArrivedWithin(ctx context.Context, deliveryID string, d time.Duration) (bool, error)
 	// ReturnPending puts claimed fires that were not started back in the queue,
 	// claimable again after delay. A row that is not claimed is left alone.
 	ReturnPending(ctx context.Context, ids []string, delay time.Duration) error

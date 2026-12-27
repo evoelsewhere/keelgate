@@ -95,6 +95,8 @@ type pipelineStore interface {
 	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
 	WaitingAlert(ctx context.Context, triggerID, key string) (*PendingDelivery, error)
 	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
+	AlertOngoing(ctx context.Context, triggerID, key string) (bool, error)
+	ArrivedWithin(ctx context.Context, deliveryID string, d time.Duration) (bool, error)
 	BumpConsecutiveFailures(ctx context.Context, triggerID string) (int, error)
 	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (known string, err error)
 	CountRedeliveries(ctx context.Context, originalID string) (int, error)
