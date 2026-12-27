@@ -5,18 +5,23 @@
  * rows that can be removed, and the common package registries in one press.
  */
 
-import { useState } from 'react';
 import { Button, Icon, Input, Stack, Text } from '@keelgate/hades';
 import { COMMON_PACKAGE_REGISTRIES } from '../_types';
 
 interface EgressHostsEditorProps {
   value: string[];
   onChange: (hosts: string[]) => void;
+  /** What the field holds and has not been added. The form keeps it, so that none is lost. */
+  draft: string;
+  onDraftChange: (draft: string) => void;
 }
 
-export function EgressHostsEditor({ value, onChange }: EgressHostsEditorProps) {
-  const [draft, setDraft] = useState('');
-
+export function EgressHostsEditor({
+  value,
+  onChange,
+  draft,
+  onDraftChange: setDraft,
+}: EgressHostsEditorProps) {
   const add = () => {
     const host = draft.trim();
     if (!host) return;

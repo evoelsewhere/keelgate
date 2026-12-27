@@ -253,6 +253,15 @@ export const CreateWizardAnyHost: Story = {
   },
 };
 
+/** A host that was typed and not added: Continue waits and says why. */
+export const CreateWizardHostNotAdded: Story = {
+  play: async ({ canvasElement }) => {
+    const dialog = await openCreate(canvasElement);
+    await onward(dialog, 4);
+    await userEvent.type(dialog.getByLabelText(/^Add a host/), 'api.github.com');
+  },
+};
+
 /** The last step: the name, then what the environment holds and opens. */
 export const CreateWizardReview: Story = {
   play: async ({ canvasElement }) => {

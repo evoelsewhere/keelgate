@@ -295,6 +295,35 @@ describe('EnvironmentWizard create', () => {
     expect(dialog.getByText('Agents can reach 1 host.')).toBeInTheDocument();
   });
 
+  it('does not go on without a host that was typed and not added', async () => {
+    const { dialog, onSaved } = renderWizard(null);
+    onward(dialog, TO_ACCESS);
+    type(dialog, 'Add a host', 'api.github.com');
+    expect(continueButton(dialog)).toBeDisabled();
+    expect(
+      dialog.getByText('Add the host you typed under Access, or clear its field.'),
+    ).toBeInTheDocument();
+    // Another step does not lose it.
+    goToStep(dialog, 'Size');
+    goToStep(dialog, 'Access');
+    expect(value(dialog, 'Add a host')).toBe('api.github.com');
+    fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+    onward(dialog, 2);
+    fireEvent.click(dialog.getByRole('button', { name: 'Create environment' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(createEnvironment).toHaveBeenCalledWith(
+      expect.objectContaining({ egress_hosts: ['api.github.com'] }),
+    );
+  });
+
+  it('goes on once the field is cleared', () => {
+    const { dialog } = renderWizard(null);
+    onward(dialog, TO_ACCESS);
+    type(dialog, 'Add a host', 'api.github.com');
+    type(dialog, 'Add a host', ' ');
+    expect(continueButton(dialog)).toBeEnabled();
+  });
+
   it('leaves a connection that is gone out of what agents can reach, but only when it knows', () => {
     const github = {
       name: 'github',
@@ -625,6 +654,12 @@ describe('EnvironmentWizard software, size and setup', () => {
     const { dialog } = renderWizard(EVERYTHING);
     type(dialog, 'Name', 'Renamed');
     fireEvent.click(dialog.getByRole('button', { name: /^Close/ }));
+    expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeInTheDocument();
+    cleanup();
+    const { dialog: typed } = renderWizard(EVERYTHING);
+    goToStep(typed, 'Access');
+    type(typed, 'Add a host', 'api.github.com');
+    fireEvent.click(typed.getByRole('button', { name: /^Close/ }));
     expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeInTheDocument();
   });
 
