@@ -517,7 +517,7 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 	defer cancel()
 	plan, err := s.prepareFanOut(storeCtx, *src, adapter, arrival{
 		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
-		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
+		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, replay: true, sender: dup.Sender,
 	}, func(t Trigger) bool { return req.TriggerID == "" || t.ID == req.TriggerID })
 	if err != nil {
 		return nil, err

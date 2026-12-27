@@ -49,8 +49,11 @@ func (s *Service) admit(ctx context.Context, t Trigger, deliveryID string, field
 		})
 		return false, err
 	}
-	if result == AdmitEnqueued {
+	switch result {
+	case AdmitEnqueued:
 		return true, nil
+	case AdmitSettled:
+		return false, nil
 	}
 	s.outcomes.insert(ctx, &DeliveryRun{
 		TenantID: t.TenantID, DeliveryID: deliveryID,
@@ -144,6 +147,12 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 	}
 	if p.Fields[lostRunField] != "" {
 		return s.dispatchLostRun(ctx, *t, p)
+	}
+	if p.AlertStarts != nil {
+		var settled bool
+		if settled, held, err = s.dispatchAlert(ctx, *t, p); settled || err != nil {
+			return held, err
+		}
 	}
 	if t.TargetKind == TargetKindRouted {
 		return s.dispatchRouted(ctx, *t, p)

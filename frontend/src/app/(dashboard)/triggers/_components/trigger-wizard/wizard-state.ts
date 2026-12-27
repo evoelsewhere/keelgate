@@ -14,6 +14,9 @@ import { LIMITS, listeningCategoryOf } from '../../_types';
 import { idleTimeoutOf, triggerIdleTimeoutError } from '../idle-timeout';
 import { firstUnknownChatField } from '../../_lib/chat';
 import { EMPTY_GENERIC_DRAFT, fixedEventType } from '../../_lib/generic-source';
+import { ALERT_FIRING, ALERT_KEY_TEMPLATE } from '../../_lib/alert-source';
+import { PROVIDERS } from '../../_lib/providers';
+import { NEW_SOURCE } from './types';
 import { FIELD_PATH, placeholderKeys } from '../../_lib/field-path';
 import type {
   Senders,
@@ -141,6 +144,8 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     coalesceEnabled: false,
     coalesceKey: '',
     coalesceWindow: '',
+
+    alertOver: 'tell',
   };
 }
 
@@ -476,6 +481,26 @@ export function coalesceDraftOf(state: WizardState): CoalesceDraft {
   return { enabled: state.coalesceEnabled, key: state.coalesceKey, window: state.coalesceWindow };
 }
 
+/** Whether the trigger being made starts a run on the firing alerts of an alert tool. */
+export function startsOnAlerts(
+  state: WizardState,
+  sources: readonly TriggerWizardSource[],
+): boolean {
+  const category =
+    state.sourceChoice === NEW_SOURCE
+      ? PROVIDERS.find((p) => p.id === state.newSourceProvider)?.category
+      : sources.find((s) => s.id === state.sourceChoice)?.category;
+  return category === 'alert' && state.eventType.trim() === ALERT_FIRING && !state.sendsMessage;
+}
+
+/** What the trigger does when an alert is over; empty for one that hears no alerts. */
+export function alertOverOf(
+  state: WizardState,
+  sources: readonly TriggerWizardSource[],
+): WizardState['alertOver'] {
+  return startsOnAlerts(state, sources) ? state.alertOver : '';
+}
+
 /**
  * What is wrong with each coalesce field, if anything. These are the API's own
  * rules, so a bad value is caught here instead of as a 400. Off has no errors.
@@ -501,6 +526,14 @@ export function validateCoalesce(c: CoalesceDraft): string | undefined {
   return errors.key ?? errors.window;
 }
 
+/** The coalesce setting as it is saved: a trigger that follows alerts has one key. */
+export function savedCoalesce(value: {
+  coalesce: CoalesceDraft;
+  alertOver: WizardState['alertOver'];
+}): CoalesceDraft {
+  return value.alertOver === '' ? value.coalesce : { ...value.coalesce, key: ALERT_KEY_TEMPLATE };
+}
+
 /** The coalesce setting as the API takes it; undefined when off or not valid. */
 export function coalesceFrom(c: CoalesceDraft): TriggerCoalesce | undefined {
   if (!c.enabled || validateCoalesce(c) !== undefined) return undefined;
@@ -511,7 +544,10 @@ export function coalesceFrom(c: CoalesceDraft): TriggerCoalesce | undefined {
  * The Delivery step: the three bounds on the queue, checked together because
  * they are configured together.
  */
-export function validateDelivery(state: WizardState): StepValidation {
+export function validateDelivery(
+  state: WizardState,
+  sources: readonly TriggerWizardSource[] = [],
+): StepValidation {
   if (
     !state.sendsMessage &&
     state.routing.mode !== 'one' &&
@@ -543,7 +579,8 @@ export function validateDelivery(state: WizardState): StepValidation {
   const idle = triggerIdleTimeoutError(state.idleTimeoutSecs);
   if (idle !== undefined) return { valid: false, hint: idle };
   // Coalescing needs `wait`; under any other overflow the section is hidden and ignored.
-  const coalesce = state.overflow === 'wait' ? validateCoalesce(coalesceDraftOf(state)) : undefined;
+  const draft = { coalesce: coalesceDraftOf(state), alertOver: alertOverOf(state, sources) };
+  const coalesce = state.overflow === 'wait' ? validateCoalesce(savedCoalesce(draft)) : undefined;
   if (coalesce !== undefined) return { valid: false, hint: coalesce };
   // eventFields is set only for a kind whose backend refuses unknown fields,
   // so a bad key is caught here rather than after a new source exists.
@@ -595,7 +632,11 @@ export function joinable(def: TriggerKindDefinition): boolean {
 }
 
 /** Builds the draft the parent submits: shared fields plus the kind's own. */
-export function toDraft(def: TriggerKindDefinition, state: WizardState): TriggerDraft {
+export function toDraft(
+  def: TriggerKindDefinition,
+  state: WizardState,
+  sources: readonly TriggerWizardSource[] = [],
+): TriggerDraft {
   const target = state.sendsMessage
     ? { targetKind: 'message' as const, agentTypeId: '', message: messageRequestOf(state.message) }
     : state.routing.mode !== 'one'
@@ -620,7 +661,7 @@ export function toDraft(def: TriggerKindDefinition, state: WizardState): Trigger
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
     runAgainOnLoss: state.runAgainOnLoss && !state.sendsMessage,
-    ...def.draftPatch(state),
+    ...def.draftPatch(state, sources),
   };
 }
 

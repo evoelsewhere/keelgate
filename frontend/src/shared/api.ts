@@ -2246,6 +2246,12 @@ export interface TriggerField {
 }
 
 /**
+ * What a trigger does when an alert is over: `tell` sends the recovery to the open run of the alert, `cancel` also
+ * drops a fire that has not started, `ignore` only records it. With any of them a repeat goes to that run too.
+ */
+export type TriggerAlertOver = 'tell' | 'cancel' | 'ignore';
+
+/**
  * Burst coalescing for a webhook trigger. Fires that render the same `key`
  * within `window_seconds` start one run from the newest payload.
  */
@@ -2290,6 +2296,8 @@ export interface Trigger {
   sender_restriction?: SenderRestriction;
   /** Webhook only, and only with overflow `wait`. Absent when off. */
   coalesce?: TriggerCoalesce;
+  /** What a trigger on `alert.firing` does when the alert is over. Absent, it hears only the fires. */
+  alert_over?: TriggerAlertOver;
   /**
    * What this trigger starts: "agent" for one agent, "routed" for a choice
    * among `routing.candidates` per delivery, "message" for a message and no run. A routed trigger has an empty
@@ -2536,6 +2544,8 @@ export interface TriggerCreateRequest {
   sender_restriction?: SenderRestriction;
   /** Webhook only, and only with overflow `wait`. Both fields are required together. */
   coalesce?: TriggerCoalesce;
+  /** On `alert.firing` of an alert source only, and only with overflow `wait`. */
+  alert_over?: TriggerAlertOver;
   /** Event triggers only. Omitted, it is on. */
   ignore_own_runs?: boolean;
   // ── Admission control (all optional; defaults per kind when omitted) ──
@@ -2570,6 +2580,8 @@ export interface TriggerUpdateRequest {
   sender_restriction?: SenderRestriction;
   /** Webhook only. Replaces the setting; `{}` removes it; omit to leave it alone. */
   coalesce?: TriggerCoalesce | Record<string, never>;
+  /** Replaces the setting; an empty string removes it. */
+  alert_over?: TriggerAlertOver | '';
   /** Switches between one agent and routing; the new target goes in the same request. */
   target_kind?: TriggerTargetKind;
   /** Replaces the agent of a trigger that starts one agent. */
@@ -2712,7 +2724,8 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused | cancelled | over_limit | sent | repeated | no_work. `over_limit` started nothing, as the
+   * dropped | paused | cancelled | over_limit | alert_over | sent | repeated | no_work. `alert_over` is the end
+   * of an alert that no run had to be told of; it counts as skipped. `over_limit` started nothing, as the
    * ticket's runs reached the tenant's ticket limit; it counts as skipped. `no_work` is a schedule whose command
    * found no work: `run_id` is then the run that was checked, which is deleted. `sent` is a message that went out and
    * `repeated` one left out, since the same was said within the hour. `cancelled` means the trigger was deleted while

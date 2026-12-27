@@ -575,6 +575,7 @@ func triggerRequest(name string, spec v1alpha1.TriggerSpec) CreateTriggerRequest
 	if c := spec.Coalesce; c != nil {
 		req.Coalesce = &CoalesceConfig{Key: c.Key, WindowSeconds: int(c.WindowSeconds)}
 	}
+	req.AlertOver = spec.AlertOver
 	if s := spec.Schedule; s != nil {
 		req.ScheduleConfig = &ScheduleConfig{CronExpression: s.CronExpression, Timezone: s.Timezone, CatchUp: s.CatchUp, CommandTimeoutSeconds: s.CommandTimeoutSeconds}
 		if s.Command != "" {

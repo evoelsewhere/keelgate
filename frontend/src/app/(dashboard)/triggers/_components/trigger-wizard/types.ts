@@ -11,6 +11,7 @@
 import type * as React from 'react';
 import type { IconName } from '@keelgate/hades';
 import type {
+  TriggerAlertOver,
   TriggerKind,
   TriggerMessageRequest,
   TriggerOverflow,
@@ -174,6 +175,8 @@ export interface TriggerDraft {
   senderRestriction?: Senders;
   /** Webhook only. Omitted unless both fields are set and overflow is `wait`. */
   coalesce?: TriggerCoalesce;
+  /** On firing alerts only. Omitted, the trigger hears only the fires. */
+  alertOver?: TriggerAlertOver;
   /** Event only. Skips events about runs this trigger started or messaged. */
   ignoreOwnRuns?: boolean;
   schedule?: TriggerScheduleDraft;
@@ -322,6 +325,10 @@ export interface WizardState {
   coalesceKey: string;
   /** Window in seconds, raw while typed. */
   coalesceWindow: string;
+
+  // ── Alerts (a trigger on `alert.firing`, overflow `wait`) ──
+  /** What happens when the alert is over. Empty for a trigger that does not follow it. */
+  alertOver: TriggerAlertOver | '';
 }
 
 /** The tenant-scoped data a step needs but does not own. */
@@ -434,7 +441,10 @@ export interface TriggerKindDefinition {
   /** The kind's rows on the review step, above the shared ones. */
   summarize: (state: WizardState, context: WizardContext) => ReviewRow[];
   /** The kind's own fields on the draft sent to the parent. */
-  draftPatch: (state: WizardState) => Partial<TriggerDraft>;
+  draftPatch: (
+    state: WizardState,
+    sources?: readonly TriggerWizardSource[],
+  ) => Partial<TriggerDraft>;
   /**
    * The delivery fields this kind's runs can read, for the prompt builder and
    * (where the kind supports it) the filter picker. Omitted when a kind carries

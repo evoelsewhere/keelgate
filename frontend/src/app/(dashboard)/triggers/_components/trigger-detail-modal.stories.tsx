@@ -7,7 +7,9 @@ import {
   AGENTS,
   PERMUTATION_DELIVERIES,
   PERMUTATION_TRIGGERS,
+  ALERT_AGENT,
   SOURCES,
+  SOURCES_WITH_ALERTS,
 } from './triggers-mock-data';
 
 /**
@@ -199,6 +201,15 @@ export const WebhookAgentManagedInGitConfigurationTarget: Story = {
 /** Capacity, overflow, timeout, coalescing and safety, saved together. */
 export const WebhookAgentConfigurationDelivery: Story = {
   play: openTrigger('webhook-agent', 'Configuration', 'Delivery'),
+};
+
+/** A trigger on firing alerts chooses what happens when the alert is over. */
+export const AlertAgentConfigurationDelivery: Story = {
+  args: { sources: SOURCES_WITH_ALERTS, triggers: [...PERMUTATION_TRIGGERS, ALERT_AGENT] },
+  play: async (ctx) => {
+    await openTrigger('alert-agent', 'Configuration', 'Delivery')?.(ctx);
+    (await body().findByText('Follow each alert to its end')).scrollIntoView({ block: 'center' });
+  },
 };
 
 /** The second run after the platform cut one off, turned on and not saved yet. */

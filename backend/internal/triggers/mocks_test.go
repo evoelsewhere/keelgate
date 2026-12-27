@@ -67,6 +67,8 @@ type mockRepository struct {
 	deliveries   []*Delivery
 	deliveryRuns []*DeliveryRun
 	deliveryKeys []*DeliveryKey
+	// closedRuns are the runs that take no message any more.
+	closedRuns map[string]bool
 
 	pending    []*pendingRow
 	retention  map[string]int          // tenant_id → payload_days
@@ -1805,6 +1807,75 @@ func (m *mockRepository) EnqueueCoalescing(_ context.Context, p *PendingDelivery
 	cp.EnqueuedAt = now
 	m.pending = append(m.pending, &pendingRow{PendingDelivery: cp, dispatchAfter: now.Add(window)})
 	return "", nil
+}
+
+// EnqueueAlert mirrors the SQL for a service test. The locks and what may be
+// claimed beside what are TestPostgres_Alert*'s.
+func (m *mockRepository) EnqueueAlert(_ context.Context, p *PendingDelivery, place func(waiting *PendingDelivery, running bool) alertPlace) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	running := len(m.openAlertRunsLocked(p.TriggerID, p.CoalesceKey, p.DeliveryID)) > 0
+	var found *pendingRow
+	for _, row := range m.pending {
+		if row.TriggerID == p.TriggerID && row.CoalesceKey == p.CoalesceKey && row.AlertStarts != nil {
+			if row.claimed {
+				running = running || *row.AlertStarts
+			} else {
+				found = row
+			}
+		}
+	}
+	if found == nil {
+		at := place(nil, running)
+		row := *at.row
+		row.EnqueuedAt = now
+		m.pending = append(m.pending, &pendingRow{PendingDelivery: row, dispatchAfter: now.Add(at.delay)})
+		return nil
+	}
+	waiting := found.PendingDelivery
+	at := place(&waiting, running)
+	found.DeliveryID, found.Fields, found.AlertStarts, found.EnqueuedAt = at.row.DeliveryID, at.row.Fields, at.row.AlertStarts, now
+	if !at.keep {
+		found.dispatchAfter = now.Add(at.delay)
+	}
+	return nil
+}
+
+func (m *mockRepository) OpenAlertRuns(_ context.Context, triggerID, key, deliveryID string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.openAlertRunsLocked(triggerID, key, deliveryID), nil
+}
+
+func (m *mockRepository) openAlertRunsLocked(triggerID, key, deliveryID string) []string {
+	var out []string
+	for _, k := range m.deliveryKeys {
+		if k.TriggerID != triggerID || k.Key != key || k.DeliveryID == deliveryID {
+			continue
+		}
+		for _, r := range m.deliveryRuns {
+			if r.DeliveryID == k.DeliveryID && r.TriggerID == triggerID && r.Status == RunStatusDispatched && !m.closedRuns[deref(r.RunID)] {
+				out = append(out, deref(r.RunID))
+			}
+		}
+	}
+	return out
+}
+
+func (m *mockRepository) AlertKnown(_ context.Context, triggerID, key string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.deliveryKeys, func(k *DeliveryKey) bool { return k.TriggerID == triggerID && k.Key == key }), nil
+}
+
+// passTime makes every waiting row claimable, as if its wait were over.
+func (m *mockRepository) passTime() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, p := range m.pending {
+		p.dispatchAfter = time.Time{}
+	}
 }
 
 // DrainPending mirrors the SQL: only WAITING rows go. A claimed row belongs to a

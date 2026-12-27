@@ -289,6 +289,10 @@ func (c *checker) triggerKind(s TriggerSpec) {
 	c.ok(s.Kind == "scheduled" || s.Schedule == nil, "spec", "schedule applies to scheduled triggers only")
 	c.ok(s.Kind == "manual" || s.Manual == nil, "spec", "manual applies to manual triggers only")
 	c.ok(s.Kind == "event" || s.IgnoreOwnRuns == nil, "spec", "ignoreOwnRuns applies to event triggers only")
+	if s.AlertOver != "" {
+		c.oneOf(s.AlertOver, "spec.alertOver", "tell", "cancel", "ignore")
+		c.ok(s.Kind == "webhook" && s.EventType == "alert.firing", "spec.alertOver", "applies to webhook triggers on alert.firing only")
+	}
 	c.triggerDelivery(s)
 }
 

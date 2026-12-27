@@ -44,6 +44,30 @@ function failedDelivery(): DeliveryRow {
   });
 }
 
+describe('a delivery whose alert was over', () => {
+  it('is no failure, says why, and is not offered again', () => {
+    const error = 'the alert is over, and no run of it is open';
+    const over = delivery({
+      status: 'skipped',
+      runs: [
+        {
+          triggerId: 't1',
+          triggerName: 'gh-push',
+          runId: null,
+          status: 'alert_over',
+          error,
+          createdAt: null,
+        },
+      ],
+    });
+    expect(deliveryOutcome(over, 't1')).toMatchObject({
+      error: null,
+      note: error,
+      redeliverable: false,
+    });
+  });
+});
+
 describe('a delivery the ticket limit held back', () => {
   const error =
     'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00';

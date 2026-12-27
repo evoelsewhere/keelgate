@@ -53,11 +53,13 @@ import type {
   Senders,
   SourceRow,
   TargetPatch,
+  TriggerAlertOver,
   TriggerCoalesce,
   TriggerRow,
   TriggerScheduleDraft,
 } from '../_types';
 import { endpointFor } from '../_lib/endpoints';
+import { ALERT_FIRING } from '../_lib/alert-source';
 import { chatConversationKey, chatEventLabel } from '../_lib/chat';
 import { providerName, SENDER_ID_EXAMPLE } from '../_lib/providers';
 import { IntegrationNote } from './integration-source';
@@ -110,6 +112,7 @@ import { schemaCatalog, scheduledCatalog, toTemplateCatalog } from './trigger-wi
 import {
   matchConditionFrom,
   coalesceFrom,
+  savedCoalesce,
   joinable,
   matchContainsFrom,
   messageDraftOf,
@@ -177,6 +180,8 @@ export interface TriggerEditPatch {
   senderRestriction?: Senders;
   /** Replaces the setting; null removes it. */
   coalesce?: TriggerCoalesce | null;
+  /** Replaces what happens when an alert is over; empty removes it. */
+  alertOver?: TriggerAlertOver | '';
   /** Replaces what the trigger starts: one agent, or a router and its candidates. */
   target?: TargetPatch;
   ignoreOwnRuns?: boolean;
@@ -540,6 +545,7 @@ function TriggerDetailModalBody({
   });
 
   const isEvent = trigger?.kind === 'event';
+  const followsAlerts = trigger?.alertOver !== undefined;
   const storedFilters = useMemo(
     () => ({
       eventType: trigger?.eventType ?? '',
@@ -557,8 +563,10 @@ function TriggerDetailModalBody({
         matchCondition: matchConditionFrom(value.filters) ?? {},
         matchContains: matchContainsFrom(value.filters) ?? {},
         ...(isEvent && { ignoreOwnRuns: value.ignoreOwnRuns }),
+        // Only a trigger on firing alerts follows them, so another event turns that off.
+        ...(followsAlerts && value.eventType.trim() !== ALERT_FIRING && { alertOver: '' as const }),
       }),
-    [savePatch, isEvent],
+    [savePatch, isEvent, followsAlerts],
   );
   const filters = useEditableSection(storedFilters, editKey, saveFilters, {
     isEqual: (a, b) =>
@@ -591,6 +599,11 @@ function TriggerDetailModalBody({
     isEqual: (a, b) => a.ids === b.ids && [...a.roles].sort().join() === [...b.roles].sort().join(),
   });
 
+  const startsOnAlerts =
+    trigger !== null &&
+    !trigger.message &&
+    trigger.eventType === ALERT_FIRING &&
+    sources.find((s) => s.id === trigger.sourceId)?.category === 'alert';
   const storedCoalesce = useMemo<CoalesceDraft>(
     () => ({
       enabled: trigger?.coalesce != null,
@@ -610,6 +623,7 @@ function TriggerDetailModalBody({
       runAgainOnLoss: trigger?.runAgainOnLoss ?? false,
       idleTimeoutSecs: trigger?.idleTimeoutSecs ?? null,
       coalesce: storedCoalesce,
+      alertOver: trigger?.alertOver ?? '',
     }),
     [trigger, storedCoalesce],
   );
@@ -633,10 +647,12 @@ function TriggerDetailModalBody({
           idleTimeoutSecs: idleTimeoutOf(value.idleTimeoutSecs) ?? 0,
         }),
         ...(trigger?.kind === 'webhook' && {
-          coalesce: (value.overflow === 'wait' ? coalesceFrom(value.coalesce) : undefined) ?? null,
+          coalesce:
+            (value.overflow === 'wait' ? coalesceFrom(savedCoalesce(value)) : undefined) ?? null,
         }),
+        ...(startsOnAlerts && { alertOver: value.overflow === 'wait' ? value.alertOver : '' }),
       }),
-    [savePatch, trigger?.kind, trigger?.idleTimeoutSecs],
+    [savePatch, startsOnAlerts, trigger?.kind, trigger?.idleTimeoutSecs],
   );
   const delivery = useEditableSection(storedDelivery, editKey, saveDelivery, {
     isEqual: sameDelivery,
@@ -1460,6 +1476,7 @@ function TriggerDetailModalBody({
                     value={delivery.value}
                     kind={trigger.kind}
                     message={trigger.message !== undefined}
+                    alerts={startsOnAlerts}
                     coalesceKeyExample={
                       kind === 'chat' ? chatConversationKey(filters.value.eventType) : undefined
                     }

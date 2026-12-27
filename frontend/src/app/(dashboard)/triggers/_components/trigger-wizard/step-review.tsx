@@ -4,7 +4,17 @@
  * the step that owns it, each group jumping back to its step for edits. */
 
 import { Alert, Icon, Stack, Text, Wizard } from '@keelgate/hades';
-import { coalesceDraftOf, coalesceFrom, isRouted, joinable, parallelWord } from './wizard-state';
+import {
+  alertOverOf,
+  coalesceDraftOf,
+  coalesceFrom,
+  isRouted,
+  joinable,
+  parallelWord,
+  savedCoalesce,
+  startsOnAlerts,
+} from './wizard-state';
+import { alertOverLabel } from '../alert-over-editor';
 import { PRESET_LABEL, ROUTER_NAME } from '../routing-words';
 import { idleTimeoutOf } from '../idle-timeout';
 import type { RoutingDraft, RoutingOptions, StepComponentProps, WizardState } from './types';
@@ -61,7 +71,12 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
   const configStep = definition.steps[0];
 
   const idle = idleTimeoutOf(state.idleTimeoutSecs);
-  const coalesce = coalesceFrom(coalesceDraftOf(state));
+  const alertOver = alertOverOf(state, context.sources);
+  const coalesce = coalesceFrom(savedCoalesce({ coalesce: coalesceDraftOf(state), alertOver }));
+  const alertRows =
+    startsOnAlerts(state, context.sources) && state.overflow === 'wait'
+      ? [{ label: 'When the alert is over', value: alertOverLabel(alertOver) }]
+      : [];
   const coalesceRows =
     definition.apiKind === 'webhook' && state.overflow === 'wait'
       ? [
@@ -130,6 +145,7 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
                     value: idle === undefined ? 'Platform default' : `${idle} seconds`,
                   },
                 ]),
+            ...alertRows,
             ...coalesceRows,
             { label: 'Suppress duplicates', value: state.dedupeEnabled ? 'On' : 'Off' },
             { label: 'Auto-pause on failure', value: state.autopauseEnabled ? 'On' : 'Off' },

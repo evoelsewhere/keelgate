@@ -71,6 +71,7 @@ const OUTCOME_REASONS: Record<string, string> = {
   sent: 'Message sent',
   repeated: 'Already said within the hour',
   no_work: 'Checked, no work',
+  alert_over: 'The alert was over',
 };
 
 /** This trigger's row in a delivery's fan-out, if it has one. */

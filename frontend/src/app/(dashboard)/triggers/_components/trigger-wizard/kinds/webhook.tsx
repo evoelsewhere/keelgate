@@ -30,8 +30,10 @@ import {
   describeMatchCondition,
   matchConditionFrom,
   matchContainsFrom,
+  alertOverOf,
   coalesceDraftOf,
   coalesceFrom,
+  savedCoalesce,
   senderRestrictionFrom,
   splitIds,
   unknownFieldHint,
@@ -713,14 +715,18 @@ function sourceKind(
       if (senders.length > 0) rows.push({ key: 'Senders', value: senders.join(', '), mono: true });
       return rows;
     },
-    draftPatch: (state) => {
+    draftPatch: (state, sources = []) => {
       // The match condition is webhook-only, so it is folded here beside the
       // source and event it belongs to rather than in the shared draft builder.
       const matchCondition = matchConditionFrom(state.filters);
       const matchContains = matchContainsFrom(state.filters);
       const senderRestriction = senderRestrictionFrom(state.senders);
-      // Coalescing only works with `wait`, so a leftover value is dropped otherwise.
-      const coalesce = state.overflow === 'wait' ? coalesceFrom(coalesceDraftOf(state)) : undefined;
+      // Both only work with `wait`, so a leftover value is dropped otherwise.
+      const waits = state.overflow === 'wait';
+      const alertOver = waits ? alertOverOf(state, sources) : '';
+      const coalesce = waits
+        ? coalesceFrom(savedCoalesce({ coalesce: coalesceDraftOf(state), alertOver }))
+        : undefined;
       return {
         source:
           state.sourceChoice !== NEW_SOURCE
@@ -740,6 +746,7 @@ function sourceKind(
         ...(matchContains ? { matchContains } : {}),
         ...(senderRestriction ? { senderRestriction } : {}),
         ...(coalesce ? { coalesce } : {}),
+        ...(alertOver ? { alertOver } : {}),
       };
     },
   };

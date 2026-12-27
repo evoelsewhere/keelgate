@@ -73,13 +73,21 @@ const SOURCES: SourceRow[] = [
   },
 ];
 
+const ALERT_SOURCE: SourceRow = {
+  ...SOURCES[0]!,
+  id: 'src-alerts',
+  name: 'datadog-prod',
+  provider: 'alert',
+  category: 'alert',
+};
+
 function renderDetailModal(row: TriggerRow, onEdit?: () => Promise<string | null>) {
   return renderWithProviders(
     <TriggerDetailModal
       window="24h"
       canRunAgent
       trigger={row}
-      sources={SOURCES}
+      sources={[...SOURCES, ALERT_SOURCE]}
       ingestHost="local.keelgate.evoelsewhere.asia:8443"
       onClose={vi.fn()}
       onToggleEnabled={vi.fn()}
@@ -291,6 +299,112 @@ describe('sender restriction editing', () => {
     await openSection('Event filters');
     await screen.findByRole('button', { name: 'Event type' });
     expect(screen.queryByText('Senders')).toBeNull();
+  });
+});
+
+describe('following an alert to its end', () => {
+  const firing = (overrides: Partial<TriggerRow> = {}) =>
+    trigger({ sourceId: 'src-alerts', eventType: 'alert.firing', ...overrides });
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save delivery' }));
+
+  it('is off for a trigger from before, and turned on in one step', async () => {
+    const onEdit = vi.fn().mockResolvedValue(null);
+    renderDetailModal(
+      firing({ coalesce: { key: '{{ alert.title }}', windowSeconds: 45 } }),
+      onEdit,
+    );
+    await openSection('Delivery');
+    const follow = screen.getByRole('switch', { name: /Follow each alert to its end/ });
+    expect(follow).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('radio', { name: 'Tell the run' })).toBeNull();
+
+    fireEvent.click(follow);
+    expect(screen.getByRole('radio', { name: 'Tell the run' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    // The messages of one alert belong together, so the key is shown and not edited.
+    const key = screen.getByLabelText<HTMLInputElement>('Key');
+    expect(key.value).toBe('{{ alert.key }}');
+    expect(key.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Cancel what waits' }));
+    save();
+    expect(onEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 't1' }),
+      expect.objectContaining({
+        alertOver: 'cancel',
+        coalesce: { key: '{{ alert.key }}', windowSeconds: 45 },
+      }),
+    );
+  });
+
+  it('is turned off by its switch, and by an overflow that keeps no queue', async () => {
+    const onEdit = vi.fn().mockResolvedValue(null);
+    const { unmount } = renderDetailModal(firing({ alertOver: 'tell' }), onEdit);
+    await openSection('Delivery');
+    fireEvent.click(screen.getByRole('switch', { name: /Follow each alert to its end/ }));
+    save();
+    expect(onEdit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ alertOver: '' }),
+    );
+    unmount();
+
+    renderDetailModal(firing({ alertOver: 'tell' }), onEdit);
+    await openSection('Delivery');
+    fireEvent.click(screen.getByRole('radio', { name: 'Replace' }));
+    expect(
+      screen.getByText('Following alerts only works with Wait. Saving with Replace turns it off.'),
+    ).toBeTruthy();
+    save();
+    expect(onEdit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ overflow: 'replace', alertOver: '' }),
+    );
+  });
+
+  it('is offered on firing alerts of an alert tool alone', async () => {
+    for (const other of [
+      firing({ eventType: 'alert.resolved' }),
+      trigger({ eventType: 'alert.firing' }),
+    ]) {
+      const onEdit = vi.fn().mockResolvedValue(null);
+      const { unmount } = renderDetailModal(other, onEdit);
+      await openSection('Delivery');
+      expect(screen.queryByRole('switch', { name: /Follow each alert/ })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'More parallel runs' }));
+      save();
+      expect(onEdit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.not.objectContaining({ alertOver: expect.anything() }),
+      );
+      unmount();
+    }
+  });
+
+  it('goes with the event it belongs to', async () => {
+    const onEdit = vi.fn().mockResolvedValue(null);
+    api.fetchEventTypes.mockResolvedValue({
+      eventTypes: { declared: ['alert.firing', 'alert.resolved'], category: 'alert' },
+      error: null,
+    });
+    renderDetailModal(firing({ alertOver: 'tell' }), onEdit);
+    await openSection('Event filters');
+    fireEvent.change(screen.getByLabelText('Filter 1 values'), { target: { value: 'closed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save filters' }));
+    expect(onEdit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.not.objectContaining({ alertOver: expect.anything() }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Event type' }));
+    fireEvent.click(await screen.findByText('alert.resolved'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save filters' }));
+    expect(onEdit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'alert.resolved', alertOver: '' }),
+    );
   });
 });
 

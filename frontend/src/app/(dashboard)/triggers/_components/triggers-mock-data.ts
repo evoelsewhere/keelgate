@@ -1435,6 +1435,20 @@ const WEBHOOK_GENERIC_DECLARED_SOURCE = trigger({
 });
 
 /** The triggers a permutation story opens, one per point on the axes above. */
+/** A trigger that follows each alert to its end. */
+export const ALERT_AGENT = trigger({
+  id: 'trg_perm_alert_agent',
+  name: 'alert-agent',
+  kind: 'webhook',
+  agentSlug: 'triage-bot',
+  sourceId: 'src_a1e40002',
+  eventType: 'alert.firing',
+  matchCondition: { 'alert.severity': ['critical', 'high'] },
+  coalesce: { key: '{{ alert.key }}', windowSeconds: 30 },
+  alertOver: 'tell',
+  promptTemplate: 'Look into {{ alert.title }} on {{ alert.resource }}.',
+});
+
 export const PERMUTATION_TRIGGERS: TriggerRow[] = [
   WEBHOOK_AGENT,
   WEBHOOK_AGENT_UNFILTERED,

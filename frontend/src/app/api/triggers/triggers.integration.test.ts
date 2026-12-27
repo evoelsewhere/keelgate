@@ -121,12 +121,14 @@ describe('POST /api/triggers', () => {
         event_type: 'pull_request',
         prompt_template: '{{ pull_request.title }}',
         coalesce: { key: '{{ pull_request.number }}', window_seconds: 30 },
+        alert_over: 'tell',
       }),
       { params: Promise.resolve({}) } as never,
     );
 
     expect(res.status).toBe(201);
     expect(received?.coalesce).toEqual({ key: '{{ pull_request.number }}', window_seconds: 30 });
+    expect(received?.alert_over).toBe('tell');
   });
 
   it('forwards match_contains to keelgate-triggers', async () => {

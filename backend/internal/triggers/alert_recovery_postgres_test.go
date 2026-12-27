@@ -1,0 +1,238 @@
+package triggers
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
+)
+
+// seedAlertTrigger stores a trigger that follows its alerts, with room for maxParallel runs.
+func seedAlertTrigger(t *testing.T, r *postgresRepository, tenant string, maxParallel int16) *Trigger {
+	t.Helper()
+	s := seedSource(t, r, tenant)
+	tr := admissionDefaults(&Trigger{
+		ID: uuid.NewString(), TenantID: tenant, Kind: KindWebhook, SourceID: s.ID, Name: "alerts",
+		AgentTypeID: "at-1", AgentSlug: "a", EventType: eventAlertFiring, PromptTemplate: "p", Enabled: true, AlertOver: AlertOverTell,
+	})
+	tr.MaxParallel = maxParallel
+	if err := r.CreateTrigger(context.Background(), tr); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	return tr
+}
+
+// admitAlertNews stores a delivery of an alert and admits its fire.
+func admitAlertNews(t *testing.T, r *postgresRepository, tr *Trigger, status, key string) string {
+	t.Helper()
+	ctx := context.Background()
+	d := &Delivery{
+		ID: uuid.NewString(), TenantID: tr.TenantID, SourceID: tr.SourceID, Kind: KindWebhook,
+		ProviderDeliveryID: uuid.NewString(), EventType: alertEventPrefix + status, Status: StatusVerified,
+	}
+	if inserted, err := r.InsertDelivery(ctx, d); err != nil || !inserted {
+		t.Fatalf("InsertDelivery = %v, %v", inserted, err)
+	}
+	fields := map[string]string{alertNewsField: newAlertNews(integrations.Alert{Status: status, Key: key, Title: "t"}, false).encode()}
+	if _, err := NewAdmission(r, silentLogger()).Admit(ctx, *tr, d.ID, fields); err != nil {
+		t.Fatalf("Admit: %v", err)
+	}
+	return d.ID
+}
+
+// seedAlertRun stores a run in a state that a message of the alert started.
+func seedAlertRun(t *testing.T, r *postgresRepository, tr *Trigger, key, state string) string {
+	t.Helper()
+	ctx := context.Background()
+	run := seedRun(t, r, tr.TenantID, state)
+	id := admitAlertNews(t, r, tr, "firing", key)
+	if _, err := r.pool.Exec(ctx, `DELETE FROM trigger_pending_deliveries WHERE delivery_id = $1`, id); err != nil {
+		t.Fatalf("delete pending: %v", err)
+	}
+	seedOutcome(t, r, tr.TenantID, id, tr.ID, RunStatusDispatched, run)
+	return run
+}
+
+func claimedDeliveries(t *testing.T, r *postgresRepository, tenant string) []string {
+	t.Helper()
+	claimed, err := r.ClaimPending(context.Background(), 100)
+	if err != nil {
+		t.Fatalf("ClaimPending: %v", err)
+	}
+	var out []string
+	for _, p := range claimed {
+		if p.TenantID == tenant {
+			out = append(out, p.DeliveryID)
+		}
+	}
+	return out
+}
+
+func TestPostgres_AlertOverIsStored(t *testing.T) {
+	r, tenant := testRepo(t)
+	tr := seedAlertTrigger(t, r, tenant, 1)
+	got, err := r.GetTrigger(context.Background(), tenant, tr.ID)
+	if err != nil || got.AlertOver != AlertOverTell {
+		t.Fatalf("stored = %+v, %v", got, err)
+	}
+	got.AlertOver = ""
+	if err = r.UpdateTrigger(context.Background(), got, false, false); err != nil {
+		t.Fatalf("UpdateTrigger: %v", err)
+	}
+	if got, err = r.GetTrigger(context.Background(), tenant, tr.ID); err != nil || got.AlertOver != "" {
+		t.Errorf("after removing it: %q, %v", got.AlertOver, err)
+	}
+}
+
+// The run of an alert may hold the last slot of its trigger. What it is told must
+// not wait for that slot, and a fire of another alert must.
+func TestPostgres_AlertMessagesNeedNoSlot(t *testing.T) {
+	r, tenant := testRepo(t)
+	tr := seedAlertTrigger(t, r, tenant, 1)
+	seedAlertRun(t, r, tr, "a", "active")
+
+	other := admitAlertNews(t, r, tr, "firing", "b")
+	repeat := admitAlertNews(t, r, tr, "firing", "a")
+	if got := claimedDeliveries(t, r, tenant); !slices.Equal(got, []string{repeat}) {
+		t.Fatalf("claimed %v, want the repeat %s alone, and not %s", got, repeat, other)
+	}
+	// The repeat is on its way, so the recovery waits until it arrived.
+	over := admitAlertNews(t, r, tr, "resolved", "a")
+	if got := claimedDeliveries(t, r, tenant); len(got) != 0 {
+		t.Fatalf("claimed %v beside a message of the same alert", got)
+	}
+	if _, err := r.pool.Exec(context.Background(), `DELETE FROM trigger_pending_deliveries WHERE delivery_id = $1`, repeat); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if got := claimedDeliveries(t, r, tenant); !slices.Equal(got, []string{over}) {
+		t.Fatalf("claimed %v, want the recovery %s", got, over)
+	}
+	// A message on its way takes no slot either: one is free as soon as the run settles.
+	if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = 'completed' WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatalf("settle the run: %v", err)
+	}
+	if got := claimedDeliveries(t, r, tenant); !slices.Equal(got, []string{other}) {
+		t.Errorf("claimed %v, want the other alert %s", got, other)
+	}
+}
+
+func TestPostgres_AlertRunsThatTakeAMessage(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 16)
+	other := seedAlertTrigger(t, r, tenant, 16)
+	var want []string
+	for state, open := range map[string]bool{
+		"pending": true, "starting": true, "active": true, "idle": true,
+		"completing": false, "completed": false, "failed": false, "budget_exhausted": false, "terminated": false,
+	} {
+		if run := seedAlertRun(t, r, tr, "a", state); open {
+			want = append(want, run)
+		}
+	}
+	seedAlertRun(t, r, tr, "b", "active")
+	seedAlertRun(t, r, other, "a", "active")
+	got, err := r.OpenAlertRuns(ctx, tr.ID, "a", "none")
+	if slices.Sort(want); err != nil || !slices.Equal(got, want) {
+		t.Errorf("open runs = %v, %v, want %v", got, err, want)
+	}
+	for key, want := range map[string]bool{"a": true, "c": false} {
+		if known, err := r.AlertKnown(ctx, tr.ID, key); err != nil || known != want {
+			t.Errorf("AlertKnown(%s) = %v, %v, want %v", key, known, err, want)
+		}
+	}
+}
+
+// However many messages of one alert come at once, one waits, and each of the
+// others has its outcome.
+func TestPostgres_AlertMessagesAtOnceLeaveOne(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	const n = 12
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() { admitAlertNews(t, r, tr, "firing", "a") })
+	}
+	wg.Wait()
+	if waiting := pgCount(t, r, countPending, tenant); waiting != 1 {
+		t.Fatalf("%d messages wait, want 1", waiting)
+	}
+	if replaced := pgCount(t, r, `SELECT count(*) FROM trigger_delivery_runs WHERE tenant_id = $1 AND status = 'superseded'`, tenant); replaced != n-1 {
+		t.Errorf("%d outcomes, want %d", replaced, n-1)
+	}
+	claimed, err := r.ClaimPending(ctx, 100)
+	if err != nil {
+		t.Fatalf("ClaimPending: %v", err)
+	}
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.TenantID == tenant })
+	if i < 0 || claimed[i].CoalesceKey != "a" || !deref(claimed[i].AlertStarts) {
+		t.Fatalf("claimed = %+v", claimed)
+	}
+	news, ok := readAlertNews(claimed[i].Fields)
+	if !ok || len(news.Events) != n {
+		t.Errorf("the message lists %d events, want %d", len(news.Events), n)
+	}
+}
+
+// The outcome of a recovery that told nobody is one the table takes.
+func TestPostgres_ARecoveryFoldedIntoItsAlert(t *testing.T) {
+	r, tenant := testRepo(t)
+	tr := seedAlertTrigger(t, r, tenant, 1)
+	tr.Coalesce = &CoalesceConfig{Key: "{{ alert.key }}", WindowSeconds: 60}
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	before := waitingFor(t, r, tr.ID, "a")
+	over := admitAlertNews(t, r, tr, "resolved", "a")
+	after := waitingFor(t, r, tr.ID, "a")
+	if len(before) != 1 || len(after) != 1 || after[0].deliveryID != fire || !after[0].dispatchAfter.Equal(before[0].dispatchAfter) {
+		t.Errorf("waiting before %+v and after %+v, want the fire with its window", before, after)
+	}
+	runs, err := r.ListDeliveryRunsForDeliveries(context.Background(), tenant, []string{over})
+	if err != nil || len(runs[over]) != 1 || runs[over][0].Status != RunStatusAlertOver {
+		t.Errorf("outcomes of the recovery = %+v, %v", runs[over], err)
+	}
+}
+
+// The claim runs every second, so the lookup of an alert's runs has to use its index.
+func TestPostgres_AlertRunsAreFoundByIndex(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 1)
+	if _, err := r.pool.Exec(ctx, `
+		INSERT INTO trigger_deliveries (id, tenant_id, kind, status) SELECT $1 || '-' || n, $1, 'webhook', 'skipped' FROM generate_series(1, 5000) n
+	`, tenant); err != nil {
+		t.Fatalf("seed deliveries: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `
+		INSERT INTO trigger_delivery_keys (delivery_id, trigger_id, tenant_id, coalesce_key)
+		SELECT $1 || '-' || n, $2, $1, 'key-' || n FROM generate_series(1, 5000) n
+	`, tenant, tr.ID); err != nil {
+		t.Fatalf("seed keys: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `ANALYZE trigger_delivery_keys`); err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	rows, err := r.pool.Query(ctx, fmt.Sprintf(`EXPLAIN SELECT o.id FROM (VALUES ('%s', 'key-7', 'x')) AS p (trigger_id, coalesce_key, delivery_id) CROSS JOIN LATERAL (%s) o`,
+		tr.ID, openAlertRunsSQL))
+	if err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		plan.WriteString(line + "\n")
+	}
+	if !strings.Contains(plan.String(), "idx_trigger_delivery_keys_key") {
+		t.Errorf("plan reads the keys without their index:\n%s", plan.String())
+	}
+}

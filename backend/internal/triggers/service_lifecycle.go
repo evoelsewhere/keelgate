@@ -198,6 +198,9 @@ func (s *TriggerService) CreateTrigger(ctx context.Context, tenantID string, cla
 
 // validateTriggerCreate runs the create validation of the request's kind.
 func validateTriggerCreate(req CreateTriggerRequest) error {
+	if req.AlertOver != "" && req.Kind != KindWebhook {
+		return errAlertOverWebhookOnly
+	}
 	switch req.Kind {
 	case KindWebhook:
 		return validateWebhookTriggerCreate(req)
@@ -437,7 +440,10 @@ func (s *TriggerService) applyWebhookCreate(ctx context.Context, t *Trigger, req
 	}
 	t.SourceID, t.EventType = src.ID, strings.TrimSpace(req.EventType)
 	t.MatchCondition, t.MatchContains = req.MatchCondition, req.MatchContains
-	return src.PrincipalID, nil
+	t.AlertOver = req.AlertOver
+	checked := *t
+	checked.TargetKind = defaultTargetKind(req.TargetKind)
+	return src.PrincipalID, validateAlertOver(s.registry, src.Provider, &checked)
 }
 
 // applyEventCreate copies an event trigger's matching and loop guard onto t.
@@ -738,7 +744,7 @@ func (s *TriggerService) authorizeEventChoice(ctx context.Context, t *Trigger, c
 func changesRunBehaviour(t *Trigger, req UpdateTriggerRequest) bool {
 	return req.PromptTemplate != nil || req.ManualConfig != nil || req.ScheduleConfig != nil ||
 		req.SenderRestriction != nil || req.EventType != nil || req.MatchCondition != nil || req.MatchContains != nil ||
-		req.IgnoreOwnRuns != nil ||
+		req.IgnoreOwnRuns != nil || req.AlertOver != nil ||
 		req.namesTarget() || (req.Enabled != nil && *req.Enabled != t.Enabled)
 }
 
@@ -932,6 +938,9 @@ func (s *TriggerService) applyKindUpdate(ctx context.Context, t *Trigger, req Up
 	if req.IgnoreOwnRuns != nil && t.Kind != KindEvent {
 		return errIgnoreOwnRunsEventOnly
 	}
+	if err := applyAlertOver(t, req.AlertOver); err != nil {
+		return err
+	}
 	switch t.Kind {
 	case KindWebhook:
 		if err := applyMatchingUpdate(t, req); err != nil {
@@ -962,6 +971,18 @@ func (s *TriggerService) applyKindUpdate(ctx context.Context, t *Trigger, req Up
 	default:
 		return refuseWebhookOnly(req.SenderRestriction, req.MatchContains, req.Coalesce)
 	}
+}
+
+// applyAlertOver replaces what the trigger does when an alert is over. The source's rules check it.
+func applyAlertOver(t *Trigger, over *string) error {
+	if over == nil {
+		return nil
+	}
+	if t.Kind != KindWebhook {
+		return errAlertOverWebhookOnly
+	}
+	t.AlertOver = *over
+	return nil
 }
 
 // applyMatchingUpdate validates the event type and field keys when the request
@@ -1011,7 +1032,8 @@ func editsMatching(req UpdateTriggerRequest) bool {
 // reads no source.
 func (s *TriggerService) applySourceRules(ctx context.Context, t *Trigger, req UpdateTriggerRequest) error {
 	edited := editsMatching(req) || req.Coalesce != nil
-	if !edited && req.SenderRestriction == nil {
+	follows := t.followsAlerts() && (edited || req.AlertOver != nil || req.Overflow != nil)
+	if !edited && !follows && req.SenderRestriction == nil {
 		return nil
 	}
 	src, err := s.repo.GetSource(ctx, t.TenantID, t.SourceID)
@@ -1020,6 +1042,11 @@ func (s *TriggerService) applySourceRules(ctx context.Context, t *Trigger, req U
 	}
 	if edited {
 		if err = validateChatTrigger(s.registry, src.Provider, *t); err != nil {
+			return err
+		}
+	}
+	if follows {
+		if err = validateAlertOver(s.registry, src.Provider, t); err != nil {
 			return err
 		}
 	}

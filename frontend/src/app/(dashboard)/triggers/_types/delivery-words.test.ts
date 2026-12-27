@@ -60,6 +60,9 @@ describe('deliveryResult', () => {
       'The trigger was paused',
     );
     expect(result({ status: 'skipped', runs: [run('unrouted')] }).text).toBe('No agent was chosen');
+    expect(result({ status: 'skipped', runs: [run('alert_over')] }).text).toBe(
+      'The alert was over',
+    );
     const noWork = { ...run('unrouted'), routing: { outcome: 'no_work' } as never };
     expect(result({ status: 'skipped', runs: [noWork] }).text).toBe('No work asked for');
     expect(result({ status: 'verified' }).text).toBe('Waiting to be matched');

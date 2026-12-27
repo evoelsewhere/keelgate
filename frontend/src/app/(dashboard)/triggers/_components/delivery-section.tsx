@@ -38,12 +38,14 @@ import {
   idleTimeoutOf,
   triggerIdleTimeoutError,
 } from './idle-timeout';
+import { AlertOverEditor } from './alert-over-editor';
+import type { AlertOverDraft } from './alert-over-editor';
 import { CoalesceEditor, coalesceFieldErrors } from './coalesce-editor';
 import { DeliveryField, DeliveryRail } from './delivery-field';
 import { OverflowOptionCard } from './overflow-option-card';
 import { PlainToggleRow } from './plain-toggle-row';
 import type { CoalesceDraft } from './coalesce-editor';
-import { admissionSummary } from './trigger-wizard/wizard-state';
+import { admissionSummary, savedCoalesce } from './trigger-wizard/wizard-state';
 import type { TriggerKind, TriggerOverflow } from './trigger-wizard/types';
 
 /** Every setting of the Delivery section, as one draft. A count field the user has
@@ -60,6 +62,8 @@ export interface DeliveryValue {
   /** Null takes the install default. So does `NaN`: the switch is on and the field is empty. */
   idleTimeoutSecs: number | null;
   coalesce: CoalesceDraft;
+  /** Empty for a trigger that does not follow alerts, or hears none. */
+  alertOver: AlertOverDraft;
 }
 
 /** What is wrong with each bounded field, worded for the line under it. Same bounds as the API. */
@@ -73,7 +77,7 @@ export interface DeliveryErrors {
 
 export function deliveryErrors(value: DeliveryValue): DeliveryErrors {
   const { queueDepth, timeout } = LIMITS;
-  const coalesce = value.overflow === 'wait' ? coalesceFieldErrors(value.coalesce) : {};
+  const coalesce = value.overflow === 'wait' ? coalesceFieldErrors(savedCoalesce(value)) : {};
   const outside = (n: number, min: number, max: number) => !(n >= min && n <= max);
   const idle = triggerIdleTimeoutError(value.idleTimeoutSecs);
   return {
@@ -110,10 +114,11 @@ export function sameDelivery(a: DeliveryValue, b: DeliveryValue): boolean {
     a.dedupeEnabled === b.dedupeEnabled &&
     a.autopauseEnabled === b.autopauseEnabled &&
     a.runAgainOnLoss === b.runAgainOnLoss &&
+    a.alertOver === b.alertOver &&
     idleTimeoutOf(a.idleTimeoutSecs) === idleTimeoutOf(b.idleTimeoutSecs) &&
     a.coalesce.enabled === b.coalesce.enabled &&
     (!a.coalesce.enabled ||
-      (a.coalesce.key.trim() === b.coalesce.key.trim() &&
+      (savedCoalesce(a).key.trim() === savedCoalesce(b).key.trim() &&
         a.coalesce.window.trim() === b.coalesce.window.trim()))
   );
 }
@@ -202,6 +207,8 @@ interface DeliverySectionProps {
   coalesceKeyExample?: string;
   /** The trigger sends a message: what only a run has is left out. */
   message?: boolean;
+  /** The trigger starts on firing alerts, so it can follow them to their end. */
+  alerts?: boolean;
   disabled?: boolean;
   /** Rendered under the section, e.g. a stored trigger's save and discard buttons. */
   actions?: ReactNode;
@@ -213,6 +220,7 @@ export function DeliverySection({
   kind,
   coalesceKeyExample,
   message = false,
+  alerts = false,
   disabled = false,
   actions,
 }: DeliverySectionProps) {
@@ -231,6 +239,13 @@ export function DeliverySection({
   // The summary speaks of the queue, so a bad idle timeout does not hide it.
   const invalid = Object.keys(errors).some((key) => key !== 'idle');
   const { parallel } = LIMITS;
+  // What another overflow behaviour turns off.
+  const waitOnly = [
+    ...(alerts && value.alertOver !== '' ? ['Following alerts'] : []),
+    ...(value.coalesce.enabled
+      ? [alerts && value.alertOver !== '' ? 'coalescing' : 'Coalescing']
+      : []),
+  ];
   return (
     <Stack gap="relaxed">
       <Stack gap="relaxed">
@@ -313,12 +328,13 @@ export function DeliverySection({
               </Grid>
             </Stack>
           </RadioGroup>
-          {kind === 'webhook' && value.overflow !== 'wait' && value.coalesce.enabled && (
+          {kind === 'webhook' && value.overflow !== 'wait' && waitOnly.length > 0 && (
             <Callout variant="warning">
               <Text size="caption">
-                Coalescing only works with Wait. Saving with{' '}
+                {waitOnly.join(' and ')} only {waitOnly.length === 1 ? 'works' : 'work'} with Wait.
+                Saving with{' '}
                 {OVERFLOW_OPTIONS.find((o) => o.id === value.overflow)?.label ?? value.overflow}{' '}
-                turns it off.
+                turns {waitOnly.length === 1 ? 'it' : 'them'} off.
               </Text>
             </Callout>
           )}
@@ -353,9 +369,17 @@ export function DeliverySection({
               </Stack>
             </DeliveryField>
             {/* Coalescing is a webhook feature and needs `wait`; elsewhere it is hidden. */}
+            {alerts && !message && (
+              <AlertOverEditor
+                value={value.alertOver}
+                disabled={disabled}
+                onChange={(alertOver) => onChange({ alertOver })}
+              />
+            )}
             {kind === 'webhook' && (
               <CoalesceEditor
-                value={value.coalesce}
+                value={savedCoalesce(value)}
+                keyFixed={value.alertOver !== ''}
                 keyPlaceholder={coalesceKeyExample}
                 disabled={disabled}
                 onChange={(coalesce) => onChange({ coalesce })}

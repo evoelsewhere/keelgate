@@ -582,6 +582,46 @@ describe('coalesce in the wizard state', () => {
   });
 });
 
+describe('following alerts', () => {
+  const sources: TriggerWizardSource[] = [
+    { id: 'src-a', name: 'datadog-prod', provider: 'alert', category: 'alert' },
+    { id: 'src-g', name: 'anything', provider: 'generic', category: 'webhook' },
+  ];
+  const draft = (overrides: Partial<WizardState>) =>
+    toDraft(
+      TRIGGER_KINDS.webhook,
+      state({ sourceChoice: 'src-a', eventType: 'alert.firing', ...overrides }),
+      sources,
+    );
+
+  it('tells the run by default, for a source that exists and for a new one', () => {
+    expect(draft({}).alertOver).toBe('tell');
+    expect(draft({ alertOver: 'cancel' }).alertOver).toBe('cancel');
+    expect(draft({ sourceChoice: NEW_SOURCE, newSourceProvider: 'alertmanager' }).alertOver).toBe(
+      'tell',
+    );
+  });
+
+  it.each([
+    ['another event', { eventType: 'alert.resolved' }],
+    ['a source that is no alert tool', { sourceChoice: 'src-g' }],
+    ['a new source that is none', { sourceChoice: NEW_SOURCE, newSourceProvider: 'generic' }],
+    ['a message', { sendsMessage: true }],
+    ['another overflow', { overflow: 'replace' as const }],
+    ['the switch turned off', { alertOver: '' as const }],
+  ])('leaves the setting out for %s', (_, overrides) => {
+    expect(draft(overrides)).not.toHaveProperty('alertOver');
+  });
+
+  it('coalesces by the key of the alert, whatever was typed', () => {
+    const on = { coalesceEnabled: true, coalesceKey: '', coalesceWindow: '30' };
+    const alerts = { sourceChoice: 'src-a', eventType: 'alert.firing' };
+    expect(draft(on).coalesce).toEqual({ key: '{{ alert.key }}', windowSeconds: 30 });
+    expect(validateDelivery(state({ ...alerts, ...on }), sources).valid).toBe(true);
+    expect(validateDelivery(state({ ...alerts, ...on, alertOver: '' }), sources).valid).toBe(false);
+  });
+});
+
 describe('validateDelivery chat coalesce key', () => {
   const chat = {
     coalesceEnabled: true,

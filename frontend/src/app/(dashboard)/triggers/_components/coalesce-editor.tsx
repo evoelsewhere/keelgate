@@ -41,6 +41,8 @@ interface CoalesceEditorProps {
   actions?: ReactNode;
   /** An example key in the trigger's own fields. */
   keyPlaceholder?: string;
+  /** The key follows from another setting and is only shown. */
+  keyFixed?: boolean;
 }
 
 export function CoalesceEditor({
@@ -50,6 +52,7 @@ export function CoalesceEditor({
   note,
   actions,
   keyPlaceholder = '{{ repository.full_name }}#{{ pull_request.number }}',
+  keyFixed = false,
 }: CoalesceEditorProps) {
   const keyId = useId();
   const windowId = useId();
@@ -68,7 +71,11 @@ export function CoalesceEditor({
           <DeliveryField
             id={keyId}
             label="Key"
-            hint="A template in the prompt's syntax."
+            hint={
+              keyFixed
+                ? 'Messages of one alert belong together.'
+                : "A template in the prompt's syntax."
+            }
             error={errors.key}
           >
             <Input
@@ -77,7 +84,7 @@ export function CoalesceEditor({
               value={value.key}
               filled={errors.key ? 'danger' : undefined}
               aria-describedby={errors.key ? `${keyId}-error` : undefined}
-              disabled={disabled}
+              disabled={disabled || keyFixed}
               onChange={(e) => onChange({ ...value, key: e.target.value })}
               placeholder={keyPlaceholder}
             />
