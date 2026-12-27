@@ -54,6 +54,12 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
       })}
       canRunAgent={(id) => agents.some((a) => a.id === id && a.canRun)}
       words={WORDS}
+      leaves={(t, target) => {
+        const starts = 'routing' in target ? target.routing.candidates : [target.agentTypeId];
+        return factory.agents.some((a) => starts.includes(a.id))
+          ? null
+          : `${t.name} starts no agent of ${factory.name} any more, so it is not listed here.`;
+      }}
       onChanged={onChanged}
     />
   );

@@ -58,6 +58,18 @@ export const readFiles = (id: string) =>
 export const openExport = (id: string, body: FactoryExportRequest) =>
   writeRequest<FactoryExport>('POST', ApiRoute.factories.export(id), body);
 
+/** The files as a ZIP, or why there are none. */
+export async function readArchive(id: string): Promise<{ zip: Blob } | { error: string }> {
+  try {
+    const res = await fetch(ApiRoute.factories.archive(id), { cache: 'no-store' });
+    if (res.ok) return { zip: await res.blob() };
+    const body = (await res.json().catch(() => null)) as { message?: string } | null;
+    return { error: body?.message || `The download failed (${res.status}). Try again.` };
+  } catch {
+    return { error: 'The server was not reached. Try again.' };
+  }
+}
+
 /** The pull request stays open on GitHub. */
 export const cancelExport = (id: string) =>
   writeRequest<void>('DELETE', ApiRoute.factories.export(id));

@@ -20,10 +20,20 @@ interface UserPickerProps {
   /** The selected user's ID, or empty. */
   value: string;
   onChange: (id: string, user: PATAttributionEntry) => void;
+  /** People who are not offered. */
+  except?: {
+    ids: readonly string[];
+    /** Said when nobody is left, and when only these match a search. */
+    nobodyLeft: string;
+    onlyThese: string;
+  };
 }
 
-export function UserPicker({ value, onChange }: UserPickerProps) {
-  const [users, setUsers] = useState<PATAttributionEntry[]>([]);
+/** As many as one search answers with. When all of them are left out, there may be others. */
+const PAGE = 20;
+
+export function UserPicker({ value, onChange, except }: UserPickerProps) {
+  const [found, setUsers] = useState<PATAttributionEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [failed, setFailed] = useState(false);
@@ -55,15 +65,15 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
     };
   }, [search]);
 
-  const status = loading
-    ? 'Loading…'
-    : failed
-      ? null
-      : users.length === 0
-        ? search
-          ? 'No people match your search'
-          : 'No people found'
-        : null;
+  const users = except ? found.filter((u) => !except.ids.includes(u.id)) : found;
+  const nobody = () => {
+    if (except && found.length > 0) {
+      if (search) return except.onlyThese;
+      return found.length < PAGE ? except.nobodyLeft : 'Search for a person by name.';
+    }
+    return search ? 'No people match your search' : 'No people found';
+  };
+  const status = loading ? 'Loading…' : failed || users.length > 0 ? null : nobody();
 
   return (
     <Stack gap="snug">

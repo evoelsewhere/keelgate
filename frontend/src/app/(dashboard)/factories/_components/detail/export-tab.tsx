@@ -3,12 +3,10 @@
 /** @tier 3: factories-scoped. The tab Repository of a factory that has none yet: the way into one, and a copy of its files. */
 
 import { useState, type ReactNode } from 'react';
-import Link from 'next/link';
 import { Alert, Anchor, Button, Card, CardContent, Stack, Text } from '@keelgate/hades';
 import { TimeAgo } from '@keelgate/components';
-import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { Factory, FactoryExport } from '@keelgate/shared/api';
-import { cancelExport } from '../../_services/factories-api';
+import { cancelExport, readArchive } from '../../_services/factories-api';
 import { ExportDialog } from './export-dialog';
 
 function Offer({ title, says, action }: { title: string; says: ReactNode; action: ReactNode }) {
@@ -46,6 +44,9 @@ export function ExportTab({ factory, onChanged }: { factory: Factory; onChanged:
   const [exporting, setExporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [notDownloaded, setNotDownloaded] = useState<string | null>(null);
+  const empty = factory.agents.length + factory.triggers.length === 0;
   const known = factory.export;
   const open = known?.state === 'open' ? known : undefined;
 
@@ -58,11 +59,27 @@ export function ExportTab({ factory, onChanged }: { factory: Factory; onChanged:
     else setProblem(res.message);
   }
 
+  async function download() {
+    setDownloading(true);
+    setNotDownloaded(null);
+    const res = await readArchive(factory.id);
+    setDownloading(false);
+    if ('error' in res) return setNotDownloaded(res.error);
+    const url = URL.createObjectURL(res.zip);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'factory.zip';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
-    <Stack gap="comfortable" maxWidth="document">
+    <Stack gap="comfortable">
       {known?.state === 'closed' && (
         <Alert variant="info">
-          <PullRequest of={known} /> was closed without a merge, so the factory stays here.
+          <Text size="supporting" style={{ overflowWrap: 'anywhere' }}>
+            <PullRequest of={known} /> was closed without a merge, so the factory stays here.
+          </Text>
         </Alert>
       )}
       {open ? (
@@ -96,19 +113,23 @@ export function ExportTab({ factory, onChanged }: { factory: Factory; onChanged:
       {problem && <Alert variant="error">{problem}</Alert>}
       <Offer
         title="Download the files"
-        says="The same files as a ZIP, to look at or to import on another install. The credentials of connections stay here."
+        says={
+          empty
+            ? 'There is nothing to download until the factory has an agent or a trigger.'
+            : 'The same files as a ZIP, to look at or to import on another install. The credentials of connections stay here.'
+        }
         action={
-          <Button variant="outline" size="sm" asChild>
-            <Link
-              href={ApiRoute.factories.archive(factory.id)}
-              prefetch={false}
-              download="factory.zip"
-            >
-              Download
-            </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={empty || downloading}
+            onClick={() => void download()}
+          >
+            {downloading ? 'Downloading…' : 'Download'}
           </Button>
         }
       />
+      {notDownloaded && <Alert variant="error">{notDownloaded}</Alert>}
       {exporting && (
         <ExportDialog
           factory={factory}

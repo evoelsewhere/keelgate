@@ -25,8 +25,8 @@ import {
 } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { Factory, FactoryPeople, FactoryPerson } from '@keelgate/shared/api';
-import { useHasScope } from '../../../_components/permissions-provider';
-import { FACTORY_ROLES, ROLE_WORDS, isFactoryRole, mayIn } from '../../_lib/factory-words';
+import { useMayGiveRoles } from '../../_hooks/use-may-give-roles';
+import { FACTORY_ROLES, ROLE_WORDS, isFactoryRole } from '../../_lib/factory-words';
 import { readPeople, removeRole, setRole } from '../../_services/factories-api';
 import { AddPersonDialog } from './add-person-dialog';
 
@@ -75,8 +75,7 @@ function Row({
 }
 
 export function PeopleTab({ factory }: { factory: Factory }) {
-  const givesAll = useHasScope('platform:grants:write');
-  const mayGive = givesAll || mayIn(factory, 'manage');
+  const mayGive = useMayGiveRoles(factory.id);
   const [found, setFound] = useState<FactoryPeople | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -257,6 +256,7 @@ export function PeopleTab({ factory }: { factory: Factory }) {
       {adding && (
         <AddPersonDialog
           factory={factory}
+          known={found.people.map((p) => p.principal_id)}
           onClose={() => setAdding(false)}
           onAdded={() => {
             setAdding(false);

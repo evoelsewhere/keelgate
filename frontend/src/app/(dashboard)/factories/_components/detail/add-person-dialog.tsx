@@ -22,11 +22,13 @@ import { setRole } from '../../_services/factories-api';
 
 export interface AddPersonDialogProps {
   factory: Factory;
+  /** The ids of those who have a role there. It changes in the list, so they are not offered. */
+  known: readonly string[];
   onClose: () => void;
   onAdded: () => void;
 }
 
-export function AddPersonDialog({ factory, onClose, onAdded }: AddPersonDialogProps) {
+export function AddPersonDialog({ factory, known, onClose, onAdded }: AddPersonDialogProps) {
   const [person, setPerson] = useState('');
   const [role, setChosenRole] = useState<FactoryRole>('viewer');
   const [busy, setBusy] = useState(false);
@@ -50,7 +52,15 @@ export function AddPersonDialog({ factory, onClose, onAdded }: AddPersonDialogPr
       />
       <ModalBody>
         <Stack gap="comfortable">
-          <UserPicker value={person} onChange={setPerson} />
+          <UserPicker
+            value={person}
+            onChange={setPerson}
+            except={{
+              ids: known,
+              nobodyLeft: 'Everybody is in this factory already.',
+              onlyThese: 'Who matches is in this factory already. Change the role in the list.',
+            }}
+          />
           <Stack gap="snug">
             <SectionLabel>Role</SectionLabel>
             <RadioGroup
