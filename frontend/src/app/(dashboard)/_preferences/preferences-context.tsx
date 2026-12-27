@@ -1,18 +1,17 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { UserPreferences } from './preferences.schema';
-import { serializeSparse } from './preferences.schema';
+import { PreferencesSync, type PreferencesView } from './preferences-sync';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface PreferencesContextValue {
-  preferences: UserPreferences;
+interface PreferencesContextValue extends PreferencesView {
   /**
    * Apply a preferences update immediately (optimistic) and schedule a
-   * debounced PUT to the backend (500 ms).
+   * debounced save of what it changed (500 ms).
    */
   updatePreferences: (updater: (prev: UserPreferences) => UserPreferences) => void;
   /** Sends a pending save at once and resolves when the last save has landed. */
@@ -25,82 +24,38 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
-/**
- * What was last changed in this window. The dashboard and the chat and run pages each have a provider,
- * and the browser's Back can bring a page back with the preferences it was first drawn with. A save
- * sends the whole document, so without this it would undo what was changed on the other pages. Only
- * set in the browser, and gone with the window's page.
- */
-let latest: UserPreferences | null = null;
+let ofWindow = new PreferencesSync();
 
 /** Starts again from what the server read, for tests. */
 export function forgetLatestPreferences(): void {
-  latest = null;
+  ofWindow.stop();
+  ofWindow = new PreferencesSync();
 }
 
 interface PreferencesProviderProps {
-  initialPreferences: UserPreferences;
+  /** Null when the server could not read them. The browser reads them then. */
+  initialPreferences: UserPreferences | null;
   children: ReactNode;
 }
 
 export function PreferencesProvider({ initialPreferences, children }: PreferencesProviderProps) {
-  const [preferences, setPreferences] = useState<UserPreferences>(
-    () => latest ?? initialPreferences,
+  const [sync] = useState(() => ofWindow);
+  const [initial] = useState(initialPreferences);
+  const [view, setView] = useState(() => sync.view(initial));
+
+  useEffect(() => sync.open(initial, setView), [sync, initial]);
+
+  const updatePreferences = useCallback(
+    (updater: (prev: UserPreferences) => UserPreferences) => sync.change(updater),
+    [sync],
   );
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMounted = useRef(false);
-  const pendingBody = useRef<string | null>(null);
-  const lastSave = useRef<Promise<void>>(Promise.resolve());
-
-  const save = useCallback((body: string) => {
-    pendingBody.current = null;
-    // Saves run one after another: an earlier document can never land after a later one.
-    lastSave.current = lastSave.current.then(() =>
-      fetch('/api/preferences', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      }).then(
-        () => undefined,
-        () => {
-          // Best-effort write, dropped on failure (ADR-0061).
-        },
-      ),
-    );
-    return lastSave.current;
-  }, []);
-
-  useEffect(() => {
-    // Skip the initial mount — preferences were just seeded from SSR.
-    if (!isMounted.current) {
-      isMounted.current = true;
-      return;
-    }
-    latest = preferences;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const body = JSON.stringify(serializeSparse(preferences));
-    pendingBody.current = body;
-    debounceRef.current = setTimeout(() => void save(body), 500);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [preferences, save]);
-
-  const flush = useCallback(() => {
-    if (pendingBody.current === null) return lastSave.current;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    return save(pendingBody.current);
-  }, [save]);
-
-  const updatePreferences = useCallback((updater: (prev: UserPreferences) => UserPreferences) => {
-    setPreferences((prev) => updater(prev));
-  }, []);
-
-  return (
-    <PreferencesContext.Provider value={{ preferences, updatePreferences, flush }}>
-      {children}
-    </PreferencesContext.Provider>
+  const flush = useCallback(() => sync.flush(), [sync]);
+  const value = useMemo(
+    () => ({ ...view, updatePreferences, flush }),
+    [view, updatePreferences, flush],
   );
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────

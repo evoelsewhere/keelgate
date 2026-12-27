@@ -18,10 +18,13 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 let requested: string[] = [];
 let saved: Record<string, unknown>[] = [];
+/** What the person has saved before; a save changes it. */
+let stored: object | null = {};
 
 beforeEach(() => {
   requested = [];
   saved = [];
+  stored = {};
   server.use(
     ...Object.entries(dashboardRoutes())
       .filter(([route]) => route.startsWith('GET '))
@@ -38,6 +41,7 @@ beforeEach(() => {
       ),
     http.get('/api/catalog/providers', () => HttpResponse.json({}, { status: 403 })),
     http.get('/api/policy/roles', () => HttpResponse.json({}, { status: 403 })),
+    http.get('/api/preferences', () => HttpResponse.json(stored, { status: stored ? 200 : 502 })),
     http.put('/api/preferences', async ({ request }) => {
       saved.push((await request.json()) as Record<string, unknown>);
       return new HttpResponse(null, { status: 204 });
@@ -228,6 +232,7 @@ describe('DashboardPage', () => {
       ...PREFERENCE_DEFAULTS,
       dashboard: { ...PREFERENCE_DEFAULTS.dashboard, widgets: own },
     };
+    stored = { dashboard: { widgets: own } };
     renderWithProviders(<DashboardPage />, { scopes: SCOPES, preferences });
     expect(widgets()).toEqual(['Recent runs', 'At a glance']);
     const note = screen.getByRole('note');
@@ -238,6 +243,15 @@ describe('DashboardPage', () => {
     await waitFor(() =>
       expect(saved).toEqual([{ dashboard: { widgets: own, toldOf: NEWEST_SET } }]),
     );
+  });
+
+  it('lets nobody rearrange the defaults while the saved dashboard could not be read', async () => {
+    stored = null;
+    renderWithProviders(<DashboardPage />, { scopes: SCOPES, preferences: null });
+    expect(screen.getByRole('button', { name: 'Customize' })).toBeDisabled();
+    stored = { dashboard: { widgets: [{ id: 'recent', size: 'half' }] } };
+    await waitFor(() => expect(widgets()).toEqual(['Recent runs']), { timeout: 4000 });
+    expect(screen.getByRole('button', { name: 'Customize' })).toBeEnabled();
   });
 
   it('says nothing of new widgets to who keeps the default', async () => {

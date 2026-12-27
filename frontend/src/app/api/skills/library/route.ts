@@ -9,7 +9,7 @@ import 'server-only';
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
-import { getPreferences } from '../../../(dashboard)/_preferences/preferences-server';
+import { readPreferences } from '../../../(dashboard)/_preferences/preferences-server';
 import { loadLibrary } from '../../../(dashboard)/catalogs/_services/library-server';
 import { toBrowse } from '../../../(dashboard)/catalogs/_types';
 
@@ -18,7 +18,7 @@ export const GET = withAuth(async (req: NextRequest, session) => {
   // The favourites are the stored ones, not what a request says they are.
   const favourites =
     browse.show === 'favourites'
-      ? (await getPreferences(session.accessToken)).skills.favouriteSkills
+      ? ((await readPreferences(session.accessToken))?.skills.favouriteSkills ?? null)
       : [];
 
   const result = await loadLibrary(session.accessToken, browse, favourites);

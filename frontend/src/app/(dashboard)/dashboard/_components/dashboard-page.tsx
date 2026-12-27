@@ -155,7 +155,7 @@ function NewWidgets({
 }
 
 export function DashboardPage() {
-  const { preferences, updatePreferences } = usePreferences();
+  const { preferences, unread, updatePreferences } = usePreferences();
   const { scopes, loaded } = usePermissions();
   const { period, preset, widgets: saved, toldOf } = preferences.dashboard;
   /** The arrangement being made; null while none is. Its own null list is the preset as it comes. */
@@ -259,7 +259,9 @@ export function DashboardPage() {
                   ref={customize}
                   size="sm"
                   variant="outline"
-                  disabled={!loaded}
+                  // An arrangement made from the defaults would replace the saved one.
+                  disabled={!loaded || unread}
+                  title={unread ? 'Your saved dashboard has not loaded yet' : undefined}
                   onClick={startArranging}
                 >
                   <Icon name="sliders-horizontal" size="xs" />

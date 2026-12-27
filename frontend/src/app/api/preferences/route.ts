@@ -5,34 +5,25 @@ import { config } from '@keelgate/server/config';
 
 const PREFS_URL = () => `${config.keelgateApiUrl}/identity/preferences`;
 
-const EMPTY_PREFS = {} as const;
+/** Never an empty document: that is what a person with nothing saved has. */
+const notRead = () =>
+  NextResponse.json(
+    { code: 'upstream_error', message: 'Failed to read preferences' },
+    { status: 502 },
+  );
 
 export const GET = withAuth(async (_req, session) => {
-  let res: Response;
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 500);
-    res = await fetch(PREFS_URL(), {
+    // No page waits for this read, so it has more time than the server's own.
+    const res = await fetch(PREFS_URL(), {
       headers: { Authorization: `Bearer ${session.accessToken}` },
-      signal: controller.signal,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
     });
-    clearTimeout(timeout);
+    return res.ok ? NextResponse.json(await res.json()) : notRead();
   } catch {
-    // Identity service unavailable or 500 ms timeout — return hardcoded defaults.
-    return NextResponse.json(EMPTY_PREFS, { status: 200 });
+    return notRead();
   }
-
-  if (!res.ok) {
-    return NextResponse.json(EMPTY_PREFS, { status: 200 });
-  }
-
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
-    return NextResponse.json(EMPTY_PREFS, { status: 200 });
-  }
-  return NextResponse.json(data);
 });
 
 export const PUT = withAuth(async (req: NextRequest, session) => {

@@ -23,19 +23,24 @@ async function everySkill(accessToken: string, search: string) {
 }
 
 const UNKNOWN_USE = 'It cannot be said now which agents have what. Try again, or clear the filter.';
+const UNKNOWN_FAVOURITES = 'Your favourites could not be read. Try again, or clear the filter.';
 
 /**
  * One page of the library. skills-service pages its skills and lists its plugins whole, each on its
  * own, so both are read whole here and put into one order: only then are the totals, the numbers of
  * the filters and the pages right. The bundles say who has what in the same pass, without a request
- * for each row. A part that cannot be read is named and the rest still shows.
+ * for each row. A part that cannot be read is named and the rest still shows. `favourites` is null
+ * when they could not be read.
  */
 export async function loadLibrary(
   accessToken: string,
   browse: LibraryBrowse,
-  favourites: readonly string[],
+  favourites: readonly string[] | null,
   bundles: Promise<Loaded<BundleRow[]>> = loadBundles(accessToken),
 ): Promise<Loaded<LibraryPage>> {
+  if (!favourites && browse.show === 'favourites') {
+    return { ok: false, status: 503, message: UNKNOWN_FAVOURITES };
+  }
   const [skills, plugins, holders] = await Promise.all([
     everySkill(accessToken, browse.search).then(
       (data) => ({ ok: true as const, data }),
@@ -69,5 +74,8 @@ export async function loadLibrary(
     plugins.ok ? plugins.data : [],
     holders.ok ? holders.data : null,
   );
-  return { ok: true, data: { ...libraryPage(items, browse, favourites), usageKnown, failures } };
+  return {
+    ok: true,
+    data: { ...libraryPage(items, browse, favourites ?? []), usageKnown, failures },
+  };
 }

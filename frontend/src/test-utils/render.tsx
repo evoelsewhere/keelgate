@@ -36,7 +36,8 @@ export function renderWithProviders(
   options?: Omit<RenderOptions, 'wrapper'> & {
     scopes?: string[];
     apiAuthoring?: boolean;
-    preferences?: UserPreferences;
+    /** Null when the server could not read them. */
+    preferences?: UserPreferences | null;
   },
 ): RenderResult {
   const {

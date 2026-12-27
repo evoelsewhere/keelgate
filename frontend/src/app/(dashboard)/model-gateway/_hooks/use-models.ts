@@ -40,13 +40,6 @@ export interface ModelsStateShape {
   toggleFavourite: (id: string) => void;
 }
 
-// ── Default favourites ────────────────────────────────────────────────────────
-//
-// Empty by default — real model IDs come from the API and cannot be predicted
-// at build time. Favourites are toggled by the user at runtime.
-
-const DEFAULT_FAVOURITES = new Set<string>();
-
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 /**
@@ -62,17 +55,12 @@ const DEFAULT_FAVOURITES = new Set<string>();
 export function useModels(
   initialData: ModelRow[],
   initialError: string | null = null,
-  initialFavourites?: Set<string>,
-  onFavouritesChange?: (favourites: Set<string>) => void,
-): ModelsStateShape {
+): Omit<ModelsStateShape, 'favourites' | 'toggleFavourite'> {
   const [models, setModels] = useState<ModelRow[]>(initialData);
   const [status, setStatus] = useState<LoadStatus>(
     initialError ? 'error' : initialData.length > 0 ? 'success' : 'idle',
   );
   const [error, setError] = useState<string | null>(initialError);
-  const [favourites, setFavourites] = useState<Set<string>>(
-    initialFavourites ?? DEFAULT_FAVOURITES,
-  );
 
   const refresh = useCallback(async () => {
     setStatus('loading');
@@ -89,21 +77,5 @@ export function useModels(
     }
   }, []);
 
-  const toggleFavourite = useCallback(
-    (id: string) => {
-      setFavourites((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) {
-          next.delete(id);
-        } else {
-          next.add(id);
-        }
-        onFavouritesChange?.(next);
-        return next;
-      });
-    },
-    [onFavouritesChange],
-  );
-
-  return { models, status, error, favourites, refresh, toggleFavourite };
+  return { models, status, error, refresh };
 }
