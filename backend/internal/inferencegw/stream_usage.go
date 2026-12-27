@@ -39,6 +39,8 @@ type streamTally struct {
 	// usageSeen and finishSeen report that the provider sent its token counts
 	// and the end of its answer.
 	usageSeen, finishSeen bool
+	// anthropicWrites reports that Anthropic's API counted the cache writes.
+	anthropicWrites bool
 	// failedUsage is what a response.failed event reported.
 	failedUsage      responses.ResponseUsage
 	failedCacheWrite int
@@ -48,6 +50,7 @@ type streamTally struct {
 func (t *streamTally) complete() bool { return t.usageSeen && t.finishSeen }
 
 func (t *streamTally) chat(r OpenAIStreamResult) {
+	t.anthropicWrites = t.anthropicWrites || r.CacheCreationTokens > 0
 	if r.Chunk == nil {
 		return
 	}
@@ -97,6 +100,7 @@ func chatReasoning(extra map[string]respjson.Field) (reasoningContent, reasoning
 // messages reads an Anthropic event. Its message_start counts the prompt, and
 // only message_delta counts the output.
 func (t *streamTally) messages(e AnthropicStreamEvent) {
+	t.anthropicWrites = true
 	switch e.Event.Type {
 	case "content_block_start":
 		t.outputBytes += len(e.Event.ContentBlock.Text)
@@ -109,6 +113,7 @@ func (t *streamTally) messages(e AnthropicStreamEvent) {
 }
 
 func (t *streamTally) responses(r ResponsesStreamResult) {
+	t.anthropicWrites = t.anthropicWrites || r.CacheCreationTokens > 0
 	switch kind := r.Event.Type; {
 	case kind == "response.completed" || kind == "response.incomplete":
 		u := r.Event.Response.Usage
@@ -221,6 +226,8 @@ type unfinishedStream struct {
 	start      time.Time
 	status     UsageStatus
 	counts     tokenCounts
+	// anthropicWrites is that of the stream's tally.
+	anthropicWrites bool
 	// err is why the stream ended, read for a provider error only.
 	err error
 }
@@ -229,7 +236,7 @@ type unfinishedStream struct {
 // used up to there.
 func (s *Service) recordUnfinished(ctx context.Context, span trace.Span, u unfinishedStream) {
 	c := u.counts
-	pricing := s.resolvePricing(u.target.Provider, u.target.ModelID).forPrompt(c.prompt + c.cacheRead + c.cacheWrite)
+	pricing := s.resolvePricing(u.target.Provider, u.target.ModelID).forPrompt(c.prompt+c.cacheRead+c.cacheWrite).forWrites(c.cacheWrite, u.anthropicWrites)
 	rec := InferenceUsageRecord{
 		ID:                           uuid.NewString(),
 		TenantID:                     u.principal.TenantID,

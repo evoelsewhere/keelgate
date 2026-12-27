@@ -270,7 +270,7 @@ func (s *Service) ChatCompletion(
 	cacheReadTokens := int(resp.Usage.PromptTokensDetails.CachedTokens)
 	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.PromptTokensDetails.CacheWriteTokens)
 
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens).forWrites(cacheCreationTokens, result.CacheCreationTokens > 0)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -446,7 +446,7 @@ func (s *Service) ChatCompletionStream(
 			}
 			s.recordUnfinished(writeCtx, span, unfinishedStream{
 				principal: p, dialect: DialectOpenAI, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
-				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr, anthropicWrites: tally.anthropicWrites,
 				counts: estimateUnfinished(params, counts, tally.outputBytes),
 			})
 			return
@@ -464,7 +464,7 @@ func (s *Service) ChatCompletionStream(
 
 		span.SetStatus(codes.Ok, "")
 
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(promptTokens)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(promptTokens).forWrites(cacheCreationTokens, tally.anthropicWrites)
 		uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2232,7 +2232,7 @@ func (s *Service) Responses(
 	}
 	cacheReadTokens := int(resp.Usage.InputTokensDetails.CachedTokens)
 	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.InputTokensDetails.CacheWriteTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens).forWrites(cacheCreationTokens, result.CacheCreationTokens > 0)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2379,7 +2379,7 @@ func (s *Service) ResponsesStream(
 			}
 			s.recordUnfinished(writeCtx, span, unfinishedStream{
 				principal: p, dialect: DialectResponses, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
-				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr, anthropicWrites: tally.anthropicWrites,
 				counts: estimateUnfinished(params, counts, tally.outputBytes),
 			})
 			return
@@ -2392,7 +2392,7 @@ func (s *Service) ResponsesStream(
 			inputTokens, outputTokens = c.prompt, c.completion
 		}
 		totalTokens := inputTokens + outputTokens
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(inputTokens)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(inputTokens).forWrites(cacheCreationTokens, tally.anthropicWrites)
 		uncachedInputTokens := disjointPromptTokens(inputTokens, cacheReadTokens, cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(uncachedInputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2756,7 +2756,7 @@ func (s *Service) AnthropicMessagesStream(
 			}
 			s.recordUnfinished(writeCtx, span, unfinishedStream{
 				principal: p, dialect: DialectAnthropic, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
-				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr, anthropicWrites: tally.anthropicWrites,
 				counts: estimateUnfinished(params, counts, tally.outputBytes),
 			})
 			return

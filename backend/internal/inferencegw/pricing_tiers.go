@@ -46,3 +46,14 @@ func (rp resolvedPricing) forPrompt(promptTokens int) resolvedPricing {
 	rp.cacheWriteCostPer1M = cmp.Or(reached.CacheWriteCostPer1M, rp.cacheWriteCostPer1M)
 	return rp
 }
+
+// forWrites is the price of a call that wrote tokens to the cache, by who
+// counted them. Anthropic's writes cost 1.25 times the input price where no
+// price is known. Of the providers that speak OpenAI's API and count their own,
+// most charge the input price, and the prices of the others are listed.
+func (rp resolvedPricing) forWrites(tokens int, anthropic bool) resolvedPricing {
+	if tokens > 0 && !anthropic && rp.cacheWriteCostPer1M == 0 {
+		rp.cacheWriteCostPer1M = rp.inputCostPer1M
+	}
+	return rp
+}
