@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { Alert, Anchor, Button, Card, CardContent, Stack, Text } from '@keelgate/hades';
 import { TimeAgo } from '@keelgate/components';
 import type { Factory, FactoryExport } from '@keelgate/shared/api';
+import { sentence } from '../../_lib/repository-import';
 import { cancelExport, readArchive } from '../../_services/factories-api';
 import { ExportDialog } from './export-dialog';
 
@@ -19,7 +20,7 @@ function Offer({ title, says, action }: { title: string; says: ReactNode; action
           align="start"
           gap="cozy"
         >
-          <Stack gap="tight" minWidth="none">
+          <Stack gap="tight" minWidth="none" maxWidth="prose">
             <Text size="supporting" weight="emphasis">
               {title}
             </Text>
@@ -64,7 +65,7 @@ export function ExportTab({ factory, onChanged }: { factory: Factory; onChanged:
     setNotDownloaded(null);
     const res = await readArchive(factory.id);
     setDownloading(false);
-    if ('error' in res) return setNotDownloaded(res.error);
+    if ('error' in res) return setNotDownloaded(sentence(res.error));
     const url = URL.createObjectURL(res.zip);
     const link = document.createElement('a');
     link.href = url;

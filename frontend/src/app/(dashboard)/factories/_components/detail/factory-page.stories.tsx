@@ -19,6 +19,7 @@ import {
   LIMIT,
   OFFERS,
   NO_ACTIVITY,
+  PEOPLE,
   PLAIN_ACTIVITY,
   PROPOSALS,
   RELEASE_NOTES,
@@ -165,6 +166,8 @@ export const AgentsPhone: Story = inFrame(Agents, PHONE);
 export const Triggers: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'triggers' } });
 
 export const TriggersPhone: Story = inFrame(Triggers, PHONE);
+
+export const TicketsPhone: Story = inFrame(Tickets, PHONE);
 
 /** Some of its agents are not shared with the viewer. */
 export const SomeAgentsHidden: Story = story(DESK, DESK_ACTIVITY(), {
@@ -399,7 +402,27 @@ export const AddPerson: Story = {
   ...People,
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add person' }));
-    await within(document.body).findByText('Maya Chen', { selector: '[role=dialog] *' });
+    // Who has a role already is not offered.
+    await within(document.body).findByRole('dialog');
+    await within(document.body).findByRole('searchbox', { name: 'Search people' });
+  },
+};
+
+/** Everybody has a role already, so nobody is left to add. */
+export const AddPersonNobodyLeft: Story = {
+  ...story(SUPPORT, NO_ACTIVITY(SUPPORT), {
+    query: { tab: 'people' },
+    routes: {
+      [`GET /api/policy/factories/${SUPPORT.id}/people`]: {
+        ...PEOPLE,
+        people: [...PEOPLE.people, ...PEOPLE.wider],
+        wider: [],
+      },
+    },
+  }),
+  play: async (context) => {
+    await AddPerson.play!(context);
+    await within(document.body).findByText('Everybody is in this factory already.');
   },
 };
 
@@ -437,6 +460,30 @@ export const LimitStopsAgents: Story = {
   },
 };
 
+/** The same when it cannot be saved: the dialog says why. */
+export const LimitNotSaved: Story = {
+  ...limits({ ...LIMIT, stopped: [] }, SUPPORT, {
+    [`PUT /api/agents/factories/${SUPPORT.id}/limit`]: async (req: MockRequest) => {
+      const agreed = JSON.stringify(req.body ?? '').includes('stop_agents');
+      return agreed
+        ? refuse(503, 'the agents service did not answer')()
+        : new Response(
+            JSON.stringify({
+              message: 'agents use more',
+              details: { reason: 'stops_agents', agents: LIMIT.stopped },
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } },
+          );
+    },
+  }),
+  play: async (context) => {
+    await LimitStopsAgents.play!(context);
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: /^Save and stop/ }));
+    await dialog.findByText('The agents service did not answer');
+  },
+};
+
 const DELIVERED: MockRoutes = {
   'GET /api/trigger-deliveries': (req: MockRequest) => {
     const ids = req.url.searchParams.getAll('trigger_id');
@@ -456,6 +503,8 @@ export const DeliveriesOfStep: Story = story(DESK, DESK_ACTIVITY(), {
   query: { tab: 'deliveries', step: 'build' },
   routes: DELIVERED,
 });
+
+export const DeliveriesPhone: Story = inFrame(Deliveries, PHONE);
 
 /** Changes that people proposed from the console and nobody merged yet. */
 export const Proposals: Story = story({ ...DESK, proposals: PROPOSALS }, DESK_ACTIVITY(), {
@@ -478,6 +527,28 @@ const intoRepository = (factory: Factory): Story =>
 
 /** A factory of the console can go into a repository. */
 export const NoRepository: Story = intoRepository(SUPPORT);
+
+/** An empty one has nothing to download. */
+export const NothingToExport: Story = intoRepository(DOCS);
+
+/** The files could not be made, and the page says why. */
+export const DownloadFailed: Story = {
+  ...story(SUPPORT, NO_ACTIVITY(SUPPORT), {
+    query: { tab: 'repository' },
+    routes: {
+      ...REPOSITORIES,
+      [`GET /api/agents/factories/${SUPPORT.id}/export/archive`]: refuse(
+        409,
+        'nothing of this factory can be written into a repository',
+      ),
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole('button', { name: 'Download' }));
+    await page.findByText(/^nothing of this factory/i);
+  },
+};
 
 export const ExportWaiting: Story = intoRepository({ ...SUPPORT, export: EXPORT });
 
@@ -517,10 +588,22 @@ export const AsBuilder: Story = story(
     query: { tab: 'triggers' },
     agents: OURS,
     triggers: OUR_TRIGGERS.map((t) => ({ ...t, can_switch: true })),
-    routes: sessionRoutes([
-      `factories:${SUPPORT.id}:read`,
-      `factories:${SUPPORT.id}:agents:delegated:write`,
-      'triggers:agents:helper:read',
-    ]),
+    routes: {
+      ...DELIVERED,
+      ...sessionRoutes([
+        `factories:${SUPPORT.id}:read`,
+        `factories:${SUPPORT.id}:agents:delegated:write`,
+        'triggers:agents:helper:read',
+      ]),
+    },
   },
 );
+
+/** The dialog of a trigger, which a builder may turn on and off and not write. */
+export const AsBuilderTrigger: Story = {
+  ...AsBuilder,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByText('question'));
+    await within(document.body).findByRole('dialog');
+  },
+};

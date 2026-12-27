@@ -5,7 +5,15 @@
  * the tickets where they are. The layout comes from `flow-layout`; this draws it, scales it and leads the keyboard.
  */
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { Stack, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
 import {
@@ -66,6 +74,32 @@ export function useWidth() {
     return () => observer.disconnect();
   }, []);
   return [ref, width] as const;
+}
+
+/** How wide an end of the frame fades. */
+const FADE = 48;
+
+/** Fades each side of a frame that has more of the drawing beyond it, as no scrollbar is drawn on a tablet. */
+function useFadedEnds(ref: RefObject<HTMLElement | null>, drawn: number) {
+  useLayoutEffect(() => {
+    const frame = ref.current;
+    if (!frame) return;
+    const fade = () => {
+      const before = frame.scrollLeft > 1;
+      const after = frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1;
+      const start = before ? `transparent, black ${FADE}px` : 'black';
+      const end = after ? `black calc(100% - ${FADE}px), transparent` : 'black';
+      frame.style.maskImage = before || after ? `linear-gradient(to right, ${start}, ${end})` : '';
+    };
+    fade();
+    frame.addEventListener('scroll', fade, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fade);
+    observer?.observe(frame);
+    return () => {
+      frame.removeEventListener('scroll', fade);
+      observer?.disconnect();
+    };
+  }, [ref, drawn]);
 }
 
 type Direction = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
@@ -222,6 +256,7 @@ export function FlowDiagram({
     [model, atWork],
   );
   const placed = new Map(layout.nodes.map((n) => [n.id, n]));
+  useFadedEnds(canvas, layout.width * scale);
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const from = (event.target as HTMLElement).dataset['node'];
@@ -309,7 +344,7 @@ export function FlowDiagram({
           {layout.notes.map((note) => {
             // Its ground stays opaque, or the line would run through the words.
             const quiet = way !== null && !note.edges.some((e) => way.edges.has(e));
-            const color = tint(EDGE_COLOR[note.kind], quiet ? 40 : 100, 'var(--color-background)');
+            const color = EDGE_COLOR[note.kind];
             return (
               <Stack
                 key={note.edges.join()}
@@ -323,9 +358,9 @@ export function FlowDiagram({
                   width: note.w,
                   height: note.h,
                   borderRadius: 10,
-                  border: `1px solid ${tint(color, 65, 'var(--color-background)')}`,
+                  border: `1px solid ${tint(color, quiet ? 30 : 65, 'var(--color-background)')}`,
                   background: 'var(--color-background)',
-                  color,
+                  color: quiet ? 'var(--color-muted)' : color,
                 }}
               >
                 <Text

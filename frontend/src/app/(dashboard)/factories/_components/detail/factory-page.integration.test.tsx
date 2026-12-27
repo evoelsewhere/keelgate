@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -115,7 +115,7 @@ describe('FactoryPage', () => {
     serve(DESK);
     open(DESK, '?tab=tickets');
     const row = async (title: string) =>
-      (await screen.findByRole('link', { name: title })).closest('tr')!.textContent;
+      (await screen.findByRole('link', { name: title })).closest('[role="row"]')!.textContent;
     expect(await row('Say which address a parcel goes to')).toContain('Build waits for a reply1h');
     expect(await row('Sort the orders by price')).toContain('Build check4m');
     // The last run ended. Whether the result was accepted or merged is not known.
@@ -124,6 +124,18 @@ describe('FactoryPage', () => {
     // Which of its steps the agent worked at is not known, so the agent is named.
     expect(await row('Explain the delivery times')).toContain('Last at Product owner, ended');
     expect(screen.getByText(/Some tickets have others, which are hidden/)).toBeInTheDocument();
+    // The table of the other tabs, which writes no title in capitals.
+    const heads = screen.getAllByRole('columnheader');
+    expect(heads.map((h) => h.textContent)).toEqual([
+      'Ticket',
+      'Title',
+      'Is at',
+      'Since',
+      'Cost',
+      '',
+    ]);
+    expect(heads[0]!.closest('.uppercase')).toBeNull();
+    expect(document.querySelector('th')).toBeNull();
   });
 
   it('holds the tab, the step and the followed ticket in the address', async () => {
@@ -163,6 +175,30 @@ describe('FactoryPage', () => {
     expect(document.querySelectorAll('[data-way]')).toHaveLength(5);
     await userEvent.click(screen.getByRole('button', { name: /PR #168.*Stop following/ }));
     expect(query().get('ticket')).toBeNull();
+  });
+
+  it('keeps the words of the steps readable that a followed ticket did not come to', async () => {
+    serve(DESK);
+    open(DESK, '?ticket=ticket-168');
+    const aside = await node(/^QA: checks/);
+    const spec = await node(/^Spec: works/);
+    // It loses its colour. Less opacity would take the contrast of its words too.
+    await waitFor(() => expect(aside.style.background).toBe('var(--color-surface)'));
+    expect(aside.style.opacity).toBe('');
+    expect(spec.style.background).not.toBe('var(--color-surface)');
+  });
+
+  it('fades the side of the diagram that goes on beyond the frame', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1400);
+    serve(DESK);
+    open(DESK);
+    const frame = await screen.findByRole('group', { name: 'Diagram of the flow' });
+    expect(frame.style.maskImage).toMatch(
+      /^linear-gradient\(to right, black, black .*transparent\)$/,
+    );
+    frame.scrollLeft = 1400 - frame.clientWidth;
+    fireEvent.scroll(frame);
+    expect(frame.style.maskImage).toMatch(/^linear-gradient\(to right, transparent, .*black\)$/);
   });
 
   it('opens a chosen step in a modal, and moves nothing in the diagram', async () => {

@@ -66,6 +66,11 @@ describe('the deliveries of a factory', () => {
   it('are those that reached its triggers and no others', async () => {
     open();
     expect(await screen.findByText('desk-assigned')).toBeInTheDocument();
+    const says = 'What reached the triggers of this factory';
+    expect(screen.getByText(`${says} in the last 7 days`)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByText(says)).toBeInTheDocument();
+    expect(await screen.findByText('desk-assigned')).toBeInTheDocument();
     expect(screen.getAllByText('desk-build')).toHaveLength(2);
     expect(asked[0]!.getAll('trigger_id')).toHaveLength(DESK_TRIGGERS.length);
     expect(asked[0]!.getAll('trigger_id')).not.toContain('tr-stranger');
