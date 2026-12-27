@@ -199,7 +199,9 @@ run got which version. Nothing is deleted.
 
 At its start a run gets the notes in use of its agent, then those of the repositories it knows from its start and whose
 contents its agent may read through a connection: 10 at most, and 5,000 characters. A run of an agent that works with a
-person's access gets none of a repository. They stand at the end of its instructions, which every harness keeps whole
+person's access gets none of a repository. The notes of repositories take 3 of the places first, and 1,500 of the characters,
+so an agent with many notes of its own does not keep them all out. The list of an agent or a repository marks a note in use
+that no run starts with (`left_out`). A run finds it with `recall`. They stand at the end of its instructions, which every harness keeps whole
 when it sums up the old messages of a long run. The block says that they are notes and give no right.
 A run whose notes cannot be read starts without them. A start tried again gives the notes of its first try.
 

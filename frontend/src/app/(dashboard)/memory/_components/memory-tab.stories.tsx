@@ -18,6 +18,7 @@ import {
   DISTANCE,
   ENDED,
   IN_USE,
+  MANY,
   MERGED,
   OUTSIDE,
   PROPOSED,
@@ -71,6 +72,9 @@ export const Default: Story = showing(ALL_MEMORIES);
 export const Proposals: Story = showing([PROPOSED, OUTSIDE]);
 
 export const InUse: Story = showing(IN_USE);
+
+/** More than a run starts with: the last two say so. */
+export const TooManyToStartWith: Story = showing(MANY);
 
 /** Runs said that one is wrong, with their reasons. */
 export const WrongReports: Story = showing([WRONG]);

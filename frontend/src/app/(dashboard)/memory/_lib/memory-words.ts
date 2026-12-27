@@ -1,7 +1,7 @@
 /** What the console says about a memory: where it comes from, who wrote it and where it stands. */
 
 import { agentNameFromPrincipalId } from '@keelgate/utils';
-import type { Memory, MemoryState, MemoryTrust } from '@keelgate/shared/api';
+import type { Memory, MemoryListResponse, MemoryState, MemoryTrust } from '@keelgate/shared/api';
 
 /** How far the source is trusted, as the start of a sentence. */
 export const TRUST_WORDS: Record<MemoryTrust, string> = {
@@ -49,6 +49,17 @@ export const repositoryLabel = (repository: string): string =>
 /** The memories in use that retire when a person accepts `memory`. */
 export const replacedBy = (memory: Memory, all: Memory[]): Memory[] =>
   all.filter((m) => m.state === 'active' && memory.replaces?.includes(m.id));
+
+/** What the list says beside "In use": its limit, and what a run starts with once not every memory may fit. */
+export function inUseWords(list: MemoryListResponse, inUse: Memory[], ofAgent: boolean): string {
+  const { max_active: most, max_start: start, kept_for_repositories: kept } = list;
+  const limit = `${inUse.length} of ${most} at most`;
+  const sure = ofAgent ? start - kept : kept;
+  if (inUse.length <= sure && !inUse.some((m) => m.left_out)) return limit;
+  return ofAgent
+    ? `${limit}. A run starts with ${start} at most, and memories of its repositories take ${kept} of the places first.`
+    : `${limit}. A run starts with ${start} at most, those of its agent first, and ${kept} of the places are kept for repositories.`;
+}
 
 /** The start of a memory's text, to tell its buttons from those of the next one. */
 export function memoryName(text: string): string {

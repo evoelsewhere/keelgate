@@ -11,6 +11,7 @@ import {
   DISTANCE,
   ENDED,
   IN_USE,
+  MANY,
   MERGED,
   OUTSIDE,
   PROPOSED,
@@ -81,6 +82,22 @@ describe('MemoryList', () => {
     expect(screen.queryByText(RETIRED[0]!.text)).toBeNull();
     await press(/^Retired and rejected \(2\)/);
     expect(screen.getByText(RETIRED[0]!.text)).toBeInTheDocument();
+  });
+
+  it('says which memories no run starts with, also after a save', async () => {
+    serve(() => [...MANY, memory({ id: 'mem-late', left_out: true })]);
+    render();
+    const inUse = within(await screen.findByRole('region', { name: 'In use' }));
+    expect(
+      inUse.getByText(
+        '13 of 40 at most. A run starts with 10 at most, and memories of its repositories take 3 of the places first.',
+      ),
+    ).toBeInTheDocument();
+    expect(inUse.getAllByText('No run starts with it, since others come first')).toHaveLength(3);
+    await userEvent.click(inUse.getByRole('button', { name: /^Still true: Route.Length/ }));
+    expect(
+      await screen.findByText(/^Saved, in use until .* No run of this agent starts with it/),
+    ).toBeInTheDocument();
   });
 
   it('says how far a source is trusted, and warns of a run from outside', async () => {

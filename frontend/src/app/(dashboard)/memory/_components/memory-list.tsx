@@ -29,7 +29,7 @@ import type { Memory, MemoryChange, MemoryListResponse, MemoryOwner } from '@kee
 import { fmtDate } from '@keelgate/utils';
 import { TabSection } from '../../agents/_components/tab-section';
 import { useRead } from '../../agents/_hooks/use-read';
-import { DEFAULT_DAYS, groupsOf, replacedBy } from '../_lib/memory-words';
+import { DEFAULT_DAYS, groupsOf, inUseWords, replacedBy } from '../_lib/memory-words';
 import { changeMemory, isStale, memoryFailure } from '../_services/memories-api';
 import { MemoryEditor } from './memory-editor';
 import { MemoryRow, type MemoryAction } from './memory-row';
@@ -107,11 +107,14 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
 
   const { waiting, inUse, ended, retired } = groupsOf(data.memories);
 
-  /** What a saved memory is now, as a sentence. */
-  function outcome(m: Memory): string {
+  /** What a saved memory is now, as a sentence. Only the list knows whether a run has a place for it. */
+  function outcome(m: Memory, list: MemoryListResponse | null): string {
     if (m.state === 'rejected') return 'Rejected. You find it under the retired ones.';
     if (m.state === 'retired') return 'Retired. Runs no longer start with it.';
-    return `Saved. Runs of ${noun} start with it until ${fmtDate(m.expires_at, timeZone)}.`;
+    const until = fmtDate(m.expires_at, timeZone);
+    return list?.memories.find(({ id }) => id === m.id)?.left_out
+      ? `Saved, in use until ${until}. No run of ${noun} starts with it, since others come first. Runs find it by searching.`
+      : `Saved. Runs of ${noun} start with it until ${until}.`;
   }
 
   async function act(m: Memory, action: MemoryAction) {
@@ -122,8 +125,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
     setBusy(true);
     const res = await changeMemory(m.id, { version: m.version, ...CHANGE[action] });
     if (res.ok) {
-      await reload();
-      setDone(outcome(res.data));
+      setDone(outcome(res.data, await reload()));
     } else {
       const stale = isStale(res);
       if (stale) await reload();
@@ -216,7 +218,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
         ) : (
           <TabSection
             title="In use"
-            aside={`${inUse.length} of ${data.max_active} at most`}
+            aside={inUseWords(data, inUse, 'agent_type_id' in owner)}
             action={add}
           >
             {inUse.length > 0 ? (
@@ -266,8 +268,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
             onClose={() => setEditing(null)}
             onSaved={(m) => {
               setEditing(null);
-              setDone(outcome(m));
-              void reload();
+              void reload().then((list) => setDone(outcome(m, list)));
             }}
           />
         )}

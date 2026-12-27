@@ -116,6 +116,7 @@ function Facts({ memory: m }: { memory: Memory }) {
       {m.state !== 'proposed' && (
         <Fact>{m.runs ? `Given to ${plural(m.runs, 'run', 'runs')}` : 'No run got it yet'}</Fact>
       )}
+      {m.left_out && <Fact>No run starts with it, since others come first</Fact>}
       {m.helped > 0 && <Fact>Helped {m.helped}</Fact>}
       {m.wrong > 0 && <Fact>Wrong {m.wrong}</Fact>}
     </Stack>

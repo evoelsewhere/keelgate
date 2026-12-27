@@ -62,6 +62,10 @@ type OwnerMemoryList struct {
 	// The limits, so that a form can say them.
 	MaxText   int `json:"max_text"`
 	MaxActive int `json:"max_active"`
+	// MaxStart is how many notes one run starts with, those of its agent and of its repositories together, and
+	// KeptForRepositories how many of the places the notes of repositories take first.
+	MaxStart            int `json:"max_start"`
+	KeptForRepositories int `json:"kept_for_repositories"`
 }
 
 // Dreams returns the settings of the nightly tidying and its latest nights.
@@ -208,8 +212,24 @@ func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryLi
 	for i := range notes {
 		s.show(ctx, &notes[i], names)
 	}
+	markLeftOut(notes)
 	return &OwnerMemoryList{Memories: notes, CanWrite: isPerson(ctx) && s.checkOwner(ctx, o, true) == nil,
-		MaxText: maxMemoryText, MaxActive: maxActiveMemories}, nil
+		MaxText: maxMemoryText, MaxActive: maxActiveMemories, MaxStart: maxRunMemories, KeptForRepositories: keptRunMemories}, nil
+}
+
+// markLeftOut marks the notes in use of one owner that no run starts with, not even one with no other notes.
+func markLeftOut(notes []Memory) {
+	var usable []Memory
+	for _, m := range notes {
+		if m.State == MemoryActive && !m.Expired {
+			usable = append(usable, m)
+		}
+	}
+	chosen, _ := chooseMemories(usable)
+	for i, m := range notes {
+		notes[i].LeftOut = m.State == MemoryActive && !m.Expired &&
+			!slices.ContainsFunc(chosen, func(c Memory) bool { return c.ID == m.ID })
+	}
 }
 
 // show puts the names of people in place of their ids. names keeps those that were read.

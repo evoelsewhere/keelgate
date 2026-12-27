@@ -84,6 +84,78 @@ func TestChooseMemories(t *testing.T) {
 	}
 }
 
+// An agent with many notes of its own leaves some places to its repositories, and takes them when there is nothing for them.
+func TestChooseMemories_KeepsPlacesForRepositories(t *testing.T) {
+	var own, shop []Memory
+	for i := range 12 {
+		own = append(own, note(fmt.Sprintf("own%02d", i), ofAgent, TrustPerson, 28-i, "x"))
+		shop = append(shop, note(fmt.Sprintf("shop%02d", i), ofShop, TrustPerson, 28-i, "x"))
+	}
+	long := func(notes []Memory) []Memory {
+		notes = slices.Clone(notes)
+		for i := range notes {
+			notes[i].Text, notes[i].Reason = strings.Repeat("x", 500), strings.Repeat("y", 500)
+		}
+		return notes
+	}
+	for name, tc := range map[string]struct {
+		in        []Memory
+		own, shop int
+	}{
+		"many of both":          {slices.Concat(own, shop), 7, 3},
+		"one of the repository": {slices.Concat(own, shop[:1]), 9, 1},
+		"few of the agent":      {slices.Concat(own[:2], shop), 2, 8},
+		"the agent alone":       {own, 10, 0},
+		"the repository alone":  {shop, 0, 10},
+		"long ones of both":     {slices.Concat(long(own), long(shop)), 4, 1},
+		"long ones, few own":    {slices.Concat(long(own[:2]), long(shop)), 2, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, left := chooseMemories(tc.in)
+			n := 0
+			for _, m := range got {
+				if m.AgentTypeID != "" {
+					n++
+				}
+			}
+			if n != tc.own || len(got)-n != tc.shop || left != len(tc.in)-len(got) {
+				t.Errorf("chose %v and left %d, want %d and %d", ids(got), left, tc.own, tc.shop)
+			}
+			// The best of each owner, those of the agent first.
+			want := slices.Concat(own[:tc.own], shop[:tc.shop])
+			if !slices.Equal(ids(got), ids(want)) {
+				t.Errorf("chose %v, want %v", ids(got), ids(want))
+			}
+		})
+	}
+}
+
+// The list says which notes no run starts with.
+func TestMemoryService_ListMarksWhatIsLeftOut(t *testing.T) {
+	types, repo := newModeTestService(t, "agents:read")
+	at := seedModeAgentType(t, repo, IdentityModeAutonomous)
+	store := &memNotes{}
+	for i := range maxRunMemories + 1 {
+		store.listed = append(store.listed, note(fmt.Sprintf("m%02d", i), MemoryOwner{AgentTypeID: at.ID}, TrustPerson, 28-i, "x"))
+	}
+	ended, waits := note("ended", MemoryOwner{AgentTypeID: at.ID}, TrustPerson, 1, "x"), note("waits", MemoryOwner{AgentTypeID: at.ID}, TrustAgent, 1, "x")
+	ended.Expired, waits.State = true, MemoryProposed
+	store.listed = append(store.listed, ended, waits)
+	list, err := NewMemoryService(store, types, types.authz, nil, types.logger).List(withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1"), MemoryOwner{AgentTypeID: at.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range list.Memories {
+		if m.LeftOut {
+			out = append(out, m.ID)
+		}
+	}
+	if !slices.Equal(out, []string{"m10"}) || list.MaxStart != 10 || list.KeptForRepositories != 3 {
+		t.Errorf("left out %v, of %d with %d kept", out, list.MaxStart, list.KeptForRepositories)
+	}
+}
+
 func TestSearchMemories(t *testing.T) {
 	in := []Memory{note("a", ofAgent, TrustPerson, 1, "Tests of the skills service need -p 1"), note("b", ofAgent, TrustPerson, 2, "Tests need Docker"), note("c", ofAgent, TrustPerson, 3, "Lint first")}
 	for query, want := range map[string][]string{"SKILLS tests": {"a", "b"}, "": {"c", "b", "a"}, "kubernetes": nil} {
@@ -125,6 +197,11 @@ type memNotes struct {
 	readErr  error
 	feedback map[string]MemoryFeedback
 	outside  bool
+	listed   []Memory
+}
+
+func (s *memNotes) OwnerMemories(context.Context, string, MemoryOwner) ([]Memory, error) {
+	return s.listed, nil
 }
 
 func (s *memNotes) UsableMemories(_ context.Context, _, agentTypeID string, repositories []string) ([]Memory, error) {
