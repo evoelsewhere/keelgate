@@ -305,3 +305,26 @@ func TestPostgres_JoinedNoteOfARetiredOne(t *testing.T) {
 		t.Errorf("after the restore: %v", err)
 	}
 }
+
+// A rejected proposal that is restored comes into use for the first time, as an accepted one does.
+func TestPostgres_RestoreOfARejectedJoinedNote(t *testing.T) {
+	b := newMemoryBoard(t)
+	one, _, joined := b.joined(MemoryOwner{AgentTypeID: b.agent.ID})
+	for _, decision := range []string{"reject", "restore"} {
+		if err := b.decide(joined.ID, decision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := b.inUse(); !slices.Equal(got, []string{joined.ID}) {
+		t.Fatalf("in use: %v, want the joined one alone", got)
+	}
+	// It has done that. A person who brings one of the old ones back, and later the joined one, keeps both.
+	for _, step := range [][2]string{{one.ID, "restore"}, {joined.ID, "retire"}, {joined.ID, "restore"}} {
+		if err := b.decide(step[0], step[1]); err != nil {
+			t.Fatal(step, err)
+		}
+	}
+	if got := b.inUse(); len(got) != 2 || !slices.Contains(got, one.ID) || !slices.Contains(got, joined.ID) {
+		t.Errorf("in use: %v, want both", got)
+	}
+}

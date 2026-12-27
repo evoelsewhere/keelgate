@@ -356,7 +356,14 @@ describe('MemoryList', () => {
     const proposals = within(await screen.findByRole('region', { name: 'Proposals' }));
     expect(proposals.getByText('Written in place of')).toBeInTheDocument();
     expect(proposals.getByText('Retired since')).toBeInTheDocument();
-    expect(proposals.getByText(/^It cannot be accepted/)).toBeInTheDocument();
+    expect(proposals.getByText(/^It cannot come into use/)).toBeInTheDocument();
+  });
+
+  it('says what the restore of a rejected suggestion would retire', async () => {
+    serve(() => [{ ...MERGED, state: 'rejected' }, IN_USE[0]!, DISTANCE]);
+    render();
+    await press(/^Retired and rejected \(1\)/);
+    expect(screen.getByText('Restoring it would retire these 2')).toBeInTheDocument();
   });
 
   it.each([

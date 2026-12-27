@@ -217,10 +217,15 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** A proposal beside the memories that it was written from. It cannot be accepted once one of them is retired. */
+/**
+ * A proposal beside the memories that it was written from. It cannot be accepted once one of them is retired. A rejected
+ * one is still a proposal: to restore it is to accept it.
+ */
 function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory[] }) {
   const gone = replaced.some((old) => old.state !== 'active');
-  const retires = replaced.length === 1 ? 'Retires this one' : `Retires these ${replaced.length}`;
+  const which = replaced.length === 1 ? 'this one' : `these ${replaced.length}`;
+  const retires =
+    m.state === 'rejected' ? `Restoring it would retire ${which}` : `Retires ${which}`;
   return (
     <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="relaxed" minWidth="none">
       <Column title="New text">
@@ -248,8 +253,8 @@ function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory
         </List>
         {gone && (
           <Text size="caption" color="muted">
-            It cannot be accepted, since its text would bring back what is retired. Reject it, and
-            write what is still true yourself.
+            It cannot come into use, since its text would bring back what is retired. Write what is
+            still true yourself.
           </Text>
         )}
       </Column>
@@ -274,6 +279,7 @@ export function MemoryRow({
   onAction?: (action: MemoryAction) => void;
 }) {
   const waits = m.state === 'proposed';
+  const proposal = waits || m.state === 'rejected';
   return (
     <Stack gap="cozy" padding="comfortable" minWidth="none">
       {m.state === 'rejected' && (
@@ -283,7 +289,7 @@ export function MemoryRow({
           </Badge>
         </Stack>
       )}
-      {waits && replaced.length > 0 ? (
+      {proposal && replaced.length > 0 ? (
         <Replacement memory={m} replaced={replaced} />
       ) : (
         <MemoryText memory={m} />

@@ -274,9 +274,11 @@ func (r *PostgresRepository) mayUse(ctx context.Context, m Memory) error {
 	return err
 }
 
-// retireReplaced retires the notes in use that m stands for, when m was a proposal and is accepted.
+// retireReplaced retires the notes in use that m stands for, when m comes into use for the first time: a proposal that is
+// accepted, or a rejected one that is restored. A retired note was in use before and has replaced them already.
 func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memory, by string) error {
-	if before.State != MemoryProposed || m.State != MemoryActive || len(m.Replaces) == 0 {
+	first := before.State == MemoryProposed || before.State == MemoryRejected
+	if !first || m.State != MemoryActive {
 		return nil
 	}
 	for _, id := range m.Replaces {

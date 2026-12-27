@@ -89,6 +89,12 @@ export const SuggestedOverARetiredOne: Story = showing([
   { ...DISTANCE, state: 'retired', decided_by: 'Dana Whitfield' },
 ]);
 
+/** A rejected suggestion: to restore it retires the two that it stands for. */
+export const RejectedSuggestion: Story = {
+  ...showing([IN_USE[0]!, DISTANCE, { ...MERGED, state: 'rejected', decided_by: 'Sam Lee' }]),
+  play: press(/^Retired and rejected/),
+};
+
 /** Its time is up: no run gets it until somebody says that it is still true. */
 export const Ended: Story = showing([ENDED]);
 
