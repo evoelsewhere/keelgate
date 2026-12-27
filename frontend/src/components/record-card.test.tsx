@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { Button } from '@keelgate/hades';
+import userEvent from '@testing-library/user-event';
+import { Button, Stack, Toggle } from '@keelgate/hades';
 import { RecordCard, RecordCardList } from './record-card';
 
 describe('RecordCard', () => {
@@ -16,15 +17,52 @@ describe('RecordCard', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('opens on click, Enter and Space', () => {
+  it('opens on click anywhere, Enter and Space', async () => {
     const onClick = vi.fn();
-    render(<RecordCard title="row" onClick={onClick} label="View row" />);
-    const card = screen.getByRole('button', { name: 'View row' });
-    fireEvent.click(card);
-    fireEvent.keyDown(card, { key: 'Enter' });
-    fireEvent.keyDown(card, { key: ' ' });
-    fireEvent.keyDown(card, { key: 'a' });
+    // In a panel that takes the focus itself, as that of a tab does.
+    render(
+      <Stack tabIndex={0}>
+        <RecordCard title="row" onClick={onClick} label="View row" />
+      </Stack>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'View row' }));
+    expect(screen.getByRole('button', { name: 'View row' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    await userEvent.keyboard('a');
     expect(onClick).toHaveBeenCalledTimes(3);
+    await userEvent.click(screen.getByText('row'));
+    expect(onClick).toHaveBeenCalledTimes(4);
+  });
+
+  it('holds its controls beside the button that opens it, and leaves a tap to them', async () => {
+    const onClick = vi.fn();
+    const onToggle = vi.fn();
+    render(
+      <RecordCard
+        title="row"
+        onClick={onClick}
+        label="View row"
+        trailing={<Toggle checked onChange={onToggle} aria-label="On" />}
+        footer={
+          <>
+            <a href="#run">run-1</a>
+            {/* A control that is off, in the wrapper that says why. */}
+            <Stack tabIndex={0} aria-label="You may not">
+              <Button disabled>Disable</Button>
+            </Stack>
+          </>
+        }
+      />,
+    );
+    const open = screen.getByRole('button', { name: 'View row' });
+    expect(open).toBeEmptyDOMElement();
+    expect(open.closest('[role]')).toBe(null);
+    await userEvent.click(screen.getByRole('switch', { name: 'On' }));
+    expect(onToggle).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('link', { name: 'run-1' }));
+    await userEvent.click(screen.getByLabelText('You may not'));
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('leaves a key pressed on a footer control to that control', () => {

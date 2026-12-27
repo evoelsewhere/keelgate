@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { IntegrationsPage } from './integrations-page';
@@ -84,9 +85,9 @@ describe('IntegrationsPage', () => {
 
     expect(await screen.findByText('example-org')).toBeVisible();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    const cards = screen.getAllByRole('button', { name: /^Open / });
-    expect(cards[0]).toHaveTextContent('Needs setup');
-    expect(cards[0]).toHaveTextContent('Trigger source has no signing secret');
+    const first = recordCard(/^Open /);
+    expect(first).toHaveTextContent('Needs setup');
+    expect(first).toHaveTextContent('Trigger source has no signing secret');
     expect(screen.getByText('5 triggers, 5 agents, 8 of 12 people linked')).toBeVisible();
 
     await userEvent.click(screen.getByLabelText('Open github-example-org'));

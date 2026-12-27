@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { http, HttpResponse } from 'msw';
 import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-utils';
 import {
@@ -197,7 +198,8 @@ describe('the library', () => {
 
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     const row = screen.getByRole('button', { name: 'Open PDF Processing Guide' });
-    expect(within(row).getByText('anthropics/skills')).toBeVisible();
+    const { getByText } = within(recordCard('Open PDF Processing Guide'));
+    expect(getByText('anthropics/skills')).toBeVisible();
     await userEvent.click(row);
     expect(push).toHaveBeenCalledWith('/catalogs/skills/anthropic-skills/skills/pdf?search=ing');
   });
@@ -206,7 +208,7 @@ describe('the library', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
     renderLibrary(storyLibrary({ source: 'anthropic-skills', search: 'pdf' }));
-    const row = within(screen.getByRole('button', { name: 'Open PDF Processing Guide' }));
+    const row = within(recordCard('Open PDF Processing Guide'));
 
     await userEvent.click(row.getByRole('button', { name: /favourites/ }));
     await userEvent.click(

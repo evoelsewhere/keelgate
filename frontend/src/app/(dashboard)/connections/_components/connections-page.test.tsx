@@ -1,6 +1,7 @@
 /** Unit tests for the Connections list: a table on a desktop screen, cards on a narrow one. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
+import { recordCard } from '@keelgate/test-utils/record-card';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { ConnectionsPage } from './connections-page';
 import { MOCK_CONNECTIONS } from './connections-mock-data';
@@ -51,12 +52,10 @@ describe('ConnectionsPage', () => {
   it('shows one row per connection on a narrow screen', () => {
     page();
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByLabelText('View details for github-example-org')).toHaveTextContent(
+    expect(recordCard('View details for github-example-org')).toHaveTextContent(
       '22 actions, used by 3 agents',
     );
-    expect(screen.getByLabelText('View details for legacy-webhook')).toHaveTextContent(
-      'No actions, not used',
-    );
+    expect(recordCard('View details for legacy-webhook')).toHaveTextContent('No actions, not used');
   });
 
   it('opens with who uses it, then the actions by resource', () => {
@@ -86,9 +85,7 @@ describe('ConnectionsPage', () => {
 
   it('says the agents are not known rather than that none uses it', () => {
     page({ usedByError: 'The agents could not be read.' });
-    expect(screen.getByLabelText('View details for legacy-webhook')).toHaveTextContent(
-      'No actions',
-    );
+    expect(recordCard('View details for legacy-webhook')).toHaveTextContent('No actions');
     expect(screen.queryByText(/not used/)).toBeNull();
     expect(dialogOf('billing-api')).toHaveTextContent('Not available');
   });
