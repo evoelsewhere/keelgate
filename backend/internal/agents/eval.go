@@ -223,6 +223,8 @@ type EvalResult struct {
 	TrialID    string `json:"-"`
 	Revision   int    `json:"-"`
 	VersionKey string `json:"-"`
+	// questionsUSD is the part of CostUSD that asking the questions of the case took.
+	questionsUSD float64
 }
 
 // CaseAnswer is what a model said to a question about a run.

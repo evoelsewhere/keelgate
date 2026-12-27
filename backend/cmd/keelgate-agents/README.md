@@ -381,7 +381,7 @@ manages the factory sets it, in the console on the tab **Limits** or with the MC
 | `models` | `family/name`, or `family/*` for a family |
 | `skills` | the slugs of skill bundles |
 | `internet`, `hosts` | `any`, `hosts` for those listed, or `none`. The hosts of an allowed connection are always reached |
-| `monthly_usd` | what the runs may cost in a calendar month (UTC). The cost of its trials and evals counts |
+| `monthly_usd` | what the runs may cost in a calendar month (UTC), with trials, evals and the grading of its agents |
 
 - **A list that is `null` allows everything of its kind**, and an empty one nothing. `"limit": null` takes the limit away.
 - **It holds for whoever saves**: an agent, a trigger, a changed environment, a move into the factory and a sync from the
@@ -389,8 +389,10 @@ manages the factory sets it, in the console on the tab **Limits** or with the MC
 - **A limit that agents are over already** answers 409 with their names. With `stop_agents` it is saved, and no run of those
   agents starts and none takes a message until they are changed. `GET` lists them as `stopped`. Triggers are not listed: one
   that is over the limit goes on until it is changed.
-- **At the monthly limit** no run starts and none takes a message. A run at work ends its turn, so the cost can pass the limit
-  by what is at work then.
+- **At the monthly limit** no run starts and none takes a message. A run at work ends its turn, and the cost that a start is
+  held to is at most 10 seconds old. So the month can pass the limit by what is at work then and what starts in those seconds.
+- **The cost of grading** is the one that was noted with each grade and eval. A grade that is made again keeps only its last
+  cost, and a call that failed has none.
 - It does not bound the scopes of the platform, such as that to start runs of another agent. The maker's own scopes do.
 - General has no limit.
 

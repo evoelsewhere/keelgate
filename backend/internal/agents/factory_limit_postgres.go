@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -65,19 +66,26 @@ func (s *RepositoryImportStore) SetFactoryLimit(ctx context.Context, f Factory, 
 	})
 }
 
-// factoryMonthCost is what the runs of the factory's agents have cost since the month began, in UTC. $1 is the tenant and $2
-// the factory. An agent brings what it cost to the factory it is in now, and the hidden agent that tries versions of one counts
-// with it.
+// factoryMonthCost is what the runs of the factory's agents have cost since the month began, in UTC, with the grading of them.
+// $1 is the tenant and $2 the factory. An agent brings what it cost to the factory it is in now, and the hidden agent that tries
+// versions of one counts with it. The usage of a grading call names no run, so its cost is read from the grade or the result.
 const factoryMonthCost = `
-	WITH own AS (
+	WITH held AS (
 	    SELECT id FROM agent_types WHERE tenant_id = $1 AND ` + factoryOfRow + ` = $2
+	), own AS (
+	    SELECT id FROM agent_types WHERE tenant_id = $1 AND COALESCE(trial_of, id) IN (SELECT id FROM held)
+	), month AS (
+	    SELECT date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS began
 	)
-	SELECT COALESCE(sum(u.estimated_cost_usd), 0)::float8
-	FROM   inference_usage u
-	JOIN   runs r ON r.id = u.run_id AND r.tenant_id = u.tenant_id
-	JOIN   agent_types a ON a.id = r.agent_type_id
-	WHERE  u.tenant_id = $1 AND u.created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-	  AND  COALESCE(a.trial_of, a.id) IN (SELECT id FROM own)`
+	SELECT (COALESCE((
+	           SELECT sum(u.estimated_cost_usd) FROM inference_usage u JOIN runs r ON r.id = u.run_id AND r.tenant_id = u.tenant_id
+	           WHERE  u.tenant_id = $1 AND u.created_at >= (SELECT began FROM month) AND r.agent_type_id IN (SELECT id FROM own)), 0)
+	      + COALESCE((
+	           SELECT sum(g.cost_usd) FROM grades g
+	           WHERE  g.tenant_id = $1 AND g.graded_at >= (SELECT began FROM month) AND g.cost_usd > 0 AND g.agent_type_id IN (SELECT id FROM own)), 0)
+	      + COALESCE((
+	           SELECT sum(e.questions_usd) FROM eval_trials t JOIN eval_results e ON e.trial_id = t.id
+	           WHERE  t.tenant_id = $1 AND t.agent_type_id IN (SELECT id FROM own) AND e.ended_at >= (SELECT began FROM month)), 0))::float8`
 
 // FactoryMonthCost returns what the runs of the factory have cost in this calendar month. The usage belongs to the inference
 // gateway; a cross-service read at query time is allowed by the database migrations ADR.
@@ -89,14 +97,37 @@ func (s *RepositoryImportStore) FactoryMonthCost(ctx context.Context, tenantID, 
 	return usd, nil
 }
 
-// FactoryAtBudget returns a *FactoryBudgetError when the factory has a monthly limit that its runs have reached. What runs that
-// are at work will still cost does not count, so a month can end a little above the limit.
+// monthCostFor is how long FactoryAtBudget goes by a cost it read. Each start and message asks, and the sum reads all usage of
+// the tenant in the month.
+const monthCostFor = 10 * time.Second
+
+type monthCost struct {
+	usd  float64
+	read time.Time
+}
+
+// recentMonthCost is FactoryMonthCost, at most monthCostFor old.
+func (s *RepositoryImportStore) recentMonthCost(ctx context.Context, tenantID, factoryID string) (float64, error) {
+	key := tenantID + "/" + factoryID
+	if kept, ok := s.monthCosts.Load(key); ok && time.Since(kept.(monthCost).read) < monthCostFor {
+		return kept.(monthCost).usd, nil
+	}
+	now := time.Now()
+	usd, err := s.FactoryMonthCost(ctx, tenantID, factoryID)
+	if err == nil {
+		s.monthCosts.Store(key, monthCost{usd: usd, read: now})
+	}
+	return usd, err
+}
+
+// FactoryAtBudget returns a *FactoryBudgetError when the factory has a monthly limit that its runs have reached. A month can end
+// above the limit by what the runs at work still cost, and by what starts within monthCostFor of reaching it.
 func (s *RepositoryImportStore) FactoryAtBudget(ctx context.Context, tenantID, factoryID string) error {
 	limit, err := s.FactoryLimit(ctx, tenantID, factoryID)
 	if err != nil || limit == nil || limit.MonthlyUSD <= 0 {
 		return err
 	}
-	cost, err := s.FactoryMonthCost(ctx, tenantID, factoryID)
+	cost, err := s.recentMonthCost(ctx, tenantID, factoryID)
 	if err != nil {
 		return err
 	}

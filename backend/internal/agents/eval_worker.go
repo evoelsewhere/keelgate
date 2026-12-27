@@ -381,9 +381,8 @@ func (w *EvalWorker) check(ctx context.Context, t EvalTrial, c EvalCase, run Run
 		return w.finish(ctx, r, ResultError, false, "The check could not run: "+err.Error())
 	}
 	if t.GraderModel != "" && w.asker != nil && len(c.Questions) > 0 {
-		var cost float64
-		r.Answers, cost, err = w.asker.AskAbout(ctx, t.TenantID, t.GraderModel, run.ID, c.Questions)
-		if r.CostUSD += cost; err != nil {
+		r.Answers, r.questionsUSD, err = w.asker.AskAbout(ctx, t.TenantID, t.GraderModel, run.ID, c.Questions)
+		if r.CostUSD += r.questionsUSD; err != nil {
 			// The answers advise. A result without them stands.
 			w.logger.Warn(ctx, "the questions of a case were not answered", logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 			r.Answers = nil

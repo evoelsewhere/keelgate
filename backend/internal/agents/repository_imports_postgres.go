@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,7 +13,11 @@ import (
 )
 
 // RepositoryImportStore keeps the imports from repositories.
-type RepositoryImportStore struct{ pool *storage.Pool }
+type RepositoryImportStore struct {
+	pool *storage.Pool
+	// monthCosts holds a monthCost by tenant and factory.
+	monthCosts sync.Map
+}
 
 var _ repositoryImportStore = (*RepositoryImportStore)(nil)
 
