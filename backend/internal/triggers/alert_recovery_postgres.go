@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -20,6 +21,11 @@ const openAlertRunsSQL = `
 	JOIN   trigger_delivery_runs dr ON dr.delivery_id = k.delivery_id AND dr.trigger_id = k.trigger_id AND dr.status = 'dispatched'
 	JOIN   runs ru ON ru.id = dr.run_id AND ru.state IN ('pending', 'starting', 'active', 'idle')
 	WHERE  k.trigger_id = p.trigger_id AND k.coalesce_key = p.coalesce_key AND k.delivery_id <> p.delivery_id`
+
+// alertMessagesOfSQL is every row of the queue that is a message of the alert of
+// p, claimed or not. p is a row with a trigger_id and a coalesce_key.
+const alertMessagesOfSQL = `
+	c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL`
 
 func (r *postgresRepository) OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error) {
 	rows, err := r.pool.Query(ctx, `
@@ -37,6 +43,173 @@ func (r *postgresRepository) OpenAlertRuns(ctx context.Context, triggerID, key, 
 	return runs, nil
 }
 
+// TakeInAlertMessages adds to a claimed message of an alert, p, the unclaimed
+// messages of its alert, in one transaction, as a fire that goes back to the
+// queue does (takeInAlert). It returns the message as it is from now on, which
+// may be another delivery than p, and the outcome of each message that no
+// longer waits. A p that is no longer claimed comes back as it is, with an empty id.
+func (r *postgresRepository) TakeInAlertMessages(ctx context.Context, p PendingDelivery) (waiting PendingDelivery, settled []*DeliveryRun, err error) {
+	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		var takeErr error
+		waiting, settled, takeErr = (&alertReturner{tx: tx}).takeIn(ctx, p, reasonAlertToldAtOnce)
+		return takeErr
+	})
+	if err != nil {
+		return p, nil, err
+	}
+	return waiting, settled, nil
+}
+
+// lockWaitingAlert locks the unclaimed messages of p's alert, newest first. The
+// caller holds the lock on the trigger, as EnqueueAlert takes it first.
+func lockWaitingAlert(ctx context.Context, tx pgx.Tx, p PendingDelivery) ([]PendingDelivery, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT `+pendingColumns+` FROM trigger_pending_deliveries
+		WHERE  trigger_id = $1 AND coalesce_key = $2 AND alert_starts IS NOT NULL AND claimed_at IS NULL
+		ORDER  BY enqueued_at DESC
+		FOR UPDATE
+	`, p.TriggerID, p.CoalesceKey)
+	if err != nil {
+		return nil, fmt.Errorf("find the waiting messages of an alert: %w", err)
+	}
+	defer rows.Close()
+	return scanPending(rows)
+}
+
+// alertReturner puts claimed messages of an alert back in the queue, together
+// with what arrived of each alert while a worker held it. The caller holds the
+// transaction.
+type alertReturner struct {
+	tx pgx.Tx
+	// triggers is the trigger of each fire named by id, read once under lock.
+	triggers map[string]Trigger
+}
+
+// takeIn adds the unclaimed messages of p's alert to a claimed p, newest first,
+// and writes what p became. told is the reason of a recovery put together with
+// the fire. It returns p as it is from now on, and the outcome of each message
+// that no longer waits. A p that is no longer claimed comes back with an empty id.
+func (a *alertReturner) takeIn(ctx context.Context, p PendingDelivery, told string) (waiting PendingDelivery, settled []*DeliveryRun, err error) {
+	claimed, err := a.claimed(ctx, p.ID)
+	if err != nil {
+		return PendingDelivery{}, nil, err
+	}
+	if !claimed || p.AlertStarts == nil {
+		return PendingDelivery{}, nil, nil
+	}
+	t, err := a.lockTrigger(ctx, p)
+	if err != nil {
+		return PendingDelivery{}, nil, err
+	}
+	arrived, err := lockWaitingAlert(ctx, a.tx, p)
+	if err != nil || len(arrived) == 0 {
+		return p, nil, err
+	}
+	before := p.DeliveryID
+	waiting, settled = takeInAlert(t, p, arrived, told)
+	fields, err := json.Marshal(waiting.Fields)
+	if err != nil {
+		return PendingDelivery{}, nil, fmt.Errorf("marshal alert fields: %w", err)
+	}
+	if _, err := a.tx.Exec(ctx, `
+		UPDATE trigger_pending_deliveries
+		SET    delivery_id = $2, fields = $3, alert_starts = $4, enqueued_at = CASE WHEN $5 THEN enqueued_at ELSE now() END
+		WHERE  id = $1 AND claimed_at IS NOT NULL
+	`, p.ID, waiting.DeliveryID, fields, waiting.AlertStarts, waiting.DeliveryID == before); err != nil {
+		return PendingDelivery{}, nil, fmt.Errorf("add the messages of an alert to one of its alert: %w", err)
+	}
+	if _, err := a.tx.Exec(ctx, `DELETE FROM trigger_pending_deliveries WHERE id = ANY($1) AND claimed_at IS NULL`, pendingIDs(arrived)); err != nil {
+		return PendingDelivery{}, nil, fmt.Errorf("remove the messages taken into one of their alert: %w", err)
+	}
+	return waiting, settled, nil
+}
+
+// returnClaimed puts a claimed fire back, claimable again after delay, with the
+// reason of its wait on its delivery. A message of an alert first takes in what
+// waits of its alert, and the outcome of each message that no longer waits is
+// returned for the caller to record. A fire that is not claimed is left alone,
+// or refused with ErrPendingNotClaimed when requireClaimed says the caller holds it.
+func (a *alertReturner) returnClaimed(ctx context.Context, p PendingDelivery, delay time.Duration, reason *string, holds int16, requireClaimed bool) (settled []*DeliveryRun, err error) {
+	claimed, err := a.claimed(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		if requireClaimed {
+			return nil, ErrPendingNotClaimed
+		}
+		return nil, nil
+	}
+	before, waiting := p.DeliveryID, p
+	if p.AlertStarts != nil {
+		waiting, settled, err = a.takeIn(ctx, p, reasonAlertToldLater)
+		if err != nil || waiting.ID == "" {
+			return nil, err
+		}
+	}
+	if _, err := a.tx.Exec(ctx, returnPendingSQL, []string{p.ID}, delay.Seconds()); err != nil {
+		return nil, fmt.Errorf("return pending deliveries: %w", err)
+	}
+	if holds > 0 {
+		if _, err := a.tx.Exec(ctx, `UPDATE trigger_pending_deliveries SET hold_count = hold_count + $2 WHERE id = $1`, p.ID, holds); err != nil {
+			return nil, fmt.Errorf("count the hold of a fire: %w", err)
+		}
+	}
+	if reason != nil {
+		for _, id := range []string{before, waiting.DeliveryID} {
+			if _, err := a.tx.Exec(ctx, `UPDATE trigger_deliveries SET reason = $2 WHERE id = $1`, id, *reason); err != nil {
+				return nil, fmt.Errorf("record hold reason: %w", err)
+			}
+		}
+	}
+	return settled, nil
+}
+
+// claimed reports whether the fire with this id is still claimed.
+func (a *alertReturner) claimed(ctx context.Context, pendingID string) (bool, error) {
+	var claimed bool
+	if err := a.tx.QueryRow(ctx, `SELECT claimed_at IS NOT NULL FROM trigger_pending_deliveries WHERE id = $1`, pendingID).Scan(&claimed); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("read the claim of a fire: %w", err)
+	}
+	return claimed, nil
+}
+
+// lockTrigger reads what placing a message of an alert needs of its trigger, under
+// the trigger's lock: the name an outcome carries, and what the trigger does
+// when an alert is over. Once per transaction.
+func (a *alertReturner) lockTrigger(ctx context.Context, p PendingDelivery) (Trigger, error) {
+	if a.triggers == nil {
+		a.triggers = map[string]Trigger{}
+	}
+	if t, ok := a.triggers[p.TriggerID]; ok {
+		return t, nil
+	}
+	t := Trigger{ID: p.TriggerID, TenantID: p.TenantID}
+	var kindConfig []byte
+	err := a.tx.QueryRow(ctx, `SELECT name, kind, kind_config FROM triggers WHERE id = $1 FOR UPDATE`, p.TriggerID).Scan(&t.Name, &t.Kind, &kindConfig)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return t, fmt.Errorf("lock trigger to return the message of an alert: %w", err)
+	}
+	if err == nil {
+		if err := decodeKindConfig(&t, kindConfig); err != nil {
+			return t, err
+		}
+	}
+	a.triggers[p.TriggerID] = t
+	return t, nil
+}
+
+func pendingIDs(waiting []PendingDelivery) []string {
+	ids := make([]string, len(waiting))
+	for i, w := range waiting {
+		ids[i] = w.ID
+	}
+	return ids
+}
+
 func (r *postgresRepository) AlertKnown(ctx context.Context, triggerID, key string) (known bool, err error) {
 	if err = r.pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM trigger_delivery_keys WHERE trigger_id = $1 AND coalesce_key = $2)
@@ -47,7 +220,9 @@ func (r *postgresRepository) AlertKnown(ctx context.Context, triggerID, key stri
 }
 
 // EnqueueAlert locks the trigger first, as EnqueueCoalescing does, so that two
-// messages of one alert cannot both find that none waits.
+// messages of one alert cannot both find that none waits. A message that a
+// worker is dispatching is no one that waits: it is put together with what waits
+// once it goes back to the queue, or with the run it starts (takeInAlert).
 func (r *postgresRepository) EnqueueAlert(ctx context.Context, p *PendingDelivery, place func(waiting *PendingDelivery, running bool) alertPlace) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		var lockedID string
@@ -73,8 +248,7 @@ func (r *postgresRepository) EnqueueAlert(ctx context.Context, p *PendingDeliver
 		if err = tx.QueryRow(ctx, `
 			SELECT EXISTS (`+openAlertRunsSQL+`) OR EXISTS (
 			           SELECT 1 FROM trigger_pending_deliveries c
-			           WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key
-			             AND  c.alert_starts AND c.claimed_at IS NOT NULL)
+			           WHERE  `+alertMessagesOfSQL+` AND c.alert_starts AND c.claimed_at IS NOT NULL)
 			FROM   (VALUES ($1::text, $2::text, $3::text)) AS p (trigger_id, coalesce_key, delivery_id)
 		`, p.TriggerID, p.CoalesceKey, p.DeliveryID).Scan(&running); err != nil {
 			return fmt.Errorf("find a run of an alert: %w", err)

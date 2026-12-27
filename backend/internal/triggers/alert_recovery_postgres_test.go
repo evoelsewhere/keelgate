@@ -238,7 +238,7 @@ func TestPostgres_AlertRunsAreFoundByIndex(t *testing.T) {
 	}
 }
 
-// The queue on Postgres hands out the recovery while the fire of its alert waits (issue #222).
+// The queue on Postgres hands out the recovery while the fire of its alert waits.
 func TestPostgres_ARecoveryWaitsForItsFire(t *testing.T) {
 	r, tenant := testRepo(t)
 	tr := seedAlertTrigger(t, r, tenant, 4)
@@ -249,10 +249,139 @@ func TestPostgres_ARecoveryWaitsForItsFire(t *testing.T) {
 		t.Fatalf("claim = %v, %v", claimed, err)
 	}
 	over := admitAlertNews(t, r, tr, "resolved", "a")
-	if err := r.RetryPending(t.Context(), claimed[i].ID, fire, 10*time.Second, "waiting"); err != nil {
-		t.Fatal(err)
+	if settled, err := r.RetryAlertPending(t.Context(), claimed[i], 10*time.Second, "waiting"); err != nil || settled == nil || settled.DeliveryID != over {
+		t.Fatalf("settled = %+v, %v, want the recovery %s taken into its fire", settled, err, over)
 	}
-	if got := claimedDeliveries(t, r, tenant); slices.Contains(got, over) {
-		t.Error("the recovery is dispatched before the fire of its alert")
+	if _, err := r.pool.Exec(t.Context(), `UPDATE trigger_pending_deliveries SET dispatch_after = NULL WHERE id = $1`, claimed[i].ID); err != nil {
+		t.Fatalf("end the fire's wait: %v", err)
+	}
+	again, err := r.ClaimPending(t.Context(), 100)
+	j := slices.IndexFunc(again, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || j < 0 {
+		t.Fatalf("claim = %+v, %v, want the fire", again, err)
+	}
+	if news, ok := readAlertNews(again[j].Fields); !ok || !news.over() {
+		t.Errorf("the fire carries %+v, want it over: the run starts with both facts", news)
+	}
+}
+
+// A message of an alert that waits is held back while another of the same alert
+// is being dispatched, however long the claim is: a run that takes a minute to
+// answer opens no window in which the alert's recovery is settled for good.
+func TestPostgres_AMessageWaitsWhileAnotherIsDispatched(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_pending_deliveries SET claimed_at = now() - interval '1 hour' WHERE id = $1`, claimed[i].ID); err != nil {
+		t.Fatalf("age the claim: %v", err)
+	}
+	admitAlertNews(t, r, tr, "resolved", "a")
+	if got := claimedDeliveries(t, r, tenant); len(got) != 0 {
+		t.Fatalf("claimed %v beside a message of the same alert that is being dispatched", got)
+	}
+	if _, err := r.pool.Exec(ctx, `DELETE FROM trigger_pending_deliveries WHERE id = $1`, claimed[i].ID); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if got := claimedDeliveries(t, r, tenant); len(got) != 1 {
+		t.Errorf("claimed %v, want the recovery once the dispatch has ended", got)
+	}
+}
+
+// A claimed fire that goes back to the queue takes in the message of its alert
+// that arrived while a worker held it, in one step. That message's outcome is
+// returned for the caller to record.
+func TestPostgres_ReturningAFireTakesInItsAlert(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	over := admitAlertNews(t, r, tr, "resolved", "a")
+	settled, err := r.RetryAlertPending(ctx, claimed[i], 0, "waiting")
+	if err != nil || settled == nil || settled.DeliveryID != over || settled.Status != RunStatusAlertOver || deref(settled.Error) != reasonAlertToldLater {
+		t.Fatalf("settled = %+v, %v, want the recovery %s told later", settled, err, over)
+	}
+	waiting := waitingFor(t, r, tr.ID, "a")
+	if len(waiting) != 1 || waiting[0].deliveryID != fire {
+		t.Fatalf("waiting = %+v, want the fire %s alone", waiting, fire)
+	}
+	again, err := r.ClaimPending(ctx, 100)
+	j := slices.IndexFunc(again, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || j < 0 || !deref(again[j].AlertStarts) {
+		t.Fatalf("claimed = %+v, %v, want the fire", again, err)
+	}
+	news, ok := readAlertNews(again[j].Fields)
+	if !ok || !news.over() || len(news.Events) != 2 {
+		t.Errorf("the fire carries %+v, want it over with two events", news)
+	}
+
+	// With nothing of its alert arrived, the fire goes back as it was.
+	if settled, err := r.RetryAlertPending(ctx, again[j], time.Minute, "waiting"); err != nil || settled != nil {
+		t.Errorf("settled = %+v, %v, want none", settled, err)
+	}
+	if got := claimedDeliveries(t, r, tenant); len(got) != 0 {
+		t.Errorf("claimed %v, want the fire to wait out its delay", got)
+	}
+}
+
+// A claimed fire that a dying worker puts back without a delay does the same.
+func TestPostgres_ReturnPendingTakesInItsAlert(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	admitAlertNews(t, r, tr, "resolved", "a")
+	settled, err := r.ReturnAlertPending(ctx, []PendingDelivery{claimed[i]}, 0)
+	if err != nil || len(settled) != 1 || deref(settled[0].Error) != reasonAlertToldLater {
+		t.Fatalf("settled = %+v, %v, want the recovery told later", settled, err)
+	}
+	got, err := r.ClaimPending(ctx, 100)
+	j := slices.IndexFunc(got, func(p PendingDelivery) bool { return p.TenantID == tenant })
+	if err != nil || j < 0 || got[j].DeliveryID != fire || got[j].AlertStarts == nil || !*got[j].AlertStarts {
+		t.Fatalf("claimed = %+v, %v, want the fire alone", got, err)
+	}
+	if news, ok := readAlertNews(got[j].Fields); !ok || !news.over() {
+		t.Errorf("the fire carries %+v, want it over", news)
+	}
+}
+
+// A worker that dies holds its claim until the sweep takes it back. The fire and
+// the recovery that came meanwhile are then both in the queue, and only the fire
+// is handed out: the recovery would find no run of its alert and be settled for good.
+func TestPostgres_AStaleClaimLeavesOneMessageOfItsAlert(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	admitAlertNews(t, r, tr, "resolved", "a")
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_pending_deliveries SET claimed_at = now() - interval '1 hour' WHERE id = $1`, claimed[i].ID); err != nil {
+		t.Fatalf("age the claim: %v", err)
+	}
+	if _, err := r.ReclaimStalePending(ctx, StaleClaimWindow); err != nil {
+		t.Fatalf("ReclaimStalePending: %v", err)
+	}
+	got := claimedDeliveries(t, r, tenant)
+	if !slices.Equal(got, []string{fire}) {
+		t.Fatalf("claimed %v, want the fire %s alone", got, fire)
 	}
 }

@@ -63,8 +63,11 @@ func (s *Service) dispatchRouted(ctx context.Context, t Trigger, p PendingDelive
 	var hold *holdForStartingRun
 	if errors.As(err, &hold) {
 		reason := fmt.Sprintf(waitingReasonPrefix+"for run %s to start before joining it (hold %d of %d)", hold.runID, p.HoldCount+1, startingRunHolds)
-		holdErr := s.repo.HoldPending(ctx, p.ID, p.DeliveryID, startingRunHoldDelay, reason)
+		settled, holdErr := s.repo.HoldPending(ctx, p, startingRunHoldDelay, reason)
 		if holdErr == nil {
+			for _, dr := range settled {
+				s.outcomes.record(ctx, dr)
+			}
 			return true, nil
 		}
 		s.logger.Error(ctx, "failed to hold a fire for a starting run",

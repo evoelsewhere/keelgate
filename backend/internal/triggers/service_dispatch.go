@@ -150,7 +150,7 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 	}
 	if p.AlertStarts != nil {
 		var settled bool
-		if settled, held, err = s.dispatchAlert(ctx, *t, p); settled || err != nil {
+		if p, settled, held, err = s.dispatchAlertAndJoin(ctx, *t, p); settled || err != nil {
 			return held, err
 		}
 	}
@@ -174,6 +174,29 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 	}
 	s.recordStarted(ctx, *t, p.DeliveryID, RunStatusDispatched, runID)
 	return false, nil
+}
+
+// dispatchAlertAndJoin dispatches a message of an alert that a worker has
+// claimed, and returns the message that is to start a run. settled reports that
+// none does, and held that the message went back to the queue.
+//
+// A fire that starts a run first takes in what arrived of its alert while it was
+// being started, as one that was never claimed does when it waits. A recovery
+// that takes its place, in cancel mode, is dispatched in the fire's stead, and
+// starts nothing.
+func (s *Service) dispatchAlertAndJoin(ctx context.Context, t Trigger, p PendingDelivery) (PendingDelivery, bool, bool, error) {
+	if settled, held, err := s.dispatchAlert(ctx, t, p); settled || err != nil {
+		return p, settled, held, err
+	}
+	waiting, landed := s.takesInWhatArrived(ctx, t, p)
+	for _, dr := range landed {
+		s.outcomes.record(ctx, dr)
+	}
+	if !deref(waiting.AlertStarts) {
+		settled, held, err := s.dispatchAlert(ctx, t, waiting)
+		return waiting, settled, held, err
+	}
+	return waiting, false, false, nil
 }
 
 // recordDispatchFailure records a start or join that failed, and counts it

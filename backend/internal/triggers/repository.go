@@ -308,17 +308,29 @@ type PendingQueue interface {
 	// OpenAlertRuns returns the runs that other deliveries with this alert key
 	// started and that still take a message.
 	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
+	// TakeInAlertMessages adds to a claimed message of an alert the unclaimed
+	// messages of its alert, in one transaction. waiting is the message as it is
+	// from now on, which may be another delivery than p, and settled the outcome
+	// of each message that no longer waits. A p that is no longer claimed comes
+	// back as it is, with an empty id.
+	TakeInAlertMessages(ctx context.Context, p PendingDelivery) (waiting PendingDelivery, settled []*DeliveryRun, err error)
 	// AlertKnown reports whether the trigger took a message of this alert before.
 	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
-	// ReturnPending puts claimed fires that were not started back in the queue,
-	// claimable again after delay. A row that is not claimed is left alone.
-	ReturnPending(ctx context.Context, ids []string, delay time.Duration) error
+	// ReturnAlertPending puts claimed fires that were not started back in the
+	// queue, claimable again after delay. A fire that is not claimed is left
+	// alone. A message of an alert first takes in the unclaimed messages of its
+	// alert, in the same transaction, and the outcome of each that no longer
+	// waits is returned.
+	ReturnAlertPending(ctx context.Context, returned []PendingDelivery, delay time.Duration) ([]*DeliveryRun, error)
 	// HoldPending returns a claimed fire to the queue, claimable again after
-	// delay, counts the hold and records reason on the delivery.
-	HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
-	// RetryPending is HoldPending without the count, which only holds for a
-	// starting run use up.
-	RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
+	// delay, counts the hold and records reason on the delivery. A message of an
+	// alert takes in the unclaimed messages of its alert first, as ReturnAlertPending
+	// does, and their outcomes are returned.
+	HoldPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled []*DeliveryRun, err error)
+	// RetryAlertPending is HoldPending without the count, which only holds for a
+	// starting run use up. settled is the outcome of the message that no longer
+	// waits, nil for none.
+	RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled *DeliveryRun, err error)
 	// ClearDeliveryReason removes the reason a wait recorded on a delivery.
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
 	// TrimPending evicts the oldest waiting rows beyond depth, returning them. It

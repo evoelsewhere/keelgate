@@ -1778,8 +1778,11 @@ func (r *postgresRepository) EnqueuePending(ctx context.Context, p *PendingDeliv
 // write is what makes a double claim impossible rather than merely unlikely.
 //
 // A message for the open run of an alert starts nothing, so it needs no slot:
-// the run it is for may hold the last one. Two messages of one alert are not
-// dispatched at once, or both could find no run and start one.
+// the run it is for may hold the last one. At most one message of an alert is
+// claimed: none while another of the same alert is claimed, for as long as that
+// dispatch takes, and only the oldest of those that wait. Two at once could both
+// find no run and start one, and a recovery handed out while its fire is being
+// started would find no run and be settled for good.
 func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]PendingDelivery, error) {
 	// in_flight counts the started runs that hold a slot plus already-claimed
 	// pendings. This runs every second, so it starts from the live runs and from
@@ -1836,7 +1839,12 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		      AND  (p.alert_starts IS NULL OR NOT EXISTS (
 		               SELECT 1 FROM trigger_pending_deliveries c
 		               WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL
-		                 AND  c.claimed_at > now() - make_interval(secs => $2)))
+		                 AND  c.claimed_at IS NOT NULL))
+		      AND  (p.alert_starts IS NULL OR p.id = (
+		               SELECT c.id FROM trigger_pending_deliveries c
+		               WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL
+		                 AND  c.claimed_at IS NULL
+		               ORDER  BY c.enqueued_at LIMIT 1))
 		),
 		claimable AS (
 		    SELECT p.id
@@ -2611,53 +2619,63 @@ func (r *postgresRepository) StartFieldsByDelivery(ctx context.Context, tenantID
 	return out, nil
 }
 
-// ReturnPending puts claimed fires back in the queue. Without a delay it leaves
-// dispatch_after as it was.
-func (r *postgresRepository) ReturnPending(ctx context.Context, ids []string, delay time.Duration) error {
-	if _, err := r.pool.Exec(ctx, `
-		UPDATE trigger_pending_deliveries
-		SET    claimed_at = NULL,
-		       dispatch_after = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE dispatch_after END
-		WHERE  id = ANY($1) AND claimed_at IS NOT NULL
-	`, ids, delay.Seconds()); err != nil {
-		return fmt.Errorf("return pending deliveries: %w", err)
+// returnPendingSQL puts one claimed fire back, after a delay when there is one.
+const returnPendingSQL = `
+	UPDATE trigger_pending_deliveries
+	SET    claimed_at = NULL,
+	       dispatch_after = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE dispatch_after END
+	WHERE  id = ANY($1) AND claimed_at IS NOT NULL
+`
+
+// ReturnAlertPending puts claimed fires that were not started back in the queue,
+// claimable again after delay. A fire that is not claimed is left alone. A
+// message of an alert first takes in what arrived of its alert meanwhile.
+func (r *postgresRepository) ReturnAlertPending(ctx context.Context, returned []PendingDelivery, delay time.Duration) ([]*DeliveryRun, error) {
+	var settled []*DeliveryRun
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		back := alertReturner{tx: tx}
+		for _, p := range returned {
+			landed, returnErr := back.returnClaimed(ctx, p, delay, nil, 0, false)
+			if returnErr != nil {
+				return returnErr
+			}
+			settled = append(settled, landed...)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("return pending deliveries: %w", err)
 	}
-	return nil
+	return settled, nil
 }
 
 // HoldPending returns a claimed fire to the queue until delay has passed and
 // counts the hold, and records reason on the delivery, in one transaction.
-func (r *postgresRepository) HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
-	return r.waitPending(ctx, pendingID, deliveryID, delay, reason, 1)
-}
-
-// RetryPending is HoldPending without the count.
-func (r *postgresRepository) RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
-	return r.waitPending(ctx, pendingID, deliveryID, delay, reason, 0)
-}
-
-func (r *postgresRepository) waitPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string, holds int16) error {
-	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			UPDATE trigger_pending_deliveries
-			SET    claimed_at = NULL, dispatch_after = now() + make_interval(secs => $2), hold_count = hold_count + $3
-			WHERE  id = $1 AND claimed_at IS NOT NULL
-		`, pendingID, delay.Seconds(), holds)
-		if err != nil {
-			return fmt.Errorf("hold pending delivery: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrPendingNotClaimed
-		}
-		if _, err := tx.Exec(ctx, `UPDATE trigger_deliveries SET reason = $2 WHERE id = $1`, deliveryID, reason); err != nil {
-			return fmt.Errorf("record hold reason: %w", err)
-		}
-		return nil
+// A message of an alert first takes in what arrived of its alert meanwhile,
+// and the outcome of each message that no longer waits is returned.
+func (r *postgresRepository) HoldPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled []*DeliveryRun, err error) {
+	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		landed, returnErr := (&alertReturner{tx: tx}).returnClaimed(ctx, p, delay, &reason, 1, true)
+		settled = landed
+		return returnErr
 	})
+	return settled, err
 }
 
-// ClearDeliveryReason removes the reason HoldPending or RetryPending recorded on
-// a delivery. Any other reason stays.
+// RetryAlertPending is HoldPending without the count.
+func (r *postgresRepository) RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled *DeliveryRun, err error) {
+	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		landed, returnErr := (&alertReturner{tx: tx}).returnClaimed(ctx, p, delay, &reason, 0, true)
+		if len(landed) > 0 {
+			settled = landed[0]
+		}
+		return returnErr
+	})
+	return settled, err
+}
+
+// ClearDeliveryReason removes the reason a wait recorded on a delivery.
+// Any other reason stays.
 func (r *postgresRepository) ClearDeliveryReason(ctx context.Context, deliveryID string) error {
 	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET reason = NULL WHERE id = $1 AND starts_with(reason, $2)`, deliveryID, waitingReasonPrefix); err != nil {
 		return fmt.Errorf("clear delivery reason: %w", err)

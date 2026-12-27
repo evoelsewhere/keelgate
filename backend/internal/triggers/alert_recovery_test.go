@@ -524,25 +524,157 @@ func TestAlertOver_ARoutedTriggerAsksItsRouterOnce(t *testing.T) {
 	}
 }
 
-// A start that meets a fault of the platform is tried again later. A recovery that arrives in the meantime must go
-// with the fire, as one that arrived while it waited does (issue #222).
+// claimFire has a worker take the one fire that waits, as it does at the start of a dispatch.
+func (d *alertDesk) claimFire() PendingDelivery {
+	d.t.Helper()
+	claimed, err := d.deps.repo.ClaimPending(d.t.Context(), 1)
+	if err != nil || len(claimed) != 1 {
+		d.t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	return claimed[0]
+}
+
+// started counts the runs that keelgate-agents started, and not the starts that failed.
+func (d *alertDesk) started() int {
+	d.t.Helper()
+	n := 0
+	for _, call := range d.deps.agents.calls {
+		if call.initialMessage != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// A start that meets a fault of the platform is tried again later. A recovery
+// that arrives in the meantime goes with the fire, as one that arrived while it waited does.
 func TestAlertOver_ARecoveryDuringAFailingStart(t *testing.T) {
+	t.Run("tell", func(t *testing.T) {
+		d := newAlertDesk(t, nil)
+		d.send("firing", "")
+		claimed := d.claimFire()
+		over := d.send("resolved", "") // keelgate-agents is being asked to start the run
+		d.deps.agents.statusOnce = http.StatusServiceUnavailable
+		if held, err := d.svc.DispatchPending(t.Context(), claimed); !held || err != nil {
+			t.Fatalf("dispatch = %v, %v, want the fire to wait", held, err)
+		}
+		d.dispatch()
+		d.later() // keelgate-agents is back
+		call, _ := d.deps.agents.lastCall()
+		if d.runs() != 2 || !strings.Contains(call.initialMessage, "It is over now.") || historyOf(call.initialMessage) != "fired recovered" {
+			t.Fatalf("%d starts were asked for, prompt = %s", d.runs(), call.initialMessage)
+		}
+		if len(d.deps.agents.messages) != 0 {
+			t.Errorf("the run was told again once it started: %+v", d.deps.agents.messages)
+		}
+		d.want(over, RunStatusAlertOver, reasonAlertToldAtOnce)
+	})
+	// In cancel mode the fire starts no run at all: the recovery takes its place before the start is asked for.
+	t.Run("cancel", func(t *testing.T) {
+		d := newAlertDesk(t, func(r *CreateTriggerRequest) { r.AlertOver = AlertOverCancel })
+		fire := d.send("firing", "")
+		claimed := d.claimFire()
+		over := d.send("resolved", "")
+		if held, err := d.svc.DispatchPending(t.Context(), claimed); held || err != nil {
+			t.Fatalf("dispatch = %v, %v, want the fire settled", held, err)
+		}
+		d.dispatch()
+		d.later()
+		if d.runs() != 0 || d.waiting() != 0 {
+			t.Fatalf("%d starts were asked for, %d wait, want none", d.runs(), d.waiting())
+		}
+		d.want(fire, RunStatusSuperseded, reasonAlertRecovered)
+		d.want(over, RunStatusAlertOver, reasonAlertNoRun)
+	})
+	// The start failed first, and the recovery arrives while the fire waits for the next attempt.
+	t.Run("cancel, after a start that failed", func(t *testing.T) {
+		d := newAlertDesk(t, func(r *CreateTriggerRequest) { r.AlertOver = AlertOverCancel })
+		fire := d.send("firing", "")
+		claimed := d.claimFire()
+		d.deps.agents.statusOnce = http.StatusServiceUnavailable
+		if held, err := d.svc.DispatchPending(t.Context(), claimed); !held || err != nil {
+			t.Fatalf("dispatch = %v, %v, want the fire to wait", held, err)
+		}
+		over := d.send("resolved", "")
+		d.later()
+		if d.runs() != 1 || d.waiting() != 0 {
+			t.Fatalf("%d starts were asked for, %d wait, want the one that failed and nothing waiting", d.runs(), d.waiting())
+		}
+		d.want(fire, RunStatusSuperseded, reasonAlertRecovered)
+		d.want(over, RunStatusAlertOver, reasonAlertNoRun)
+	})
+	// Each further attempt of the start is a window of its own.
+	t.Run("a later attempt", func(t *testing.T) {
+		d := newAlertDesk(t, nil)
+		d.send("firing", "")
+		claimed := d.claimFire()
+		d.deps.agents.statusOnce = http.StatusServiceUnavailable
+		if held, err := d.svc.DispatchPending(t.Context(), claimed); !held || err != nil {
+			t.Fatalf("dispatch = %v, %v, want the fire to wait", held, err)
+		}
+		over := d.send("resolved", "") // the second attempt is being made
+		d.later()
+		call, _ := d.deps.agents.lastCall()
+		if d.runs() != 2 || !strings.Contains(call.initialMessage, "It is over now.") {
+			t.Errorf("%d starts were asked for, prompt = %s", d.runs(), call.initialMessage)
+		}
+		d.want(over, RunStatusAlertOver, reasonAlertToldLater)
+	})
+}
+
+// A fire that goes back to the queue takes in what arrived of its alert meanwhile, also when the worker, and not the
+// service, is what puts it back.
+func TestAlertOver_ARecoveryWhileTheWorkerHeldTheFire(t *testing.T) {
 	d := newAlertDesk(t, nil)
 	d.send("firing", "")
-	claimed, err := d.deps.repo.ClaimPending(t.Context(), 1)
-	if err != nil || len(claimed) != 1 {
-		t.Fatalf("claim = %v, %v", claimed, err)
+	claimed := d.claimFire()
+	over := d.send("resolved", "")
+	w := NewWorker(d.svc, d.deps.repo, silentLogger())
+	w.returnLocked([]PendingDelivery{claimed}, 0)
+	w.giveBack(t.Context())
+	d.dispatch()
+	call, _ := d.deps.agents.lastCall()
+	if d.runs() != 1 || !strings.Contains(call.initialMessage, "It is over now.") {
+		t.Errorf("%d runs, prompt = %s", d.runs(), call.initialMessage)
 	}
-	over := d.send("resolved", "") // keelgate-agents is being asked to start the run
+	d.want(over, RunStatusAlertOver, reasonAlertToldLater)
+}
+
+// A repeat of the alert that comes while its fire is being started goes with that fire.
+func TestAlertOver_ARepeatWhileTheFireStarts(t *testing.T) {
+	d := newAlertDesk(t, nil)
+	fire := d.send("firing", "")
+	claimed := d.claimFire()
+	repeat := d.send("firing", "")
 	d.deps.agents.statusOnce = http.StatusServiceUnavailable
-	if held, err := d.svc.DispatchPending(t.Context(), claimed[0]); !held || err != nil {
+	if held, err := d.svc.DispatchPending(t.Context(), claimed); !held || err != nil {
 		t.Fatalf("dispatch = %v, %v, want the fire to wait", held, err)
 	}
-	d.dispatch()
-	d.later() // keelgate-agents is back
+	d.later()
 	call, _ := d.deps.agents.lastCall()
-	if !strings.Contains(call.initialMessage, "It is over now.") && len(d.deps.agents.messages) == 0 {
-		status, reason := d.outcome(over)
-		t.Errorf("the run started and was never told that the alert is over; the recovery is recorded as %s: %s", status, reason)
+	if d.runs() != 2 || historyOf(call.initialMessage) != "fired fired" {
+		t.Errorf("%d starts were asked for, prompt = %s", d.runs(), call.initialMessage)
+	}
+	// As when the repeat arrives while a fire waits, the newer fire is the one that starts the run.
+	d.want(fire, RunStatusSuperseded, reasonAlertRepeated)
+	d.want(repeat, RunStatusDispatched, "")
+}
+
+// A recovery that waits is the newest message of its alert, as one that arrives is.
+func TestAlertOver_ARecoveryThatWaitsIsReplacedByANewerOne(t *testing.T) {
+	d := newAlertDesk(t, nil)
+	d.send("firing", "")
+	d.claimFire() // a worker is starting the run of the fire
+	first := d.send("resolved", "")
+	if d.waiting() != 1 {
+		t.Fatalf("%d messages wait, want the recovery", d.waiting())
+	}
+	newer := d.send("resolved", "")
+	if d.waiting() != 1 {
+		t.Fatalf("%d messages wait after a newer recovery, want 1", d.waiting())
+	}
+	d.want(first, RunStatusAlertOver, reasonAlertNewest)
+	if got := d.deps.repo.deliveryRunsFor(newer); len(got) != 0 {
+		t.Errorf("the newer recovery has outcomes already: %+v", got)
 	}
 }

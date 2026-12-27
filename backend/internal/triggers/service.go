@@ -89,11 +89,8 @@ type pipelineStore interface {
 
 	AutoPause(ctx context.Context, triggerID string) error
 	RecordDispatchFailure(ctx context.Context, dr *DeliveryRun, reason string) error
-	HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
-	RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
+	alertMessageStore
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
-	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
-	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
 	BumpConsecutiveFailures(ctx context.Context, triggerID string) (int, error)
 	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (known string, err error)
 	CountRedeliveries(ctx context.Context, originalID string) (int, error)
@@ -119,6 +116,17 @@ type pipelineStore interface {
 	ResetConsecutiveFailures(ctx context.Context, triggerID string) error
 	SetRetention(ctx context.Context, tenantID string, days int) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
+}
+
+// alertMessageStore is what dispatching a message of an alert touches of the
+// queue: the runs of the alert that are open, the messages of it that wait or
+// arrive, and the way a claimed one goes back to wait.
+type alertMessageStore interface {
+	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
+	TakeInAlertMessages(ctx context.Context, p PendingDelivery) (waiting PendingDelivery, settled []*DeliveryRun, err error)
+	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
+	HoldPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) ([]*DeliveryRun, error)
+	RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled *DeliveryRun, err error)
 }
 
 // Service implements the Triggers business logic.

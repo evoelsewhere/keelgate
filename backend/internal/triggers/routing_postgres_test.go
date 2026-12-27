@@ -316,7 +316,7 @@ func TestPostgres_UpdateTriggerKeepsAConcurrentRoute(t *testing.T) {
 }
 
 // A claimed fire that was not started is claimable again, at once or after a delay.
-func TestPostgres_ReturnPending(t *testing.T) {
+func TestPostgres_ReturnAlertPending(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
 	src := seedSource(t, r, tenant)
@@ -327,8 +327,8 @@ func TestPostgres_ReturnPending(t *testing.T) {
 	}
 	for _, delay := range []time.Duration{0, time.Minute} {
 		claimOwn(t, r, p.ID)
-		if err := r.ReturnPending(ctx, []string{p.ID}, delay); err != nil {
-			t.Fatalf("ReturnPending: %v", err)
+		if _, err := r.ReturnAlertPending(ctx, []PendingDelivery{*p}, delay); err != nil {
+			t.Fatalf("ReturnAlertPending: %v", err)
 		}
 		var claimed, waits bool
 		if err := r.pool.QueryRow(ctx, `SELECT claimed_at IS NOT NULL, COALESCE(dispatch_after > now(), false)
@@ -353,7 +353,7 @@ func TestPostgres_HoldPending(t *testing.T) {
 	if err := r.EnqueuePending(ctx, p); err != nil {
 		t.Fatalf("EnqueuePending: %v", err)
 	}
-	if err := r.HoldPending(ctx, p.ID, p.DeliveryID, time.Minute, "waiting"); !errors.Is(err, ErrPendingNotClaimed) {
+	if _, err := r.HoldPending(ctx, *p, time.Minute, "waiting"); !errors.Is(err, ErrPendingNotClaimed) {
 		t.Fatalf("hold of an unclaimed fire = %v, want ErrPendingNotClaimed", err)
 	}
 
@@ -361,7 +361,7 @@ func TestPostgres_HoldPending(t *testing.T) {
 	if claimed.HoldCount != 0 {
 		t.Fatalf("hold count = %d, want 0", claimed.HoldCount)
 	}
-	if err := r.HoldPending(ctx, p.ID, p.DeliveryID, time.Minute, "waiting for run run-1 to start"); err != nil {
+	if _, err := r.HoldPending(ctx, claimed, time.Minute, "waiting for run run-1 to start"); err != nil {
 		t.Fatalf("HoldPending: %v", err)
 	}
 	var holdCount int16
@@ -383,9 +383,9 @@ func TestPostgres_HoldPending(t *testing.T) {
 		t.Fatalf("end the hold: %v", err)
 	}
 	// A wait for a platform fault uses up none of the holds, and its reason alone is cleared.
-	claimOwn(t, r, p.ID)
-	if err := r.RetryPending(ctx, p.ID, p.DeliveryID, time.Minute, "a reason of another kind"); err != nil {
-		t.Fatalf("RetryPending: %v", err)
+	retried := claimOwn(t, r, p.ID)
+	if _, err := r.RetryAlertPending(ctx, retried, time.Minute, "a reason of another kind"); err != nil {
+		t.Fatalf("RetryAlertPending: %v", err)
 	}
 	if err := r.pool.QueryRow(ctx, `SELECT hold_count FROM trigger_pending_deliveries WHERE id = $1 AND claimed_at IS NULL AND dispatch_after > now()`, p.ID).
 		Scan(&holdCount); err != nil || holdCount != 1 {

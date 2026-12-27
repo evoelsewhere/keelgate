@@ -75,7 +75,7 @@ type Worker struct {
 
 // pendingReturn is a claimed fire to put back, claimable again after delay.
 type pendingReturn struct {
-	id    string
+	fire  PendingDelivery
 	delay time.Duration
 	since time.Time
 }
@@ -158,7 +158,7 @@ func (w *Worker) finish(ctx context.Context) {
 func (w *Worker) returnLocked(fires []PendingDelivery, delay time.Duration) {
 	now := time.Now()
 	for _, p := range fires {
-		w.returns = append(w.returns, pendingReturn{id: p.ID, delay: delay, since: now})
+		w.returns = append(w.returns, pendingReturn{fire: p, delay: delay, since: now})
 	}
 }
 
@@ -172,18 +172,22 @@ func (w *Worker) giveBack(ctx context.Context) bool {
 	w.mu.Unlock()
 
 	ctx = context.WithoutCancel(ctx)
-	byDelay := map[time.Duration][]string{}
+	byDelay := map[time.Duration][]PendingDelivery{}
 	for _, r := range returns {
-		byDelay[r.delay] = append(byDelay[r.delay], r.id)
+		byDelay[r.delay] = append(byDelay[r.delay], r.fire)
 	}
 	var failed []pendingReturn
-	for delay, ids := range byDelay {
-		err := w.repo.ReturnPending(ctx, ids, delay)
+	for delay, fires := range byDelay {
+		settled, err := w.repo.ReturnAlertPending(ctx, fires, delay)
 		if err == nil {
+			// A message of an alert took in what arrived of its alert meanwhile, and has its own outcome.
+			for _, dr := range settled {
+				w.svc.outcomes.record(ctx, dr)
+			}
 			continue
 		}
 		w.logger.Error(ctx, "failed to put claimed fires back in the queue",
-			logging.Field{Key: "count", Value: len(ids)},
+			logging.Field{Key: "count", Value: len(fires)},
 			logging.Field{Key: "error", Value: err.Error()})
 		for _, r := range returns {
 			if r.delay == delay && time.Since(r.since) < returnWindow {

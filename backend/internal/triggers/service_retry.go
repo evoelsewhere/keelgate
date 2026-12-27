@@ -99,8 +99,13 @@ func (s *Service) waitAtLeast(ctx context.Context, t Trigger, p PendingDelivery,
 	// The console shows what follows the last ": " of a reason, which must be all of this one.
 	text := strings.ReplaceAll(truncateBytes(cleanText(cause.Error()), maxDecisionErrorBytes), ": ", ", ")
 	reason := waitingReasonPrefix + "to be tried again after a platform fault (" + text + ")"
-	if err := s.repo.RetryPending(ctx, p.ID, p.DeliveryID, delay, reason); err != nil {
+	settled, err := s.repo.RetryAlertPending(ctx, p, delay, reason)
+	if err != nil {
 		return fmt.Errorf("return the fire to the queue: %w", err)
+	}
+	if settled != nil {
+		// A message of an alert took in what arrived of its alert while it was being dispatched, and has its own outcome.
+		s.outcomes.record(ctx, settled)
 	}
 	return nil
 }

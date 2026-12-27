@@ -100,7 +100,7 @@ type mockRepository struct {
 	// holds records HoldPending calls; holdErr fails them.
 	holds   []holdCall
 	holdErr error
-	// returnErr fails ReturnPending.
+	// returnErr fails ReturnAlertPending.
 	returnErr error
 	// beforeGrantUpdate and beforeUpdate run at the start of UpdateTriggerGrant
 	// and UpdateTrigger, so a test can land a concurrent update in between.
@@ -1740,11 +1740,23 @@ func (m *mockRepository) ClaimPending(_ context.Context, limit int) ([]PendingDe
 		if p.claimed || time.Now().Before(p.dispatchAfter) {
 			continue
 		}
+		// No message of an alert is claimed while another of the same alert is. Which rows that holds is SQL,
+		// and TestPostgres_ARecoveryWaitsForItsFire and its neighbours cover it against the database.
+		if p.AlertStarts != nil && m.alertClaimedLocked(p.PendingDelivery) {
+			continue
+		}
 		p.claimed = true
 		p.claimedAt = time.Now()
 		out = append(out, p.PendingDelivery)
 	}
 	return out, nil
+}
+
+// alertClaimedLocked reports whether a message of the same alert as p is claimed. The caller holds mu.
+func (m *mockRepository) alertClaimedLocked(p PendingDelivery) bool {
+	return slices.ContainsFunc(m.pending, func(r *pendingRow) bool {
+		return r.claimed && r.ID != p.ID && r.TriggerID == p.TriggerID && r.CoalesceKey == p.CoalesceKey && r.AlertStarts != nil
+	})
 }
 
 // ReclaimStalePending mirrors the SQL: un-claim rows whose claim is older than
@@ -2185,19 +2197,100 @@ func drainPending(t *testing.T, svc *Service, repo *mockRepository) {
 	}
 }
 
-// ReturnPending mirrors the SQL: claimed rows wait again, after delay when there is one.
-func (m *mockRepository) ReturnPending(_ context.Context, ids []string, delay time.Duration) error {
+// ReturnAlertPending puts claimed rows back, after a delay when there is one. A
+// claimed message of an alert takes in the unclaimed messages of its alert first,
+// as the SQL does. The locks are TestPostgres_ReturnPendingTakesInItsAlert's.
+func (m *mockRepository) ReturnAlertPending(_ context.Context, returned []PendingDelivery, delay time.Duration) ([]*DeliveryRun, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.returnErr != nil {
-		return m.returnErr
+		return nil, m.returnErr
 	}
-	for _, p := range m.pending {
-		if p.claimed && slices.Contains(ids, p.ID) {
-			p.claimed, p.claimedAt = false, time.Time{}
-			if delay > 0 {
-				p.dispatchAfter = time.Now().Add(delay)
-			}
+	var settled []*DeliveryRun
+	for _, r := range returned {
+		if row := m.pendingByIDLocked(r.ID); row != nil && row.claimed {
+			_, landed := m.takeInLocked(row, reasonAlertToldLater)
+			settled = append(settled, landed...)
+			m.unclaimLocked(row, delay, false)
+		}
+	}
+	return settled, nil
+}
+
+// TakeInAlertMessages mirrors the SQL: a claimed message of an alert takes in
+// the waiting ones, and what it became is returned. The transaction is the SQL's.
+func (m *mockRepository) TakeInAlertMessages(_ context.Context, p PendingDelivery) (PendingDelivery, []*DeliveryRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row := m.pendingByIDLocked(p.ID)
+	if row == nil || !row.claimed {
+		return PendingDelivery{}, nil, nil
+	}
+	waiting, settled := m.takeInLocked(row, reasonAlertToldAtOnce)
+	return waiting, settled, nil
+}
+
+// takeInLocked adds the waiting messages of a claimed row's alert to it, newest
+// first, and returns the row as it is then with the outcome of each message that
+// no longer waits. The caller holds mu.
+func (m *mockRepository) takeInLocked(row *pendingRow, told string) (PendingDelivery, []*DeliveryRun) {
+	p := row.PendingDelivery
+	if p.AlertStarts == nil || !row.claimed {
+		return PendingDelivery{}, nil
+	}
+	arrived := m.waitingAlertLocked(p)
+	if len(arrived) == 0 {
+		return p, nil
+	}
+	waiting, settled := takeInAlert(m.triggerLocked(p.TriggerID, p.TenantID), p, arrived, told)
+	before := row.DeliveryID
+	row.DeliveryID, row.Fields, row.AlertStarts = waiting.DeliveryID, waiting.Fields, waiting.AlertStarts
+	if row.DeliveryID != before {
+		row.EnqueuedAt = time.Now()
+	}
+	m.pending = slices.DeleteFunc(m.pending, func(r *pendingRow) bool {
+		return slices.ContainsFunc(arrived, func(a PendingDelivery) bool { return a.ID == r.ID })
+	})
+	return row.PendingDelivery, settled
+}
+
+// unclaimLocked puts a claimed row back, claimable again after delay. The caller holds mu.
+func (m *mockRepository) unclaimLocked(row *pendingRow, delay time.Duration, holds bool) {
+	row.claimed, row.claimedAt = false, time.Time{}
+	if holds {
+		row.HoldCount++
+	}
+	if delay > 0 {
+		row.dispatchAfter = time.Now().Add(delay)
+	}
+}
+
+// waitingAlertLocked lists the unclaimed messages of p's alert, newest first. The caller holds mu.
+func (m *mockRepository) waitingAlertLocked(p PendingDelivery) []PendingDelivery {
+	var out []PendingDelivery
+	for _, row := range m.pending {
+		if row.TriggerID == p.TriggerID && row.CoalesceKey == p.CoalesceKey && row.AlertStarts != nil && !row.claimed && row.ID != p.ID {
+			out = append(out, row.PendingDelivery)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b PendingDelivery) int { return b.EnqueuedAt.Compare(a.EnqueuedAt) })
+	return out
+}
+
+// triggerLocked is the trigger a message of an alert belongs to, as stored. The caller holds mu.
+func (m *mockRepository) triggerLocked(triggerID, tenantID string) Trigger {
+	for _, stored := range m.triggers {
+		if stored.ID == triggerID {
+			return *stored
+		}
+	}
+	return Trigger{ID: triggerID, TenantID: tenantID}
+}
+
+func (m *mockRepository) pendingByIDLocked(id string) *pendingRow {
+	for _, row := range m.pending {
+		if row.ID == id {
+			return row
 		}
 	}
 	return nil
@@ -2209,34 +2302,48 @@ type holdCall struct {
 }
 
 // HoldPending records the hold, sets the delivery's reason, and puts a known
-// pending row back with its dispatch delayed.
-func (m *mockRepository) HoldPending(_ context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
-	return m.waitPending(pendingID, deliveryID, delay, reason, 1)
+// pending row back with its dispatch delayed. A message of an alert takes in
+// what arrived of its alert first.
+func (m *mockRepository) HoldPending(_ context.Context, p PendingDelivery, delay time.Duration, reason string) ([]*DeliveryRun, error) {
+	settled, _, err := m.waitPending(p, delay, reason, true)
+	return settled, err
 }
 
-func (m *mockRepository) RetryPending(_ context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
-	return m.waitPending(pendingID, deliveryID, delay, reason, 0)
+// RetryAlertPending is HoldPending without the count.
+func (m *mockRepository) RetryAlertPending(_ context.Context, p PendingDelivery, delay time.Duration, reason string) (*DeliveryRun, error) {
+	settled, _, err := m.waitPending(p, delay, reason, false)
+	if len(settled) > 0 {
+		return settled[0], err
+	}
+	return nil, err
 }
 
-func (m *mockRepository) waitPending(pendingID, deliveryID string, delay time.Duration, reason string, holds int16) error {
+func (m *mockRepository) waitPending(p PendingDelivery, delay time.Duration, reason string, holds bool) ([]*DeliveryRun, PendingDelivery, error) {
 	if m.holdErr != nil {
-		return m.holdErr
+		return nil, p, m.holdErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.holds = append(m.holds, holdCall{pendingID: pendingID, deliveryID: deliveryID, reason: reason, delay: delay})
-	for _, p := range m.pending {
-		if p.ID == pendingID {
-			p.claimed, p.dispatchAfter = false, time.Now().Add(delay)
-			p.HoldCount += holds
+	m.holds = append(m.holds, holdCall{pendingID: p.ID, deliveryID: p.DeliveryID, reason: reason, delay: delay})
+	var settled []*DeliveryRun
+	waiting := p
+	// A fire the test builds by hand is not in the queue, and is held all the same.
+	if row := m.pendingByIDLocked(p.ID); row != nil {
+		if !row.claimed {
+			return nil, p, ErrPendingNotClaimed
+		}
+		_, settled = m.takeInLocked(row, reasonAlertToldLater)
+		m.unclaimLocked(row, delay, holds)
+		waiting = row.PendingDelivery
+	}
+	for _, id := range []string{p.DeliveryID, waiting.DeliveryID} {
+		for _, d := range m.deliveries {
+			if d.ID == id {
+				d.Reason = &reason
+			}
 		}
 	}
-	for _, d := range m.deliveries {
-		if d.ID == deliveryID {
-			d.Reason = &reason
-		}
-	}
-	return nil
+	return settled, waiting, nil
 }
 
 // ClearDeliveryReason removes a known delivery's reason for waiting.
