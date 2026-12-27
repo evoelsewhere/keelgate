@@ -642,8 +642,9 @@ describe('FactoryPage', () => {
   });
 
   it('shows the triggers of the factory to who may see this one alone, and no people', async () => {
-    serve(SUPPORT, NO_ACTIVITY(SUPPORT), [triggerOf('question', 'helper', { source: 'api' })]);
-    open(SUPPORT, '?tab=people', [
+    const seen: Factory = { ...SUPPORT, rights: ['read'] };
+    serve(seen, NO_ACTIVITY(seen), [triggerOf('question', 'helper', { source: 'api' })]);
+    open(seen, '?tab=people', [
       `factories:${SUPPORT.id}:read`,
       'agents:types:helper:read',
       'triggers:agents:helper:read',
@@ -658,8 +659,55 @@ describe('FactoryPage', () => {
     expect(screen.queryByRole('button', { name: 'New trigger' })).toBeDisabled();
   });
 
+  it('lets a builder make agents and switch triggers, and not manage the factory', async () => {
+    const built: Factory = {
+      ...SUPPORT,
+      rights: ['read', 'run', 'triggers:switch', 'agents:delegated:write'],
+    };
+    serve(built, NO_ACTIVITY(built), [
+      triggerOf('question', 'helper', { source: 'api', can_switch: true }),
+    ]);
+    const switched = vi.fn();
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({ data: [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')] }),
+      ),
+      http.patch('/api/triggers/:id', async ({ request }) => {
+        switched(await request.json());
+        return HttpResponse.json({ data: triggerOf('question', 'helper') });
+      }),
+    );
+    open(built, '?tab=agents', [
+      `factories:${built.id}:agents:delegated:write`,
+      'triggers:agents:helper:read',
+    ]);
+    expect(await screen.findByRole('button', { name: 'New agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More actions for Support' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'People' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /^Triggers/ }));
+    await userEvent.click(await screen.findByRole('switch', { name: 'Disable question' }));
+    await waitFor(() => expect(switched).toHaveBeenCalledWith({ enabled: false }));
+    expect(screen.getByRole('button', { name: 'New trigger' })).toBeDisabled();
+  });
+
+  it('lets a manager do everything in it, and choose only among the sources there are', async () => {
+    serve(SUPPORT, NO_ACTIVITY(SUPPORT), []);
+    open(SUPPORT, '?tab=triggers', [
+      `factories:${SUPPORT.id}:manage`,
+      'triggers:agents:helper:write',
+      'triggers:agents:helper:read',
+    ]);
+    expect(await screen.findByRole('tab', { name: 'People' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions for Support' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'New trigger' }));
+    await userEvent.click(await screen.findByRole('radio', { name: /^Webhook/ }));
+    expect(await screen.findByRole('radio', { name: /^github/ })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^New source/ })).not.toBeInTheDocument();
+  });
+
   it('offers no change to who may only read, and draws the flow without the triggers', async () => {
-    serve(DESK, { ...NO_ACTIVITY(DESK), others_hidden: true });
+    serve({ ...DESK, rights: ['read'] }, { ...NO_ACTIVITY(DESK), others_hidden: true });
     server.use(http.get('/api/triggers', () => HttpResponse.json({}, { status: 403 })));
     open(DESK, '?step=build', ['agents:types:read']);
     const panel = within(await screen.findByRole('dialog', { name: 'Build' }));

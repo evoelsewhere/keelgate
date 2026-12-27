@@ -300,3 +300,44 @@ func TestSetFactoryRole_IsBoundByTheCaller(t *testing.T) {
 		}
 	}
 }
+
+// The people of a factory are for who manages it, or may read and write every grant.
+func TestFactoryPeople_AreForItsManager(t *testing.T) {
+	for held, want := range map[string][3]int{
+		"platform:grants:read":  {http.StatusOK, http.StatusForbidden, http.StatusForbidden},
+		"platform:grants:write": {http.StatusForbidden, http.StatusForbidden, http.StatusNoContent}, // It does not hold what it would give.
+		"factories:f1:manage":   {http.StatusOK, http.StatusForbidden, http.StatusNoContent},
+		"factories:f2:manage":   {http.StatusForbidden, http.StatusForbidden, http.StatusForbidden},
+		"factories:f1:run":      {http.StatusForbidden, http.StatusForbidden, http.StatusForbidden},
+		"factories:manage":      {http.StatusOK, http.StatusForbidden, http.StatusNoContent},
+	} {
+		c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+		c.svc = &Service{grantRepo: &heldGrants{held: []string{held}}, vocabRepo: anyScopeVocab{}, roleRepo: fixedRoles{}, logger: c.logger, rebuild: &countingKicker{}}
+		claims := &token.PlatformClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"}, Keelgate: token.KeelgateClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: "t1"}}
+		var got [3]int
+		for i, handler := range []http.HandlerFunc{c.handleFactoryPeople, c.handleSetFactoryRole, c.handleRemoveFactoryRole} {
+			req := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(`{"role":"viewer"}`))
+			req.SetPathValue("id", "f1")
+			req.SetPathValue("principal_id", "ann")
+			w := httptest.NewRecorder()
+			handler(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+			got[i] = w.Code
+		}
+		if got != want {
+			t.Errorf("%s: read, give, take = %v, want %v", held, got, want)
+		}
+	}
+}
+
+// heldGrants gives every principal one grant of the held scopes.
+type heldGrants struct {
+	writeRecordingGrants
+	held []string
+}
+
+func (g *heldGrants) List(_ context.Context, _ string, _ grants.PrincipalType, principalID string, _, _ int) ([]*grants.Grant, int, error) {
+	if principalID != "caller-1" {
+		return nil, 0, nil
+	}
+	return []*grants.Grant{{Scopes: g.held}}, 1, nil
+}

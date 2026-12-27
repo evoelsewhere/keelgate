@@ -13,9 +13,10 @@ import { ManagedInGitCallout, PageHeader, PermissionHint, useIsWide } from '@kee
 import type { AgentInsightsResponse } from '@keelgate/shared/api';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAgentsContext } from '../_context/agents-context';
-import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { useTenantLocked } from '../../_components/permissions-provider';
 import { AgentDefaultsButton } from './repository-content';
 import { useAgentsInsights } from '../_hooks/use-agents-insights';
+import { useMayMakeAgents } from '../_hooks/use-may-make-agents';
 import { openBuilder } from '../_lib/builder-url';
 import { DraftsButton, DraftsList, useDrafts } from './drafts-section';
 import { AgentList } from './agent-list';
@@ -42,9 +43,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
   const factoryOf = useFactoryOfAgents(agentTypes.length > 0, moves);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
 
-  const canCreateDelegated = useHasScope('agents:types:delegated:write');
-  const canCreateAutonomous = useHasScope('agents:types:autonomous:write');
-  const canCreate = canCreateDelegated || canCreateAutonomous;
+  const canCreate = useMayMakeAgents();
   // A locked tenant takes new agents from its configuration repository, so create is not offered.
   const locked = useTenantLocked();
   const canRunAny = agentTypes.some((a) => a.canRun);

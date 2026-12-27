@@ -36,7 +36,7 @@ type factoryPersonArgs struct {
 type factoryRoleArgs struct {
 	ID          string `json:"id" jsonschema:"the factory id, from factories.list; General has no people of its own"`
 	PrincipalID string `json:"principal_id" jsonschema:"the user id of the person, from identity.users.list"`
-	Role        string `json:"role" jsonschema:"viewer sees the factory with its agents, triggers, deliveries, runs and spend; runner also starts and messages its agents and fires its manual triggers"`
+	Role        string `json:"role" jsonschema:"viewer sees the factory with its agents, triggers, deliveries, runs and spend; runner also starts and messages its agents and fires its manual triggers; builder also turns its triggers on and off and writes its delegated agents; manager does everything, its autonomous agents, triggers, settings and people included"`
 }
 
 // registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
@@ -108,7 +108,7 @@ func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 	addEnumTool(srv, "factories.set_role",
 		"Give a person a role in a factory, or change it. The caller must hold what they give. It follows the factory: an agent that "+
 			"joins is theirs to see, and one that leaves is not.",
-		map[string][]any{"role": {"viewer", "runner"}},
+		map[string][]any{"role": {"viewer", "runner", "builder", "manager"}},
 		func(ctx context.Context, a factoryRoleArgs) (*sdk.CallToolResult, error) {
 			if err := given("id", a.ID, "principal_id", a.PrincipalID, "role", a.Role); err != nil {
 				return toolError(err), nil

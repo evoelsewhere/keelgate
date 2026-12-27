@@ -16,7 +16,11 @@ const meta: Meta<typeof MoveAgentDialog> = {
   title: 'Pages/Agents/Move to a factory',
   component: MoveAgentDialog,
   parameters: { layout: 'fullscreen', nextjs: { appDirectory: true } },
-  args: { agent: { id: 'at-helper', name: 'Helper' }, onClose: () => {}, onMoved: () => {} },
+  args: {
+    agent: { id: 'at-helper', name: 'Helper', identityMode: 'autonomous' },
+    onClose: () => {},
+    onMoved: () => {},
+  },
 };
 
 export default meta;

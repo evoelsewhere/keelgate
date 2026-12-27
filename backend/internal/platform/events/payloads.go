@@ -172,6 +172,12 @@ type AgentPayload struct {
 	UntriedReason string `json:"untried_reason,omitempty" doc:"Why a person saved a version that no comparison found as good, past the agent's gate."`
 }
 
+// FactoryPayload is a factory after the change, or before it for a delete.
+type FactoryPayload struct {
+	ID   string `json:"id" doc:"The factory id."`
+	Name string `json:"name" doc:"The factory name."`
+}
+
 // EnvironmentPayload is an environment after the change, or before it for a delete.
 type EnvironmentPayload struct {
 	ID           string          `json:"id" doc:"The environment id."`

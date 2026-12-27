@@ -265,7 +265,7 @@ func (s *AgentTypeService) EnsureTrialAgent(ctx context.Context, parent AgentTyp
 		MaxConcurrentRuns: 1, IdleTimeoutSecs: int((2 * maxCheckTimeout).Seconds()), ModelID: parent.ModelID, RunModelChoice: RunModelChoice("").OrDefault(),
 		Budget: &AgentBudget{PerRunLimitUSD: perRunUSD}, State: AgentTypeStateProvisioning, CreatedBy: creatorSubject(ctx),
 	}
-	if err := s.authz.checkAgentTypeModeWrite(ctx, IdentityModeAutonomous); err != nil {
+	if err := s.authz.checkAgentWriteIn(ctx, IdentityModeAutonomous, parent.FactoryID); err != nil {
 		return nil, err
 	}
 	if err := s.checkCeiling(ctx, want, s.scopeResolver()); err != nil {

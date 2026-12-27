@@ -38,6 +38,8 @@ export function makeTrigger(overrides: Partial<TriggerRow> = {}): TriggerRow {
     autoPausedAt: null,
     pendingCount: 0,
     canFire: true,
+    canEdit: false,
+    canSwitch: false,
     stats: EMPTY_TRIGGER_STATS,
     ...overrides,
   };

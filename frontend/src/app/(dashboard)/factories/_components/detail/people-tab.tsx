@@ -26,7 +26,7 @@ import {
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { Factory, FactoryPeople, FactoryPerson } from '@keelgate/shared/api';
 import { useHasScope } from '../../../_components/permissions-provider';
-import { FACTORY_ROLES, ROLE_WORDS, isFactoryRole } from '../../_lib/factory-words';
+import { FACTORY_ROLES, ROLE_WORDS, isFactoryRole, mayIn } from '../../_lib/factory-words';
 import { readPeople, removeRole, setRole } from '../../_services/factories-api';
 import { AddPersonDialog } from './add-person-dialog';
 
@@ -75,7 +75,8 @@ function Row({
 }
 
 export function PeopleTab({ factory }: { factory: Factory }) {
-  const mayGive = useHasScope('platform:grants:write');
+  const givesAll = useHasScope('platform:grants:write');
+  const mayGive = givesAll || mayIn(factory, 'manage');
   const [found, setFound] = useState<FactoryPeople | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

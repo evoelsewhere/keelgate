@@ -228,6 +228,8 @@ function trigger(
     autoPausedAt: null,
     pendingCount: 0,
     canFire: true,
+    canEdit: false,
+    canSwitch: false,
     stats: SAMPLE_STATS,
     ...overrides,
   };

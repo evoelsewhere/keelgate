@@ -219,7 +219,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
   const { productName } = useBrand();
   const integrations = useIntegrationSummaries();
   // A chat source comes from a declared Integration. The wizard creates none.
-  const createsSources = category === 'webhook';
+  const createsSources = category === 'webhook' && context.allowNewSource !== false;
   const catalog = useSourceCatalog(
     catalogProvider(state, sources),
     state.sourceChoice === NEW_SOURCE ? '' : state.sourceChoice,
@@ -354,7 +354,13 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
             )
           : sources.length === 0 && (
               <Text size="caption" color="subtle">
-                Add a Slack integration to use chat commands. <IntegrationsLink />
+                {category === 'webhook' ? (
+                  'There is no source yet. Ask an admin to add one: every factory can listen on it.'
+                ) : (
+                  <>
+                    Add a Slack integration to use chat commands. <IntegrationsLink />
+                  </>
+                )}
               </Text>
             )}
         {chosen?.integration ? (

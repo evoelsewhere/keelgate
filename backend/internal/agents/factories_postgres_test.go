@@ -123,8 +123,22 @@ func TestPostgres_Factories(t *testing.T) {
 	if err := service.Delete(ctx, "another-tenant", support.ID, true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("delete by another tenant = %v", err)
 	}
+	for _, name := range []string{"Help desk", "Help desk"} {
+		if _, err := service.Update(ctx, tenant, support.ID, FactoryChange{Name: &name}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := service.Delete(ctx, tenant, support.ID, true); err != nil {
 		t.Fatal(err)
+	}
+	var said []string
+	if err := r.pool.QueryRow(ctx, `SELECT ARRAY(SELECT split_part(type, '.', 3) || ' ' || (envelope->'data'->'entity'->>'name') FROM event_outbox
+		WHERE tenant_id = $1 AND type LIKE 'agents.factory.%' AND envelope->>'subject' = $2 ORDER BY id)`, tenant, "factories/"+support.ID).Scan(&said); err != nil {
+		t.Fatal(err)
+	}
+	// The second rename changed nothing.
+	if want := []string{"created Support", "updated Help desk", "deleted Help desk"}; !slices.Equal(said, want) {
+		t.Errorf("events = %q, want %q", said, want)
 	}
 	check("deleted", "Issue desk: builder / both* build", "General: free helper / both* lone")
 	if err := store.DeleteFactory(ctx, tenant, support.ID, true); !errors.Is(err, ErrNotFound) {

@@ -14,7 +14,8 @@ import { PEOPLE, SUPPORT } from '../factories-mock-data';
 let people: FactoryPeople;
 let asked: string[];
 const ADMIN = ['platform:grants:read', 'platform:grants:write'];
-const open = (scopes = ADMIN) => renderWithProviders(<PeopleTab factory={SUPPORT} />, { scopes });
+const open = (scopes = ADMIN, rights = SUPPORT.rights!) =>
+  renderWithProviders(<PeopleTab factory={{ ...SUPPORT, rights }} />, { scopes });
 const person = (name: string) => screen.findByRole('combobox', { name: `Role of ${name}` });
 
 beforeEach(() => {
@@ -47,7 +48,7 @@ describe('the people of a factory', () => {
     const elsewhere = within(screen.getByRole('list', { name: 'Access from elsewhere' }));
     expect(elsewhere.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       'Dev OperatorBy another grantRunner',
-      'platform-adminA role that is built inRunner',
+      'platform-adminA role that is built inManager',
       'support-leadsA role of the organizationViewer',
     ]);
     expect(elsewhere.queryByRole('combobox')).not.toBeInTheDocument();
@@ -92,8 +93,14 @@ describe('the people of a factory', () => {
     expect(await person('Ida Berg')).toHaveValue('viewer');
   });
 
+  it('lets who manages the factory give any role in it', async () => {
+    open([]);
+    await userEvent.selectOptions(await person('Tomas Lind'), 'Manager');
+    await waitFor(() => expect(asked).toEqual([`${SUPPORT.id} usr_b2c840 {"role":"manager"}`]));
+  });
+
   it('changes nothing for who may only read', async () => {
-    open(['platform:grants:read']);
+    open(['platform:grants:read'], ['read']);
     expect(await screen.findByText('Maya Chen')).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();

@@ -383,7 +383,7 @@ export const PeopleEmpty: Story = story(SUPPORT, NO_ACTIVITY(SUPPORT), {
     [`GET /api/policy/factories/${SUPPORT.id}/people`]: {
       people: [],
       wider: [],
-      groups: [{ name: 'platform-admin', role: 'runner', reserved: true }],
+      groups: [{ name: 'platform-admin', role: 'manager', reserved: true }],
       names: {},
     },
   },
@@ -396,3 +396,19 @@ export const AddPerson: Story = {
     await within(document.body).findByText('Maya Chen', { selector: '[role=dialog] *' });
   },
 };
+
+/** What a builder of the factory sees: agents and switches, and nothing to manage. */
+export const AsBuilder: Story = story(
+  { ...SUPPORT, rights: ['read', 'run', 'triggers:switch', 'agents:delegated:write'] },
+  NO_ACTIVITY(SUPPORT),
+  {
+    query: { tab: 'triggers' },
+    agents: OURS,
+    triggers: OUR_TRIGGERS.map((t) => ({ ...t, can_switch: true })),
+    routes: sessionRoutes([
+      `factories:${SUPPORT.id}:read`,
+      `factories:${SUPPORT.id}:agents:delegated:write`,
+      'triggers:agents:helper:read',
+    ]),
+  },
+);

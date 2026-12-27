@@ -335,7 +335,13 @@ trigger or run is deleted with a factory.
 |---|---|
 | `factories:<id>:read` | see the factory with its agents, triggers, deliveries, runs and spend |
 | `factories:<id>:run` | the same, start and message its agents, and fire its manual triggers |
-| `factories:read`, `factories:run` | the same for every factory |
+| `factories:<id>:triggers:switch` | turn its triggers on and off |
+| `factories:<id>:triggers:write` | create, change and delete its triggers, on any source |
+| `factories:<id>:agents:delegated:write` | create, change and delete its delegated agents |
+| `factories:<id>:agents:autonomous:write` | the same for its autonomous agents |
+| `factories:<id>:manage` | its name, repository and people, and deleting it |
+| `factories:read`, `factories:run` | see, or see and run, every factory |
+| `factories:create` | make a factory, which its maker then manages |
 
 - **The scope of a factory carries those of its agents**, such as `agents:runs:<slug>:read`, through `requires`. This service
   declares both and publishes them again when an agent joins or leaves, so access follows without a new grant. Checks ask for
@@ -345,9 +351,17 @@ trigger or run is deleted with a factory.
   that chooses among agents needs it for each. Nobody has to give these by hand.
 - **The scope names the id.** The vocabulary is one for every tenant, and two may have a factory with one name. General has the
   same id everywhere, so it has no scope: it takes `agents:types:read`.
-- Whoever holds `agents:types:read` sees every factory, as before.
-- `/api/v1/policy/factories/{id}/people` of the policy service says who has access, and gives and takes the roles viewer and
-  runner. A role is an ordinary grant of the scopes of that factory alone.
+- Whoever holds `agents:types:read` sees every factory, and `agents:types:write` and `triggers:write` cover every factory, as
+  before.
+- **What bounds a person stays.** Nobody gives an autonomous agent or a trigger a scope that they do not hold.
+- **To move an agent** takes the right to write it in both factories, since the people of the new one get to it.
+- **A trigger that starts agents of several factories** is seen with the right in one of them. To fire, switch or change it
+  takes the right in all.
+- An import is synced and disconnected by who may write what it holds. Its environments belong to no factory and take
+  `agents:environments:write`.
+- `/api/v1/policy/factories/{id}/people` of the policy service says who has access, and gives and takes the roles viewer,
+  runner, builder and manager (`FactoryRoles` in `internal/platform/policy`). A role is an ordinary grant of the scopes of that
+  factory alone. Who manages the factory may use it, and gives no more than they hold.
 
 ### From a repository: `keelgate.yml`
 

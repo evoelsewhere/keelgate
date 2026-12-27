@@ -262,7 +262,7 @@ func (s *RepositoryImportService) Preview(ctx context.Context, tenantID string, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = s.approve(ctx, tenantID, b, nil); err != nil {
+	if _, err = s.approve(ctx, tenantID, "", b, nil); err != nil {
 		return nil, err
 	}
 	imports, err := s.store.ListRepositoryImports(ctx, tenantID)
@@ -287,7 +287,7 @@ func (s *RepositoryImportService) Create(ctx context.Context, tenantID string, b
 	if sha != req.Commit {
 		return nil, errBranchMoved
 	}
-	ceiling, err := s.approve(ctx, tenantID, b, nil)
+	ceiling, err := s.approve(ctx, tenantID, "", b, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +341,7 @@ func (s *RepositoryImportService) applyAs(ctx context.Context, imp *RepositoryIm
 	if err != nil {
 		return err
 	}
-	if imp.ceiling, err = s.approve(ctx, imp.TenantID, b, imp.Items); err != nil {
+	if imp.ceiling, err = s.approve(ctx, imp.TenantID, imp.ID, b, imp.Items); err != nil {
 		return err
 	}
 	imp.ApprovedBy, imp.ApprovedAt = by, time.Now().UTC()
@@ -378,7 +378,7 @@ func (s *RepositoryImportService) lock(ctx context.Context, tenantID, id string)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = s.approve(ctx, tenantID, nil, now.Items); err != nil {
+	if _, err = s.approve(ctx, tenantID, id, nil, now.Items); err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(importBusyWait)
@@ -415,7 +415,7 @@ func (s *RepositoryImportService) SetFollow(ctx context.Context, tenantID, id st
 		imp.Follow = true
 		return imp, s.applyAs(ctx, imp, by)
 	}
-	if _, err := s.approve(ctx, tenantID, nil, imp.Items); err != nil {
+	if _, err := s.approve(ctx, tenantID, imp.ID, nil, imp.Items); err != nil {
 		return nil, err
 	}
 	imp.Follow = false
@@ -429,7 +429,7 @@ func (s *RepositoryImportService) Disconnect(ctx context.Context, tenantID, id s
 		return err
 	}
 	defer s.unlock(ctx, imp)
-	if _, err = s.approve(ctx, tenantID, nil, imp.Items); err != nil {
+	if _, err = s.approve(ctx, tenantID, imp.ID, nil, imp.Items); err != nil {
 		return err
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -459,22 +459,27 @@ var importKinds = []string{declarative.KindEnvironments, declarative.KindAgents,
 
 // approve returns the scopes of the caller, which become the ceiling of an import, after it has checked that the caller
 // may write what b holds and what the import holds already. An import outlives the request, so an agent that acts for a
-// person cannot approve one.
-func (s *RepositoryImportService) approve(ctx context.Context, tenantID string, b *repoimport.Bundle, holds []ImportItem) ([]string, error) {
+// person cannot approve one. importID is the import, "" for a new one: who manages its factory may write the agents and
+// triggers that it holds. Environments belong to no factory.
+func (s *RepositoryImportService) approve(ctx context.Context, tenantID, importID string, b *repoimport.Bundle, holds []ImportItem) ([]string, error) {
 	held, err := s.importerScopes(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	var wanted []string
-	for _, item := range holds {
-		wanted = append(wanted, item.writeScope())
-	}
+	items := slices.Clone(holds)
 	if b != nil {
 		for _, item := range b.Items {
-			wanted = append(wanted, newImportItem(item).writeScope())
+			items = append(items, newImportItem(item))
 		}
 	}
-	if len(wanted) == 0 {
+	var wanted []string
+	for _, item := range items {
+		if right := item.factoryRight(); importID == "" || right == "" || !policy.AnyScopeCovers(held, policy.FactoryScope(importID, right)) {
+			wanted = append(wanted, item.writeScope())
+		}
+	}
+	manages := importID != "" && policy.AnyScopeCovers(held, policy.FactoryScope(importID, policy.FactoryManage))
+	if len(items) == 0 && !manages {
 		wanted = []string{"agents:types:write"}
 	}
 	slices.Sort(wanted)
@@ -500,7 +505,10 @@ func (s *RepositoryImportService) importerScopes(ctx context.Context, tenantID s
 	if err != nil {
 		return nil, fmt.Errorf("resolve caller scopes: %w", err)
 	}
-	if len(policy.Uncovered(held, importWriteScopes)) == len(importWriteScopes) {
+	inFactory := slices.ContainsFunc(held, func(scope string) bool {
+		return strings.HasPrefix(scope, "factories:") && strings.HasSuffix(scope, ":"+policy.FactoryManage)
+	})
+	if !inFactory && len(policy.Uncovered(held, importWriteScopes)) == len(importWriteScopes) {
 		return nil, fmt.Errorf("%w: it needs the right to write agents, environments or triggers", errImportScopes)
 	}
 	return held, nil
@@ -515,6 +523,19 @@ func (i ImportItem) writeScope() string {
 		return "triggers:write"
 	}
 	return environmentsWrite
+}
+
+// factoryRight is the right in a factory that writes the item there, "" for one that belongs to no factory.
+func (i ImportItem) factoryRight() string {
+	switch {
+	case i.Kind == declarative.KindTriggers:
+		return policy.FactoryTriggersWrite
+	case i.Kind != declarative.KindAgents:
+		return ""
+	case i.IdentityMode == IdentityModeDelegated:
+		return policy.FactoryDelegatedWrite
+	}
+	return policy.FactoryAutonomousWrite
 }
 
 func importName(b *repoimport.Bundle, repository string) string {

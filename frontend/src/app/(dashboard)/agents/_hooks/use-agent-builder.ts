@@ -63,7 +63,7 @@ import {
   type LoopGuardrailValues,
 } from '../_types';
 import { listFactories } from '../../factories/_services/factories-api';
-import { takesAgents } from '../../factories/_lib/factory-words';
+import { mayWriteAgents, placeForAgents } from '../../factories/_lib/factory-words';
 import { useBundleCatalogue } from './use-bundle-catalogue';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -157,6 +157,8 @@ export interface AgentBuilderStateShape {
   /** Reads the models again, after a read that failed. */
   reloadModels: () => Promise<void>;
   identityModeAccess: IdentityModeAccess;
+  /** Whether the agent may be made in General. */
+  mayGeneral: boolean;
   draftId: string | null;
   /** Why the draft to resume did not load, until it is read again. */
   draftError: string | null;
@@ -372,14 +374,31 @@ export function useAgentBuilder(params: {
   // projection). Coverage uses the prefix-covers hierarchy, never string
   // equality: agents:types:write covers both mode-qualified children.
   const { scopes: sessionScopes, loaded: scopesLoaded } = usePermissions();
-  const identityModeAccess = useMemo<IdentityModeAccess>(
+  const wide = useMemo(
     () => ({
-      loaded: scopesLoaded,
-      autonomous: !scopesLoaded || hasScopeCovering(sessionScopes, 'agents:types:autonomous:write'),
-      delegated: !scopesLoaded || hasScopeCovering(sessionScopes, 'agents:types:delegated:write'),
+      autonomous: hasScopeCovering(sessionScopes, 'agents:types:autonomous:write'),
+      delegated: hasScopeCovering(sessionScopes, 'agents:types:delegated:write'),
     }),
-    [scopesLoaded, sessionScopes],
+    [sessionScopes],
   );
+  const mayGeneral = !scopesLoaded || wide.autonomous || wide.delegated;
+
+  // A right in one factory writes agents there alone. Until the factories are read, what it allows is not known.
+  const factoriesRead = catalogues.status.factories === 'success';
+  const factoryIdNow = useMemo(
+    () =>
+      factoriesRead && scopesLoaded
+        ? placeForAgents(catalogues.factories, fields.factoryId, mayGeneral)
+        : fields.factoryId,
+    [factoriesRead, scopesLoaded, catalogues.factories, fields.factoryId, mayGeneral],
+  );
+  const identityModeAccess = useMemo<IdentityModeAccess>(() => {
+    const factory = catalogues.factories.find((f) => f.id === factoryIdNow);
+    const loaded = scopesLoaded && (factoriesRead || (wide.autonomous && wide.delegated));
+    const may = (mode: AgentIdentityMode) =>
+      !loaded || wide[mode] || (factory !== undefined && mayWriteAgents(factory, mode));
+    return { loaded, autonomous: may('autonomous'), delegated: may('delegated') };
+  }, [scopesLoaded, factoriesRead, wide, catalogues.factories, factoryIdNow]);
 
   // Derived, not stored: when the selected identity mode is one the caller
   // cannot create but the other mode is available, the selection resolves to
@@ -410,16 +429,14 @@ export function useAgentBuilder(params: {
 
   // A resumed draft may name a level its model no longer takes, or a factory that is gone. Nothing offers them, so they
   // are not sent.
-  const factoriesRead = catalogues.status.factories === 'success';
   const resolvedFields = useMemo<BuilderFields>(() => {
     let known = modeFields;
-    if (factoriesRead && !takesAgents(catalogues.factories, known.factoryId))
-      known = { ...known, factoryId: GENERAL_FACTORY };
+    if (known.factoryId !== factoryIdNow) known = { ...known, factoryId: factoryIdNow };
     const model = catalogues.models.find((m) => m.id === known.modelId);
     if (!model) return known;
     const { effort, dropped } = effortForModel(known.reasoningEffort, model);
     return dropped ? { ...known, reasoningEffort: effort } : known;
-  }, [modeFields, catalogues.models, catalogues.factories, factoriesRead]);
+  }, [modeFields, catalogues.models, factoryIdNow]);
 
   // Refs the debounced saver reads without re-arming on every keystroke.
   // Synced on commit — the debounce fires long after, so it always sees the
@@ -760,6 +777,7 @@ export function useAgentBuilder(params: {
     catalogues,
     reloadModels,
     identityModeAccess,
+    mayGeneral,
     draftId,
     draftError,
     reloadDraft,

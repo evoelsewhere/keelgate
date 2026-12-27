@@ -7,6 +7,7 @@ import type {
   Factory,
   FactoryActivity,
   FactoryPeople,
+  FactoryRight,
   FactoryStepFigures,
   FactoryTicket,
   Flow,
@@ -23,6 +24,17 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 const DAY = 24 * 60;
 
 // ── The flow of an issue desk ─────────────────────────────────────────────────
+
+/** The rights of who manages everything. */
+export const EVERY_RIGHT: FactoryRight[] = [
+  'read',
+  'run',
+  'triggers:switch',
+  'agents:delegated:write',
+  'triggers:write',
+  'agents:autonomous:write',
+  'manage',
+];
 
 export const DESK_FLOW: Flow = {
   lanes: ['On the issue', 'On the pull request', 'People and watch'],
@@ -367,6 +379,7 @@ export function factoryOf(repository: RepositoryImport): Factory {
     triggers: members('triggers'),
     import: repository,
     created_at,
+    rights: EVERY_RIGHT,
   };
 }
 
@@ -680,6 +693,7 @@ export const SUPPORT: Factory = {
     { id: 'tr-any-comment', name: 'any-comment', shared: true },
   ],
   created_at: minutesAgo(3 * DAY),
+  rights: EVERY_RIGHT,
 };
 
 /** What is in no other factory. */
@@ -691,6 +705,7 @@ export const GENERAL: Factory = {
   agents: [{ id: 'at-notes', name: 'notes' }],
   triggers: [],
   created_at: '0001-01-01T00:00:00Z',
+  rights: EVERY_RIGHT,
 };
 
 // ── Routes ────────────────────────────────────────────────────────────────────
@@ -736,7 +751,7 @@ export const PEOPLE: FactoryPeople = {
   ],
   wider: [{ principal_id: 'usr_42b7e9', role: 'runner' }],
   groups: [
-    { name: 'platform-admin', role: 'runner', reserved: true },
+    { name: 'platform-admin', role: 'manager', reserved: true },
     { name: 'support-leads', role: 'viewer' },
   ],
   names: { usr_9d51a3: 'Maya Chen', usr_b2c840: 'Tomas Lind', usr_42b7e9: 'Dev Operator' },

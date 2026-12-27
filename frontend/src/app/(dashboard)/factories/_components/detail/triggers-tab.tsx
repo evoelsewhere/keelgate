@@ -9,7 +9,7 @@ import { toAgentTypeRow } from '../../../agents/_types';
 import { useHasScopeWithin } from '../../../_components/permissions-provider';
 import { TriggerSection } from '../../../triggers/_components/trigger-section';
 import type { FactoryParts } from '../../_lib/flow-model';
-import { memberIds } from '../../_lib/factory-words';
+import { mayIn, memberIds } from '../../_lib/factory-words';
 
 const WORDS = {
   none: 'No triggers yet',
@@ -47,7 +47,11 @@ export function TriggersTab({ factory, parts, onChanged }: TriggersTabProps) {
       hideOrigin={factory.import !== undefined}
       agents={agents}
       // The triggers of a repository's factory are added there.
-      {...(!factory.import && { createFor: own, factoryId: factory.id })}
+      {...(!factory.import && {
+        createFor: own,
+        factoryId: factory.id,
+        mayCreate: mayIn(factory, 'triggers:write'),
+      })}
       canRunAgent={(id) => agents.some((a) => a.id === id && a.canRun)}
       words={WORDS}
       onChanged={onChanged}

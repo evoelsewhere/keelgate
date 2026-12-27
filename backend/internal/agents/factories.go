@@ -14,6 +14,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 // Factories.
@@ -46,6 +47,7 @@ var (
 	errFactoryImported    = errors.New("this factory comes from a repository. Change it there, or disconnect the repository first")
 	// ErrUnknownFactory refuses to put an agent into a factory that is not there, or that a repository holds.
 	ErrUnknownFactory     = errors.New("there is no such factory to put an agent in. The agents of a factory from a repository are added there")
+	errFactoryManager     = errors.New("the factory was not made, because its access could not be set up. Try again")
 	errFactoryHoldsAgents = errors.New("this factory still holds agents. Move them, or let them go to General")
 )
 
@@ -64,6 +66,8 @@ type Factory struct {
 	// Import is the repository that holds the factory, nil for one of the console.
 	Import    *RepositoryImport `json:"import,omitempty"`
 	CreatedAt time.Time         `json:"created_at"`
+	// Rights are what the caller may do in the factory, by the names of policy.Factory*. They only drive the UI.
+	Rights []string `json:"rights,omitempty"`
 }
 
 // FactoryMember is an agent or a trigger of a factory.
@@ -125,7 +129,16 @@ type FactoryService struct {
 	authoring authoringSwitch
 	// scopesChanged is called after a factory came or went.
 	scopesChanged func()
+	managers      factoryManagers
 }
+
+// factoryManagers makes whoever made a factory its manager, once its scopes are published.
+type factoryManagers interface {
+	MakeManager(ctx context.Context, tenantID, factoryID, userID string) error
+}
+
+// SetManagers installs what gives a new factory its manager. Without it a factory is only for who may write every agent.
+func (s *FactoryService) SetManagers(m factoryManagers) { s.managers = m }
 
 // NewFactoryService returns the service. scopesChanged publishes the scopes of factories again.
 func NewFactoryService(store factoryStore, authz *Authz, authoring authoringSwitch, scopesChanged func()) *FactoryService {
@@ -148,7 +161,41 @@ func (s *FactoryService) List(ctx context.Context, tenantID string) ([]Factory, 
 	if general := &all[len(all)-1]; len(general.Agents)+len(general.Triggers) == 0 {
 		all = all[:len(all)-1]
 	}
-	return s.authz.visibleFactories(ctx, all)
+	seen, err := s.authz.visibleFactories(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	return seen, s.setRights(ctx, seen)
+}
+
+// setRights notes on each factory what the caller may do there.
+func (s *FactoryService) setRights(ctx context.Context, factories []Factory) error {
+	held, err := s.authz.heldScopes(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range factories {
+		factories[i].Rights = factoryRights(held, factories[i].ID)
+	}
+	return nil
+}
+
+// factoryRights are the rights in the factory that the held scopes bring, by the scopes over everything as well.
+func factoryRights(held []string, id string) []string {
+	covers := func(scope string) bool { return policy.AnyScopeCovers(held, scope) }
+	delegated, autonomous := covers("agents:types:delegated:write"), covers("agents:types:autonomous:write")
+	wide := map[string]bool{
+		policy.FactoryRead: covers("agents:types:read"), policy.FactoryRun: covers("agents:runs:write"),
+		policy.FactoryDelegatedWrite: delegated, policy.FactoryAutonomousWrite: autonomous, policy.FactoryManage: delegated || autonomous,
+		policy.FactoryTriggersSwitch: covers("triggers:write"), policy.FactoryTriggersWrite: covers("triggers:write"),
+	}
+	var out []string
+	for _, right := range policy.FactoryManager().Rights {
+		if wide[right] || (id != GeneralFactory && covers(policy.FactoryScope(id, right))) {
+			out = append(out, right)
+		}
+	}
+	return out
 }
 
 // Get returns one factory, General included, or ErrNotFound for one that is not there or that the caller may not see.
@@ -168,7 +215,7 @@ func (s *FactoryService) Get(ctx context.Context, tenantID, id string) (*Factory
 	if len(seen) == 0 {
 		return nil, ErrNotFound
 	}
-	return &seen[0], nil
+	return &seen[0], s.setRights(ctx, seen)
 }
 
 // all returns every factory with its members, General last.
@@ -241,17 +288,20 @@ func assignMembers(factories []Factory, agents []memberAgent, triggers []memberT
 	}
 }
 
-// mayWrite refuses a caller who may write no agent, and a tenant that takes its agents from files.
-func (s *FactoryService) mayWrite(ctx context.Context, tenantID string) error {
+// writable refuses a tenant that takes its agents from files.
+func (s *FactoryService) writable(tenantID string) error {
 	if !s.authoring.APIAuthoringEnabled(tenantID) {
 		return declarative.ErrAPIAuthoringDisabled
 	}
-	return s.authz.checkAnyAgentTypeWrite(ctx)
+	return nil
 }
 
-// Create makes an empty factory.
+// Create makes an empty factory, which its maker manages.
 func (s *FactoryService) Create(ctx context.Context, tenantID, by string, body FactoryWrite) (*Factory, error) {
-	if err := s.mayWrite(ctx, tenantID); err != nil {
+	if err := s.writable(tenantID); err != nil {
+		return nil, err
+	}
+	if err := s.authz.checkFactoryCreate(ctx); err != nil {
 		return nil, err
 	}
 	f := Factory{ID: uuid.NewString(), TenantID: tenantID, Name: body.Name, Description: body.Description, CreatedAt: time.Now().UTC(),
@@ -272,8 +322,27 @@ func (s *FactoryService) Create(ctx context.Context, tenantID, by string, body F
 	if err := s.store.InsertFactory(ctx, f, by); err != nil {
 		return nil, err
 	}
+	if err := s.giveManager(ctx, f, by); err != nil {
+		return nil, err
+	}
 	s.scopesChanged()
 	return &f, nil
+}
+
+// giveManager makes the maker of the factory its manager. A factory that nobody manages helps nobody who may write no other
+// agent, so when it fails the factory goes again. An agent that made it for a person leaves it to who may write every agent.
+func (s *FactoryService) giveManager(ctx context.Context, f Factory, by string) error {
+	if s.managers == nil || !isPerson(ctx) || policy.DelegationFromContext(ctx) != nil {
+		return nil
+	}
+	err := s.managers.MakeManager(ctx, f.TenantID, f.ID, by)
+	if err == nil {
+		return nil
+	}
+	if undoErr := s.store.DeleteFactory(context.WithoutCancel(ctx), f.TenantID, f.ID, true); undoErr != nil {
+		err = errors.Join(err, undoErr)
+	}
+	return fmt.Errorf("%w: %w", errFactoryManager, err)
 }
 
 // Update renames or describes a factory that no repository holds.
@@ -311,7 +380,10 @@ func (s *FactoryService) Delete(ctx context.Context, tenantID, id string, releas
 
 // own returns a factory that a person may change here, beside all of them.
 func (s *FactoryService) own(ctx context.Context, tenantID, id string) (*Factory, []Factory, error) {
-	if err := s.mayWrite(ctx, tenantID); err != nil {
+	if err := s.writable(tenantID); err != nil {
+		return nil, nil, err
+	}
+	if err := s.authz.checkFactoryManage(ctx, id); err != nil {
 		return nil, nil, err
 	}
 	all, err := s.all(ctx, tenantID)

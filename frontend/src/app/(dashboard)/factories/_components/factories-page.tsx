@@ -31,7 +31,7 @@ import {
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { Factory } from '@keelgate/shared/api';
-import { useTenantLocked } from '../../_components/permissions-provider';
+import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { useFactories } from '../_hooks/use-factories';
 import { useFactoriesActivity } from '../_hooks/use-factories-activity';
 import { useFactoryTriggers } from '../_hooks/use-factory';
@@ -63,6 +63,7 @@ export function FactoriesPage() {
     useMemo(() => (factories ?? []).map((f) => f.id), [factories]),
   );
   const canWrite = useCanImport();
+  const canMake = useHasScope('factories:create') || canWrite;
   const locked = useTenantLocked();
   const [dialog, setDialog] = useState<'new' | 'import' | null>(null);
   const [filter, setFilter] = useState<FactoryFilter>('all');
@@ -105,8 +106,8 @@ export function FactoriesPage() {
   const open = (id: string) => router.push(APP_ROUTES.factories.detail(id));
 
   const newButton = (
-    <PermissionHint allowed={canWrite} action="create factories">
-      <Button fullWidth={!wide} disabled={!canWrite} onClick={() => setDialog('new')}>
+    <PermissionHint allowed={canMake} action="create factories">
+      <Button fullWidth={!wide} disabled={!canMake} onClick={() => setDialog('new')}>
         <Icon name="plus" size="xs" />
         New factory
       </Button>
