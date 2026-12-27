@@ -80,6 +80,9 @@ function normalizeConnectors(connectors: Connector[]): string {
   );
 }
 
+/** A save trims the texts, so blanks around one are no change. */
+const sameText = (a: string, b: string) => a.trim() === b.trim();
+
 const sortedJson = (xs: string[]) => JSON.stringify(xs.slice().sort());
 
 /** Order-independent canonical form for dirty-checking attached environments. */
@@ -260,10 +263,10 @@ export function useAgentConfiguration(propose?: (change: UpdateAgentTypeRequest)
   // ── Dirty check ─────────────────────────────────────────────────────────────
   // What differs from the saved agent, in the words the dialog asks about.
   const changes = [
-    name !== savedBaseline.name && 'the display name',
-    description !== savedBaseline.description && 'the description',
+    !sameText(name, savedBaseline.name) && 'the display name',
+    !sameText(description, savedBaseline.description) && 'the description',
     framework !== savedBaseline.framework && 'the framework',
-    systemPrompt !== savedBaseline.systemPrompt && 'the instructions',
+    !sameText(systemPrompt, savedBaseline.systemPrompt) && 'the instructions',
     modelId !== savedBaseline.modelId && 'the model',
     reasoningEffort !== savedBaseline.reasoningEffort && 'the effort',
     runModelChoice !== savedBaseline.runModelChoice && 'who may choose the model',
@@ -405,9 +408,9 @@ export function useAgentConfiguration(propose?: (change: UpdateAgentTypeRequest)
       setSaving(false);
       // A field that nobody touched is not written again, since the form trims texts.
       const same: Partial<Record<keyof UpdateAgentTypeRequest, boolean>> = {
-        name: name === savedBaseline.name,
-        description: description === savedBaseline.description,
-        system_prompt: systemPrompt === savedBaseline.systemPrompt,
+        name: sameText(name, savedBaseline.name),
+        description: sameText(description, savedBaseline.description),
+        system_prompt: sameText(systemPrompt, savedBaseline.systemPrompt),
         model_id: modelId === savedBaseline.modelId,
         guardrails: JSON.stringify(loopGuardrails) === JSON.stringify(savedBaseline.loopGuardrails),
         mcp_tools: sortedJson(mcpTools) === sortedJson(savedBaseline.mcpTools),
