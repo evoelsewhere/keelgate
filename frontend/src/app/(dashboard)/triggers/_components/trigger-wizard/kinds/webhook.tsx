@@ -232,12 +232,22 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
     (state.sourceChoice === NEW_SOURCE
       ? PROVIDERS.find((p) => p.id === state.newSourceProvider)?.category
       : chosen?.category) === 'alert';
-  const chooseSource = (sourceChoice: string) =>
+  // Pressing a choice that is made already changes nothing: a card reports every press.
+  const chooseSource = (sourceChoice: string) => {
+    if (sourceChoice === state.sourceChoice) return;
+    const template =
+      sourceChoice === NEW_SOURCE
+        ? chosenTemplate(state.newSourceTemplate, state.newSourceTemplateTrigger)
+        : null;
     patch({
       sourceChoice,
       ...RESET_EVENT,
-      eventType: startingEventType(state, sources, sourceChoice, state.newSourceProvider),
+      eventType:
+        template?.trigger.event_type ??
+        startingEventType(state, sources, sourceChoice, state.newSourceProvider),
+      filters: filtersFromMatchCondition(template?.trigger.match_condition),
     });
+  };
   const { templates, failed: templatesFailed } = useSourceTemplates(createsSources);
   const providerCards = [
     ...templates.map((t) => ({
@@ -270,9 +280,18 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
           }),
     });
   };
+  const providerCard =
+    state.newSourceTemplate === null
+      ? state.newSourceProvider
+      : templateValue(state.newSourceTemplate.id);
   const chooseProvider = (value: string) => {
+    if (value === providerCard) return;
     const template = templates.find((t) => templateValue(t.id) === value) ?? null;
     startFrom(template, '', template?.source.provider ?? value);
+  };
+  const chooseStart = (name: string) => {
+    if (name !== state.newSourceTemplateTrigger)
+      startFrom(state.newSourceTemplate, name, state.newSourceProvider);
   };
   const loadedPaths = catalog.fieldsReady ? catalog.fields.map((f) => f.path).join('\n') : null;
 
@@ -405,15 +424,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
           </FormField>
           <Stack gap="snug">
             <SectionLabel>Provider</SectionLabel>
-            <RadioGroup
-              value={
-                state.newSourceTemplate === null
-                  ? state.newSourceProvider
-                  : templateValue(state.newSourceTemplate.id)
-              }
-              onValueChange={chooseProvider}
-              aria-label="Provider"
-            >
+            <RadioGroup value={providerCard} onValueChange={chooseProvider} aria-label="Provider">
               <Stack gap="cozy">
                 {groupByCategory(providerCards).map(({ title, items }) => (
                   <Stack key={title ?? 'all'} gap="snug">
@@ -427,11 +438,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                         <RadioCard
                           key={p.value}
                           value={p.value}
-                          selected={
-                            state.newSourceTemplate === null
-                              ? state.newSourceProvider === p.value
-                              : templateValue(state.newSourceTemplate.id) === p.value
-                          }
+                          selected={providerCard === p.value}
                           onSelect={chooseProvider}
                           icon={p.icon}
                           title={p.name}
@@ -454,9 +461,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 <SectionLabel>Start from</SectionLabel>
                 <RadioGroup
                   value={state.newSourceTemplateTrigger}
-                  onValueChange={(name) =>
-                    startFrom(state.newSourceTemplate, name, state.newSourceProvider)
-                  }
+                  onValueChange={chooseStart}
                   aria-label="Start from"
                 >
                   <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
@@ -465,9 +470,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                         key={t.name}
                         value={t.name}
                         selected={state.newSourceTemplateTrigger === t.name}
-                        onSelect={(name) =>
-                          startFrom(state.newSourceTemplate, name, state.newSourceProvider)
-                        }
+                        onSelect={chooseStart}
                         title={t.name}
                       />
                     ))}
@@ -518,9 +521,9 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
         }
         filtersHelp={copy.filtersHelp}
         onEventTypeChange={(eventType) => {
+          // Picking the chosen event again keeps its loaded fields and the filters.
+          if (eventType === state.eventType) return;
           if (category === 'chat') {
-            // Picking the chosen event again keeps its loaded fields.
-            if (eventType === state.eventType) return;
             patch({ eventType, eventFields: null, eventFieldsFailed: false, filters: [] });
           } else {
             // Typing keeps the filters: a schemaless source's fields do not depend on the event.

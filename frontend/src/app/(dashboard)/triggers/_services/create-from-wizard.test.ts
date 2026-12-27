@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFromWizardDraft } from './create-from-wizard';
 import { createSource, createTrigger, errorMessageOf } from './triggers-api';
+import { deleteUnusedSource } from './delete-unused-source';
 import type { TriggerDraft } from '../_components/trigger-wizard';
 
 vi.mock('./triggers-api', async (original) => ({
@@ -9,7 +10,9 @@ vi.mock('./triggers-api', async (original) => ({
   createSource: vi.fn(),
   createTrigger: vi.fn(),
 }));
+vi.mock('./delete-unused-source', () => ({ deleteUnusedSource: vi.fn() }));
 
+const mockRemove = vi.mocked(deleteUnusedSource);
 const mockCreateSource = vi.mocked(createSource);
 const mockCreateTrigger = vi.mocked(createTrigger);
 
@@ -312,6 +315,47 @@ describe('failures', () => {
         provider: 'alertmanager',
         secret: 'whsec_abc',
       },
+    });
+  });
+
+  describe('a source that replaces the one of an earlier try', () => {
+    const replacing = draft({
+      source: { newName: 'prod', provider: 'generic', replaces: 'src-old' },
+    });
+
+    it('deletes the old one first, as two cannot have one name', async () => {
+      mockRemove.mockResolvedValue({ error: null });
+      mockCreateSource.mockResolvedValue({ source: { id: 'src-new' }, error: null } as never);
+      expect(await createFromWizardDraft(replacing, OPTIONS)).toMatchObject({
+        ok: true,
+        sourceId: 'src-new',
+      });
+      expect(mockRemove).toHaveBeenCalledWith('src-old');
+      expect(mockRemove.mock.invocationCallOrder[0]).toBeLessThan(
+        mockCreateSource.mock.invocationCallOrder[0]!,
+      );
+      expect(mockCreateSource).toHaveBeenCalledWith({ name: 'prod', provider: 'generic' });
+    });
+
+    it('makes nothing when the old one stays, and says why', async () => {
+      mockRemove.mockResolvedValue({ error: 'The source is in use by other.' });
+      expect(await createFromWizardDraft(replacing, OPTIONS)).toEqual({
+        ok: false,
+        error:
+          'The source prod exists already with other settings and could not be replaced: The source is in use by other.',
+      });
+      expect(mockCreateSource).not.toHaveBeenCalled();
+      expect(mockCreateTrigger).not.toHaveBeenCalled();
+    });
+
+    it('says that the old one is gone when what follows fails', async () => {
+      mockRemove.mockResolvedValue({ error: null });
+      mockCreateSource.mockResolvedValue({ source: null, error: 'Refused.' } as never);
+      expect(await createFromWizardDraft(replacing, OPTIONS)).toEqual({
+        ok: false,
+        error: 'Refused.',
+        removedSource: 'src-old',
+      });
     });
   });
 

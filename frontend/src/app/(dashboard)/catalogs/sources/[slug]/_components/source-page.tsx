@@ -366,6 +366,18 @@ function Source({ source, onChange, reload }: SourceProps) {
 
 type Removing = 'source' | { skill: StoredSkill } | { plugin: SkillSourcePlugin };
 
+/**
+ * The plugin that a removal takes. A skill of an uploaded plugin takes the plugin with it, as a
+ * plugin is one item. Skills uploaded by themselves share a name that is no plugin.
+ */
+function pluginGone(source: SkillSourceDetail, removing: Exclude<Removing, 'source'>) {
+  return 'plugin' in removing
+    ? removing.plugin.name
+    : removing.skill.plugins.find((name) =>
+        source.plugins.some((p) => p.plugin && p.name === name),
+      );
+}
+
 /** What the dialog names, which bundles stand in the way, and the request. */
 function removal(source: SkillSourceDetail, removing: Removing) {
   if (removing === 'source') {
@@ -375,13 +387,7 @@ function removal(source: SkillSourceDetail, removing: Removing) {
       remove: () => deleteSource(source.slug),
     };
   }
-  // A skill of an uploaded plugin takes the plugin with it, as a plugin is one item.
-  const plugin =
-    'plugin' in removing
-      ? removing.plugin.name
-      : removing.skill.plugins.find((name) =>
-          source.plugins.some((p) => p.plugin && p.name === name),
-        );
+  const plugin = pluginGone(source, removing);
   const paths =
     'skill' in removing && !plugin
       ? [removing.skill.path]
@@ -408,8 +414,7 @@ function removal(source: SkillSourceDetail, removing: Removing) {
 
 /** The last uploaded item takes the uploads source with it. */
 function emptied(source: SkillSourceDetail, removing: Exclude<Removing, 'source'>): boolean {
-  const gone =
-    'plugin' in removing ? removing.plugin.name : (removing.skill.plugins[0] ?? undefined);
+  const gone = pluginGone(source, removing);
   const skills = source.skills.filter((s) =>
     'skill' in removing && s.path === removing.skill.path
       ? false

@@ -1,6 +1,6 @@
 /** The library as one list: what is in it, who has what, and one page of it under the filters. */
 
-import type { PluginSummary, SkillSummary } from '@keelgate/shared/api';
+import type { BundlePlugin, PluginSummary, SkillSummary } from '@keelgate/shared/api';
 import {
   PAGE_SIZE,
   skillKey,
@@ -10,10 +10,11 @@ import {
   type LibraryPage,
 } from '../_types';
 
+type SkillRef = { marketplace: string; path: string };
 type Holder = { slug: string; name: string };
 
 const pluginKeyOf = (p: { source: string; name: string }) => `plugin:${p.source}/${p.name}`;
-const skillKeyOf = (s: { marketplace: string; path: string }) => `skill:${skillKey(s)}`;
+const skillKeyOf = (s: SkillRef) => `skill:${skillKey(s)}`;
 
 /** The bundles that bring each item, by its key. A plugin in a bundle brings its skills too. */
 function holdersOf(bundles: BundleRow[]): Map<string, BundleRow[]> {
@@ -28,6 +29,13 @@ function holdersOf(bundles: BundleRow[]): Map<string, BundleRow[]> {
     for (const key of keys) holders.set(key, [...(holders.get(key) ?? []), bundle]);
   }
   return holders;
+}
+
+/** The plugin through which a bundle brings a skill; undefined where the bundle holds the skill itself. */
+export function pluginOf(bundle: BundleRow, skill: SkillRef): BundlePlugin | undefined {
+  const key = skillKey(skill);
+  if (bundle.skills.some((s) => skillKey(s) === key)) return undefined;
+  return bundle.plugins?.find((p) => p.skills.some((s) => skillKey(s) === key));
 }
 
 const named = ({ slug, name }: Holder): Holder => ({ slug, name });

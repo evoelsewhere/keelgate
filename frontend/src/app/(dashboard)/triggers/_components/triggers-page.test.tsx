@@ -578,6 +578,39 @@ describe('links from the Events page', () => {
     expect(screen.getByRole('heading', { name: 'Deliveries', hidden: true })).toBeInTheDocument();
   });
 
+  /** What Jump to and back and forward do to the open page. */
+  const follow = (query: string) => act(() => visit(query));
+
+  it('follows ?trigger= while the page is open', async () => {
+    renderPage();
+    follow('trigger=c1');
+    expect(screen.getByRole('dialog')).toHaveTextContent('answer-mentions');
+    follow('trigger=c2');
+    expect(screen.getByRole('dialog')).toHaveTextContent('dm-helper');
+    follow('');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens a trigger again whose dialog was left to delete it', async () => {
+    mockDeletes([wire('g1', 'on-issue')]);
+    renderWithProviders(page({ sources: [HOOK], triggers: [onHook] }));
+    follow('trigger=g1');
+    const dialog = await askToDeleteOpen();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(window.location.search).toBe('');
+    follow('trigger=g1');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('on-issue');
+  });
+
+  it('follows ?delivery= while the page is open', async () => {
+    api.getDelivery.mockResolvedValue({ delivery: raw('dlv-old'), error: null });
+    renderPage();
+    follow('tab=deliveries&delivery=dlv-old');
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Delivery dlv-old'));
+    follow('tab=deliveries');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('says so when the linked delivery cannot be fetched', async () => {
     visit('tab=deliveries&delivery=dlv-gone');
     api.getDelivery.mockResolvedValue({ delivery: null, error: 'Not found.' });
@@ -632,6 +665,10 @@ function mockDeletes(triggersOnSource: { id: string; name: string; source_id: st
 /** Opens a trigger and asks to delete it, ending on the confirmation. */
 async function askToDelete(name: string) {
   fireEvent.click(screen.getByText(name));
+  return askToDeleteOpen();
+}
+
+async function askToDeleteOpen() {
   const modal = await screen.findByRole('dialog');
   fireEvent.mouseDown(within(modal).getByRole('tab', { name: 'Configuration' }), { button: 0 });
   fireEvent.click(await within(modal).findByRole('button', { name: /Danger zone/ }));

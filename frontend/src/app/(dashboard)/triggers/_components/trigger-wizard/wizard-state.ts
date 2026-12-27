@@ -96,6 +96,18 @@ export function newField(index: number): WizardField {
 /** How many runs a new trigger may have at once. */
 export const DEFAULT_MAX_PARALLEL = 4;
 
+/** How long a delivery has to start. Mirrors Go: triggers.defaultTimeoutSeconds. */
+const DEFAULT_TIMEOUT_SECONDS = 30;
+
+/** The two timeouts of a run. A message starts none, so what was typed for one does not count. */
+export function runTimeouts(
+  state: WizardState,
+): Pick<WizardState, 'timeoutSeconds' | 'idleTimeoutSecs'> {
+  return state.sendsMessage
+    ? { timeoutSeconds: DEFAULT_TIMEOUT_SECONDS, idleTimeoutSecs: null }
+    : { timeoutSeconds: state.timeoutSeconds, idleTimeoutSecs: state.idleTimeoutSecs };
+}
+
 /** State shared by every kind, before the kind's own defaults are merged in. */
 export function baseState(sources: readonly { id: string }[]): WizardState {
   const browserZone = resolveBrowserZone();
@@ -140,7 +152,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     overflow: 'wait',
     maxQueueDepth: 32,
 
-    timeoutSeconds: 30,
+    timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
     dedupeEnabled: true,
     idleTimeoutSecs: null,
     autopauseEnabled: true,
@@ -223,7 +235,8 @@ export function validateFilters(filters: FilterRow[]): StepValidation {
   const halfWritten = filters.some((row) => {
     const hasField = Boolean(row.field.trim());
     const hasValues = splitFilterValues(row.values).length > 0;
-    return hasField !== hasValues;
+    // A pattern with no name yet is chosen, but is no field.
+    return hasField !== hasValues || (row.pattern !== undefined && !hasField);
   });
   if (halfWritten) return { valid: false, hint: 'Finish or remove the empty filter' };
   // A typed field path must parse; a field from the schema always does.
@@ -588,12 +601,13 @@ export function validateDelivery(
       valid: false,
       hint: `Max queued deliveries must be between ${LIMITS.queueDepth.min} and ${LIMITS.queueDepth.max}.`,
     };
-  if (!(state.timeoutSeconds >= LIMITS.timeout.min && state.timeoutSeconds <= LIMITS.timeout.max))
+  const { timeoutSeconds, idleTimeoutSecs } = runTimeouts(state);
+  if (!(timeoutSeconds >= LIMITS.timeout.min && timeoutSeconds <= LIMITS.timeout.max))
     return {
       valid: false,
       hint: `Timeout must be between ${LIMITS.timeout.min} and ${LIMITS.timeout.max} seconds.`,
     };
-  const idle = triggerIdleTimeoutError(state.idleTimeoutSecs);
+  const idle = triggerIdleTimeoutError(idleTimeoutSecs);
   if (idle !== undefined) return { valid: false, hint: idle };
   // Coalescing needs `wait`; under any other overflow the section is hidden and ignored.
   const draft = { coalesce: coalesceDraftOf(state), alertOver: alertOverOf(state, sources) };
@@ -613,18 +627,41 @@ export function stepsFor(def: TriggerKindDefinition, shared: KindStep[]): KindSt
   return [...def.steps, ...shared];
 }
 
-/** The fields that carry a label, keyed for the API. */
-export function resolvedFields(
-  fields: WizardField[],
-): { name: string; label: string; type: WizardField['type']; required: boolean }[] {
+/** The choices typed one per line, without blanks and repeats. */
+export function splitChoices(raw = ''): string[] {
+  return [
+    ...new Set(
+      raw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** The fields that carry a label, keyed for the API as the step shows them. */
+export function resolvedFields(fields: WizardField[]): NonNullable<TriggerDraft['manualInputs']> {
   return fields
-    .filter((f) => f.label.trim())
     .map((f, i) => ({
       name: deriveFieldKey(f.label, i),
       label: f.label.trim(),
       type: f.type,
       required: f.required,
-    }));
+      ...(f.type === 'choice' && { choices: splitChoices(f.choices) }),
+    }))
+    .filter((f) => f.label !== '');
+}
+
+/** The API refuses a choice with nothing to choose, and two fields with one key. */
+export function validateFields(fields: WizardField[]): StepValidation {
+  const resolved = resolvedFields(fields);
+  if (resolved.length === 0) return { valid: false, hint: 'Add at least one field with a label.' };
+  const bare = resolved.find((f) => f.choices?.length === 0);
+  if (bare) return { valid: false, hint: `Enter the choices of ${bare.label}.` };
+  const twice = resolved.find((f, i) => resolved.findIndex((o) => o.name === f.name) !== i);
+  if (twice)
+    return { valid: false, hint: `Two fields have the key ${twice.name}. Change one label.` };
+  return VALID;
 }
 
 /** Example request body for the manual trigger's API preview. */
@@ -637,7 +674,7 @@ export function previewBody(fields: WizardField[]): string {
         : f.type === 'boolean'
           ? 'true'
           : f.type === 'choice'
-            ? 'option'
+            ? (f.choices?.[0] ?? 'option')
             : '…';
   }
   return JSON.stringify({ variables }, null, 2);
@@ -663,6 +700,8 @@ export function toDraft(
           routing: routingRowOf(state.routing, joinable(def)),
         }
       : { targetKind: 'agent' as const, agentTypeId: state.agentTypeId };
+  const { timeoutSeconds, idleTimeoutSecs } = runTimeouts(state);
+  const idle = idleTimeoutOf(idleTimeoutSecs);
   return {
     kind: def.apiKind,
     name: state.name.trim(),
@@ -670,11 +709,9 @@ export function toDraft(
     ...target,
     maxParallel: state.maxParallel,
     overflow: state.overflow,
-    maxQueueDepth: state.maxQueueDepth,
-    timeoutSeconds: state.timeoutSeconds,
-    ...(idleTimeoutOf(state.idleTimeoutSecs) !== undefined && {
-      idleTimeoutSecs: idleTimeoutOf(state.idleTimeoutSecs),
-    }),
+    ...(state.overflow === 'wait' && { maxQueueDepth: state.maxQueueDepth }),
+    timeoutSeconds,
+    ...(idle !== undefined && { idleTimeoutSecs: idle }),
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
     runAgainOnLoss: state.runAgainOnLoss && !state.sendsMessage,

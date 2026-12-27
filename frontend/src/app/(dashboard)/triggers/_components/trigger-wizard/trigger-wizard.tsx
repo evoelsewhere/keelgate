@@ -18,6 +18,7 @@ import {
   type ConsoleKind,
   type CreatedSource,
   type SourceRemoval,
+  type StepValidation,
   type TriggerDraft,
   type TriggerWizardProps,
   type TriggerWizardSource,
@@ -32,6 +33,12 @@ interface Created {
   endpoint?: string;
   secret?: string;
   signingKey?: string;
+}
+
+/** A source that an earlier try made, with the settings it was asked for. */
+interface MadeSource {
+  source: CreatedSource;
+  asked: string;
 }
 
 /** What the person entered: the fields an event has are read from the server, not typed. */
@@ -75,21 +82,26 @@ export function TriggerWizard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
-  const [createdSource, setCreatedSource] = useState<CreatedSource | null>(null);
+  // The sources of earlier tries whose trigger failed.
+  const [made, setMade] = useState<MadeSource[]>([]);
 
   const routing = useRoutingOptions(allowRouting && kind !== null, factoryId);
-  // A retry must not reuse a source that was deleted after the failed attempt created it.
+  // A retry must not reuse a source that is gone.
+  const forget = useCallback(
+    (id: string | undefined) => setMade((all) => all.filter((m) => m.source.id !== id)),
+    [],
+  );
   const removal = useMemo<SourceRemoval | undefined>(
     () =>
       sourceRemoval && {
         triggersOn: sourceRemoval.triggersOn,
         remove: async (id) => {
           const failure = await sourceRemoval.remove(id);
-          if (failure === null) setCreatedSource((made) => (made?.id === id ? null : made));
+          if (failure === null) forget(id);
           return failure;
         },
       },
-    [sourceRemoval],
+    [sourceRemoval, forget],
   );
   const context = useMemo<WizardContext>(
     () => ({
@@ -146,9 +158,17 @@ export function TriggerWizard({
   }, [step, backToPicker]);
 
   const currentStep = steps[step];
-  const validation =
-    definition && state && currentStep ? currentStep.validate(state, context) : { valid: false };
   const isLast = steps.length > 0 && step === steps.length - 1;
+  const checks = state === null ? [] : steps.map((s) => s.validate(state, context));
+  const firstInvalid = checks.findIndex((check) => !check.valid);
+  // The last step creates the trigger, so it waits for every step and names the one at fault.
+  const validation: StepValidation =
+    isLast && firstInvalid !== -1
+      ? {
+          valid: false,
+          hint: `${steps[firstInvalid]?.title}: ${checks[firstInvalid]?.hint ?? 'This step is not complete.'}`,
+        }
+      : (checks[step] ?? { valid: false });
 
   const handleNext = useCallback(async () => {
     if (!definition || !state || !validation.valid || pending) return;
@@ -162,24 +182,28 @@ export function TriggerWizard({
     setError(null);
     const draft = toDraft(definition, state, sources);
     const result = await onCreate(
-      reuseCreatedSource(
+      withMadeSource(
         { ...draft, ...(factoryId && draft.targetKind === 'message' && { factoryId }) },
-        createdSource,
+        made,
       ),
     );
     setPending(false);
     if (!result.ok) {
       setError(result.error);
-      if (result.createdSource) setCreatedSource(result.createdSource);
+      forget(result.removedSource);
+      const source = result.createdSource;
+      if (source) setMade((all) => [...all, { source, asked: JSON.stringify(draft.source) }]);
       return;
     }
     setCreated({
       triggerId: result.triggerId,
       sourceId: result.sourceId,
       endpoint: result.endpoint,
-      secret: result.secret ?? createdSource?.secret,
+      // A secret is only ever shown beside the address of its own source.
+      secret: result.secret ?? made.find((m) => m.source.id === result.sourceId)?.source.secret,
       signingKey: result.signingKey,
     });
+    forget(result.sourceId);
   }, [
     definition,
     state,
@@ -190,12 +214,17 @@ export function TriggerWizard({
     sources,
     factoryId,
     onCreate,
-    createdSource,
+    made,
+    forget,
   ]);
 
   // Closing throws away what differs from how the chosen kind starts.
   const dirty =
-    !created && state !== null && started !== null && entered(state) !== entered(started);
+    !pending &&
+    !created &&
+    state !== null &&
+    started !== null &&
+    entered(state) !== entered(started);
 
   const StepBody = currentStep?.Component;
   const hasKind = definition !== null && state !== null;
@@ -203,7 +232,8 @@ export function TriggerWizard({
   return (
     <Wizard
       open
-      onClose={onClose}
+      // A create that is under way cannot be taken back, and its secret is shown once.
+      onClose={pending ? () => undefined : onClose}
       dirty={dirty}
       icon={definition?.icon ?? 'zap'}
       title="New trigger"
@@ -216,7 +246,8 @@ export function TriggerWizard({
             label="New trigger"
             steps={wizardSteps}
             current={step}
-            maxVisited={maxVisited}
+            // No mark leads past a step that is not valid.
+            maxVisited={firstInvalid === -1 ? maxVisited : Math.min(maxVisited, firstInvalid)}
             onGoTo={(i) => {
               setStep(i);
               setError(null);
@@ -302,12 +333,19 @@ export function TriggerWizard({
 }
 
 /**
- * Points a retry at the source an earlier attempt created, while the draft
- * still asks for that same new source.
+ * What a retry does about a source that an earlier try made under the same name:
+ * it takes that one while the settings are the same, and replaces it otherwise.
  */
-function reuseCreatedSource(draft: TriggerDraft, made: CreatedSource | null): TriggerDraft {
+function withMadeSource(draft: TriggerDraft, made: readonly MadeSource[]): TriggerDraft {
   const source = draft.source;
-  if (made === null || source === undefined || !('newName' in source)) return draft;
-  if (source.newName !== made.name || source.provider !== made.provider) return draft;
-  return { ...draft, source: { existingId: made.id } };
+  if (source === undefined || !('newName' in source)) return draft;
+  const mine = made.find((m) => m.source.name === source.newName);
+  if (mine === undefined) return draft;
+  return {
+    ...draft,
+    source:
+      mine.asked === JSON.stringify(source)
+        ? { existingId: mine.source.id }
+        : { ...source, replaces: mine.source.id },
+  };
 }

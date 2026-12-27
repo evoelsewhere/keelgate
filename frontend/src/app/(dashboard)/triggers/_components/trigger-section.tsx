@@ -184,7 +184,7 @@ export function TriggerSection({
   const create = useCallback(
     async (draft: TriggerDraft): Promise<TriggerCreateResult> => {
       const result = await createFromWizardDraft(draft, { ingestHost });
-      if (result.ok || result.createdSource) load();
+      if (result.ok || result.createdSource || result.removedSource) load();
       return result;
     },
     [ingestHost, load],

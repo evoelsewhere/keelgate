@@ -5,7 +5,12 @@ import { skillUsageResponse } from './skill-usage-story-fixtures';
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { mockApi, type MockRequest } from '@keelgate/storybook/mock-api';
-import { BUNDLE_FIXTURES, bundlesPage } from '../../../../_components/bundle-story-fixtures';
+import {
+  BUNDLE_FIXTURES,
+  bundleSkills,
+  bundlesPage,
+} from '../../../../_components/bundle-story-fixtures';
+import { BUNDLE_PLUGIN } from '../../../../_components/plugin-story-fixtures';
 import {
   MARKETPLACE_FIXTURES,
   pdfFile,
@@ -109,6 +114,19 @@ export const DidNotLoad: Story = {
 };
 
 export const InManyBundles: Story = { args: { bundles: MANY } };
+
+/** A bundle that holds the whole plugin of the skill brings the skill too. */
+export const ThroughPlugin: Story = {
+  args: {
+    bundles: [
+      {
+        ...BUNDLE_FIXTURES[0]!,
+        plugins: [{ ...BUNDLE_PLUGIN, title: 'Paper kit', skills: bundleSkills(['pdf']) }],
+      },
+      ...BUNDLE_FIXTURES.slice(1),
+    ],
+  },
+};
 
 /** The picker lists the bundles without the skill; the one declared in git is disabled. */
 export const AddToBundleOpen: Story = {

@@ -92,6 +92,26 @@ describe('the import of a factory', () => {
     expect(nav.push).toHaveBeenCalledWith(`/factories/${DESK.id}`);
   });
 
+  it('cannot be left while the import is written, which cannot be stopped', async () => {
+    let answer = () => {};
+    server.use(
+      http.post('/api/agents/repository-imports', async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json(DESK, { status: 201 });
+      }),
+    );
+    renderPage();
+    const dialog = await preview();
+    await userEvent.click(await dialog.findByRole('checkbox', { name: /Replace the item/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith(`/factories/${DESK.id}`));
+  });
+
   it('folds many items by kind and says what happens to each kind', async () => {
     server.use(
       http.post('/api/agents/repository-import-preview', () => HttpResponse.json(FULL_PREVIEW)),

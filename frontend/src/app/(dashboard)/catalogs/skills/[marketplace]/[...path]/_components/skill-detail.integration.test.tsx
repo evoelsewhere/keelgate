@@ -7,6 +7,7 @@ import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-uti
 import { setViewportWidth, VIEWPORT } from '@keelgate/test-utils/viewport';
 import type { UpdateBundleRequest } from '@keelgate/shared/api';
 import { BUNDLE_FIXTURES, bundleSkills } from '../../../../_components/bundle-story-fixtures';
+import { BUNDLE_PLUGIN } from '../../../../_components/plugin-story-fixtures';
 import { MARKETPLACE_FIXTURES, pdfSkill } from '../../../../_components/skills-story-fixtures';
 import { BUNDLES_WRITE_SCOPE } from '../../../../_types';
 import { SkillDetail } from './skill-detail';
@@ -205,6 +206,25 @@ describe('SkillDetail', () => {
     );
 
     expect(screen.getByText('In 1 bundle, used by 3 agents.')).toBeVisible();
+  });
+
+  it('counts a bundle that brings the skill with its whole plugin, and says through which', async () => {
+    const plugin = { ...BUNDLE_PLUGIN, title: 'Paper kit', skills: bundleSkills(['pdf']) };
+    renderWithProviders(
+      <SkillDetail
+        skill={pdfSkill()}
+        marketplaces={MARKETPLACE_FIXTURES}
+        bundles={[{ ...BUNDLE_FIXTURES[0]!, agentCount: 3, plugins: [plugin] }]}
+      />,
+      { scopes: WRITER },
+    );
+
+    expect(screen.getByText('In 1 bundle, used by 3 agents.')).toBeVisible();
+    expect(screen.getByText('In bundles (1)')).toBeVisible();
+    expect(screen.getByText('3 agents, through the plugin Paper kit')).toBeVisible();
+    // It has the skill already, so it is not offered.
+    await userEvent.click(screen.getByRole('button', { name: 'Add to bundle' }));
+    expect(await screen.findByText('The skill is in every bundle.')).toBeVisible();
   });
 
   it("copies the skill's address from Share", async () => {

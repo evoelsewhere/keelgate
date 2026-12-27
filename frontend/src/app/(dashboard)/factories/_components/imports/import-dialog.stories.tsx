@@ -95,6 +95,21 @@ export const Known: Story = {
   },
 };
 
+/** While it is written the dialog cannot be left. */
+export const Importing: Story = {
+  decorators: [
+    dashboardPage(
+      routes({ 'POST /api/agents/repository-imports': () => new Promise<never>(() => {}) }),
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await look(canvasElement);
+    await userEvent.click(await dialog.findByRole('checkbox', { name: /Replace the item/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  },
+};
+
 /** The server went away while it imported: the dialog says so beside the button. */
 export const ImportFailed: Story = {
   decorators: [

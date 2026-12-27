@@ -5,7 +5,7 @@
  * files. Each starts a preview, which opens as a page.
  */
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Alert,
@@ -81,6 +81,14 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
   const [reading, setReading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const integrations = useGithubIntegrations(!uploadOnly);
+  // An answer that comes after the dialog was closed must not lead anywhere.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   async function preview(from: string) {
     if (reading) return;
@@ -88,6 +96,7 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
     setError(null);
     const request = { address: from, ...(integration && { integration }) };
     const res = await createDraft(request);
+    if (!open.current) return;
     if (res.error) {
       setReading(null);
       setError(res.error.message);
@@ -106,6 +115,7 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
     setReading('Uploading…');
     setError(null);
     const res = await uploadFiles(checked.files);
+    if (!open.current) return;
     if (res.error) {
       setReading(null);
       setError(res.error.message);

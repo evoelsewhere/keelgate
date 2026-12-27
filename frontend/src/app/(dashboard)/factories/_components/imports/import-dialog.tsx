@@ -97,6 +97,8 @@ export function ImportDialog({ onClose, onImported, onUnanswered }: ImportDialog
         ? `To import, agree to “${replaceLabel(existing)}”.`
         : null;
   const blocked = preview ? preview.import_id !== undefined || missing !== null : !repository;
+  // An import cannot be stopped half way, so nothing closes the dialog until it is done.
+  const importing = busy && preview !== null;
   const status = (
     <Stack role="status" id={hintId} grow minWidth="none">
       <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
@@ -110,7 +112,12 @@ export function ImportDialog({ onClose, onImported, onUnanswered }: ImportDialog
   );
 
   return (
-    <Modal open onClose={onClose} size="xl" dismissOnOutsideClick={false}>
+    <Modal
+      open
+      onClose={importing ? () => undefined : onClose}
+      size="xl"
+      dismissOnOutsideClick={false}
+    >
       <ModalHeader
         title="Import factory"
         description="Bring in the agents, environments and triggers a GitHub repository declares."
@@ -159,7 +166,7 @@ export function ImportDialog({ onClose, onImported, onUnanswered }: ImportDialog
       )}
       <ModalFooter>
         {desktop && status}
-        <Button variant="ghost" size={size} onClick={onClose}>
+        <Button variant="ghost" size={size} disabled={importing} onClick={onClose}>
           Cancel
         </Button>
         {preview && (

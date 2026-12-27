@@ -337,6 +337,19 @@ export const WizardMessage: Story = {
   },
 };
 
+/** A manual trigger with a choice among its inputs, which names what can be chosen. */
+export const WizardManualChoice: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /^Manual/);
+    const body = within(document.body);
+    await userEvent.type(await body.findByLabelText(/Trigger name/), 'deploy');
+    await userEvent.type(await body.findByLabelText('Field 1 label'), 'Environment');
+    await userEvent.click(await body.findByRole('button', { name: 'Choice' }));
+    await userEvent.type(await body.findByLabelText(/Choices/), 'staging{enter}production');
+  },
+};
+
 /** A schedule trigger taken through every step to the review screen. */
 export const WizardReview: Story = {
   decorators: frame,
@@ -367,6 +380,19 @@ export const WizardWebhook: Story = {
   decorators: frame,
   play: async ({ canvasElement }) => {
     await openKind(canvasElement, /Webhook/);
+  },
+};
+
+/** Back from Review with a step left half done: no mark leads past it, and the footer says why. */
+export const WizardStepAtFault: Story = {
+  decorators: frame,
+  play: async (context) => {
+    await WizardReview.play?.(context);
+    const body = within(document.body);
+    for (let i = 0; i < 3; i++)
+      await userEvent.click(await body.findByRole('button', { name: /Back/ }));
+    await userEvent.clear(await body.findByLabelText(/Trigger name/));
+    await body.findByText('Give the trigger a name.');
   },
 };
 

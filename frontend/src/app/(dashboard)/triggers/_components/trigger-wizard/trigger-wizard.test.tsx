@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { TriggerEventTypes, TriggerField } from '@keelgate/shared/api';
 
@@ -659,6 +659,35 @@ describe('a tool with a template', () => {
     });
   });
 
+  it.each([
+    ['the New source card is pressed again', []],
+    ['an existing source is looked at', ['linear']],
+  ])('keeps the event and the filters of its template when %s', async (_when, first) => {
+    renderWizard('webhook', [GENERIC]);
+    fireEvent.click(screen.getByRole('radio', { name: 'New source' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Sentry issues' }));
+    const eventType = () => screen.getByRole('textbox', { name: 'Event type' });
+    await waitFor(() => expect(eventType()).toHaveValue('issue'));
+    for (const name of first) fireEvent.click(screen.getByRole('radio', { name }));
+
+    fireEvent.click(screen.getByRole('radio', { name: 'New source' }));
+    expect(screen.getByRole('radio', { name: 'Sentry issues' })).toBeChecked();
+    expect(eventType()).toHaveValue('issue');
+    expect(screen.getByLabelText('Filter 1 values')).toHaveValue('created');
+  });
+
+  it('keeps what a person changed when a choice that is made already is pressed again', async () => {
+    renderWizard('webhook', []);
+    fireEvent.click(screen.getByText('New source'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Sentry issues' }));
+    fireEvent.change(await screen.findByLabelText('Filter 1 values'), {
+      target: { value: 'assigned' },
+    });
+    for (const name of ['Sentry issues', 'A new issue', 'New source'])
+      fireEvent.click(screen.getByRole('radio', { name }));
+    expect(screen.getByLabelText('Filter 1 values')).toHaveValue('assigned');
+  });
+
   it('gives the parallel runs of a template back with it', async () => {
     renderWizard('webhook', []);
     fireEvent.click(screen.getByText('New source'));
@@ -881,6 +910,226 @@ describe('generic webhook source', () => {
         },
       }),
     );
+  });
+});
+
+describe('a step left half done after Review was reached', () => {
+  const button = (name: RegExp) => screen.getByRole('button', { name });
+  const mark = (step: string) => screen.getByRole('button', { name: step });
+  const type = (label: RegExp | string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('holds the mark of Review back while a filter is half written', async () => {
+    renderWizard('webhook', [GENERIC]);
+    type(/Trigger name/, 'linear');
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Triage it';
+    fireEvent.input(prompt);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Event type' }), {
+      target: { value: 'issue.created' },
+    });
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    expect(button(/Create trigger/)).toBeEnabled();
+
+    fireEvent.click(mark('Source'));
+    fireEvent.click(button(/Add filter/));
+    type('Filter 1 values', 'created');
+    fireEvent.click(mark('Review'));
+    expect(screen.queryByRole('button', { name: /Create trigger/ })).toBeNull();
+    expect(screen.getByText('Finish or remove the empty filter')).toBeTruthy();
+
+    type('Filter 1 values', '');
+    fireEvent.click(mark('Review'));
+    expect(button(/Create trigger/)).toBeEnabled();
+  });
+
+  /** A message to a web address on a platform event, taken to Review. */
+  async function messageOnReview() {
+    renderWizardWithRouting();
+    type(/Trigger name/, 'tell');
+    fireEvent.click(screen.getByRole('button', { name: 'Event type' }));
+    fireEvent.click(await screen.findByText('agents.run.failed.v1'));
+    fireEvent.click(screen.getByRole('switch', { name: /Send a message/ }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'A web address' }));
+    type(/Address/, 'https://hooks.example.com/x');
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    expect(screen.getByText('hooks.example.com')).toBeTruthy();
+  }
+
+  const routing = (models: { id: string; name: string }[]) =>
+    routingOptions.useRoutingOptions.mockReturnValue({
+      candidates: {
+        status: 'ready',
+        items: [
+          { id: 'at-1', slug: 'coder', name: 'Coder', description: 'Codes.', runnable: true },
+        ],
+      },
+      models: { status: 'ready', items: models },
+      chatModels: { status: 'ready', items: [] },
+    } as never);
+  const wizard = (kind: ConsoleKind) => (
+    <StaticPermissionsProvider scopes={['events:read']}>
+      <TriggerWizard
+        initialKind={kind}
+        agents={CONTEXT.agents}
+        sources={[]}
+        ingestHost={CONTEXT.ingestHost}
+        allowRouting
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </StaticPermissionsProvider>
+  );
+  const renderWizardWithRouting = () => {
+    routing([]);
+    return render(wizard('event'));
+  };
+  afterEach(() => void routingOptions.useRoutingOptions.mockReturnValue(undefined));
+
+  it.each(['', 'https://'])('stays on Target while the address is %j', async (url) => {
+    await messageOnReview();
+    fireEvent.click(mark('Target'));
+    type(/Address/, url);
+    fireEvent.click(mark('Review'));
+    expect(screen.getByLabelText(/Address/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Create trigger/ })).toBeNull();
+  });
+
+  it('draws Review for an address that is half typed', () => {
+    const state = initialState(TRIGGER_KINDS.event, []);
+    for (const url of ['', 'https://', 'hooks']) {
+      const view = render(
+        <StepReview
+          state={{
+            ...state,
+            sendsMessage: true,
+            message: { ...state.message, channel: 'webhook', url },
+          }}
+          patch={vi.fn()}
+          context={CONTEXT}
+          definition={TRIGGER_KINDS.event}
+          error={null}
+        />,
+      );
+      expect(screen.getByText('Host')).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it('names the step at fault when it stops being valid while Review is open', () => {
+    routing([{ id: 'liquid/d1', name: 'Liquid d1' }]);
+    const view = render(wizard('scheduled'));
+    type(/Trigger name/, 'nightly');
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Report';
+    fireEvent.input(prompt);
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'A decision model chooses' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Liquid d1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Coder/ }));
+    fireEvent.click(screen.getByRole('radio', { name: "Don't start a run" }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    expect(button(/Create trigger/)).toBeEnabled();
+
+    routing([]);
+    view.rerender(wizard('scheduled'));
+    expect(button(/Create trigger/)).toBeDisabled();
+    expect(screen.getByText('Target: This step is not complete.')).toBeTruthy();
+  });
+});
+
+describe('a create that is tried again', () => {
+  type CreateMock = NonNullable<Parameters<typeof renderWizard>[2]>;
+  const button = (name: RegExp) => screen.getByRole('button', { name });
+  const goTo = (step: string) => fireEvent.click(screen.getByRole('button', { name: step }));
+  const create = async (onCreate: CreateMock, times: number) => {
+    fireEvent.click(button(/Create trigger/));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(times));
+    return onCreate.mock.calls[times - 1]![0].source;
+  };
+
+  /** Makes the source `prod` in a first try, whose trigger is refused, and stays on Review. */
+  async function refusedOnce(sources: TriggerWizardSource[], onCreate: CreateMock) {
+    api.getSource.mockResolvedValue({ source: {}, error: null });
+    onCreate.mockResolvedValueOnce({
+      ok: false,
+      error: 'The name is taken.',
+      createdSource: { id: 'src-new', name: 'prod', provider: 'generic', secret: 'secret-of-prod' },
+    });
+    renderWizard('webhook', sources, onCreate);
+    fireEvent.change(screen.getByLabelText(/Trigger name/), { target: { value: 'linear' } });
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Triage it';
+    fireEvent.input(prompt);
+    fireEvent.click(screen.getByRole('radio', { name: 'New source' }));
+    fireEvent.change(screen.getByLabelText(/Source name/), { target: { value: 'prod' } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Generic webhook' }));
+    fireEvent.click(screen.getByText('Bearer token'));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    await create(onCreate, 1);
+    await screen.findByText('The name is taken.');
+  }
+
+  const onAddress = (id: string) => ({
+    ok: true,
+    triggerId: 'trg-1',
+    sourceId: id,
+    endpoint: `https://api.example.com/api/v1/webhooks/${id}`,
+  });
+
+  it('uses the source of the first try while its settings are the same', async () => {
+    const onCreate = vi.fn();
+    await refusedOnce([], onCreate);
+    onCreate.mockResolvedValueOnce(onAddress('src-new'));
+    expect(await create(onCreate, 2)).toEqual({ existingId: 'src-new' });
+    expect(await screen.findByText('secret-of-prod')).toBeTruthy();
+  });
+
+  it('replaces the source of the first try when its verification changed', async () => {
+    const onCreate = vi.fn();
+    await refusedOnce([], onCreate);
+    goTo('Source');
+    fireEvent.click(screen.getByText('HMAC-SHA256'));
+    fireEvent.change(screen.getByLabelText(/Signature header/), { target: { value: 'X-Sig' } });
+    goTo('Review');
+    expect(screen.getByText('HMAC-SHA256, generated secret')).toBeTruthy();
+
+    // The old source goes, and the new one is refused: the next try has nothing to replace.
+    onCreate.mockResolvedValueOnce({ ok: false, error: 'No.', removedSource: 'src-new' });
+    const changed = {
+      newName: 'prod',
+      provider: 'generic',
+      config: { verification: { method: 'hmac_sha256', header: 'X-Sig', encoding: 'hex' } },
+    };
+    expect(await create(onCreate, 2)).toEqual({ ...changed, replaces: 'src-new' });
+    await screen.findByText('No.');
+    onCreate.mockResolvedValueOnce({ ...onAddress('src-2nd'), secret: 'secret-of-2nd' });
+    expect(await create(onCreate, 3)).toEqual(changed);
+    expect(await screen.findByText('secret-of-2nd')).toBeTruthy();
+  });
+
+  it('shows the secret of a new source only beside that source', async () => {
+    const onCreate = vi.fn();
+    await refusedOnce([GENERIC], onCreate);
+    goTo('Source');
+    fireEvent.click(screen.getByRole('radio', { name: 'linear' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Event type' }), {
+      target: { value: 'issue.created' },
+    });
+    goTo('Review');
+    onCreate.mockResolvedValueOnce(onAddress(GENERIC.id));
+    expect(await create(onCreate, 2)).toEqual({ existingId: GENERIC.id });
+    expect(await screen.findByText(onAddress(GENERIC.id).endpoint)).toBeTruthy();
+    expect(screen.queryByText('secret-of-prod')).toBeNull();
   });
 });
 
@@ -1191,6 +1440,45 @@ describe('let keelgate choose', () => {
   });
 });
 
+describe('manual kind', () => {
+  it('asks a choice for its choices and creates the trigger with them', async () => {
+    const onCreate = vi.fn().mockResolvedValue({ ok: true, triggerId: 'trg-1' });
+    renderWizard('manual', [], onCreate);
+    fireEvent.change(screen.getByLabelText(/Trigger name/), { target: { value: 'deploy' } });
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Deploy to {{ var.env }}';
+    fireEvent.input(prompt);
+    fireEvent.change(screen.getByLabelText('Field 1 label'), { target: { value: 'Env' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Choice' }));
+
+    const next = () => screen.getByRole('button', { name: /Continue/ });
+    expect(screen.getByText('Enter the choices of Env.')).toBeTruthy();
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Choices/), {
+      target: { value: 'staging\nproduction' },
+    });
+    fireEvent.click(next());
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(next());
+    fireEvent.click(next());
+    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        manualInputs: [
+          {
+            name: 'env',
+            label: 'Env',
+            type: 'choice',
+            required: false,
+            choices: ['staging', 'production'],
+          },
+        ],
+      }),
+    );
+    expect(await screen.findByText('Trigger created')).toBeTruthy();
+  });
+});
+
 describe('closing the wizard', () => {
   it.each(Object.keys(TRIGGER_KINDS) as ConsoleKind[])(
     'asks about nothing on a %s trigger nobody typed in',
@@ -1206,6 +1494,42 @@ describe('closing the wizard', () => {
       expect(screen.queryByText('Discard your changes?')).toBeNull();
     },
   );
+
+  it('stays open while the trigger is created', async () => {
+    let answer = (_: unknown) => {};
+    const onCreate = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    const onClose = vi.fn();
+    render(
+      <StaticPermissionsProvider scopes={[]}>
+        <TriggerWizard
+          initialKind="scheduled"
+          agents={CONTEXT.agents}
+          sources={[]}
+          ingestHost={CONTEXT.ingestHost}
+          onCreate={onCreate as never}
+          onClose={onClose}
+        />
+      </StaticPermissionsProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(/Trigger name/), { target: { value: 'nightly' } });
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Report';
+    fireEvent.input(prompt);
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
+
+    const close = screen.getByRole('button', { name: 'Close New trigger' });
+    fireEvent.click(close);
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: true, triggerId: 'trg-1' }));
+    expect(await screen.findByText('Trigger created')).toBeTruthy();
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
   it('asks before it drops a name', async () => {
     renderWizard('manual');

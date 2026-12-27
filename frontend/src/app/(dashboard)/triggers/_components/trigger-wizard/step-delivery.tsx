@@ -6,7 +6,7 @@
  * stored trigger's Configuration tab; this only maps the draft in and out.
  */
 
-import { alertOverOf, coalesceDraftOf, startsOnAlerts } from './wizard-state';
+import { alertOverOf, coalesceDraftOf, runTimeouts, startsOnAlerts } from './wizard-state';
 import { DeliverySection } from '../delivery-section';
 import type { DeliveryValue } from '../delivery-section';
 import type { StepComponentProps } from './types';
@@ -16,11 +16,10 @@ export function StepDelivery({ state, patch, definition, context }: StepComponen
     maxParallel: state.maxParallel,
     overflow: state.overflow,
     maxQueueDepth: state.maxQueueDepth,
-    timeoutSeconds: state.timeoutSeconds,
+    ...runTimeouts(state),
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
     runAgainOnLoss: state.runAgainOnLoss,
-    idleTimeoutSecs: state.idleTimeoutSecs,
     coalesce: coalesceDraftOf(state),
     alertOver: alertOverOf(state, context.sources),
   };

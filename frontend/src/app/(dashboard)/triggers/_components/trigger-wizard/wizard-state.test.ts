@@ -13,6 +13,7 @@ import {
   parallelWord,
   previewBody,
   resolvedFields,
+  validateFields,
   senderRestrictionFrom,
   splitIds,
   splitFilterValues,
@@ -125,6 +126,35 @@ describe('resolvedFields', () => {
   });
 });
 
+describe('validateFields', () => {
+  it('asks a choice for its choices, and sends them once each', () => {
+    const choice = field({ label: 'Env', type: 'choice', choices: ' \n' });
+    expect(validateFields([choice])).toEqual({
+      valid: false,
+      hint: 'Enter the choices of Env.',
+    });
+    const filled = { ...choice, choices: ' staging\n\nproduction \nstaging' };
+    expect(validateFields([filled]).valid).toBe(true);
+    expect(resolvedFields([filled])[0]?.choices).toEqual(['staging', 'production']);
+    expect(previewBody([filled])).toContain('"env": "staging"');
+    // Choices that another type hides are not sent.
+    expect(resolvedFields([{ ...filled, type: 'text' }])[0]).not.toHaveProperty('choices');
+  });
+
+  it('refuses two fields with one key', () => {
+    const fields = [field({ id: 'a', label: 'Row limit' }), field({ id: 'b', label: 'row-limit' })];
+    expect(validateFields(fields)).toEqual({
+      valid: false,
+      hint: 'Two fields have the key row_limit. Change one label.',
+    });
+  });
+
+  it('sends the key that the step shows when a row above has no label', () => {
+    const fields = [field({ id: 'a', label: '' }), field({ id: 'b', label: '環境' })];
+    expect(resolvedFields(fields)[0]?.name).toBe(deriveFieldKey('環境', 1));
+  });
+});
+
 describe('previewBody', () => {
   it('shows string values, since the API takes a string map', () => {
     const body = previewBody([
@@ -175,6 +205,30 @@ describe('shared step validation', () => {
 });
 
 describe('toDraft', () => {
+  it('sends a queue size only with Wait, which is where it is shown', () => {
+    const typed = { maxQueueDepth: 900 };
+    expect(validateDelivery(state({ ...typed, overflow: 'wait' })).valid).toBe(false);
+    for (const overflow of ['refuse', 'replace'] as const) {
+      expect(validateDelivery(state({ ...typed, overflow })).valid).toBe(true);
+      expect(toDraft(TRIGGER_KINDS.webhook, state({ ...typed, overflow }))).not.toHaveProperty(
+        'maxQueueDepth',
+      );
+    }
+    expect(
+      toDraft(TRIGGER_KINDS.webhook, state({ overflow: 'wait', maxQueueDepth: 64 })).maxQueueDepth,
+    ).toBe(64);
+  });
+
+  it('takes no timeout typed for a run into a message, whose step does not show it', () => {
+    const typed = state({ timeoutSeconds: 9999, idleTimeoutSecs: 1 });
+    expect(validateDelivery(typed).valid).toBe(false);
+    const message = { ...typed, sendsMessage: true };
+    expect(validateDelivery(message).valid).toBe(true);
+    const draft = toDraft(TRIGGER_KINDS.webhook, message);
+    expect(draft.timeoutSeconds).toBe(30);
+    expect(draft).not.toHaveProperty('idleTimeoutSecs');
+  });
+
   it('carries the existing source and event type for a webhook', () => {
     const draft = toDraft(
       TRIGGER_KINDS.webhook,
@@ -362,6 +416,8 @@ describe('validateFilters', () => {
     expect(noValues.hint).toBe('Finish or remove the empty filter');
 
     expect(validateFilters([{ field: '', values: 'opened' }]).valid).toBe(false);
+    const unnamed = { field: '', pattern: 'commonLabels.<name>', patternName: '', values: '' };
+    expect(validateFilters([unnamed]).valid).toBe(false);
   });
 
   it('blocks a typed field that is not a dotted path', () => {

@@ -113,6 +113,27 @@ describe('SourcePage', () => {
     );
 
     await waitFor(() => expect(removed).toEqual(['release-notes']));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Another uploaded skill is left, so the page stays.
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('leaves the page of the uploads with the last skill', async () => {
+    server.use(
+      http.delete(
+        '/api/skills/uploads/skills/:name',
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const uploads = uploadsDetail();
+    page({ ...uploads, skills: uploads.skills.slice(0, 1) });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Release notes' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }),
+    );
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/catalogs/sources'));
   });
 
   it('shows the server’s refusal of a removal', async () => {

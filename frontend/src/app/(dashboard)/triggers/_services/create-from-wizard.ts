@@ -12,10 +12,11 @@
  * created from either surface is created the same way. Kept out of both
  * components because the ordering matters: the source has to exist before the
  * trigger that names it, and a failure between the two leaves a real source
- * behind that the retry can reuse.
+ * behind that the retry can reuse, or replace when its settings changed.
  */
 
 import { createSource, createTrigger } from './triggers-api';
+import { deleteUnusedSource } from './delete-unused-source';
 import { endpointFor } from '../_lib/endpoints';
 import { toCoalesceRequest, toRoutingRequest, toScheduleConfigRequest } from '../_types';
 import type { TriggerCreateResult, TriggerDraft } from '../_components/trigger-wizard';
@@ -31,13 +32,24 @@ export async function createFromWizardDraft(
 ): Promise<TriggerCreateResult> {
   let sourceId: string | undefined;
   let secret: string | undefined;
+  let removedSource: string | undefined;
 
   if (draft.kind === 'webhook') {
     if (draft.source === undefined) return { ok: false, error: 'Choose a source.' };
     if ('existingId' in draft.source) {
       sourceId = draft.source.existingId;
     } else {
-      const { newName, provider, config, signingSecret } = draft.source;
+      const { newName, provider, config, signingSecret, replaces } = draft.source;
+      if (replaces !== undefined) {
+        const removed = await deleteUnusedSource(replaces);
+        if (removed.error !== null) {
+          return {
+            ok: false,
+            error: `The source ${newName} exists already with other settings and could not be replaced: ${removed.error}`,
+          };
+        }
+        removedSource = replaces;
+      }
       const made = await createSource({
         name: newName,
         provider,
@@ -45,7 +57,11 @@ export async function createFromWizardDraft(
         ...(signingSecret !== undefined && { signing_secret: signingSecret }),
       });
       if (made.error !== null || made.source === null) {
-        return { ok: false, error: made.error ?? 'Failed to create the source.' };
+        return {
+          ok: false,
+          error: made.error ?? 'Failed to create the source.',
+          ...(removedSource !== undefined && { removedSource }),
+        };
       }
       sourceId = made.source.id;
       secret = made.source.secret;
@@ -94,7 +110,7 @@ export async function createFromWizardDraft(
     }),
     max_parallel: draft.maxParallel,
     overflow: draft.overflow,
-    max_queue_depth: draft.maxQueueDepth,
+    ...(draft.maxQueueDepth !== undefined && { max_queue_depth: draft.maxQueueDepth }),
     timeout_seconds: draft.timeoutSeconds,
     dedupe_enabled: draft.dedupeEnabled,
     autopause_enabled: draft.autopauseEnabled,
@@ -106,7 +122,12 @@ export async function createFromWizardDraft(
     // A just-created source outlives the failure: the wizard's retry reuses it.
     if (draft.source !== undefined && 'newName' in draft.source && sourceId !== undefined) {
       const { newName: name, provider } = draft.source;
-      return { ok: false, error, createdSource: { id: sourceId, name, provider, secret } };
+      return {
+        ok: false,
+        error,
+        createdSource: { id: sourceId, name, provider, secret },
+        ...(removedSource !== undefined && { removedSource }),
+      };
     }
     return { ok: false, error };
   }

@@ -161,6 +161,8 @@ export interface TriggerDraft {
         config?: Record<string, unknown>;
         /** A secret the sender issued; omitted to have the platform generate one. */
         signingSecret?: string;
+        /** The source an earlier try made under this name with other settings. It is deleted first. */
+        replaces?: string;
       };
   /** Webhook only. */
   eventType?: string;
@@ -199,7 +201,8 @@ export interface TriggerDraft {
   routing?: TriggerRoutingRow;
   maxParallel: number;
   overflow: TriggerOverflow;
-  maxQueueDepth: number;
+  /** Set only when overflow is `wait`: nothing else has a queue. */
+  maxQueueDepth?: number;
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
@@ -218,11 +221,17 @@ export type TriggerCreateResult =
       secret?: string;
       signingKey?: string;
     }
-  | { ok: false; error: string; createdSource?: CreatedSource };
+  | {
+      ok: false;
+      error: string;
+      createdSource?: CreatedSource;
+      /** The id of the replaced source, once it is gone. */
+      removedSource?: string;
+    };
 
 /**
- * A source created by an attempt whose trigger then failed. The retry reuses
- * it, and the secret is shown once the trigger exists.
+ * A source created by an attempt whose trigger then failed. A retry that asks for
+ * the same source reuses it, and the secret is shown once its trigger exists.
  */
 export interface CreatedSource {
   id: string;
@@ -269,6 +278,8 @@ export interface WizardField {
   label: string;
   type: WizardFieldType;
   required: boolean;
+  /** What a choice offers, one per line as typed. Used only while the type is `choice`. */
+  choices?: string;
 }
 
 /** Everything the wizard collects, in one object so steps stay stateless. */

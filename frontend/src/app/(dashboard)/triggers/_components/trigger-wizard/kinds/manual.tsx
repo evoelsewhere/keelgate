@@ -10,6 +10,7 @@ import {
   CardContent,
   CodeBlock,
   FieldRow,
+  FormField,
   Grid,
   Icon,
   Input,
@@ -17,15 +18,16 @@ import {
   SegmentedControl,
   Stack,
   Text,
+  Textarea,
   ToggleRow,
 } from '@keelgate/hades';
 import { useControlSize } from '../../use-control-size';
 import {
-  VALID,
   deriveFieldKey,
   newField,
   previewBody,
   resolvedFields,
+  validateFields,
   validateNamedPromptStep,
 } from '../wizard-state';
 import { PromptField, TriggerNameField } from '../../trigger-fields';
@@ -131,6 +133,22 @@ function StepInputs({ state, patch }: StepComponentProps) {
                       />
                     </Stack>
                   </Stack>
+                  {f.type === 'choice' && (
+                    <FormField
+                      label="Choices"
+                      id={`wizard-choices-${f.id}`}
+                      hint="One per line. A run gets one of them."
+                      required
+                    >
+                      <Textarea
+                        id={`wizard-choices-${f.id}`}
+                        rows={3}
+                        value={f.choices ?? ''}
+                        onChange={(e) => setField(f.id, { choices: e.target.value })}
+                        placeholder={'staging\nproduction'}
+                      />
+                    </FormField>
+                  )}
                 </Stack>
               </CardContent>
             </Card>
@@ -200,11 +218,7 @@ function StepInputs({ state, patch }: StepComponentProps) {
 }
 
 function validateInputs(state: WizardState) {
-  return validateNamedPromptStep(state, (s) => {
-    if (!s.fields.some((f) => f.label.trim()))
-      return { valid: false, hint: 'Add at least one field with a label.' };
-    return VALID;
-  });
+  return validateNamedPromptStep(state, (s) => validateFields(s.fields));
 }
 
 function DoneContent({ triggerId }: DoneContentProps) {

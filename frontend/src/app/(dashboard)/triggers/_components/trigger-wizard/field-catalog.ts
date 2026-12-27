@@ -7,7 +7,7 @@
  */
 
 import { pathSegment } from '../../_lib/field-path';
-import { deriveFieldKey } from './wizard-state';
+import { resolvedFields } from './wizard-state';
 import { parseTemplate, type TemplateCatalogEntry } from '@keelgate/hades';
 import type { TriggerField } from '@keelgate/shared/api';
 import type { FieldCatalogEntry, WizardField } from './types';
@@ -72,15 +72,7 @@ export function inputsToCatalog(inputs: CatalogInput[]): FieldCatalogEntry[] {
 
 /** The fields a manual fire carries: one per declared input. */
 export function manualCatalog(fields: WizardField[]): FieldCatalogEntry[] {
-  return inputsToCatalog(
-    fields
-      .filter((f) => f.label.trim())
-      .map((f, i) => ({
-        name: deriveFieldKey(f.label, i),
-        label: f.label,
-        type: f.type,
-      })),
-  );
+  return inputsToCatalog(resolvedFields(fields));
 }
 
 /** Adapts this wizard's catalog to Hades' TemplateField. */
