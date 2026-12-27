@@ -350,6 +350,11 @@ export function formatRelativeTime(iso: string, now = Date.now()): string {
 /** The install's default run cap for a new agent; it matches the keelgate-agents config. */
 export const DEFAULT_MAX_CONCURRENT_RUNS = 20;
 
+/** Why the agent cannot have the display name, if it cannot. */
+export function nameError(name: string): string | undefined {
+  return name.trim() ? undefined : 'Enter a display name.';
+}
+
 /** Why the API would refuse this many concurrent runs, or undefined. */
 export function capacityError(value: string): string | undefined {
   const runs = Number(value);

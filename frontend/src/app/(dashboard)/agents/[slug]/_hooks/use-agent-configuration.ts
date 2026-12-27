@@ -48,6 +48,7 @@ import {
   loopGuardrailErrors,
   loopGuardrailsPayload,
   loopGuardrailValues,
+  nameError,
   type AgentTypeRow,
   type LoopGuardrailValues,
 } from '../../_types';
@@ -299,7 +300,7 @@ export function useAgentConfiguration(propose?: (change: UpdateAgentTypeRequest)
   const [saveError, setSaveError] = useState<string | null>(null);
   // The section holding the value the save was refused for, when the console knows it.
   const [saveErrorSection, setSaveErrorSection] = useState<
-    'behaviour' | 'guardrails' | 'tools' | null
+    'identity' | 'behaviour' | 'guardrails' | 'tools' | null
   >(null);
   // The version that the agent's gate held back, and what a comparison said of it, if one did. Another
   // version is asked about anew.
@@ -314,6 +315,13 @@ export function useAgentConfiguration(propose?: (change: UpdateAgentTypeRequest)
   const handleSave = useCallback(async (): Promise<boolean> => {
     if (!agent) return false;
     setSaveErrorSection(null);
+    const nameProblem = nameError(name);
+    if (nameProblem) {
+      setSaveSuccess(false);
+      setSaveError(nameProblem);
+      setSaveErrorSection('identity');
+      return false;
+    }
     const accessProblem = connectorProblem(connectors);
     if (accessProblem) {
       setSaveSuccess(false);

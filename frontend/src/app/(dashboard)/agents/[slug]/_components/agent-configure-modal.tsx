@@ -50,6 +50,7 @@ import { EffectiveAccessPanel, PermissionHint, permissionHintText } from '@keelg
 import { managedInGit as isManagedInGit, repositoryUrl } from '@keelgate/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { BUNDLES_WRITE_SCOPE } from '../../../catalogs/_types';
+import { nameError } from '../../_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
 import { RepositoryContentSetting } from '../../_components/repository-content';
 import { ModelsFailed } from '../../_components/motif/models-failed';
@@ -320,8 +321,9 @@ function ConfigureBody({
             {/* ── Identity ─────────────────────────────────────────────────────── */}
             {!readOnly && activeSection.id === 'identity' && (
               <Stack gap="relaxed">
-                <FormField label="Display name" required>
+                <FormField label="Display name" required error={nameError(cfg.name)}>
                   <Input
+                    hasError={!!nameError(cfg.name)}
                     value={cfg.name}
                     onChange={(e) => cfg.setName(e.target.value)}
                     maxLength={128}

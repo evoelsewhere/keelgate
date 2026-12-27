@@ -67,6 +67,22 @@ describe('useAgentConfiguration texts', () => {
     act(() => result.current.setName(`${result.current.name} `));
     expect(result.current.isDirty).toBe(false);
   });
+
+  it('refuses an empty display name', async () => {
+    detail.updateAgentType.mockReset();
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setName('  '));
+    let saved = true;
+    await act(async () => {
+      saved = await result.current.handleSave();
+    });
+    expect(saved).toBe(false);
+    expect(result.current.saveError).toBe('Enter a display name.');
+    expect(result.current.saveErrorSection).toBe('identity');
+    expect(sentBodies()).toHaveLength(0);
+  });
 });
 
 describe('useAgentConfiguration effort', () => {

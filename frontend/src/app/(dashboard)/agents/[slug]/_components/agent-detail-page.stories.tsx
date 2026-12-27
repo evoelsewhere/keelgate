@@ -539,6 +539,17 @@ const rename: NonNullable<Story['play']> = async (ctx) => {
 
 export const ConfigureUnsaved: Story = { decorators: withRoutes(CODE_REVIEWER), play: rename };
 
+/** Without a display name, the save is refused and the field says why. */
+export const ConfigureNoName: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  play: async (ctx) => {
+    await configureSection()(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.clear(await body.findByRole('textbox', { name: /Display name/ }));
+    await userEvent.click(await body.findByRole('button', { name: 'Save changes' }));
+  },
+};
+
 /** Closing with a change asks what to do with it. */
 export const ConfigureLeave: Story = {
   decorators: withRoutes(CODE_REVIEWER),
