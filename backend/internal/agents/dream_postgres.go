@@ -123,12 +123,14 @@ func (r *PostgresRepository) TriedOwner(ctx context.Context, tenantID string, o 
 
 func (r *PostgresRepository) DreamOwners(ctx context.Context, tenantID string, limit int) ([]MemoryOwner, error) {
 	rows, err := r.pool.Query(ctx, `
-		WITH news AS (
-		    SELECT m.agent_type_id, m.repository, m.updated_at AS at FROM memories m
-		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now()
+		WITH kept AS (
+		    SELECT m.* FROM memories m WHERE m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now()
+		    AND    (m.agent_type_id IS NULL OR EXISTS (SELECT 1 FROM agent_types a WHERE a.id = m.agent_type_id AND a.deleted_at IS NULL))),
+		news AS (
+		    SELECT m.agent_type_id, m.repository, m.updated_at AS at FROM kept m
 		    UNION ALL
-		    SELECT m.agent_type_id, m.repository, rm.feedback_at FROM run_memories rm JOIN memories m ON m.id = rm.memory_id
-		    WHERE  m.tenant_id = $1 AND m.state = 'active' AND m.expires_at > now() AND rm.feedback = 'wrong'
+		    SELECT m.agent_type_id, m.repository, rm.feedback_at FROM run_memories rm JOIN kept m ON m.id = rm.memory_id
+		    WHERE  rm.feedback = 'wrong'
 		    UNION ALL
 		    SELECT r.agent_type_id, NULL, MAX(e.created_at) FROM run_events e JOIN runs r ON r.id = e.run_id JOIN agent_types a ON a.id = r.agent_type_id
 		    WHERE  r.tenant_id = $1 AND e.event_type = 'run_error' AND r.created_at > $4

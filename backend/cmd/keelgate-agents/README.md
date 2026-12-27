@@ -222,7 +222,7 @@ to read or change that agent, and a note of a repository takes `agents:memories:
 `memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, for six hours, and only while no
 run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked at
 them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first, so
-one that a night did not reach is among the first of the next. For each it makes one chat completion without tools:
+one that a night did not reach is among the first of the next. The notes of a deleted agent are left alone. For each it makes one chat completion without tools:
 the notes, what runs said about them, and those errors. It reads no transcript. One whose request fails keeps its place for
 a later night, behind the others, and the message of the night names it: a repository by its name, agents by their number.
 Three failures in a row, or a refusal by the grant or a budget, end the night as `failed`. Notes that a night did not get

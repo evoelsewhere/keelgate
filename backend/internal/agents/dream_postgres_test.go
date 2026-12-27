@@ -295,3 +295,29 @@ func TestPostgres_DreamComesBackToNotes(t *testing.T) {
 		}
 	})
 }
+
+// Nobody can open the notes of an agent that is deleted, so no model is paid to read them.
+func TestPostgres_DreamLeavesDeletedAgents(t *testing.T) {
+	b, night := tidyingNights(t)
+	ctx := context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	m := b.add(b.memory(own, MemoryActive, "Lint first.", ""))
+	b.add(b.memory(own, MemoryActive, "Run lint before tests.", ""))
+	b.add(b.memory(ofShop, MemoryActive, "Never push to main.", ""))
+	b.add(b.memory(ofShop, MemoryActive, "Open a pull request.", ""))
+	run := b.run()
+	if err := b.r.GiveMemories(ctx, run, givenAtStart, []Memory{*m}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.PutFeedback(ctx, run, m.ID, FeedbackWrong, "It is gone.", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.r.pool.Exec(ctx, `UPDATE agent_types SET deleted_at = now() WHERE id = $1`, b.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	night(func(notes string) (string, error) { asked = append(asked, notes); return noChanges, nil })
+	if len(asked) != 1 || !strings.Contains(asked[0], "Never push") {
+		t.Errorf("it asked about %q, want the notes of the repository alone", asked)
+	}
+}
