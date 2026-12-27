@@ -31,7 +31,7 @@ import {
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { Factory } from '@keelgate/shared/api';
-import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { useHasScope, useSession, useTenantLocked } from '../../_components/permissions-provider';
 import { useFactories } from '../_hooks/use-factories';
 import { useFactoriesActivity } from '../_hooks/use-factories-activity';
 import { useFactoryTriggers } from '../_hooks/use-factory';
@@ -65,6 +65,7 @@ export function FactoriesPage() {
   const canWrite = useCanImport();
   const canMake = useHasScope('factories:create') || canWrite;
   const locked = useTenantLocked();
+  const { refresh: refreshSession } = useSession();
   const [dialog, setDialog] = useState<'new' | 'import' | null>(null);
   const [filter, setFilter] = useState<FactoryFilter>('all');
   const [search, setSearch] = useState('');
@@ -88,10 +89,9 @@ export function FactoriesPage() {
     },
     [refresh],
   );
-  const mayWrite = canWrite && !locked;
   const columns = useMemo(
-    () => factoryColumns({ total, canWrite: mayWrite, syncing, onSync: (f) => void sync(f) }),
-    [total, mayWrite, syncing, sync],
+    () => factoryColumns({ total, locked, syncing, onSync: (f) => void sync(f) }),
+    [total, locked, syncing, sync],
   );
 
   // One search and one filter narrow the table and the narrow list alike.
@@ -254,7 +254,14 @@ export function FactoriesPage() {
       )}
 
       {dialog === 'new' && (
-        <FactoryDialog onClose={() => setDialog(null)} onSaved={(made) => open(made.id)} />
+        <FactoryDialog
+          onClose={() => setDialog(null)}
+          onSaved={(made) => {
+            // Who makes a factory manages it, which the session does not say yet.
+            refreshSession?.();
+            open(made.id);
+          }}
+        />
       )}
       {dialog === 'import' && (
         <ImportDialog

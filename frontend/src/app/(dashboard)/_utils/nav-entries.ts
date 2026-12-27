@@ -17,8 +17,8 @@ export interface NavPage {
   requiredScope?: string | string[];
   /** Show the page when the viewer holds a scope below `requiredScope`, as it lists per resource. */
   allowNarrowerScope?: boolean;
-  /** Another scope that opens the page, also when the viewer holds only one below it. */
-  orWithin?: string;
+  /** Other scopes that open the page, each also when the viewer holds only one below it. */
+  orWithin?: string | readonly string[];
   /** Path prefixes of pages that belong here and live elsewhere, such as a detail page. */
   alsoActiveOn?: string[];
   /** Reached from another page of the place: the search finds it, and the top bar leaves it out. */
@@ -88,7 +88,7 @@ const BUILD: NavPlace[] = [
         label: 'Factories',
         href: APP_ROUTES.factories.list,
         requiredScope: 'agents:types:read',
-        orWithin: 'factories:read',
+        orWithin: ['factories:read', 'factories:create'],
       },
       {
         id: 'factories.agents',

@@ -39,7 +39,8 @@ export function isEntryVisible(
   entry: Pick<NavPage, 'requiredScope' | 'allowNarrowerScope' | 'orWithin'>,
   scopes: readonly string[],
 ): boolean {
-  if (entry.orWithin && hasScopeWithin([...scopes], entry.orWithin)) return true;
+  if ([entry.orWithin ?? []].flat().some((scope) => hasScopeWithin([...scopes], scope)))
+    return true;
   const holds = entry.allowNarrowerScope ? hasScopeWithin : hasScopeCovering;
   return [entry.requiredScope ?? []].flat().every((scope) => holds([...scopes], scope));
 }

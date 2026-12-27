@@ -1,6 +1,14 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { hasScopeCovering, hasScopeWithin } from '@keelgate/lib/permissions';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
@@ -27,6 +35,8 @@ interface SessionContextValue {
   tenants?: TenantOption[];
   /** The session's tenant; names it when a refused switch left it out of the eligible set. */
   tenantId?: string;
+  /** Reads the session again, after something gave the principal other scopes. */
+  refresh?: () => void;
 }
 
 // ── Context ──────────────────────────────────────────────────────────────────
@@ -53,6 +63,8 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
     user: null,
     loaded: false,
   });
+  const [reads, setReads] = useState(0);
+  const refresh = useCallback(() => setReads((n) => n + 1), []);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -93,23 +105,26 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       mounted = false;
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [reads]);
 
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  const session = useMemo(() => ({ ...value, refresh }), [value, refresh]);
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
 /** Supplies a fixed, loaded scope set. For tests and stories, where no BFF session exists. */
 export function StaticPermissionsProvider({
   scopes,
   apiAuthoring,
+  refresh,
   children,
 }: {
   scopes: string[];
   apiAuthoring?: boolean;
+  refresh?: () => void;
   children: ReactNode;
 }) {
   return (
-    <SessionContext.Provider value={{ scopes, user: null, loaded: true, apiAuthoring }}>
+    <SessionContext.Provider value={{ scopes, user: null, loaded: true, apiAuthoring, refresh }}>
       {children}
     </SessionContext.Provider>
   );

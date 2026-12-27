@@ -13,6 +13,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+import { StaticPermissionsProvider } from '../../_components/permissions-provider';
 import { FactoriesPage } from './factories-page';
 import {
   ALERT_DESK,
@@ -142,6 +143,15 @@ describe('FactoriesPage', () => {
     expect(nav.push).toHaveBeenCalledWith(`/factories/${DESK.id}`);
   });
 
+  it('lets who manages one factory sync that one', async () => {
+    serve([DESK, { ...BROKEN, rights: ['read'] }]);
+    renderWithProviders(<FactoriesPage />, { scopes: [`factories:${DESK.id}:manage`] });
+    const sync = async (name: string) =>
+      within(await row(name)).getByRole('button', { name: `Sync ${name} now` });
+    expect(await sync('Issue desk')).toBeEnabled();
+    expect(await sync('Docs desk')).toBeDisabled();
+  });
+
   it('is a list of cards on a narrow screen, each a control of its own', async () => {
     setViewportWidth(375);
     serve([DESK]);
@@ -169,7 +179,12 @@ describe('FactoriesPage', () => {
           : HttpResponse.json({ ...SUPPORT, id: 'factory-new' }, { status: 201 });
       }),
     );
-    renderWithProviders(<FactoriesPage />);
+    const readSession = vi.fn();
+    renderWithProviders(
+      <StaticPermissionsProvider scopes={['factories:create']} refresh={readSession}>
+        <FactoriesPage />
+      </StaticPermissionsProvider>,
+    );
     await userEvent.click(await screen.findByRole('button', { name: 'New factory' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('button', { name: 'Create factory' })).toBeDisabled();
@@ -180,6 +195,8 @@ describe('FactoriesPage', () => {
     expect(nav.push).not.toHaveBeenCalled();
     await userEvent.click(dialog.getByRole('button', { name: 'Create factory' }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/factories/factory-new'));
+    // It gave the person rights that the session does not say yet.
+    expect(readSession).toHaveBeenCalledOnce();
     expect(sent[1]).toEqual({ name: 'Support', description: 'Answers questions.' });
   });
 
