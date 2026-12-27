@@ -180,10 +180,7 @@ func (w *Worker) giveBack(ctx context.Context) bool {
 	for delay, fires := range byDelay {
 		settled, err := w.repo.ReturnAlertPending(ctx, fires, delay)
 		if err == nil {
-			// A message of an alert took in what arrived of its alert meanwhile, and has its own outcome.
-			for _, dr := range settled {
-				w.svc.outcomes.record(ctx, dr)
-			}
+			w.svc.outcomes.recordEach(ctx, settled)
 			continue
 		}
 		w.logger.Error(ctx, "failed to put claimed fires back in the queue",

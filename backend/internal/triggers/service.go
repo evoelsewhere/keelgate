@@ -126,7 +126,7 @@ type alertMessageStore interface {
 	TakeInAlertMessages(ctx context.Context, p PendingDelivery) (waiting PendingDelivery, settled []*DeliveryRun, err error)
 	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
 	HoldPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) ([]*DeliveryRun, error)
-	RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled *DeliveryRun, err error)
+	RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled []*DeliveryRun, err error)
 }
 
 // Service implements the Triggers business logic.

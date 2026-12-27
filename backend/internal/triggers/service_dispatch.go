@@ -85,8 +85,9 @@ func admissionReason(r AdmissionResult) string {
 // to prevent.
 //
 // held reports a fire that is back in the queue, to wait for a starting run or for
-// a platform fault to pass, which the worker must not release. An error means the
-// database could not be reached: the worker puts the fire back.
+// a platform fault to pass, or one this worker no longer claims; the worker must
+// not release it in either case. An error means the database could not be
+// reached: the worker puts the fire back.
 func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, p.TenantID, p.TriggerID)
 	if err != nil {
@@ -178,7 +179,8 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 
 // dispatchAlertAndJoin dispatches a message of an alert that a worker has
 // claimed, and returns the message that is to start a run. settled reports that
-// none does, and held that the message went back to the queue.
+// none does, and held that the message went back to the queue, or is in it
+// already and no longer this worker's to remove.
 //
 // A fire that starts a run first takes in what arrived of its alert while it was
 // being started, as one that was never claimed does when it waits. A recovery
@@ -188,9 +190,12 @@ func (s *Service) dispatchAlertAndJoin(ctx context.Context, t Trigger, p Pending
 	if settled, held, err := s.dispatchAlert(ctx, t, p); settled || err != nil {
 		return p, settled, held, err
 	}
-	waiting, landed := s.takesInWhatArrived(ctx, t, p)
-	for _, dr := range landed {
-		s.outcomes.record(ctx, dr)
+	waiting, gone, landed := s.takesInWhatArrived(ctx, t, p)
+	s.outcomes.recordEach(ctx, landed)
+	if gone {
+		// The claim was lost while this fire was being dispatched. It starts no run here, and its
+		// row stays where it is: whoever holds it now dispatches it and records its outcome.
+		return waiting, true, true, nil
 	}
 	if !deref(waiting.AlertStarts) {
 		settled, held, err := s.dispatchAlert(ctx, t, waiting)

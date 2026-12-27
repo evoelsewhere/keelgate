@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -250,7 +251,7 @@ func TestPostgres_ARecoveryWaitsForItsFire(t *testing.T) {
 		t.Fatalf("claim = %v, %v", claimed, err)
 	}
 	over := admitAlertNews(t, r, tr, "resolved", "a")
-	if settled, err := r.RetryAlertPending(t.Context(), claimed[i], 10*time.Second, "waiting"); err != nil || settled == nil || settled.DeliveryID != over {
+	if settled, err := r.RetryAlertPending(t.Context(), claimed[i], 10*time.Second, "waiting"); err != nil || len(settled) != 1 || settled[0].DeliveryID != over {
 		t.Fatalf("settled = %+v, %v, want the recovery %s taken into its fire", settled, err, over)
 	}
 	if _, err := r.pool.Exec(t.Context(), `UPDATE trigger_pending_deliveries SET dispatch_after = NULL WHERE id = $1`, claimed[i].ID); err != nil {
@@ -309,7 +310,7 @@ func TestPostgres_ReturningAFireTakesInItsAlert(t *testing.T) {
 	}
 	over := admitAlertNews(t, r, tr, "resolved", "a")
 	settled, err := r.RetryAlertPending(ctx, claimed[i], 0, "waiting")
-	if err != nil || settled == nil || settled.DeliveryID != over || settled.Status != RunStatusAlertOver || deref(settled.Error) != reasonAlertToldLater {
+	if err != nil || len(settled) != 1 || settled[0].DeliveryID != over || settled[0].Status != RunStatusAlertOver || deref(settled[0].Error) != reasonAlertToldLater {
 		t.Fatalf("settled = %+v, %v, want the recovery %s told later", settled, err, over)
 	}
 	waiting := waitingFor(t, r, tr.ID, "a")
@@ -327,7 +328,7 @@ func TestPostgres_ReturningAFireTakesInItsAlert(t *testing.T) {
 	}
 
 	// With nothing of its alert arrived, the fire goes back as it was.
-	if settled, err := r.RetryAlertPending(ctx, again[j], time.Minute, "waiting"); err != nil || settled != nil {
+	if settled, err := r.RetryAlertPending(ctx, again[j], time.Minute, "waiting"); err != nil || len(settled) != 0 {
 		t.Errorf("settled = %+v, %v, want none", settled, err)
 	}
 	if got := claimedDeliveries(t, r, tenant); len(got) != 0 {
@@ -422,6 +423,68 @@ func TestPostgres_TakingInAnAlertNeedsTheClaim(t *testing.T) {
 	}
 }
 
+// Every message of an alert that waits beside a claimed fire is taken in when
+// the fire goes back to the queue, and each of them has its own outcome. A
+// delivery that lost its outcome reads as in progress for good.
+//
+// Admission leaves one message of an alert waiting, so the second recovery below
+// is stored as its own row by hand: the statement takes in what waits, and this
+// holds it to that.
+func TestPostgres_AReturnedFireTakesInEveryWaitingMessage(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	first := admitAlertNews(t, r, tr, "resolved", "a")
+	second := seedWaitingAlertMessage(t, r, tr, "resolved", "a")
+
+	settled, err := r.RetryAlertPending(ctx, claimed[i], 0, waitingReasonPrefix+"for a fault to pass")
+	if err != nil || len(settled) != 2 {
+		t.Fatalf("settled = %+v, %v, want the outcome of each of the two messages that waited", settled, err)
+	}
+	told := map[string]bool{}
+	for _, dr := range settled {
+		if dr.Status != RunStatusAlertOver || deref(dr.Error) != reasonAlertToldLater {
+			t.Errorf("outcome of %s = %s (%q), want %s (%q)", dr.DeliveryID, dr.Status, deref(dr.Error), RunStatusAlertOver, reasonAlertToldLater)
+		}
+		told[dr.DeliveryID] = true
+	}
+	if !told[first] || !told[second] {
+		t.Errorf("outcomes for %v, want both %s and %s", told, first, second)
+	}
+}
+
+// seedWaitingAlertMessage stores a delivery and its queue row, as admission would
+// for a message of an alert that arrives while none of its alert waits.
+func seedWaitingAlertMessage(t *testing.T, r *postgresRepository, tr *Trigger, status, key string) string {
+	t.Helper()
+	ctx := context.Background()
+	d := &Delivery{
+		ID: uuid.NewString(), TenantID: tr.TenantID, SourceID: tr.SourceID, Kind: KindWebhook,
+		ProviderDeliveryID: uuid.NewString(), EventType: alertEventPrefix + status, Status: StatusVerified,
+	}
+	if inserted, err := r.InsertDelivery(ctx, d); err != nil || !inserted {
+		t.Fatalf("InsertDelivery = %v, %v", inserted, err)
+	}
+	news := newAlertNews(integrations.Alert{Status: status, Key: key, Title: "t"}, false)
+	fields, err := json.Marshal(map[string]string{alertNewsField: news.encode()})
+	if err != nil {
+		t.Fatalf("marshal fields: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `
+		INSERT INTO trigger_pending_deliveries (id, tenant_id, trigger_id, delivery_id, fields, coalesce_key, alert_starts, dispatch_after)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+	`, uuid.NewString(), tr.TenantID, tr.ID, d.ID, fields, key, !news.over()); err != nil {
+		t.Fatalf("store a waiting message of an alert: %v", err)
+	}
+	return d.ID
+}
+
 // A worker that puts back the copy of a fire it claimed before that fire took in
 // a newer message of its alert writes nothing of the older copy. The row still
 // carries the newer message's delivery and the news of both: writing the copy
@@ -467,5 +530,66 @@ func TestPostgres_PuttingBackAnOlderCopyKeepsWhatWasTakenIn(t *testing.T) {
 	}
 	if !news.over() {
 		t.Errorf("the fire carries %+v, want it over: the recovery that arrived is in it", news)
+	}
+}
+
+// A worker gives back the fires of several triggers in one call, and each message
+// of an alert takes in what arrived of its own alert. The triggers are locked in
+// one order whichever order the fires are listed in, so two workers doing this at
+// once cannot each hold the trigger the other asks for.
+func TestPostgres_ReturningFiresOfSeveralTriggers(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	first, second := seedAlertTrigger(t, r, tenant, 4), seedAlertTrigger(t, r, tenant, 4)
+	var fires []PendingDelivery
+	for _, tr := range []*Trigger{first, second} {
+		fire := admitAlertNews(t, r, tr, "firing", "a")
+		claimed, err := r.ClaimPending(ctx, 100)
+		i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+		if err != nil || i < 0 {
+			t.Fatalf("claim = %v, %v, want the fire of %s", claimed, err, tr.Name)
+		}
+		fires = append(fires, claimed[i])
+		admitAlertNews(t, r, tr, "resolved", "a")
+	}
+	reversed := []PendingDelivery{fires[1], fires[0]}
+	settled, err := r.ReturnAlertPending(ctx, reversed, 0)
+	if err != nil || len(settled) != 2 {
+		t.Fatalf("settled = %+v, %v, want one recovery of each trigger told later", settled, err)
+	}
+	got, err := r.ClaimPending(ctx, 100)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("claim = %+v, %v, want the fire of each trigger", got, err)
+	}
+	for _, tr := range []*Trigger{first, second} {
+		i := slices.IndexFunc(got, func(p PendingDelivery) bool { return p.TriggerID == tr.ID })
+		if i < 0 || !deref(got[i].AlertStarts) {
+			t.Fatalf("claimed %+v, want the fire of %s", got, tr.Name)
+		}
+		if news, ok := readAlertNews(got[i].Fields); !ok || !news.over() {
+			t.Errorf("the fire of %s carries %+v, want it over", tr.Name, news)
+		}
+	}
+}
+
+// The triggers of a batch are locked in the order of their ids, whichever order
+// the caller listed the fires in. Two workers that each took their own order could
+// each hold the trigger row the other asks for, and Postgres would abort one.
+func TestInTriggerOrder_OneOrderForEveryCaller(t *testing.T) {
+	fires := []PendingDelivery{
+		{ID: "p-3", TriggerID: "t-b"},
+		{ID: "p-1", TriggerID: "t-c"},
+		{ID: "p-2", TriggerID: "t-a"},
+		{ID: "p-4", TriggerID: "t-b"},
+	}
+	var got []string
+	for _, p := range inTriggerOrder(fires) {
+		got = append(got, p.TriggerID+"/"+p.ID)
+	}
+	if want := []string{"t-a/p-2", "t-b/p-3", "t-b/p-4", "t-c/p-1"}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+	if fires[0].ID != "p-3" {
+		t.Errorf("the caller's slice was reordered: %+v", fires)
 	}
 }

@@ -534,18 +534,6 @@ func (d *alertDesk) claimFire() PendingDelivery {
 	return claimed[0]
 }
 
-// started counts the runs that keelgate-agents started, and not the starts that failed.
-func (d *alertDesk) started() int {
-	d.t.Helper()
-	n := 0
-	for _, call := range d.deps.agents.calls {
-		if call.initialMessage != "" {
-			n++
-		}
-	}
-	return n
-}
-
 // A start that meets a fault of the platform is tried again later. A recovery
 // that arrives in the meantime goes with the fire, as one that arrived while it waited does.
 func TestAlertOver_ARecoveryDuringAFailingStart(t *testing.T) {
@@ -765,6 +753,44 @@ func TestAlertOver_PuttingBackAnOlderCopyOfAFireLosesNothing(t *testing.T) {
 		t.Errorf("prompt = %s", call.initialMessage)
 	}
 	d.want(stale.DeliveryID, RunStatusSuperseded, reasonAlertRepeated)
+}
+
+// Every message a fire takes in when it goes back to the queue gets its own
+// outcome, however many wait there. A delivery that lost its outcome reads as in
+// progress for good, which is the harm this pull request set out to remove.
+//
+// Admission leaves one message of an alert waiting, so the second one below is
+// put in the queue by hand: the repository says it takes in every message of the
+// alert that waits, and this holds it to that.
+func TestAlertOver_EveryMessageTakenInGetsItsOutcome(t *testing.T) {
+	d := newAlertDesk(t, nil)
+	d.send("firing", "")
+	claimed := d.claimFire()
+	first := d.send("resolved", "")
+	const second = "delivery-of-a-second-recovery"
+	d.deps.repo.mu.Lock()
+	d.deps.repo.pending = append(d.deps.repo.pending, &pendingRow{PendingDelivery: PendingDelivery{
+		ID: "p-second-recovery", TenantID: testTenant, TriggerID: d.trigger.ID, DeliveryID: second,
+		Fields: map[string]string{alertNewsField: newAlertNews(
+			integrations.Alert{Status: integrations.AlertResolved, Key: "disk-db-1", Title: "Disk full"}, false).encode()},
+		CoalesceKey: "disk-db-1", AlertStarts: new(false), EnqueuedAt: time.Now(),
+	}})
+	d.deps.repo.mu.Unlock()
+
+	settled, err := d.deps.repo.RetryAlertPending(t.Context(), claimed, 0, waitingReasonPrefix+"for a fault to pass")
+	if err != nil || len(settled) != 2 {
+		t.Fatalf("settled = %+v, %v, want the outcome of each of the two messages that waited", settled, err)
+	}
+	told := map[string]bool{}
+	for _, dr := range settled {
+		if dr.Status != RunStatusAlertOver || deref(dr.Error) != reasonAlertToldLater {
+			t.Errorf("outcome of %s = %s (%q), want %s (%q)", dr.DeliveryID, dr.Status, deref(dr.Error), RunStatusAlertOver, reasonAlertToldLater)
+		}
+		told[dr.DeliveryID] = true
+	}
+	if !told[first] || !told[second] {
+		t.Errorf("outcomes for %v, want both %s and %s", told, first, second)
+	}
 }
 
 // The queue hands out one message of an alert at a time: none while another of

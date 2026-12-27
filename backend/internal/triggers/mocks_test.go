@@ -1731,6 +1731,10 @@ func (m *mockRepository) EnqueueWithinCeiling(_ context.Context, p *PendingDeliv
 // which rows are claimable is decided by SQL, and asserting it here would only
 // confirm this file agrees with itself. TestPostgres_StrandedClaimReleasesItsSlot
 // and its neighbours cover that against the database.
+//
+// A message of an alert is another matter: a recovery handed out before the fire
+// of its alert is settled for good, which is the bug of issue 222, so the two
+// clauses that hold one back are modelled here and run in CI.
 func (m *mockRepository) ClaimPending(_ context.Context, limit int) ([]PendingDelivery, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1743,9 +1747,7 @@ func (m *mockRepository) ClaimPending(_ context.Context, limit int) ([]PendingDe
 		if p.claimed || time.Now().Before(p.dispatchAfter) {
 			continue
 		}
-		// No message of an alert is claimed while another of the same alert is. Which rows that holds is SQL,
-		// and TestPostgres_ARecoveryWaitsForItsFire and its neighbours cover it against the database.
-		if p.AlertStarts != nil && m.alertClaimedLocked(p.PendingDelivery) {
+		if p.AlertStarts != nil && m.alertHoldsBackLocked(p.PendingDelivery) {
 			continue
 		}
 		p.claimed = true
@@ -1755,11 +1757,26 @@ func (m *mockRepository) ClaimPending(_ context.Context, limit int) ([]PendingDe
 	return out, nil
 }
 
-// alertClaimedLocked reports whether a message of the same alert as p is claimed. The caller holds mu.
-func (m *mockRepository) alertClaimedLocked(p PendingDelivery) bool {
+// alertHoldsBackLocked reports whether the real statement holds p, a message of
+// an alert, back: another message of the same alert is claimed, or an older one
+// of the same alert waits. Either way p is not the one to dispatch next. The
+// caller holds mu.
+func (m *mockRepository) alertHoldsBackLocked(p PendingDelivery) bool {
 	return slices.ContainsFunc(m.pending, func(r *pendingRow) bool {
-		return r.claimed && r.ID != p.ID && r.TriggerID == p.TriggerID && r.CoalesceKey == p.CoalesceKey && r.AlertStarts != nil
+		if r.ID == p.ID || r.TriggerID != p.TriggerID || r.CoalesceKey != p.CoalesceKey || r.AlertStarts == nil {
+			return false
+		}
+		return r.claimed || arrivedBefore(r.PendingDelivery, p)
 	})
+}
+
+// arrivedBefore reports whether a waited for its alert longer than b, which the
+// id decides when both arrived at once, as the statement's order does.
+func arrivedBefore(a, b PendingDelivery) bool {
+	if !a.EnqueuedAt.Equal(b.EnqueuedAt) {
+		return a.EnqueuedAt.Before(b.EnqueuedAt)
+	}
+	return a.ID < b.ID
 }
 
 // ReclaimStalePending mirrors the SQL: un-claim rows whose claim is older than
@@ -2202,7 +2219,8 @@ func drainPending(t *testing.T, svc *Service, repo *mockRepository) {
 
 // ReturnAlertPending puts claimed rows back, after a delay when there is one. A
 // claimed message of an alert takes in the unclaimed messages of its alert first,
-// as the SQL does. The locks are TestPostgres_ReturnPendingTakesInItsAlert's.
+// as the SQL does, and from the same starting point: the row, not the copy the
+// caller holds.
 func (m *mockRepository) ReturnAlertPending(_ context.Context, returned []PendingDelivery, delay time.Duration) ([]*DeliveryRun, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -2221,13 +2239,14 @@ func (m *mockRepository) ReturnAlertPending(_ context.Context, returned []Pendin
 }
 
 // TakeInAlertMessages mirrors the SQL: a claimed message of an alert takes in
-// the waiting ones, and what it became is returned. The transaction is the SQL's.
+// the waiting ones, and what it became is returned. The transaction is the SQL's,
+// and so is starting from the row rather than from the caller's copy.
 func (m *mockRepository) TakeInAlertMessages(_ context.Context, p PendingDelivery) (PendingDelivery, []*DeliveryRun, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row := m.pendingByIDLocked(p.ID)
 	if row == nil || !row.claimed {
-		return PendingDelivery{}, nil, nil
+		return p, nil, ErrPendingNotClaimed
 	}
 	waiting, settled := m.takeInLocked(row, reasonAlertToldAtOnce)
 	return waiting, settled, nil
@@ -2235,17 +2254,18 @@ func (m *mockRepository) TakeInAlertMessages(_ context.Context, p PendingDeliver
 
 // takeInLocked adds the waiting messages of a claimed row's alert to it, newest
 // first, and returns the row as it is then with the outcome of each message that
-// no longer waits. The caller holds mu.
-func (m *mockRepository) takeInLocked(row *pendingRow, told string) (PendingDelivery, []*DeliveryRun) {
+// no longer waits. A row that is no message of an alert comes back as it is, as
+// the SQL's does. The caller holds mu.
+func (m *mockRepository) takeInLocked(row *pendingRow, recoveryReason string) (PendingDelivery, []*DeliveryRun) {
 	p := row.PendingDelivery
-	if p.AlertStarts == nil || !row.claimed {
-		return PendingDelivery{}, nil
+	if p.AlertStarts == nil {
+		return p, nil
 	}
 	arrived := m.waitingAlertLocked(p)
 	if len(arrived) == 0 {
 		return p, nil
 	}
-	waiting, settled := takeInAlert(m.triggerLocked(p.TriggerID, p.TenantID), p, arrived, told)
+	waiting, settled := takeInAlert(m.triggerLocked(p.TriggerID, p.TenantID), p, arrived, recoveryReason)
 	before := row.DeliveryID
 	row.DeliveryID, row.Fields, row.AlertStarts = waiting.DeliveryID, waiting.Fields, waiting.AlertStarts
 	if row.DeliveryID != before {
@@ -2313,12 +2333,9 @@ func (m *mockRepository) HoldPending(_ context.Context, p PendingDelivery, delay
 }
 
 // RetryAlertPending is HoldPending without the count.
-func (m *mockRepository) RetryAlertPending(_ context.Context, p PendingDelivery, delay time.Duration, reason string) (*DeliveryRun, error) {
+func (m *mockRepository) RetryAlertPending(_ context.Context, p PendingDelivery, delay time.Duration, reason string) ([]*DeliveryRun, error) {
 	settled, _, err := m.waitPending(p, delay, reason, false)
-	if len(settled) > 0 {
-		return settled[0], err
-	}
-	return nil, err
+	return settled, err
 }
 
 func (m *mockRepository) waitPending(p PendingDelivery, delay time.Duration, reason string, holds bool) ([]*DeliveryRun, PendingDelivery, error) {

@@ -140,6 +140,15 @@ func (o outcomeRecorder) record(ctx context.Context, dr *DeliveryRun) {
 	}
 }
 
+// recordEach records outcomes that a message of an alert left behind when it
+// took in what arrived of its alert. Each is its own delivery's outcome, and a
+// delivery without one reads as in progress for good.
+func (o outcomeRecorder) recordEach(ctx context.Context, runs []*DeliveryRun) {
+	for _, dr := range runs {
+		o.record(ctx, dr)
+	}
+}
+
 // recordAll records outcomes in the transaction of ctx, each in a savepoint, so
 // that one row the database refuses does not cost the others theirs. It returns
 // those that landed, which the caller counts once the transaction is committed.

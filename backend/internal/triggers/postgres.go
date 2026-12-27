@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -1846,7 +1847,7 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		               SELECT c.id FROM trigger_pending_deliveries c
 		               WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL
 		                 AND  c.claimed_at IS NULL
-		               ORDER  BY c.enqueued_at LIMIT 1))
+		               ORDER  BY c.enqueued_at, c.id LIMIT 1))
 		),
 		claimable AS (
 		    SELECT p.id
@@ -2629,14 +2630,18 @@ const returnPendingSQL = `
 	WHERE  id = ANY($1) AND claimed_at IS NOT NULL
 `
 
-// ReturnAlertPending puts claimed fires that were not started back in the queue,
-// claimable again after delay. A fire that is not claimed is left alone. A
-// message of an alert first takes in what arrived of its alert meanwhile.
+// ReturnAlertPending is PendingQueue.ReturnAlertPending.
+//
+// The fires go back in the order of their triggers, so that two workers putting
+// fires back at the same time lock the trigger rows in one order. A batch holds
+// fires of several triggers, and each takes its own trigger's lock: in the order
+// the caller listed them, two replicas could each hold what the other asks for,
+// and Postgres would abort one of them.
 func (r *postgresRepository) ReturnAlertPending(ctx context.Context, returned []PendingDelivery, delay time.Duration) ([]*DeliveryRun, error) {
 	var settled []*DeliveryRun
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		back := alertReturner{tx: tx}
-		for _, p := range returned {
+		for _, p := range inTriggerOrder(returned) {
 			landed, returnErr := back.returnClaimed(ctx, p, delay, nil, 0, false)
 			if returnErr != nil {
 				return returnErr
@@ -2651,10 +2656,18 @@ func (r *postgresRepository) ReturnAlertPending(ctx context.Context, returned []
 	return settled, nil
 }
 
-// HoldPending returns a claimed fire to the queue until delay has passed and
-// counts the hold, and records reason on the delivery, in one transaction.
-// A message of an alert first takes in what arrived of its alert meanwhile,
-// and the outcome of each message that no longer waits is returned.
+// inTriggerOrder is the same fires, those of one trigger together and the
+// triggers in the order of their ids, so that every caller of ReturnAlertPending
+// locks the triggers a batch touches in the same order.
+func inTriggerOrder(fires []PendingDelivery) []PendingDelivery {
+	out := slices.Clone(fires)
+	slices.SortStableFunc(out, func(a, b PendingDelivery) int {
+		return cmp.Or(strings.Compare(a.TriggerID, b.TriggerID), strings.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// HoldPending is PendingQueue.HoldPending.
 func (r *postgresRepository) HoldPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled []*DeliveryRun, err error) {
 	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		landed, returnErr := (&alertReturner{tx: tx}).returnClaimed(ctx, p, delay, &reason, 1, true)
@@ -2665,12 +2678,10 @@ func (r *postgresRepository) HoldPending(ctx context.Context, p PendingDelivery,
 }
 
 // RetryAlertPending is HoldPending without the count.
-func (r *postgresRepository) RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled *DeliveryRun, err error) {
+func (r *postgresRepository) RetryAlertPending(ctx context.Context, p PendingDelivery, delay time.Duration, reason string) (settled []*DeliveryRun, err error) {
 	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		landed, returnErr := (&alertReturner{tx: tx}).returnClaimed(ctx, p, delay, &reason, 0, true)
-		if len(landed) > 0 {
-			settled = landed[0]
-		}
+		settled = landed
 		return returnErr
 	})
 	return settled, err

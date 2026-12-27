@@ -103,9 +103,6 @@ func (s *Service) waitAtLeast(ctx context.Context, t Trigger, p PendingDelivery,
 	if err != nil {
 		return fmt.Errorf("return the fire to the queue: %w", err)
 	}
-	if settled != nil {
-		// A message of an alert took in what arrived of its alert while it was being dispatched, and has its own outcome.
-		s.outcomes.record(ctx, settled)
-	}
+	s.outcomes.recordEach(ctx, settled)
 	return nil
 }

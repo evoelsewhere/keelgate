@@ -43,15 +43,20 @@ func (r *postgresRepository) OpenAlertRuns(ctx context.Context, triggerID, key, 
 	return runs, nil
 }
 
-// TakeInAlertMessages adds to a claimed message of an alert, p, the unclaimed
-// messages of its alert, in one transaction, as a fire that goes back to the
-// queue does (takeInAlert). It returns the message as it is from now on, which
-// may be another delivery than p, and the outcome of each message that no
-// longer waits. A p that is no longer claimed comes back as it is, with an empty id.
+// TakeInAlertMessages is PendingQueue.TakeInAlertMessages. The row is what is
+// added to, not the caller's copy of it (claimedRow).
 func (r *postgresRepository) TakeInAlertMessages(ctx context.Context, p PendingDelivery) (waiting PendingDelivery, settled []*DeliveryRun, err error) {
 	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		back := alertReturner{tx: tx}
+		row, claimed, rowErr := back.claimedRow(ctx, p.ID)
+		if rowErr != nil {
+			return rowErr
+		}
+		if !claimed {
+			return ErrPendingNotClaimed
+		}
 		var takeErr error
-		waiting, settled, takeErr = (&alertReturner{tx: tx}).takeIn(ctx, p, reasonAlertToldAtOnce)
+		waiting, settled, takeErr = back.takeIn(ctx, row, reasonAlertToldAtOnce)
 		return takeErr
 	})
 	if err != nil {
@@ -77,36 +82,32 @@ func lockWaitingAlert(ctx context.Context, tx pgx.Tx, p PendingDelivery) ([]Pend
 }
 
 // alertReturner puts claimed messages of an alert back in the queue, together
-// with what arrived of each alert while a worker held it. The caller holds the
-// transaction.
+// with what arrived of each alert while a worker held it.
 type alertReturner struct {
 	tx pgx.Tx
 	// triggers is the trigger of each fire named by id, read once under lock.
 	triggers map[string]Trigger
 }
 
-// takeIn adds the unclaimed messages of p's alert to a claimed p, newest first,
-// and writes what p became. told is the reason of a recovery put together with
-// the fire. It returns p as it is from now on, and the outcome of each message
-// that no longer waits. A p that is no longer claimed comes back with an empty id.
-func (a *alertReturner) takeIn(ctx context.Context, p PendingDelivery, told string) (waiting PendingDelivery, settled []*DeliveryRun, err error) {
-	claimed, err := a.claimed(ctx, p.ID)
-	if err != nil {
-		return PendingDelivery{}, nil, err
-	}
-	if !claimed || p.AlertStarts == nil {
-		return PendingDelivery{}, nil, nil
+// takeIn adds the unclaimed messages of p's alert to p, a fire the queue holds
+// as claimed, newest first, and writes what p became. recoveryReason is the reason
+// recorded on a recovery that is put together with the fire. It returns p as it is from now on, and
+// the outcome of each message that no longer waits. A fire that is no message of
+// an alert, or has nothing of its alert waiting, comes back as it is.
+func (a *alertReturner) takeIn(ctx context.Context, p PendingDelivery, recoveryReason string) (waiting PendingDelivery, settled []*DeliveryRun, err error) {
+	if p.AlertStarts == nil {
+		return p, nil, nil
 	}
 	t, err := a.lockTrigger(ctx, p)
 	if err != nil {
-		return PendingDelivery{}, nil, err
+		return p, nil, err
 	}
 	arrived, err := lockWaitingAlert(ctx, a.tx, p)
 	if err != nil || len(arrived) == 0 {
 		return p, nil, err
 	}
 	before := p.DeliveryID
-	waiting, settled = takeInAlert(t, p, arrived, told)
+	waiting, settled = takeInAlert(t, p, arrived, recoveryReason)
 	fields, err := json.Marshal(waiting.Fields)
 	if err != nil {
 		return PendingDelivery{}, nil, fmt.Errorf("marshal alert fields: %w", err)
@@ -129,8 +130,13 @@ func (a *alertReturner) takeIn(ctx context.Context, p PendingDelivery, told stri
 // waits of its alert, and the outcome of each message that no longer waits is
 // returned for the caller to record. A fire that is not claimed is left alone,
 // or refused with ErrPendingNotClaimed when requireClaimed says the caller holds it.
+//
+// p names the fire. What is put back is the row as the queue holds it, which may
+// be further on than the caller's copy: a fire that took in a newer message of its
+// alert carries that message's delivery, and its outcome is already recorded, so
+// writing the older copy back would lose the message for good.
 func (a *alertReturner) returnClaimed(ctx context.Context, p PendingDelivery, delay time.Duration, reason *string, holds int16, requireClaimed bool) (settled []*DeliveryRun, err error) {
-	claimed, err := a.claimed(ctx, p.ID)
+	row, claimed, err := a.claimedRow(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -140,12 +146,10 @@ func (a *alertReturner) returnClaimed(ctx context.Context, p PendingDelivery, de
 		}
 		return nil, nil
 	}
-	before, waiting := p.DeliveryID, p
-	if p.AlertStarts != nil {
-		waiting, settled, err = a.takeIn(ctx, p, reasonAlertToldLater)
-		if err != nil || waiting.ID == "" {
-			return nil, err
-		}
+	before := row.DeliveryID
+	waiting, settled, err := a.takeIn(ctx, row, reasonAlertToldLater)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := a.tx.Exec(ctx, returnPendingSQL, []string{p.ID}, delay.Seconds()); err != nil {
 		return nil, fmt.Errorf("return pending deliveries: %w", err)
@@ -165,16 +169,26 @@ func (a *alertReturner) returnClaimed(ctx context.Context, p PendingDelivery, de
 	return settled, nil
 }
 
-// claimed reports whether the fire with this id is still claimed.
-func (a *alertReturner) claimed(ctx context.Context, pendingID string) (bool, error) {
-	var claimed bool
-	if err := a.tx.QueryRow(ctx, `SELECT claimed_at IS NOT NULL FROM trigger_pending_deliveries WHERE id = $1`, pendingID).Scan(&claimed); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-		return false, fmt.Errorf("read the claim of a fire: %w", err)
+// claimedRow is the fire with this id as the queue holds it, and whether a
+// worker still claims it. It is what every write to a claimed fire starts from:
+// the copy the caller has may be older than the row, as a message of an alert
+// takes in what arrives of its alert while it is being dispatched.
+func (a *alertReturner) claimedRow(ctx context.Context, pendingID string) (p PendingDelivery, claimed bool, err error) {
+	rows, err := a.tx.Query(ctx, `
+		SELECT `+pendingColumns+` FROM trigger_pending_deliveries WHERE id = $1 AND claimed_at IS NOT NULL FOR UPDATE
+	`, pendingID)
+	if err != nil {
+		return PendingDelivery{}, false, fmt.Errorf("read the claim of a fire: %w", err)
 	}
-	return claimed, nil
+	defer rows.Close()
+	found, err := scanPending(rows)
+	if err != nil {
+		return PendingDelivery{}, false, err
+	}
+	if len(found) == 0 {
+		return PendingDelivery{}, false, nil
+	}
+	return found[0], true, nil
 }
 
 // lockTrigger reads what placing a message of an alert needs of its trigger, under

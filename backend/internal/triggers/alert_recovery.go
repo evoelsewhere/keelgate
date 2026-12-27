@@ -309,19 +309,19 @@ func placeAlert(t Trigger, waiting, p *PendingDelivery, running bool) (place ale
 }
 
 // placeWithWaiting puts p with what waits for its alert, waiting. place is
-// where p goes when nothing waits. told is the reason of a recovery that is put
-// together with a fire.
-func placeWithWaiting(t Trigger, waiting PendingDelivery, p *PendingDelivery, news alertNews, place alertPlace, told string) (alertPlace, *DeliveryRun) {
+// where p goes when nothing waits. recoveryReason is the reason recorded on a
+// recovery that is put together with a fire.
+func placeWithWaiting(t Trigger, waiting PendingDelivery, p *PendingDelivery, news alertNews, place alertPlace, recoveryReason string) (alertPlace, *DeliveryRun) {
 	before, _ := readAlertNews(waiting.Fields)
 	all := before.with(news)
 	if news.over() {
-		return placeRecovery(t, waiting, p, place, all, told)
+		return placeRecovery(t, waiting, p, place, all, recoveryReason)
 	}
-	return placeFire(t, waiting, p, place, all, told)
+	return placeFire(t, waiting, p, place, all, recoveryReason)
 }
 
 // placeFire puts a fire in the place of what waits for its alert.
-func placeFire(t Trigger, waiting PendingDelivery, p *PendingDelivery, place alertPlace, all alertNews, told string) (alertPlace, *DeliveryRun) {
+func placeFire(t Trigger, waiting PendingDelivery, p *PendingDelivery, place alertPlace, all alertNews, recoveryReason string) (alertPlace, *DeliveryRun) {
 	if all.over() && t.AlertOver == AlertOverCancel {
 		// The recovery came first, and the fire has nothing left to start.
 		row := waiting
@@ -335,13 +335,13 @@ func placeFire(t Trigger, waiting PendingDelivery, p *PendingDelivery, place ale
 	}
 	reason := reasonAlertAgain
 	if all.over() {
-		reason = told
+		reason = recoveryReason
 	}
 	return place, refusedOutcome(t, waiting.DeliveryID, RunStatusAlertOver, reason)
 }
 
 // placeRecovery puts a recovery with what waits for its alert, or in its place.
-func placeRecovery(t Trigger, waiting PendingDelivery, p *PendingDelivery, place alertPlace, all alertNews, told string) (alertPlace, *DeliveryRun) {
+func placeRecovery(t Trigger, waiting PendingDelivery, p *PendingDelivery, place alertPlace, all alertNews, recoveryReason string) (alertPlace, *DeliveryRun) {
 	switch {
 	case !deref(waiting.AlertStarts):
 		p.Fields = withNews(p.Fields, all)
@@ -354,7 +354,7 @@ func placeRecovery(t Trigger, waiting PendingDelivery, p *PendingDelivery, place
 	default:
 		row := waiting
 		row.Fields = withNews(waiting.Fields, all)
-		return alertPlace{row: &row, keep: true}, refusedOutcome(t, p.DeliveryID, RunStatusAlertOver, told)
+		return alertPlace{row: &row, keep: true}, refusedOutcome(t, p.DeliveryID, RunStatusAlertOver, recoveryReason)
 	}
 }
 
@@ -362,14 +362,9 @@ func placeRecovery(t Trigger, waiting PendingDelivery, p *PendingDelivery, place
 // while a worker held it, newest first, and returns the message of the alert that
 // is left, with the outcome of each message that no longer waits for that. That
 // message may be another delivery than p: a newer fire takes the place of an older
-// one, and in cancel mode a recovery takes the place of a fire.
-//
-// A fire that is tried again, or is about to start its run, takes in the newer
-// messages of its alert, as one that was never claimed does. Otherwise a
-// recovery that arrived during a start that fails would be sent before the fire,
-// find no run, and be settled for good. told is the reason of a recovery put
-// together with the fire.
-func takeInAlert(t Trigger, p PendingDelivery, arrived []PendingDelivery, told string) (waiting PendingDelivery, settled []*DeliveryRun) {
+// one, and in cancel mode a recovery takes the place of a fire. recoveryReason is
+// the reason recorded on a recovery that is put together with the fire.
+func takeInAlert(t Trigger, p PendingDelivery, arrived []PendingDelivery, recoveryReason string) (waiting PendingDelivery, settled []*DeliveryRun) {
 	waiting = p
 	for _, q := range arrived {
 		news, ok := readAlertNews(q.Fields)
@@ -377,7 +372,7 @@ func takeInAlert(t Trigger, p PendingDelivery, arrived []PendingDelivery, told s
 			continue
 		}
 		q.Fields, q.AlertStarts = maps.Clone(q.Fields), new(!news.over())
-		place, outcome := placeWithWaiting(t, waiting, &q, news, alertPlace{row: &q}, told)
+		place, outcome := placeWithWaiting(t, waiting, &q, news, alertPlace{row: &q}, recoveryReason)
 		waiting = *place.row
 		if outcome != nil {
 			settled = append(settled, outcome)
@@ -489,11 +484,8 @@ func (s *Service) dispatchAlert(ctx context.Context, t Trigger, p PendingDeliver
 
 // alertNotSent puts a message back after a fault that passes, and records any
 // other failure. The run may have it already: hearing twice that an alert is over
-// does no harm, and never hearing it does.
-//
-// A message that goes back takes in what arrived of its alert meanwhile, as any
-// claimed message of an alert does: a fire tried again later then carries the
-// recovery that came while it was being started.
+// does no harm, and never hearing it does. A message that goes back takes in what
+// arrived of its alert meanwhile.
 func (s *Service) alertNotSent(ctx context.Context, t Trigger, p PendingDelivery, err error) (settled, held bool, _ error) {
 	if mayWait(t, p, err) {
 		return true, true, s.waitToStart(ctx, t, p, err)
@@ -518,9 +510,7 @@ func (s *Service) holdForAlertRun(ctx context.Context, t Trigger, p PendingDeliv
 			logging.Field{Key: "error", Value: err.Error()})
 		return fmt.Errorf("hold for the run of the alert: %w", err)
 	}
-	for _, dr := range settled {
-		s.outcomes.record(ctx, dr)
-	}
+	s.outcomes.recordEach(ctx, settled)
 	return nil
 }
 
@@ -529,15 +519,25 @@ func (s *Service) holdForAlertRun(ctx context.Context, t Trigger, p PendingDeliv
 // fire as it now stands. A recovery then goes into the run's first message, or
 // in cancel mode takes the fire's place: the fire is settled and the recovery is
 // dispatched instead, as when the recovery arrives while the fire waits.
-func (s *Service) takesInWhatArrived(ctx context.Context, t Trigger, p PendingDelivery) (PendingDelivery, []*DeliveryRun) {
+//
+// gone says the fire is no longer this worker's to start: another worker holds it
+// by now, or the queue has it back. Nothing is then started and nothing recorded:
+// whoever holds it dispatches it, and records its outcome.
+func (s *Service) takesInWhatArrived(ctx context.Context, t Trigger, p PendingDelivery) (waiting PendingDelivery, gone bool, settled []*DeliveryRun) {
 	waiting, settled, err := s.repo.TakeInAlertMessages(ctx, p)
-	if err != nil {
-		// The fire starts as it is. What arrived waits for the run, and tells it once it is open.
+	switch {
+	case errors.Is(err, ErrPendingNotClaimed):
+		s.logger.Warn(ctx, "the fire of an alert is no longer claimed; it starts nothing here",
+			logging.Field{Key: "trigger_id", Value: t.ID},
+			logging.Field{Key: "delivery_id", Value: p.DeliveryID})
+		return p, true, nil
+	case err != nil:
+		// The fire starts as it is, and what arrived waits for the run.
 		s.logger.Warn(ctx, "the messages of an alert that arrived could not be added to its fire; it starts as it is",
 			logging.Field{Key: "trigger_id", Value: t.ID},
 			logging.Field{Key: "delivery_id", Value: p.DeliveryID},
 			logging.Field{Key: "error", Value: err.Error()})
-		return p, nil
+		return p, false, nil
 	}
-	return waiting, settled
+	return waiting, false, settled
 }
