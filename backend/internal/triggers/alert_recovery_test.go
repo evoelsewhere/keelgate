@@ -672,3 +672,112 @@ func TestAlertOver_ARunThatTheAlertJoined(t *testing.T) {
 		t.Errorf("message to %s = %s", over.runID, over.content)
 	}
 }
+
+// Alertmanager says that an alert still fires with the bytes of the first message.
+func TestAlertOver_AlertmanagerReminders(t *testing.T) {
+	type desk struct {
+		*alertDesk
+		body string
+	}
+	open := func(change func(*CreateTriggerRequest)) desk {
+		svc, deps := newTestService(t)
+		src := alertSource(t, deps, ProviderAlertmanager)
+		req := CreateTriggerRequest{
+			Name: "answer", SourceID: src.ID, EventType: eventAlertFiring, AgentTypeID: "at-1", PromptTemplate: alertPrompt, AlertOver: AlertOverTell,
+		}
+		if change != nil {
+			change(&req)
+		}
+		tr, err := deps.triggers.CreateTrigger(t.Context(), testTenant, nil, req)
+		if err != nil {
+			t.Fatalf("CreateTrigger: %v", err)
+		}
+		return desk{&alertDesk{t: t, svc: svc, deps: deps, src: src, trigger: tr}, firingAlertmanagerBody}
+	}
+	// arrive sends the body after a while, and returns the delivery it left.
+	arrive := func(d desk, after time.Duration, want IngestOutcome) *Delivery {
+		t.Helper()
+		for _, row := range d.deps.repo.deliveries {
+			row.ReceivedAt = row.ReceivedAt.Add(-after)
+		}
+		out, err := d.svc.Ingest(t.Context(), d.src.ID, http.Header{"Authorization": {"Bearer " + d.src.Secret}}, []byte(d.body))
+		if err != nil || out.Outcome != want {
+			t.Fatalf("Ingest = %v, %v, want %v", out.Outcome, err, want)
+		}
+		all := d.deps.repo.allDeliveries()
+		return all[len(all)-1]
+	}
+	const later = 4 * time.Hour
+
+	t.Run("the open run hears it", func(t *testing.T) {
+		d := open(nil)
+		arrive(d, 0, IngestAccepted)
+		d.dispatch()
+		again := arrive(d, later, IngestDuplicate)
+		d.dispatch()
+		if d.runs() != 1 || len(d.deps.agents.messages) != 1 || d.deps.agents.messages[0].deliveryID != again.ID {
+			t.Fatalf("%d runs, messages %+v, want one run told by %s", d.runs(), d.deps.agents.messages, again.ID)
+		}
+		d.want(again.ID, RunStatusJoined, "")
+		if !strings.Contains(deref(again.Reason), "still fires") {
+			t.Errorf("reason = %q", deref(again.Reason))
+		}
+	})
+	t.Run("a retry says nothing", func(t *testing.T) {
+		d := open(nil)
+		arrive(d, 0, IngestAccepted)
+		d.dispatch()
+		arrive(d, 20*time.Second, IngestDuplicate)
+		arrive(d, later, IngestDuplicate)
+		arrive(d, 20*time.Second, IngestDuplicate) // the copy of the reminder from a second Alertmanager
+		d.dispatch()
+		if d.runs() != 1 || len(d.deps.agents.messages) != 1 {
+			t.Errorf("%d runs and %d messages, want one of each", d.runs(), len(d.deps.agents.messages))
+		}
+	})
+	t.Run("a waiting fire takes it in", func(t *testing.T) {
+		d := open(nil)
+		arrive(d, 0, IngestAccepted)
+		arrive(d, later, IngestDuplicate)
+		if d.waiting() != 1 {
+			t.Fatalf("%d fires wait, want 1", d.waiting())
+		}
+		d.dispatch()
+		if call, _ := d.deps.agents.lastCall(); d.runs() != 1 || historyOf(call.initialMessage) != "fired fired" {
+			t.Errorf("%d runs: %s", d.runs(), call.initialMessage)
+		}
+	})
+	t.Run("no run is started for it", func(t *testing.T) {
+		d := open(nil)
+		arrive(d, 0, IngestAccepted)
+		d.dispatch()
+		d.deps.repo.closedRuns = map[string]bool{"run-1": true}
+		again := arrive(d, later, IngestDuplicate)
+		d.dispatch()
+		if d.runs() != 1 || len(d.deps.repo.deliveryRunsFor(again.ID)) != 0 {
+			t.Errorf("%d runs, outcomes %+v, want nothing new", d.runs(), d.deps.repo.deliveryRunsFor(again.ID))
+		}
+	})
+	t.Run("a trigger that does not follow the alert hears nothing", func(t *testing.T) {
+		d := open(func(r *CreateTriggerRequest) { r.AlertOver = "" })
+		arrive(d, 0, IngestAccepted)
+		d.dispatch()
+		again := arrive(d, later, IngestDuplicate)
+		d.dispatch()
+		if d.runs() != 1 || len(d.deps.agents.messages) != 0 || len(d.deps.repo.deliveryRunsFor(again.ID)) != 0 {
+			t.Errorf("%d runs and %d messages, want 1 and 0", d.runs(), len(d.deps.agents.messages))
+		}
+	})
+	t.Run("the end of an alert is said once", func(t *testing.T) {
+		d := open(nil)
+		arrive(d, 0, IngestAccepted)
+		d.dispatch()
+		d.body = strings.Replace(firingAlertmanagerBody, `"status":"firing"`, `"status":"resolved"`, 1)
+		arrive(d, later, IngestAccepted)
+		arrive(d, later, IngestDuplicate)
+		d.dispatch()
+		if len(d.deps.agents.messages) != 1 {
+			t.Errorf("%d messages, want 1", len(d.deps.agents.messages))
+		}
+	})
+}

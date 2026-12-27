@@ -1908,6 +1908,22 @@ func (m *mockRepository) AlertKnown(_ context.Context, triggerID, key string) (b
 	return slices.ContainsFunc(m.deliveryKeys, func(k *DeliveryKey) bool { return k.TriggerID == triggerID && k.Key == key }), nil
 }
 
+func (m *mockRepository) AlertOngoing(_ context.Context, triggerID, key string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.openAlertRunsLocked(triggerID, key, "")) > 0 || slices.ContainsFunc(m.pending, func(p *pendingRow) bool {
+		return p.TriggerID == triggerID && p.CoalesceKey == key && deref(p.AlertStarts)
+	}), nil
+}
+
+func (m *mockRepository) ArrivedWithin(_ context.Context, deliveryID string, d time.Duration) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.deliveries, func(row *Delivery) bool {
+		return (row.ID == deliveryID || deref(row.RedeliveryOf) == deliveryID) && row.FiredBy == "" && time.Since(row.ReceivedAt) < d
+	}), nil
+}
+
 // passTime makes every waiting row claimable, as if its wait were over.
 func (m *mockRepository) passTime() {
 	m.mu.Lock()

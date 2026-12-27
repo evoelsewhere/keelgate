@@ -108,7 +108,7 @@ func TestAlertmanagerAdapter_DeliveryID(t *testing.T) {
 	a := &alertmanagerAdapter{}
 	body1 := []byte(firingAlertmanagerBody)
 	body2 := []byte(firingAlertmanagerBody) // byte-identical replay
-	// Same body → same id (dedupes repeat_interval reminders).
+	// Same body → same id: a reminder of repeat_interval is a repeat.
 	if a.DeliveryID(nil, body1) != a.DeliveryID(nil, body2) {
 		t.Error("expected identical bodies to hash identically")
 	}
