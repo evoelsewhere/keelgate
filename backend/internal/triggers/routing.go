@@ -1,6 +1,8 @@
 package triggers
 
 import (
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+
 	"fmt"
 	"slices"
 	"strings"
@@ -124,6 +126,8 @@ type RoutingConfig struct {
 	candidateSlugs map[string]string
 	// factories are those of the candidates, once they are resolved for a caller.
 	factories map[string]bool
+	// limits are what those factories allow.
+	limits []*policy.FactoryLimit
 }
 
 // joins reports whether deliveries may join open runs.

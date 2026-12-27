@@ -431,6 +431,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	go routescopes.KeepRegistered(ctx, logger, "keelgate-agents", register)
 	factories := agents.NewFactoryService(imported, authz, tenants, atSvc.ScopesChanged)
 	factories.SetManagers(agents.NewFactoryManagers(register, pc, eval))
+	factories.SetLimitedAgents(repo, resolver)
+	atSvc.SetFactoryLimits(imported)
+	runSvc.SetFactoryLimits(imported)
 	controller.SetFactories(factories)
 
 	// Agents and environments are this service's own. Triggers belong to keelgate-triggers.
@@ -691,6 +694,7 @@ func agentRoutes() []routescopes.RouteScope {
 		// Writes are authenticated-only here: the service asks for the right to write agents.
 		{PathPrefix: "/api/v1/factories", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/factories", Method: "PATCH", RequiredScope: ""},
+		{PathPrefix: "/api/v1/factories", Method: "PUT", RequiredScope: ""},
 		{PathPrefix: "/api/v1/factories", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/environment-suggestions", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environment-suggestions/", Method: "GET", RequiredScope: "agents:environments:write"},

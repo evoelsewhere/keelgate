@@ -587,6 +587,9 @@ func startRunRequestError(err error) *api.APIError {
 	if limit, ok := errors.AsType[*TicketLimitError](err); ok {
 		return api.ConflictError(api.ErrCodeConflict, limit.Error(), map[string]any{"reason": "ticket_limit"})
 	}
+	if atFactoryLimit(err) {
+		return api.ConflictError(api.ErrCodeConflict, err.Error(), map[string]any{"reason": "factory_limit"})
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
@@ -827,6 +830,10 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrRunSourcesRefused) || errors.Is(err, ErrRunEventRefused) {
 			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
+		if atFactoryLimit(err) {
+			api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, err.Error(), map[string]any{"reason": "factory_limit"}), nil)
 			return
 		}
 		if invalidMessageRecord(err) {
@@ -1435,7 +1442,7 @@ func attachmentDeletedMessage(err error) string {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles, ErrUnknownScope, ErrUnknownFactory} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles, ErrUnknownScope, ErrUnknownFactory, policy.ErrFactoryLimit} {
 		if errors.Is(err, target) {
 			return true
 		}

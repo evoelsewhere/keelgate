@@ -9,7 +9,15 @@ import { config } from '@keelgate/server/config';
 import { ApiError } from '@keelgate/server/api-error';
 
 /** The details of a refusal that may reach the browser. */
-const SHOWN_DETAILS = ['field', 'reason', 'environments', 'errors', 'missing_scopes', 'verdict'];
+const SHOWN_DETAILS = [
+  'field',
+  'reason',
+  'environments',
+  'errors',
+  'missing_scopes',
+  'verdict',
+  'agents',
+];
 
 interface AgentsRequest {
   method?: string;

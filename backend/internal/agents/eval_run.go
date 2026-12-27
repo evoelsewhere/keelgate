@@ -268,7 +268,10 @@ func (s *AgentTypeService) EnsureTrialAgent(ctx context.Context, parent AgentTyp
 	if err := s.authz.checkAgentWriteIn(ctx, IdentityModeAutonomous, parent.FactoryID); err != nil {
 		return nil, err
 	}
-	if err := s.checkCeiling(ctx, want, s.scopeResolver()); err != nil {
+	// The hidden agent is in no factory of its own. The limit of its parent's bounds the models it tries.
+	limited := want
+	limited.FactoryID = factoryOfAgent(parent)
+	if err := s.checkCeiling(ctx, limited, s.scopeResolver()); err != nil {
 		return nil, err
 	}
 	have, err := s.repo.GetAgentTypeBySlug(ctx, want.TenantID, want.Slug)

@@ -2,7 +2,7 @@
 
 /**
  * @tier 3: factories-scoped. One factory: its state and what can be done with it, and the tabs Flow, Tickets, Agents,
- * Triggers, People and Repository. The address holds the tab, the chosen step and the followed ticket.
+ * Triggers, People, Limits and Repository. The address holds the tab, the chosen step and the followed ticket.
  */
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -51,13 +51,14 @@ import { FactoryDialog } from '../factory-dialog';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
 import { FlowTab, TicketsMissing } from './flow-tab';
+import { LimitsTab } from './limits-tab';
 import { PeopleTab } from './people-tab';
 import { PowerDialog } from './power-dialog';
 import { RepositoryTab } from './repository-tab';
 import { TicketList } from './ticket-list';
 import { TriggersTab } from './triggers-tab';
 
-const TABS = ['flow', 'tickets', 'agents', 'triggers', 'people', 'repository'] as const;
+const TABS = ['flow', 'tickets', 'agents', 'triggers', 'people', 'limits', 'repository'] as const;
 type Tab = (typeof TABS)[number];
 
 /** The tab an address names. What the repository brings was once a tab of its own, `parts`. */
@@ -129,7 +130,9 @@ export function FactoryPage({ id }: { id: string }) {
   // General has no people of its own: whoever may see every agent sees it.
   const people = !!factory && !factory.general && (readsGrants || mayIn(factory, 'manage'));
   const missing =
-    (named === 'repository' && factory && !repository) || (named === 'people' && !people);
+    (named === 'repository' && factory && !repository) ||
+    (named === 'people' && !people) ||
+    (named === 'limits' && !!factory?.general);
   const tab = missing ? 'flow' : named;
 
   // The history API changes only the query, which Next passes on to useSearchParams without asking the server. Another tab
@@ -324,6 +327,7 @@ export function FactoryPage({ id }: { id: string }) {
             <Count>{factory.triggers.length}</Count>
           </TabsTrigger>
           {people && <TabsTrigger value="people">People</TabsTrigger>}
+          {!factory.general && <TabsTrigger value="limits">Limits</TabsTrigger>}
           {repository && <TabsTrigger value="repository">Repository</TabsTrigger>}
         </TabsList>
         <TabsContent value="flow">
@@ -376,6 +380,11 @@ export function FactoryPage({ id }: { id: string }) {
         {people && (
           <TabsContent value="people">
             <PeopleTab factory={factory} />
+          </TabsContent>
+        )}
+        {!factory.general && (
+          <TabsContent value="limits">
+            <LimitsTab factory={factory} onSaved={read.refresh} />
           </TabsContent>
         )}
         {repository && (

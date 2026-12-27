@@ -92,7 +92,10 @@ func resolveRouting(ctx context.Context, raw *RoutingConfig, bind binder) (*Rout
 			return nil, err
 		}
 		r.candidateSlugs[id] = at.Slug
-		r.factories[at.FactoryID] = true
+		if !r.factories[at.FactoryID] {
+			r.factories[at.FactoryID] = true
+			r.limits = append(r.limits, at.FactoryLimit)
+		}
 	}
 	return r, nil
 }
@@ -130,6 +133,9 @@ func (s *TriggerService) applyAgentUpdate(ctx context.Context, t *Trigger, agent
 		return false, nil, err
 	}
 	t.TargetKind, t.AgentTypeID, t.AgentSlug, t.Routing = TargetKindAgent, at.ID, at.Slug, nil
+	if err = s.checkLimits(ctx, t, at.FactoryLimit); err != nil {
+		return false, nil, err
+	}
 	return s.replaceGrant(ctx, t, principal, triggerRunScopes(at.Slug))
 }
 
@@ -220,6 +226,9 @@ func (s *TriggerService) applyRouting(ctx context.Context, t *Trigger, raw *Rout
 		return "", err
 	}
 	if err = t.Routing.oneFactory(before); err != nil {
+		return "", err
+	}
+	if err = s.checkLimits(ctx, t, t.Routing.limits...); err != nil {
 		return "", err
 	}
 	// A chat trigger's join key reads only chat and meta fields.

@@ -26,6 +26,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 const (
@@ -63,7 +64,8 @@ var (
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
 	// ErrTicketLimit is returned when keelgate-agents refuses a start because the
-	// ticket's runs have reached the tenant's ticket limit. The error carries its own words for it.
+	// ticket's runs have reached the tenant's ticket limit, or the agent or the runs of its
+	// factory are over the limit of the factory. The error carries its own words for it.
 	ErrTicketLimit = errors.New("ticket limit reached")
 	// ErrRerunRefused is returned when keelgate-agents does not run a lost run again. The error carries its own words for it.
 	ErrRerunRefused = errors.New("no second run")
@@ -115,6 +117,8 @@ type AgentType struct {
 	CanEdit bool `json:"can_edit"`
 	// FactoryID is the factory the agent is in, "" for General.
 	FactoryID string `json:"factory_id"`
+	// FactoryLimit is what that factory allows, nil for no limit. Only GetAgentType fills it.
+	FactoryLimit *policy.FactoryLimit `json:"factory_limit"`
 	// MCPTools are the agent's governed tool grants, as mcp:<server>:<tool>:use scopes.
 	MCPTools []string `json:"mcp_tools"`
 	// EffectiveConnectors are the agent's own connectors merged with its environments', by connection.
@@ -176,6 +180,40 @@ func (c *Client) GetAgentType(ctx context.Context, caller Caller, id string) (Ag
 		return AgentType{}, c.HandleErrorResponse(span, resp, ErrAgentTypeNotFound)
 	default:
 		return AgentType{}, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+}
+
+// GetFactoryLimit returns what the factory allows its agents and triggers, nil for no limit and for a factory that is gone or
+// that the caller may not see.
+func (c *Client) GetFactoryLimit(ctx context.Context, caller Caller, factoryID string) (*policy.FactoryLimit, error) {
+	header := http.Header{}
+	if caller.Bearer != "" {
+		header.Set("Authorization", "Bearer "+caller.Bearer)
+	}
+	if caller.Delegation != "" {
+		header.Set(mw.DelegationTokenHeader, caller.Delegation)
+	}
+	_, span, resp, err := c.Do(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/api/v1/factories/{id}", Params: []string{factoryID}, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var out struct {
+			Limit *policy.FactoryLimit `json:"limit"`
+		}
+		if err := c.DecodeJSON(span, resp, &out); err != nil {
+			return nil, fmt.Errorf("decode factory response: %w", err)
+		}
+		return out.Limit, nil
+	case http.StatusNotFound:
+		return nil, nil
+	default:
+		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 }
 
@@ -706,7 +744,7 @@ type conflictBody struct {
 }
 
 // startConflicts are the refusals of a start that a 409 names by its reason.
-var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit}
+var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit, "factory_limit": ErrTicketLimit}
 
 // readConflict reads a 409 and leaves its body to be read again.
 func readConflict(resp *http.Response) conflictBody {

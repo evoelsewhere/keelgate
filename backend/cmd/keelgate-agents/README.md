@@ -363,6 +363,36 @@ trigger or run is deleted with a factory.
   runner, builder and manager (`FactoryRoles` in `internal/platform/policy`). A role is an ordinary grant of the scopes of that
   factory alone. Who manages the factory may use it, and gives no more than they hold.
 
+### Limits
+
+`PUT /api/v1/factories/{id}/limit` sets what the agents of a factory may use and cost, beside what their maker holds. Who
+manages the factory sets it, in the console on the tab **Limits** or with the MCP tool `factories.set_limit`.
+
+```json
+{"limit": {"connections": ["github"], "tools": null, "models": ["anthropic/*"], "skills": [],
+           "internet": "hosts", "hosts": ["*.example.com"], "monthly_usd": 200}, "stop_agents": false}
+```
+
+| Field | Bounds |
+|---|---|
+| `connections` | connections, and the integrations that triggers listen on |
+| `tools` | MCP servers, or one tool as `server:tool` |
+| `models` | `family/name`, or `family/*` for a family |
+| `skills` | the slugs of skill bundles |
+| `internet`, `hosts` | `any`, `hosts` for those listed, or `none`. The hosts of an allowed connection are always reached |
+| `monthly_usd` | what the runs may cost in a calendar month (UTC). The cost of its trials and evals counts |
+
+- **A list that is `null` allows everything of its kind**, and an empty one nothing. `"limit": null` takes the limit away.
+- **It holds for whoever saves**: an agent, a trigger, a changed environment, a move into the factory and a sync from the
+  repository are refused when they go beyond it. `keelgate.yml` cannot set it.
+- **A limit that agents are over already** answers 409 with their names. With `stop_agents` it is saved, and no run of those
+  agents starts and none takes a message until they are changed. `GET` lists them as `stopped`. Triggers are not listed: one
+  that is over the limit goes on until it is changed.
+- **At the monthly limit** no run starts and none takes a message. A run at work ends its turn, so the cost can pass the limit
+  by what is at work then.
+- It does not bound the scopes of the platform, such as that to start runs of another agent. The maker's own scopes do.
+- General has no limit.
+
 ### From a repository: `keelgate.yml`
 
 A repository can hold the environments, agents and triggers of a factory. `keelgate.yml` at its root says where they are. A

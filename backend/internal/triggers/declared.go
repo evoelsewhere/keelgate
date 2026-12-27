@@ -218,7 +218,7 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	if err != nil || conflict != "" {
 		return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: conflict}, err
 	}
-	t, err := s.applyDeclared(ctx, item, req, spec.Enabled, taken, refsBinder(item.TenantID, slugs))
+	t, err := s.applyDeclared(ctx, item, req, spec.Enabled, taken, refsBinder(item, slugs))
 	if err != nil && taken {
 		err = errors.Join(err, s.repo.ReleaseTriggers(ctx, item.TenantID, item.UID))
 	}
@@ -358,6 +358,9 @@ func (s *TriggerService) importCeiling(item declarative.Item, req CreateTriggerR
 			entry = registeredIntegration{Name: m.Integration}
 		}
 		wanted = append(wanted, postScope(entry))
+		if over := terms.Limit.OverTrigger(entry.Name, entry.Connection, ""); len(over) > 0 {
+			return policy.FactoryLimitError(over).Error()
+		}
 	}
 	if req.Routing != nil {
 		wanted = append(wanted, routedCallerScopes(req.Routing)...)
@@ -370,13 +373,17 @@ func (s *TriggerService) importCeiling(item declarative.Item, req CreateTriggerR
 }
 
 // refsBinder binds the agents named in a Trigger's refs. An Agent's name is its slug.
-func refsBinder(tenantID string, slugs map[string]string) binder {
+func refsBinder(item declarative.Item, slugs map[string]string) binder {
+	var limit *policy.FactoryLimit
+	if item.Import != nil {
+		limit = item.Import.Limit
+	}
 	return func(_ context.Context, agentTypeID string) (*agentsclient.AgentType, error) {
 		slug, ok := slugs[agentTypeID]
 		if !ok {
 			return nil, fmt.Errorf("%w: agent type %q is not resolved", ErrValidation, agentTypeID)
 		}
-		return &agentsclient.AgentType{ID: agentTypeID, TenantID: tenantID, Slug: slug}, nil
+		return &agentsclient.AgentType{ID: agentTypeID, TenantID: item.TenantID, Slug: slug, FactoryLimit: limit}, nil
 	}
 }
 

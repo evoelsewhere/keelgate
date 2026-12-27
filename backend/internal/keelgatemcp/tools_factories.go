@@ -39,6 +39,19 @@ type factoryRoleArgs struct {
 	Role        string `json:"role" jsonschema:"viewer sees the factory with its agents, triggers, deliveries, runs and spend; runner also starts and messages its agents and fires its manual triggers; builder also turns its triggers on and off and writes its delegated agents; manager does everything, its autonomous agents, triggers, settings and people included"`
 }
 
+type factoryLimitArgs struct {
+	ID          string    `json:"id" jsonschema:"the factory id, from factories.list; General has no limit"`
+	Remove      bool      `json:"remove,omitempty" jsonschema:"take the limit away; the other fields are then not read"`
+	Connections *[]string `json:"connections,omitempty" jsonschema:"the connections and integrations its agents and triggers may use; omit for any, and give an empty list for none"`
+	Tools       *[]string `json:"tools,omitempty" jsonschema:"the MCP servers its agents may use, or single tools as server:tool; omit for any"`
+	Models      *[]string `json:"models,omitempty" jsonschema:"the models as family/name, or family/* for a whole family; omit for any"`
+	Skills      *[]string `json:"skills,omitempty" jsonschema:"the slugs of skill bundles; omit for any"`
+	Internet    string    `json:"internet,omitempty" jsonschema:"any (default), hosts for those in hosts, or none; the hosts of an allowed connection are always reached"`
+	Hosts       []string  `json:"hosts,omitempty" jsonschema:"with internet hosts: host names, or *.example.com for those below it"`
+	MonthlyUSD  float64   `json:"monthly_usd,omitempty" jsonschema:"what its runs may cost in a calendar month before no more start; omit for no limit"`
+	StopAgents  bool      `json:"stop_agents,omitempty" jsonschema:"agree that the agents over the limit start no run until they are changed; without it such a limit is refused with their names"`
+}
+
 // registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
 func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	base := b.Agents + "/api/v1/factories"
@@ -123,5 +136,33 @@ func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 				return nil, err
 			}
 			return jc.Delete(ctx, caller(ctx), people, "/{id}/people/{principalID}", nil, a.ID, a.PrincipalID)
+		})
+
+	forward(srv, "factories.limit",
+		"Get what the agents of a factory may use and cost, what its runs have cost this month, and the agents that are stopped "+
+			"because they use more. A list that is null allows everything of its kind.",
+		func(ctx context.Context, a factoryIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/{id}/limit", nil, a.ID)
+		})
+
+	addEnumTool(srv, "factories.set_limit",
+		"Set what the agents of a factory may use and cost, beside what their maker holds. It takes the place of the limit there "+
+			"is, so give every part of it. It holds for a sync from a repository too.",
+		map[string][]any{"internet": {"any", "hosts", "none"}},
+		func(ctx context.Context, a factoryLimitArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID); err != nil {
+				return toolError(err), nil
+			}
+			body := map[string]any{"limit": nil, "stop_agents": a.StopAgents}
+			if !a.Remove {
+				body["limit"] = map[string]any{
+					"connections": a.Connections, "tools": a.Tools, "models": a.Models, "skills": a.Skills,
+					"internet": a.Internet, "hosts": a.Hosts, "monthly_usd": a.MonthlyUSD,
+				}
+			}
+			return jsonResult(jc.Put(ctx, caller(ctx), base, "/{id}/limit", body, a.ID))
 		})
 }

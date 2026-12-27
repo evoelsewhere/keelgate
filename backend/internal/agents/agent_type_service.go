@@ -88,6 +88,7 @@ type AgentTypeService struct {
 	envs     environmentLookup // validates attached environments; nil = skip validation
 	resolver *ScopeResolver    // resolves effective access for the read endpoint; nil = degraded
 	callers  callerScopeSource // caller scopes for the ceiling; nil refuses autonomous writes
+	limits   factoryLimits     // what a factory allows its agents; nil limits nothing
 	// delegation revokes the delegations of runs that agent deletion cancels
 	// (the delegation ends with the run); nil = skip (issuer not wired).
 	delegation *DelegationBroker
@@ -778,7 +779,7 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	if at.TenantID != tenantFromContext(ctx) || at.TrialOf != "" {
 		return nil, ErrNotFound
 	}
-	if err := s.authz.checkAgentType(ctx, *at); err != nil {
+	if err = s.authz.checkAgentType(ctx, *at); err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return nil, ErrNotFound
 		}
@@ -788,6 +789,11 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	s.setCallerAccess(ctx, withAccess)
 	s.liveBundles(ctx, at.TenantID, withAccess)
 	at = &withAccess[0]
+	if id := factoryOfAgent(*at); s.limits != nil && id != "" {
+		if at.FactoryLimit, err = s.limits.FactoryLimit(ctx, at.TenantID, id); err != nil {
+			return nil, err
+		}
+	}
 
 	// Enrich with the budget carried by the agent's grant — the grant is the
 	// source of truth for budget configuration. Best-effort: a policy-service

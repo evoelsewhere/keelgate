@@ -23,6 +23,8 @@ func (c *Controller) bootFactories(mux *api.Mux) {
 	mux.Handle("PATCH /api/v1/factories/{id}", c.handleUpdateFactory)
 	mux.Handle("DELETE /api/v1/factories/{id}", c.handleDeleteFactory)
 	mux.Handle("GET /api/v1/factories/{id}/activity", c.handleFactoryActivity)
+	mux.Handle("GET /api/v1/factories/{id}/limit", c.handleGetFactoryLimit)
+	mux.Handle("PUT /api/v1/factories/{id}/limit", c.handleSetFactoryLimit)
 }
 
 func (c *Controller) handleListFactories(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +69,40 @@ func (c *Controller) handleUpdateFactory(w http.ResponseWriter, r *http.Request)
 	}
 	f, err := c.factories.Update(ctx, tenantID, r.PathValue("id"), body)
 	c.factoryAnswer(ctx, w, http.StatusOK, f, err)
+}
+
+func (c *Controller) handleGetFactoryLimit(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	state, err := c.factories.Limit(ctx, tenantFromContext(ctx), r.PathValue("id"))
+	if err != nil {
+		c.factoryRefused(ctx, w, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, state)
+}
+
+// handleSetFactoryLimit handles PUT /api/v1/factories/{id}/limit. A limit that stops agents is a 409 that lists them, until the
+// body agrees.
+func (c *Controller) handleSetFactoryLimit(w http.ResponseWriter, r *http.Request) {
+	tenantID, by, ok := consoleWriter(w, r, c.logger)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	var body FactoryLimitWrite
+	if !api.DecodeJSON(ctx, r, w, c.logger, &body) {
+		return
+	}
+	state, err := c.factories.SetLimit(ctx, tenantID, r.PathValue("id"), by, body)
+	if stops, stopped := errors.AsType[*limitStopsError](err); stopped {
+		api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, stops.Error(), map[string]any{"reason": "stops_agents", "agents": stops.agents}), nil)
+		return
+	}
+	if err != nil {
+		c.factoryRefused(ctx, w, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, state)
 }
 
 // handleDeleteFactory handles DELETE /api/v1/factories/{id}. With agents=general its agents go to General.
@@ -117,9 +153,9 @@ func (c *Controller) factoryRefused(ctx context.Context, w http.ResponseWriter, 
 		refusal = api.NotFoundError(api.ErrCodeResourceNotFound, "factory not found", nil)
 	case errors.Is(err, ErrIdentityModeWriteForbidden):
 		refusal = api.ForbiddenError(api.ErrCodeForbidden, "you may not do this with the factory: only who manages it may, or who may write every agent", nil)
-	case errors.Is(err, errFactoryName), errors.Is(err, errFactoryDescription), errors.Is(err, errFactoriesFull):
+	case errors.Is(err, errFactoryName), errors.Is(err, errFactoryDescription), errors.Is(err, errFactoriesFull), errors.Is(err, errInvalidLimit):
 		refusal = api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
-	case errors.Is(err, errFactoryNameTaken), errors.Is(err, errFactoryGeneral), errors.Is(err, errFactoryImported), errors.Is(err, errFactoryHoldsAgents):
+	case errors.Is(err, errFactoryNameTaken), errors.Is(err, errFactoryGeneral), errors.Is(err, errFactoryImported), errors.Is(err, errFactoryHoldsAgents), errors.Is(err, errLimitGeneral):
 		refusal = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
 	case errors.Is(err, errFactoryManager):
 		refusal = api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, errFactoryManager.Error(), nil)
