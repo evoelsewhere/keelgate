@@ -1,0 +1,69 @@
+---
+title: Use the models in your tools
+description: Point Claude Code, Codex, Evo Harness or your own program at the model gateway of keelgate, with an API key.
+---
+
+People can use the models of the catalog in their own tools. Their calls count toward their [budget](/docs/concepts/models-and-budgets/), and the keys of the providers stay on the server.
+
+## With one command
+
+Open **API keys**, **Setup**. Choose your tool, your system, a model and how long the key should last. **Create key and show the command** gives you a command to run. The page then waits for your first request.
+
+## By hand
+
+Make a key under **API keys**, **Create key**, with the scopes `inference:invoke`, `inference:list` and the models it may use, such as `inference:anthropic:use`. It starts with `keelgate_` and is shown once.
+
+**Claude Code**, without `/v1` at the end:
+
+```bash
+export ANTHROPIC_BASE_URL=https://api.keelgate.example.com
+export ANTHROPIC_AUTH_TOKEN=keelgate_...
+export ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-4-6
+```
+
+**Codex**, in its `config.toml`, with `/v1` at the end:
+
+```toml
+model = "openai/gpt-5"
+model_provider = "keelgate"
+
+[model_providers.keelgate]
+name = "keelgate"
+base_url = "https://api.keelgate.example.com/v1"
+wire_api = "responses"
+env_key = "KEELGATE_API_KEY"
+```
+
+**Any program** that speaks the API of OpenAI:
+
+```bash
+curl https://api.keelgate.example.com/v1/chat/completions \
+  -H "Authorization: Bearer $KEELGATE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "anthropic/claude-sonnet-4-6", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+## Addresses
+
+All are below `https://<API host>/v1`.
+
+| Path | API |
+| --- | --- |
+| `POST /chat/completions` | OpenAI Chat Completions |
+| `POST /responses` | OpenAI Responses |
+| `POST /messages` | Anthropic Messages |
+| `POST /embeddings` | OpenAI Embeddings |
+| `GET /models` | The models you may use |
+
+The key goes in `Authorization: Bearer` or in `x-api-key`. Name a model as the catalog does. The name that the provider uses is not accepted.
+
+## When a call is refused
+
+| Answer | Reason |
+| --- | --- |
+| 403 `BUDGET_EXCEEDED` | A budget is spent: yours, that of a role, or that of the organization |
+| 403 `policy_denied` | The key or its owner may not use this model |
+| 404 `model_not_found` | The catalog has no model with this name |
+| 503 `provider_error` | The provider did not answer, and there was no other route |
+
+**Usage**, **Logs** lists your calls with their model, tokens, cost and status.

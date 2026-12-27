@@ -1,0 +1,79 @@
+---
+/** The tools of keelgate's MCP server, read from where they are registered, so this page cannot fall behind the code. */
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+
+const folder = path.resolve('../backend/internal/keelgatemcp');
+const REGISTERED = /\b(?:addTool|forward\w*)\(srv,\s*"([a-z_]+(?:\.[a-z_]+)+)",\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+)/g;
+
+const tools = readdirSync(folder)
+  .filter((f) => f.startsWith('tools_') && f.endsWith('.go') && !f.endsWith('_test.go'))
+  .flatMap((f) => [...readFileSync(path.join(folder, f), 'utf8').matchAll(REGISTERED)])
+  .map(([, name, text]) => {
+    const whole = [...text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`)).join('');
+    const first = whole.match(/^.*?[.](?=\s|$)/s)?.[0] ?? whole;
+    return { name, says: first.replaceAll(' — ', ': ').replaceAll('—', ', ') };
+  })
+  .sort((a, b) => a.name.localeCompare(b.name));
+if (tools.length < 150) throw new Error(`found ${tools.length} tools in ${folder}: has their registration changed?`);
+
+const groups = Map.groupBy(tools, (t) => t.name.split('.')[0]);
+---
+
+{
+  [...groups].map(([group, list]) => (
+    <details>
+      <summary>
+        <code>{group}</code> <span>{list.length}</span>
+      </summary>
+      <dl class="not-content">
+        {list.map((t) => (
+          <div>
+            <dt>
+              <code>{t.name}</code>
+            </dt>
+            <dd>{t.says}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  ))
+}
+
+<style>
+  details {
+    margin-top: 0 !important;
+    padding: 0;
+    border: 0;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0;
+    margin: 0;
+    font-weight: 500;
+  }
+  summary span {
+    color: var(--subtle);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+  dl {
+    margin: 0 0 1.25rem;
+  }
+  dl div {
+    padding: 0.5rem 0;
+  }
+  dt code {
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+  dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+</style>

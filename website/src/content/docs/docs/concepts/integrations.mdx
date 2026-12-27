@@ -1,0 +1,52 @@
+---
+title: Integrations and connections
+description: Connect GitHub, GitLab, Slack, Plane, Atlassian and ServiceNow, any other host with a key, and any MCP server.
+---
+
+There are three ways to connect a system. All are under **Integrations**.
+
+| Way | Brings | Use it for |
+| --- | --- | --- |
+| **Integration** | Events for triggers, access with a credential, and tools | GitHub, GitLab, Slack, Plane, Atlassian, ServiceNow |
+| **Connection** | Access to one host with a key | Any other API |
+| **MCP server** | Tools | Any MCP server over HTTP |
+
+Credentials are stored encrypted and never shown again. An address must be public and use https, unless the operator [allows private addresses](/docs/operate/settings/).
+
+## Integrations
+
+| System | What you bring |
+| --- | --- |
+| **GitHub** | Nothing to copy. keelgate makes a GitHub App for you, and you choose its repositories |
+| **GitLab** | The token of a service account, the path of the group, and a webhook. Your own server works too |
+| **Slack** | An app, made from a prepared link, with its bot token and signing secret |
+| **Plane** | A workspace token and a webhook. Your own server works too |
+| **Atlassian** | The API key of a service account and a Jira webhook |
+| **ServiceNow** | An OAuth client and a user with only the roles it needs. Its events come through a [template](/docs/guides/alerts/) |
+
+The console shows the steps with the links and values to copy, and tests the credentials before it saves them.
+
+- **GitHub** must be able to reach the API host, or it refuses the App. An organization owner may have to approve it.
+- **Slack**: invite the bot to each channel that it should hear.
+- **Atlassian**: an administrator has to allow API tokens for the MCP server of Atlassian, or every tool call is refused.
+- **Plane**: the Community Edition has no tools.
+
+GitHub connections are checked every 5 minutes. The console tells you when an App was removed, lacks a permission, or when a token expires soon.
+
+## Who sent it
+
+People can link their own account under **Profile**, **Linked accounts**, if an administrator set it up for the integration. keelgate then knows which person wrote a comment or a message. A link gives no access.
+
+## Connections
+
+A connection is a host and a key. Give an agent the action `read`, `write`, or both. The gateway adds the key to its requests, so the agent calls the address as if it needed none.
+
+`read` covers `GET` and `HEAD` requests and fetching with git. `write` covers all others, and does not include `read`. For GitHub the actions are finer, such as `contents:read` or `issues:write`, and can be limited to single repositories.
+
+## MCP servers
+
+**Add server** takes a name, an address and the header with the credential. The server must speak streamable HTTP. **Test connection** lists its tools.
+
+Then tick the tools an agent may call, on the agent, in the step **Tools & access**. Each tool is allowed on its own. An agent sees only the tools it may call.
+
+keelgate has [an MCP server of its own](/docs/reference/mcp-server/), to manage keelgate from an agent or an editor.

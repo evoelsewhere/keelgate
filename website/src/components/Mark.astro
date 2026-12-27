@@ -1,0 +1,12 @@
+---
+/** The product mark, two nested arches, with the geometry of frontend/src/components/keelgate-mark.tsx. */
+interface Props {
+  size?: number;
+}
+const { size = 22 } = Astro.props;
+---
+
+<svg width={(size * 488) / 546} height={size} viewBox="-244 -274 488 546" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M-200 195V-30A200 200 0 0 1 200 -30V195" stroke="var(--foreground)" stroke-width="88"></path>
+  <path d="M-64 240V-10A64 64 0 0 1 64 -10V240" stroke="var(--hades-raw-accent-500)" stroke-width="64"></path>
+</svg>

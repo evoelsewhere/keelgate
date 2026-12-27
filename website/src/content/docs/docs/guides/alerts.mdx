@@ -1,0 +1,53 @@
+---
+title: Start an agent from an alert
+description: Let an alert of Grafana, Datadog, PagerDuty, Sentry, Zabbix and others start an agent, and tell it when the alert is over.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+An agent can look at an alert before you do: read the logs, look at the last deployment, and write down what it found.
+
+## With a template
+
+<Steps>
+
+1. Open **Triggers** of a factory, **New trigger**, **Webhook**, and choose your tool under **Start from**.
+2. The console makes the address and the secret. It shows each step to do in the tool, with the values to copy. **The secret is shown once.**
+3. Choose one of the ready triggers, such as "An alert fires" for Grafana. It brings a prompt that you can change.
+4. Choose the agent and create the trigger.
+5. Send a test from the tool. The console waits for it and says when it was refused, and why.
+
+</Steps>
+
+| Tool | Note |
+| --- | --- |
+| Grafana, Zabbix | Tried with the real tools |
+| Datadog, Dynatrace, PagerDuty, ServiceNow | Follow the documentation of the tool. Not tried on a live account |
+| Elastic | The same. Sending webhooks needs a Gold license or higher there |
+| Sentry | The same. One template for metric alerts, another for issues |
+
+**Prometheus Alertmanager** is built in. Choose it as the source, and give Alertmanager the address and the token.
+
+## An alert that repeats, and one that is over
+
+**Follow each alert to its end** is on in the templates for alerts. An alert that fires again goes to the run it started, instead of starting another. When it is over, you choose what happens:
+
+| Choice | What happens |
+| --- | --- |
+| **Tell the run** | The agent hears it, and can finish its report |
+| **Cancel what waits** | A run that has not started is dropped too |
+| **Ignore** | It is only recorded |
+
+## What to give the agent
+
+- **Read access to your monitoring**, through its MCP server or a connection with `read`. Many of these tools have an MCP server.
+- **Read access to the code and deployments**, through GitHub.
+- **One place to write**, such as a Slack channel. For ServiceNow, the tools of the integration can add a work note, assign a record and set its state.
+
+Keep it from changing production until you have read many of its reports.
+
+## Any other tool
+
+Choose **Alert webhook** when the tool sends alerts, and say which of its fields hold the title, the severity and the key. For everything else choose **Generic webhook**.
+
+keelgate accepts only signed requests: HMAC-SHA256, Standard Webhooks, a bearer token or basic authentication. When the tool sends an id for each event, name it under **Event id**. Without one, a request with a token that arrives again later starts a second run.

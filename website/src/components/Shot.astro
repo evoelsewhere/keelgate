@@ -1,0 +1,73 @@
+---
+/**
+ * A picture of the console in the theme of the page. A narrow screen shows a part of it, large enough to read:
+ * `zoom` is how much wider than the frame it gets, `x` and `y` where the part begins, in percent of the picture.
+ */
+import type { ImageMetadata } from 'astro';
+import { Image } from 'astro:assets';
+
+interface Props {
+  name: string;
+  alt: string;
+  /** The height of the frame by its width, when it cuts the picture off below. */
+  ratio?: string;
+  phone?: { zoom: number; x?: number; y?: number; ratio?: string };
+  /** The width it is shown at on a wide screen, in pixels. */
+  width?: number;
+}
+const { name, alt, ratio, phone = { zoom: 1 }, width = 1320 } = Astro.props;
+
+const all = import.meta.glob<{ default: ImageMetadata }>('../assets/console/*.webp', { eager: true });
+const of = (theme: string) => {
+  const found = all[`../assets/console/${name}-${theme}.webp`];
+  if (!found) throw new Error(`src/assets/console has no ${name}-${theme}.webp`);
+  return found.default;
+};
+const shared = {
+  alt,
+  widths: [800, 1200, 1800, 2400].filter((w) => w < of('light').width).concat(of('light').width),
+  sizes: `(max-width: 767px) ${Math.round(phone.zoom * 100)}vw, min(${width}px, 94vw)`,
+  quality: 84,
+  loading: 'lazy' as const,
+};
+---
+
+<div
+  class="shot"
+  style={`--ratio:${ratio ?? 'auto'};--zoom:${phone.zoom};--x:${phone.x ?? 0};--y:${phone.y ?? 0};--phone-ratio:${phone.ratio ?? '1 / 1'}`}
+>
+  <Image src={of('light')} class="on-light" {...shared} />
+  <Image src={of('dark')} class="on-dark" {...shared} />
+</div>
+
+<style>
+  .shot {
+    overflow: hidden;
+    aspect-ratio: var(--ratio);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 2px 2px rgb(0 0 0 / 0.04),
+      0 24px 48px -16px rgb(10 20 50 / 0.16);
+  }
+  :global([data-theme='dark']) .shot {
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 24px 64px -16px rgb(0 0 0 / 0.6);
+  }
+  .shot :global(img) {
+    display: block;
+    width: 100%;
+  }
+  @media (max-width: 767.98px) {
+    .shot {
+      aspect-ratio: var(--phone-ratio);
+    }
+    .shot :global(img) {
+      width: calc(var(--zoom) * 100%);
+      max-width: none;
+      transform: translate(calc(var(--x) * -1%), calc(var(--y) * -1%));
+    }
+  }
+</style>

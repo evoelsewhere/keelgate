@@ -1,0 +1,57 @@
+---
+title: Try it on your machine
+description: Start the whole of keelgate on your own machine with Docker and one command.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+This starts all of keelgate on your machine, with an example organization and an account to sign in with.
+
+## Before you begin
+
+You need Docker with Compose, `make`, `openssl` and a Unix shell: Linux, macOS, or Windows with WSL2.
+
+On macOS the setup makes a certificate that your browser trusts, with `mkcert`. It installs `mkcert` with Homebrew if it is missing, and may ask for your password. On Linux without `mkcert` it makes a certificate of its own, and the browser warns you once.
+
+## Start it
+
+<Steps>
+
+1. Point the local names at your machine. Add these lines to `/etc/hosts`. On Windows, add them to `C:\Windows\System32\drivers\etc\hosts` too.
+
+   ```text
+   127.0.0.1 local.keelgate.evoelsewhere.asia
+   127.0.0.1 api.local.keelgate.evoelsewhere.asia
+   127.0.0.1 dex.local.keelgate.evoelsewhere.asia
+   ```
+
+2. Build and start everything. The first time builds the images, so it takes a while.
+
+   ```bash
+   git clone https://github.com/evoelsewhere/keelgate.git
+   cd keelgate
+   make up
+   ```
+
+3. Open `https://local.keelgate.evoelsewhere.asia` and sign in as `dev@local.keelgate.evoelsewhere.asia` with the password `password`. This account exists only in the local setup.
+
+4. The **Dashboard** lists what is left to set up. Go on with [your first agent](/docs/start/first-run/).
+
+</Steps>
+
+## Stop it, or begin again
+
+| Command | What it does |
+| --- | --- |
+| `make down` | Stops keelgate and keeps your data |
+| `make up` | Starts it again. You can run it at any time |
+| `make reset` | **Deletes all data** and starts again |
+| `make ps` | Lists the services, and the containers of agents and sandboxes |
+| `make logs SERVICE=agents` | Follows the log of one service |
+| `make help` | Lists every command |
+
+## When it does not start
+
+- **The address does not open.** Check the three lines in `/etc/hosts`. Another program may use port 443.
+- **A build fails for lack of space.** The images need several gigabytes. `make prune` removes old ones.
+- **GitHub cannot reach your machine.** Webhooks need an address on the internet. On a laptop, start agents by hand or on a schedule, and use [a server](/docs/start/server/) for GitHub and Slack.

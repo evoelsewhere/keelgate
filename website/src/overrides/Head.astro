@@ -1,0 +1,25 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import { SITE } from '../site.mjs';
+---
+
+<Default><slot /></Default>
+<meta property="og:image" content={`${SITE}/social.png`} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="keelgate. Run your own agent factory." />
+<meta name="twitter:image" content={`${SITE}/social.png`} />
+
+<script>
+  // What is wider than its column scrolls in itself, so the keyboard must reach it.
+  const reach = () => {
+    for (const box of document.querySelectorAll<HTMLElement>('.sl-markdown-content :is(table, pre)')) {
+      if (box.scrollWidth > box.clientWidth) box.tabIndex = 0;
+      else box.removeAttribute('tabindex');
+    }
+  };
+  reach();
+  document.fonts?.ready.then(reach);
+  addEventListener('resize', reach);
+  document.addEventListener('click', () => setTimeout(reach));
+</script>

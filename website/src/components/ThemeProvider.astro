@@ -1,0 +1,14 @@
+---
+// Sets the theme before the page paints. The documentation and the landing page keep the choice under one key.
+---
+
+<script is:inline>
+  (() => {
+    let kept = null;
+    try {
+      kept = localStorage.getItem('starlight-theme');
+    } catch {}
+    const light = kept ? kept === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  })();
+</script>

@@ -1,0 +1,61 @@
+---
+title: Troubleshooting
+description: What to look at when keelgate does not start, a sign-in fails, nothing starts an agent, or a request is refused.
+---
+
+Begin with `docker compose ps` in `deploy/compose`. Each service should be healthy.
+
+## keelgate does not start
+
+| What you see | What to do |
+| --- | --- |
+| `set DB_PASSWORD in .env`, or another name | The value is empty in `.env` |
+| `agents` stops right after its start | It checks the container engine first. Its log names what is missing, such as cgroup v2 or a newer engine |
+| `identity` does not start | Run `gen-component-credentials.sh`, and check the paths in `.env` |
+| Postgres refuses the password | `DB_PASSWORD` was changed after the first start. Put the old one back |
+| A pull of an image fails | Build it: `make images`, and `make software-images` for the software of environments |
+
+## Sign-in
+
+| What you see | What to do |
+| --- | --- |
+| No organisation found for that email domain | Add the domain to `emailDomains`, and [apply the file](/docs/operate/apply/) |
+| The provider refuses the redirect address | It must be `https://<console host>/auth/callback`, exactly |
+| You are signed in and see almost nothing | You have no role. Look at `admins` in the file of the organization, and at the groups that the provider sends |
+| You are named in `admins` and it has no effect | An email counts only when the provider says it is verified. Use `groups` or `subjects`, and sign in again |
+
+## A trigger starts nothing
+
+1. **Deliveries** lists what arrived. Is the event there?
+2. **No.** Open the trigger. If it counts rejected requests, the secret is wrong. If it counts nothing, the system does not reach your API host.
+3. **Yes, skipped.** The reason is beside it: a filter, a sender who may not start it, a full queue, or a limit.
+4. **Yes, failed.** Open it. Often the agent lost a right or was deleted.
+
+Is the trigger on? One from a repository begins turned off unless you chose otherwise.
+
+## A run waits
+
+Its page says for what. When it is memory:
+
+- Look at who holds it. An agent that waits for a reply keeps its sandbox until its idle timeout.
+- Choose smaller sizes, or fewer runs at the same time.
+- Is a pause of new runs on?
+
+## A request of an agent is refused
+
+- **A connected system**: the answer names the missing action, such as `contents:write`. Add it to the agent. A change takes up to 30 seconds.
+- **A host**: add it to the environment or the agent. In the sandbox it looks like a connection that was reset. The log of `egress-gateway` names the host.
+- **A tool**: tick it on the agent.
+- **A model**: does the agent have a budget that is spent? Does the catalog have the model?
+
+**Policy**, **Evaluate** answers what someone may do, with the enforced rules.
+
+## A costly surprise
+
+- **Usage**, **Analytics** shows who spent it.
+- **Pause** on the page of a factory stops its triggers at once.
+- Set a run budget on each agent and a limit for the organization. See [Models and budgets](/docs/concepts/models-and-budgets/).
+
+## Ask
+
+Search the [issues](https://github.com/evoelsewhere/keelgate/issues), or open one with your version, the steps and the log. Remove names, addresses and keys from a log before you post it. **Report a vulnerability privately**, as the [security policy](https://github.com/evoelsewhere/keelgate/security/policy) says.

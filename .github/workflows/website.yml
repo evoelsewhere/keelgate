@@ -1,0 +1,48 @@
+name: Website
+
+# Builds keelgate.evoelsewhere.asia and checks it. website-deploy.yml publishes it, by hand.
+on:
+  pull_request:
+    paths: &paths
+      - 'website/**'
+      # What the site is built from, outside its folder.
+      - '.github/assets/**'
+      - 'backend/internal/keelgatemcp/tools_*.go'
+      - 'frontend/src/packages/hades/src/tokens/tokens.css'
+      - 'Makefile'
+      - '.github/workflows/website*.yml'
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build and check the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: website/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm type-check
+      - run: pnpm build
+      - run: pnpm check
+      # The runner has Chrome.
+      - run: pnpm check:browser

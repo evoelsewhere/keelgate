@@ -1,0 +1,37 @@
+---
+import Mark from '../components/Mark.astro';
+---
+
+<div class="title">
+  <a href="/" class="home" aria-label="keelgate, home"><Mark size={20} /><span translate="no">keelgate</span></a>
+  <a href="/docs/" class="docs">Docs</a>
+</div>
+
+<style>
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    white-space: nowrap;
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 6px;
+    text-decoration: none;
+  }
+  .home {
+    color: var(--foreground);
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  .docs {
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+  .docs:hover {
+    color: var(--foreground);
+  }
+</style>

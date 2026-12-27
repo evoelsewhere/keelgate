@@ -1,0 +1,70 @@
+---
+title: Runs
+description: A run is one piece of work of an agent. How it starts, what its states mean, why it waits in the queue, and what stays when it ends.
+---
+
+A run is one piece of work of an agent, from its first message to its end. A person starts it, or a trigger.
+
+## Watch it, and answer
+
+The page of a run has three tabs. **Result** is the answer of the agent, **Activity** lists every command, edit and message, and **Changes** shows the edits it made with its edit tools. The panel beside them holds who started it, the linked issue or pull request, the cost, and what it was started with.
+
+- **Send a message** at any time. While the agent works, it reads the message at its next step.
+- **Stop** ends the current turn. The run stays open.
+- **When the agent asks something**, it ends its turn and the run waits for your reply. The top bar of the console counts the runs that need you.
+
+You can close the browser. The run goes on.
+
+## States
+
+| The console says | It means |
+| --- | --- |
+| Queued | It waits for a place. The page says for what |
+| Starting | Its container starts |
+| Running, Working | The agent works on a turn |
+| Waiting for a reply | The turn is done. The run is open until its idle timeout |
+| Completed | The run ended without an error. **It does not say that the goal was reached** |
+| Failed | It could not go on. The page names the reason |
+| Stopped at budget | A budget ended it |
+| Terminated | A person or the platform ended it |
+
+A run that waits for a reply still counts toward the capacity of its agent.
+
+## The queue
+
+Agents and sandboxes share the memory of one server, so a run can wait. Its page says what for: memory, a free place of its agent, a container, or the runs before it. **Move to the front** needs the right to stop every run of the organization.
+
+A run that a trigger started waits up to a day for a container, and one of a person 3 minutes. Waiting for memory has no limit.
+
+Before a deployment, an administrator can [pause new runs](/docs/operate/upgrade/) for the whole install.
+
+## When a run fails
+
+| Reason | What to do |
+| --- | --- |
+| Ran out of memory | Choose a larger [size](/docs/concepts/environments/), or less work at once |
+| Stopped for repeating itself | Reply with a hint. The run waits for it |
+| Went silent for too long | Nothing came for 15 minutes. Look at the last command |
+| The model gave no answer, or the agent reported an error | Look at the logs under **Usage**, **Logs** |
+| The check before the agent failed | The command of the schedule ended with an error |
+| Could not start | Look at the environment, its image and its setup |
+
+**Run again** starts a new run with the same first message. It works for failed runs, and the new run belongs to the person who pressed it.
+
+## Tickets
+
+A ticket is an issue or a pull request with the runs that worked on it. **Runs**, **Tickets** lists them: first those that wait for a person, then those at work.
+
+**Stages** shows the stage of a ticket from a label on GitHub. With the prefix `stage:`, the label `stage:build` shows as "build". Nothing shows until you set a prefix.
+
+A **ticket limit** stops triggers from starting more runs once a ticket has cost a certain amount. See [Models and budgets](/docs/concepts/models-and-budgets/).
+
+## What stays
+
+When a run ends, its sandbox is removed with everything in it. **What the agent did not push, post or send elsewhere is gone.** Tell your agents to push their work.
+
+The run itself stays: its messages, commands, cost and links. **Delete run** takes it out of the lists.
+
+## Agents that start agents
+
+An agent can start others, directly or through what it does on a ticket. So that they do not go on forever, a chain of 50 runs within a day that no person and no schedule was part of is stopped.

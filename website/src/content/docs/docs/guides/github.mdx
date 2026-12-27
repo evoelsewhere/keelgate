@@ -1,0 +1,82 @@
+---
+title: From an issue to a pull request
+description: Connect a GitHub organization, give an agent access to one repository, and let a label on an issue start it.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+At the end of this guide, a label on an issue starts an agent that opens a pull request. You need a keelgate that GitHub can reach, a model, and the right to install a GitHub App.
+
+## Protect the main branch first
+
+On GitHub, whoever may push to a repository may also merge there. This is also true for an agent. Add a ruleset for the main branch **before** you connect anything: require a pull request with an approval from someone other than the last person who pushed, require your checks, and let nobody bypass it.
+
+## Connect GitHub
+
+<Steps>
+
+1. Open **Integrations**, **Connect**, **GitHub**.
+2. Choose an organization or your own account, and go on to GitHub.
+3. Create the App. keelgate has filled in its name, its permissions and its events.
+4. Choose the repositories it may see, and install it.
+
+</Steps>
+
+You are back in keelgate, and the integration shows **Working**. It has brought a trigger source, a connection and the tools of GitHub, all with the same name.
+
+The App may read metadata, checks and actions, and write contents, issues, pull requests and commit statuses. What an agent may do of this is a second choice, below.
+
+## Prepare a sandbox
+
+Under **Environments**, **New environment**, use **Suggest from a repository** and choose yours. Look at the software it proposes. Add the package registry of your project under **Access**, and create it.
+
+## Make the agent
+
+Make an autonomous agent as in [your first agent](/docs/start/first-run/), and in the step **Tools & access**:
+
+- Add the GitHub connection and limit it to your repository, with the actions `metadata:read`, `contents:read`, `contents:write`, `issues:read`, `issues:write`, `pulls:read` and `pulls:write`. A right to write does not include the right to read.
+- Attach the environment.
+- Under **Guardrails**, set a run budget.
+
+Instructions to begin with:
+
+```text
+You fix one issue at a time in a sandbox.
+
+Read the issue and the code before you change anything. Write a test that shows the problem first.
+Push a branch and open a pull request that names the issue. Say what you did, how you tried it, and what you did not try.
+Never push to the main branch and never merge. If you need a decision, ask and stop.
+```
+
+Start it by hand once, with "Work on issue 12 of acme/shop", and read its run. Add the trigger when you like what you see.
+
+## Let a label start it
+
+<Steps>
+
+1. Open the factory of the agent, **Triggers**, **New trigger**, **Webhook**, and choose your GitHub source.
+2. Choose the event `issues`. Filter `action` for `labeled` and `label.name` for `agent`.
+3. Under **Who can start a run**, choose **Specific senders** and the roles of your repository.
+4. Choose the agent, and write the prompt:
+
+   ```text
+   Work on issue {{ issue.number }} of {{ repository.full_name }}.
+
+   {{ issue.title }}
+
+   {{ issue.body }}
+   ```
+
+5. Create the trigger, and put the label `agent` on a small issue.
+
+</Steps>
+
+If nothing starts, look at **Deliveries**. It shows what GitHub sent and why it was skipped.
+
+keelgate puts a reaction on the issue while the agent works. On a pull request it sets a commit status for each agent.
+
+## Add an agent that checks
+
+One agent that checks another finds more than either alone. Make a second one that may read contents and write to pull requests, and not push. Start it with the event `pull_request` and the action `opened`.
+
+[keelgate-factory](https://github.com/evoelsewhere/keelgate-factory) goes on from there: a spec before the build, two checks, QA and a review. Copy it, or read how it hands a ticket on with labels.

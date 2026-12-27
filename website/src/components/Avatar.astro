@@ -1,0 +1,43 @@
+---
+/** An agent, as the console draws it: a small object with eyes. Decorative, since its name stands beside it. */
+import stills from '../data/avatars.json';
+
+interface Part {
+  m: string;
+  d?: string;
+  eye?: number[];
+}
+interface Props {
+  shape: keyof typeof stills;
+  /** One of the six avatar colours. */
+  color: 1 | 2 | 3 | 4 | 5 | 6;
+  size?: number;
+}
+const { shape, color, size = 56 } = Astro.props;
+const still = stills[shape];
+const parts = still.parts as Part[];
+---
+
+<span class="avatar" data-shape={shape} data-color={color} style={`width:${size}px;height:${size}px`} aria-hidden="true">
+  <svg viewBox="0 0 100 100" width={size} height={size} overflow="visible">
+    <g transform={still.root} fill={`var(--hades-raw-avatar-${color})`}>
+      {
+        parts.map(({ m, d, eye }) =>
+          eye ? (
+            <rect transform={m} x={eye[0]} y={eye[1]} width={eye[2]} height={eye[3]} rx={eye[4]} fill="var(--hades-raw-avatar-ink)" />
+          ) : (
+            <path transform={m} d={d} />
+          ),
+        )
+      }
+    </g>
+  </svg>
+</span>
+
+<style>
+  .avatar {
+    position: relative;
+    display: block;
+    flex: none;
+  }
+</style>

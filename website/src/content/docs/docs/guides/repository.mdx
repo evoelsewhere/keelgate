@@ -1,0 +1,70 @@
+---
+title: Keep a factory in a repository
+description: Import agents, triggers and environments from a GitHub repository, let them sync, and take them back into the console.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A factory in a repository is changed by pull requests. keelgate reads its files and applies them.
+
+## Prepare the repository
+
+Put a `keelgate.yml` at the root, and the files it names beside it:
+
+```text
+keelgate.yml
+keelgate/
+├── agents.yaml
+├── environments.yaml
+└── triggers.yaml
+```
+
+[The format of keelgate.yml](/docs/reference/keelgate-yml/) has an example to copy. Integrations, connections, models and bundles are not part of it. The files name them, and they must exist in keelgate.
+
+:::caution
+Whoever can merge into the branch can change the agents, up to the rights of the person who approved the import. Protect the branch.
+:::
+
+## Import it
+
+<Steps>
+
+1. Open **Factories**, **Import**. Choose the GitHub connection, the repository and the branch.
+
+2. **Look at the changes** lists every item and what would happen to it. Nothing is written yet.
+
+   | Mark | Meaning |
+   | --- | --- |
+   | New, Changes, No change, Removed | What the import would do |
+   | Exists already | You made an item with this name in the console. The import replaces it only when you agree. Its history and runs stay |
+   | Name taken | Another repository or a file has the name. The import leaves it alone |
+
+3. Choose whether to **Sync automatically** and whether to **Turn the new triggers on**. Without the second, new triggers begin turned off.
+
+4. **Import**.
+
+</Steps>
+
+New agents take a minute to set up. The tab **Repository** shows what happened to each item. When everything was applied, the factory is **In step**.
+
+## How a sync works
+
+- With **Sync automatically**, keelgate looks at the branch about once a minute and applies a change, **also when it removes something**. Without it, a change waits for **Sync now**.
+- One file that cannot be read stops the whole sync, and everything stays as it was.
+- An item that names a connection that is missing waits for it. One that names a missing integration or model is refused. Correct it and press **Sync now**.
+- **A sync never turns a trigger on.** A trigger is on only when both the file and the console have it on. So you can stop one in the console at any time.
+- A limit that you set in the console stays when the file names none.
+
+## Whose rights it has
+
+An import can give an agent no more than the person who approved it could. keelgate keeps those rights with the import, and the tab names the person. Pressing **Sync now** or turning the automatic sync on makes you that person.
+
+Importing takes the right to write everything the repository holds. Environments need `agents:environments:write`, which of the built-in roles only `platform-admin` has.
+
+## Take it back
+
+**Disconnect the repository**, on the same tab, keeps the factory and everything in it. From then on you change it in the console.
+
+## Without GitHub
+
+The same files can be applied from a folder on the server. See [Declare it in files](/docs/operate/apply/).

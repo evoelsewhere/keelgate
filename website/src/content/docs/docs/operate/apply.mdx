@@ -1,0 +1,93 @@
+---
+title: Declare it in files
+description: Describe organizations, providers, roles, agents and more in files on the server, and apply them with one command.
+---
+
+`keelgate apply` reads a folder of files and makes keelgate match it. Organizations exist only this way. Everything else is a choice: the console works without it.
+
+```bash
+docker compose run --rm config apply /etc/keelgate/declared
+```
+
+The folder is the one that `KEELGATE_DECLARED_DIR` names in `.env`. The last line counts what was applied, what waits and what was refused, and a line above names each of those with its reason.
+
+`docker compose run --rm config validate /etc/keelgate/declared` checks the files and changes nothing.
+
+:::danger
+**What you remove from the files is deleted.** Apply the whole folder each time. A folder that declares nothing is refused while there are organizations.
+:::
+
+What is in a file is read only in the console, which says where it comes from. Items that people made in the console, and those of [a repository](/docs/guides/repository/), are left alone.
+
+## An organization
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: KeelgateTenant
+metadata:
+  name: acme
+spec:
+  displayName: Acme
+  oidc:
+    issuerURL: https://login.example.com
+    clientID: keelgate
+    scopes: [openid, profile, email, groups]
+    emailDomains: [example.com]
+  admins:
+    groups: [platform-leads]
+    emails: [ana@example.com]
+  budget: {limitUSD: 2000, resetCadence: monthly}
+  ticketLimitUSD: 25
+  stageLabelPrefix: "stage:"
+```
+
+| Field | Meaning |
+| --- | --- |
+| `oidc` | The sign-in. The client is public and uses PKCE, with the redirect address `https://<console host>/auth/callback` |
+| `oidc.claimBinding` | For organizations with the same email domain: a claim and the values that belong to this one |
+| `admins` | Who gets `platform-admin` at the next sign-in, by `groups`, `emails` or `subjects` |
+| `active` | `false` suspends the organization |
+| `apiAuthoring` | `Disabled` makes agents, environments, triggers and roles read only in the console |
+| `budget`, `ticketLimitUSD` | [Limits](/docs/concepts/models-and-budgets/) |
+| `events.retentionDays` | How long its events are kept |
+| `managesPlatform` | With several organizations, the one that changes the settings of the install |
+
+## The kinds
+
+The items of an organization stand in its namespace, `keelgate-tenant-` and its name. Providers and models hold for the whole install and stand in `keelgate-system`, which is the default for them.
+
+| Kind | Declares |
+| --- | --- |
+| `Agent`, `Environment`, `Trigger` | [Their fields](/docs/reference/resources/) |
+| `TriggerSource` | A webhook source |
+| `Integration`, `Connection`, `MCPServer` | Connected systems |
+| `PolicyRole` | A role, with its scopes and budget |
+| `InferenceProvider`, `VirtualModel` | Providers and models |
+| `SkillMarketplace`, `SkillBundle` | Skills |
+| `Grader` | Questions about finished runs |
+| `SandboxImage` | An image for environments |
+| `OAuthClient` | A web app that may sign people in to the MCP servers |
+
+A role that lets a group use the models of Anthropic:
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: PolicyRole
+metadata:
+  name: engineering
+  namespace: keelgate-tenant-acme
+spec:
+  scopes:
+    - inference:anthropic:use
+  budget: {limitUSD: 200, resetCadence: monthly}
+```
+
+`metadata.name` is the name of the role or group as your sign-in sends it. `spec.role` names one that does not fit there.
+
+The repository has working examples of each kind in [`deploy/local/declarative`](https://github.com/evoelsewhere/keelgate/tree/main/deploy/local/declarative).
+
+## Secrets
+
+A resource names a secret and the key in it. Put the value in a file below the folder that `KEELGATE_DECLARED_SECRETS_DIR` names, `<owner>/<name>/<key>`. The user 65532 must be able to read it. The owner is the name of the organization's namespace, or `keelgate-system`.
+
+A `Secret` document works too. Keep it out of Git. When a secret is missing, only the resource that needs it is refused.

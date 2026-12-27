@@ -1,0 +1,154 @@
+---
+/** Pages of the console, one at a time. Without a script all of them stand below each other. */
+import Shot from './Shot.astro';
+
+const PAGES = [
+  {
+    id: 'dashboard',
+    title: 'Dashboard',
+    says: 'What needs you, what your agents are doing, and what it costs.',
+    alt: 'The dashboard: figures for the last seven days, a list of what needs attention and the runs at work.',
+    phone: { zoom: 2.5, x: 16.5, y: 5 },
+  },
+  {
+    id: 'factory',
+    title: 'Factory',
+    says: 'The flow of the work, with a badge where each ticket is. Follow one to see the way it took.',
+    alt: 'The page of a factory: its flow in three lanes, with the way of pull request 168 marked from the spec to the build check.',
+    phone: { zoom: 2.9, x: 34, y: 32 },
+  },
+  {
+    id: 'run',
+    title: 'Run',
+    says: 'Every command, edit and message, with its time and cost. Reply while the agent works, or stop it.',
+    alt: 'The page of a run: its activity as a list of commands and files, the other runs of the pull request, and its links, cost and set-up.',
+    phone: { zoom: 2.7, x: 20, y: 0 },
+  },
+  {
+    id: 'tickets',
+    title: 'Tickets',
+    says: 'The issues and pull requests your agents work on. Those that wait for a person come first.',
+    alt: 'The page of tickets in three groups: waiting for a person, at work or queued, and nothing running.',
+    phone: { zoom: 2.4, x: 17, y: 5 },
+  },
+  {
+    id: 'events',
+    title: 'Events',
+    says: 'What happened, who did it, and what caused it.',
+    alt: 'The event log: one line for each event, with its time, who caused it and what it is about.',
+    phone: { zoom: 2.4, x: 17, y: 5 },
+  },
+];
+---
+
+<console-tour>
+  <div class="tabs" role="tablist" aria-label="Pages of the console">
+    {
+      PAGES.map((p, i) => (
+        <button type="button" role="tab" id={`tab-${p.id}`} aria-controls={`page-${p.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
+          {p.title}
+        </button>
+      ))
+    }
+  </div>
+  {
+    PAGES.map((p) => (
+      <div class="page" role="tabpanel" id={`page-${p.id}`} aria-labelledby={`tab-${p.id}`}>
+        <p>{p.says}</p>
+        <Shot name={p.id} alt={p.alt} phone={{ ...p.phone, ratio: '4 / 5' }} />
+      </div>
+    ))
+  }
+</console-tour>
+
+<style>
+  console-tour {
+    display: block;
+  }
+  .tabs {
+    display: none;
+    gap: 4px;
+    width: fit-content;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 4px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
+  console-tour:defined .tabs {
+    display: flex;
+  }
+  button {
+    flex: none;
+    height: 40px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 7px;
+    font: 500 0.9375rem/1 var(--sans);
+    color: var(--muted);
+    background: none;
+    cursor: pointer;
+  }
+  button:hover {
+    color: var(--foreground);
+  }
+  button[aria-selected='true'] {
+    color: var(--foreground);
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 1px 2px rgb(0 0 0 / 0.08);
+  }
+  :global([data-theme='dark']) button[aria-selected='true'] {
+    background: var(--hades-raw-700);
+  }
+  button:focus-visible {
+    outline-offset: -2px;
+  }
+  .page {
+    margin-top: 20px;
+  }
+  .page p {
+    margin-bottom: 24px;
+    font-size: 1.0625rem;
+    color: var(--muted);
+  }
+  @media (max-width: 599.98px) {
+    button {
+      padding: 0 13px;
+    }
+    .page p {
+      min-height: 5rem;
+      margin-bottom: 16px;
+    }
+  }
+</style>
+
+<script>
+  class ConsoleTour extends HTMLElement {
+    connectedCallback() {
+      const tabs = [...this.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const choose = (tab: HTMLButtonElement) => {
+        for (const t of tabs) {
+          const on = t === tab;
+          t.setAttribute('aria-selected', String(on));
+          t.tabIndex = on ? 0 : -1;
+          document.getElementById(t.getAttribute('aria-controls')!)!.hidden = !on;
+        }
+      };
+      tabs.forEach((tab, i) => {
+        tab.addEventListener('click', () => choose(tab));
+        tab.addEventListener('keydown', (e) => {
+          const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+          if (to === undefined) return;
+          e.preventDefault();
+          const next = tabs[(to + tabs.length) % tabs.length];
+          choose(next);
+          next.focus();
+        });
+      });
+      choose(tabs[0]);
+    }
+  }
+  customElements.define('console-tour', ConsoleTour);
+</script>

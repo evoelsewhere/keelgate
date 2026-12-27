@@ -1,0 +1,89 @@
+---
+title: Agents
+description: An agent is a harness, a model, instructions and what it may reach. Versions, evals and graders tell you whether it works.
+---
+
+An agent is a harness with a model, your instructions, and a list of what it may reach. Each time it works is a [run](/docs/concepts/runs/).
+
+## Harness and model
+
+| Harness | About |
+| --- | --- |
+| **Claude Code** | The harness of Anthropic. The default |
+| **Codex** | The harness of OpenAI |
+| **Evo Harness** | An open source harness for any model |
+
+keelgate runs the harness itself. Your instructions are added to its own system prompt, together with a short description of the sandbox. You can change the harness and the model later. New runs use the change, and runs at work keep what they started with.
+
+**Reasoning effort** goes from low to max, and the default is that of the model. People may choose another model for a single run, unless you set **Always this model**.
+
+Some tools of Claude Code are off for every agent, among them its web search, its web fetch and its question dialog. An agent that has a question ends its turn with it, and the run waits for your reply.
+
+## Who it acts as
+
+You choose this when you make the agent. **It cannot be changed later.**
+
+| Question | Autonomous | Delegated |
+| --- | --- | --- |
+| Works with | its own access, whoever starts it | the access of the person who starts it, and never more than its own |
+| Started by | people, triggers, schedules, other agents | people only |
+| Spends | its own budget | the budget of that person too |
+| Its runs | seen by whoever may see the agent | private to the person |
+
+Agents in a factory that starts by itself are autonomous.
+
+## What it may reach
+
+A new agent reaches nothing but the platform. You add, one by one:
+
+- **MCP servers**: single tools, a group of them, or a whole server.
+- **Connections**: a system with its credential, such as a GitHub organization, with single actions and repositories. The agent never sees the credential.
+- **Network egress**: **None**, an **Allowlist** of hosts, or **Open**. A host is a name or `*.example.com`.
+- **Environments**: the sandboxes it may work in. Their hosts and connections are added to its own.
+
+[How requests are checked](/docs/concepts/gateway/) says what happens to everything else.
+
+## Skills and plugins
+
+An agent gets [bundles](/docs/guides/skills/) of skills and plugins. A plugin brings skills, commands, subagents, rules and MCP servers to all three harnesses. Its hooks run in Claude Code and Evo Harness, after a person accepted them.
+
+**Use what the repository brings** also gives a run the skills, commands, agents and rules of the repositories it works on. It is on unless your organization turns it off. Hooks, servers and settings of a repository never run or apply.
+
+## Limits
+
+| Limit | Default |
+| --- | --- |
+| **Agent budget**, for a week or a month | none |
+| **Run budget** | none |
+| **Capacity**, the most runs at the same time | 20 |
+| **Idle timeout**, how long a run waits for a reply | 20 minutes, and 5 for a run that a trigger started |
+| **Repeated calls**, the same call with the same result | a warning after 4, a stop after 8 |
+| **Wait loops**, waiting again without progress | a warning after 6, a stop after 12 |
+
+At a warning the agent is told to try another way. At a stop the run waits for you, and a message lets it go on.
+
+## Versions
+
+The tab **Versions** shows what an agent was started with, and what changed. A version is recorded when a run starts with other settings than the one before, not when you save.
+
+**Use this version again** brings back the instructions, the model, the effort and the harness. Access, skills and environments stay as they are now, and the page names what differs.
+
+## Evals
+
+A **case** is a piece of work that tells whether the agent does it right: a first message, a command that prepares a folder, and a command that passes with exit code 0. **Save as case** on a run makes one from real work.
+
+A **comparison** runs the cases with the agent as it is now and with another version. The answer is **Worse**, **No difference** or **Not sure**. It looks for what a change broke, so it never says "better".
+
+- A trial reaches nothing outside its sandbox, so a case must hold all it needs.
+- One trial runs at a time, and only while no other run waits.
+- A comparison has a limit in US dollars, 20 unless you change it.
+
+Under **Before a new version is saved** you choose what happens to a change that was not tried: nothing, a warning, or **Hold**. With Hold, a person can still save it by giving a reason. Changes that come from a repository are not held, since they were decided there.
+
+Delegated agents have no evals.
+
+## Graders
+
+A grader asks a model fixed questions about each finished run, such as "Did it run the tests?". A question is answered with yes or no, a choice, or a level. A run passes when every question that applies to it passes.
+
+You can set the share of runs that must pass. A status shows after 15 graded runs, and looks at the last 30. A grader informs you. It stops nothing.

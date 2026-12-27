@@ -1,0 +1,33 @@
+{
+  "name": "keelgate-website",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "type-check": "astro check",
+    "check": "node scripts/check-site.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
+    "add-demo": "node scripts/add-demo.mjs",
+    "screens": "node scripts/screens.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/geist": "6.0.1",
+    "@fontsource-variable/geist-mono": "6.0.1",
+    "astro": "7.5.3",
+    "open-bot-avatar": "0.5.2",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "axe-core": "^4.14.1",
+    "playwright-core": "1.66.1",
+    "typescript": "^6.0.3"
+  }
+}

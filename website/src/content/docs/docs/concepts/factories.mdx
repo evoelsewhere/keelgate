@@ -1,0 +1,49 @@
+---
+title: Factories
+description: A factory is a team of agents with the triggers that start them. Make one in the console or keep it in a repository.
+---
+
+A factory is a team of agents, with the triggers that start them. They work through a job together: one writes, another checks, a person decides.
+
+## Which factory an agent is in
+
+Every agent is in exactly one factory. One that was put in none is in **General**, which is always there and cannot be renamed.
+
+A **trigger** is in the factory of the agents it starts, and moves with them. A trigger that chooses among agents takes them from one factory. Environments, skills and integrations belong to no factory. All factories share them.
+
+## Make one
+
+| Step | In the console | In a repository |
+| --- | --- | --- |
+| Begin | **Factories**, **New factory** | **Factories**, **Import** |
+| Its agents and triggers | You make them on its page | They are files, and read only in the console |
+| Its flow | Drawn from the triggers and from what agents handed to each other | Written in `keelgate.yml`, with names and an order |
+| A change | Takes effect when you save it | Is a commit, applied by a sync |
+
+You can go from the second to the first. **Disconnect the repository** keeps the factory with everything in it, and you change it in the console from then on. See [Keep a factory in a repository](/docs/guides/repository/).
+
+To move an agent, open the menu **More actions** on its page and choose **Move to a factory**. The triggers that start it go with it. Its runs do too, so the people of the new factory can see them.
+
+## The page of a factory
+
+| Tab | Shows |
+| --- | --- |
+| **Flow** | The steps of the work, and a badge where each ticket is |
+| **Tickets** | The issues and pull requests its agents worked on in the last 30 days |
+| **Agents**, **Triggers** | What is in it |
+| **People** | Who has [access](/docs/concepts/access/) |
+| **Repository** | For an imported one: the commit applied, the sync, and what happened to each file |
+
+**Follow a ticket** marks the way that a ticket took through the flow. Choose a step to see what starts it, who works there, and how often a ticket was sent back in the last 7 days.
+
+keelgate knows which agent worked on a ticket and when. It does not know whether a check passed or a pull request was merged. That is on GitHub.
+
+## Pause it
+
+**Pause** turns off every trigger of the factory, so nothing new starts by itself. Runs at work go on, and people can still start its agents. **Turn on** asks which triggers to turn on again, since it is not recorded which were on before.
+
+## Delete it
+
+Deleting a factory deletes no agent. Its agents and triggers go to General and work on as before. A factory from a repository must be disconnected first.
+
+An organization can have up to 200 factories.

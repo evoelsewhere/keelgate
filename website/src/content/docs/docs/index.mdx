@@ -1,0 +1,37 @@
+---
+title: What keelgate is
+description: keelgate is an open source platform you host yourself to run a factory of AI agents, with control over what each of them may do.
+sidebar:
+  label: What keelgate is
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+keelgate runs AI agents on your real systems without giving them your keys. You host it yourself, on one server with Docker.
+
+An **agent factory** is a team of agents that passes work along. One writes the spec, one builds, others check, and a person merges. keelgate starts each agent when there is work, runs it in its own sandbox, and decides what every request may do.
+
+It is not a model and not a framework to write agents in. It runs the harnesses you know, Claude Code, Codex and Evo Harness, with their skills, commands, subagents, rules and MCP servers.
+
+## The parts
+
+| Part | What it is |
+| --- | --- |
+| [Factory](/docs/concepts/factories/) | A team of agents, with the triggers that start them |
+| [Agent](/docs/concepts/agents/) | A harness, a model, instructions, and what it may reach |
+| [Trigger](/docs/concepts/triggers/) | What starts an agent: an event, a message, an alert, a schedule or a form |
+| [Run](/docs/concepts/runs/) | One piece of work of an agent, from its first message to its end |
+| [Environment](/docs/concepts/environments/) | The sandbox a run works in: software, size, hosts, setup |
+| [Integration](/docs/concepts/integrations/) | A connected system, such as a GitHub organization or a Slack workspace |
+| [Gateway](/docs/concepts/gateway/) | The only way out of a sandbox. It checks each request and adds the credential |
+
+## Begin
+
+<CardGrid>
+  <LinkCard title="Try it on your machine" href="/docs/start/try-it/" description="Docker and one command. The first build takes a while." />
+  <LinkCard title="Your first agent" href="/docs/start/first-run/" description="Add a model, make an agent and look at its run." />
+  <LinkCard title="Install on a server" href="/docs/start/server/" description="For a team: a host name, a certificate and your sign-in." />
+  <LinkCard title="From an issue to a pull request" href="/docs/guides/github/" description="Connect GitHub and let a label start an agent." />
+</CardGrid>
+
+These pages are written against the code on `main`. If one is wrong, [open an issue](https://github.com/evoelsewhere/keelgate/issues/new/choose) with the page and the step.

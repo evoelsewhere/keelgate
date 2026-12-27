@@ -1,0 +1,1098 @@
+---
+import type { ImageMetadata } from 'astro';
+import { Code } from 'astro:components';
+import archDark from '../../../.github/assets/how-it-works-dark.svg';
+import archLight from '../../../.github/assets/how-it-works-light.svg';
+import Command from '../components/Command.astro';
+import Line from '../components/Line.astro';
+import Shot from '../components/Shot.astro';
+import Tour from '../components/Tour.astro';
+import Site from '../layouts/Site.astro';
+import { DEMO, FACTORY_REPO, REPO, SUMMARY, TAGLINE } from '../site.mjs';
+
+const logos = import.meta.glob<{ default: ImageMetadata }>('../../../.github/assets/{platforms,harnesses}/*.svg', {
+  eager: true,
+});
+/** The logo of a product, in one drawing or in one for each theme. */
+const logo = (path: string) => {
+  const find = (end: string) => logos[`../../../.github/assets/${path}${end}.svg`]?.default.src;
+  const one = find('');
+  return one ? [{ src: one, on: '' }] : [
+    { src: find('-light'), on: 'on-light' },
+    { src: find('-dark'), on: 'on-dark' },
+  ];
+};
+
+const BUILT_IN = [
+  { name: 'GitHub', logo: 'platforms/github' },
+  { name: 'GitLab', logo: 'platforms/gitlab' },
+  { name: 'Slack', logo: 'platforms/slack' },
+  { name: 'Atlassian Jira', logo: 'platforms/atlassian' },
+  { name: 'Plane', logo: 'platforms/plane' },
+  { name: 'Alertmanager', logo: 'platforms/alertmanager' },
+];
+const TEMPLATES = [
+  { name: 'Datadog', logo: 'platforms/datadog' },
+  { name: 'Dynatrace', logo: 'platforms/dynatrace' },
+  { name: 'Elastic', logo: 'platforms/elastic' },
+  { name: 'Grafana', logo: 'platforms/grafana' },
+  { name: 'PagerDuty', logo: 'platforms/pagerduty' },
+  { name: 'Sentry', logo: 'platforms/sentry' },
+  { name: 'ServiceNow', logo: 'platforms/servicenow' },
+  { name: 'Zabbix', logo: 'platforms/zabbix' },
+];
+const HARNESSES = [
+  { name: 'Claude Code', logo: 'harnesses/claude-code' },
+  { name: 'Codex', logo: 'harnesses/codex' },
+  { name: 'Evo Harness', logo: 'harnesses/evo-harness' },
+];
+const PARTS = [
+  { name: 'Skills', in: [true, true, true] },
+  { name: 'Commands', in: [true, true, true] },
+  { name: 'Subagents', in: [true, true, true] },
+  { name: 'Rules', in: [true, true, true] },
+  { name: 'MCP servers', in: [true, true, true] },
+  { name: 'Hooks, once you accept them', in: [true, false, true] },
+];
+/** Requests of one agent, as an example. */
+const REQUESTS = [
+  { asks: 'A model it is allowed', to: 'model gateway', passes: true, says: 'Passes, with the key of your provider added' },
+  { asks: 'Read an issue on GitHub', to: 'api.github.com', passes: true, says: 'Passes, with a GitHub token added' },
+  { asks: 'A tool you did not tick', to: 'an MCP server', passes: false, says: 'Refused, since tools are allowed one by one' },
+  { asks: 'A host that is not on its list', to: 'paste.example', passes: false, says: 'Refused' },
+];
+
+const HOSTS = `127.0.0.1 local.keelgate.evoelsewhere.asia
+127.0.0.1 api.local.keelgate.evoelsewhere.asia
+127.0.0.1 dex.local.keelgate.evoelsewhere.asia`;
+const UP = `git clone ${REPO}.git
+cd keelgate
+make up`;
+const FACTORY_FILE = `version: 1
+name: Issue desk
+resources:
+  - keelgate
+flow:
+  lanes: [On the issue, On the pull request]
+  steps:
+    - id: build
+      title: Build
+      kind: work
+      lane: On the issue
+      agents: [builder]
+      next: [check]
+    - id: check
+      title: Check
+      kind: check
+      lane: On the pull request
+      agents: [checker]
+      triggers: [stage-check]
+      next: [merge]
+      returnsTo:
+        step: build
+        note: fails
+    - id: merge
+      title: Merge
+      kind: person
+      lane: On the pull request`;
+
+const ROLES = [
+  { name: 'Viewer', may: 'Sees its agents, triggers, runs and costs.' },
+  { name: 'Runner', may: 'Also starts and messages its agents.' },
+  { name: 'Builder', may: 'Also turns its triggers on and off, and writes the agents that work for a person.' },
+  { name: 'Manager', may: 'Does everything in it, its settings and people included.' },
+];
+const LIMITS = [
+  { name: 'A run', stops: 'The run ends.' },
+  { name: 'An agent', stops: 'Its requests are refused until the week or month is over.' },
+  { name: 'A person', stops: 'The same, for one person, a role or a shared pool.' },
+  { name: 'The organization', stops: 'All model requests are refused.' },
+  { name: 'A ticket', stops: 'Triggers start no more runs for it.' },
+];
+const SPEC = [
+  { part: 'Agents', holds: 'Claude Code, Codex, Evo Harness' },
+  { part: 'Models', holds: 'Anthropic, OpenAI, Amazon Bedrock, Google Vertex AI, Azure, and any endpoint that is compatible with OpenAI, also on your network' },
+  { part: 'Work comes from', holds: 'GitHub, GitLab, Slack, Plane, Atlassian Jira, Alertmanager, any webhook, a schedule, the API or a person' },
+  { part: 'Tools', holds: 'Any MCP server over HTTP, with each tool allowed on its own' },
+  { part: 'Knowledge', holds: 'Skills and plugins from GitHub or an upload, and short memories that a person accepted' },
+  { part: 'Sign-in', holds: 'Your OpenID Connect provider, with roles from its groups' },
+  { part: 'Runs on', holds: 'One host with Docker Engine, Docker Desktop or rootless Podman' },
+  { part: 'Stores in', holds: 'Postgres and Redis, both in the bundle. A backup is one encrypted file' },
+  { part: 'License', holds: 'Apache License 2.0' },
+];
+const QUESTIONS = [
+  {
+    q: 'Can an agent merge its own work?',
+    a: 'On GitHub, whoever may push to a repository may also merge there. Protect the main branch with a rule that asks for the approval of a person. The factory that builds keelgate works this way.',
+  },
+  {
+    q: 'What do agents see of my credentials?',
+    a: 'Nothing. A credential is stored encrypted, and the gateway adds it to a request on the way out. It never enters the sandbox.',
+  },
+  {
+    q: 'Do I need a whole factory to begin?',
+    a: 'No. Make one agent, start it by hand and look at its run. Add a trigger when you trust it, and a second agent that checks the first.',
+  },
+  {
+    q: 'Can I use my own model server?',
+    a: 'Yes, when it speaks the API of OpenAI or Anthropic. For an address on your own network, the operator sets one option first.',
+  },
+  {
+    q: 'Do I need Kubernetes?',
+    a: 'No. keelgate runs with Compose on one host. Agents and sandboxes are containers on that host, and runs that find no room wait in a queue.',
+  },
+  {
+    q: 'What happens when an agent goes in circles?',
+    a: 'After a few equal calls it is told to try another way. If it goes on, the run stops and waits for you. A budget for each run is a second limit.',
+  },
+];
+
+---
+
+<Site title={`keelgate: ${TAGLINE.toLowerCase()}`} description={SUMMARY} path="/">
+  <section class="wrap hero">
+    <h1>Run your own agent&nbsp;factory</h1>
+    <div class="lead">
+      <p>
+        keelgate is open source and runs on a host you own. Claude Code, Codex and Evo Harness take a ticket to a pull
+        request, each in its own sandbox. You decide what every request may do, and a person merges.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="#install">Install keelgate</a>
+        {DEMO ? <a class="button plain" href={DEMO}>Open the demo</a> : <a class="button plain" href="/docs/">Read the docs</a>}
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" aria-label="How a factory works">
+    <Line />
+    <p class="source">
+      This is the factory that builds keelgate itself. Its agents, triggers and flow are files in
+      <a href={FACTORY_REPO}>keelgate-factory</a>, and you can start from them.
+    </p>
+  </section>
+
+  <div class="band first" id="console">
+    <section class="wrap">
+      <div class="split">
+        <h2>The whole factory in one console</h2>
+        <p>
+          See which agents are at work, where each ticket is and what it costs. When an agent does not get any further, it
+          asks you, and you answer in the run.
+        </p>
+      </div>
+      <Tour />
+    </section>
+  </div>
+
+  <section class="wrap block" id="triggers">
+    <div class="split">
+      <h2>Work starts in the tools you have</h2>
+      <p>
+        A label, a comment, a message or an alert starts an agent. So does a schedule, a call to the API or a person. Where
+        it is not clear which agent should begin, a model chooses among those you name.
+      </p>
+    </div>
+    <div class="tools">
+      <div>
+        <h3>Triggers are built in</h3>
+        <ul>
+          {BUILT_IN.map((t) => (
+            <li>
+              {logo(t.logo).map((l) => <img src={l.src} class={l.on} alt="" width="28" height="28" loading="lazy" />)}
+              {t.name}
+            </li>
+          ))}
+        </ul>
+        <p class="note">Any other system can start an agent through a signed webhook.</p>
+      </div>
+      <div>
+        <h3>The console has a template</h3>
+        <ul>
+          {TEMPLATES.map((t) => (
+            <li>
+              {logo(t.logo).map((l) => <img src={l.src} class={l.on} alt="" width="28" height="28" loading="lazy" />)}
+              {t.name}
+            </li>
+          ))}
+        </ul>
+        <p class="note">
+          A template holds the trigger, its prompt and the steps to follow in the tool. Those for Grafana and Zabbix were
+          tried with the real tools. The others follow the documentation of their tool.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap block pair" id="git">
+    <div class="words">
+      <h2>Make it in the console, or keep it in Git</h2>
+      <p>
+        A factory can live in a repository. Its agents, triggers and environments are files, and <code>keelgate.yml</code>
+        names them and draws the flow. A change is a pull request that you review like code.
+      </p>
+      <ul class="points">
+        <li>See what an import would change before anything is written.</li>
+        <li>A merge reaches the factory within about a minute, if you let it sync by itself.</li>
+        <li>A sync never gives an agent more rights than the person who approved the import had.</li>
+      </ul>
+      <p><a href="/docs/reference/keelgate-yml/">The format of keelgate.yml</a></p>
+    </div>
+    <div class="files">
+      <div class="file">
+        <p>keelgate.yml</p>
+        <Code code={FACTORY_FILE} lang="yaml" themes={{ light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' }} defaultColor={false} />
+      </div>
+      <div class="over">
+        <Shot name="import" width={440} ratio="576 / 470" alt="The dialog that imports a factory: what the repository holds, and the choices to sync automatically and to turn new triggers on." phone={{ zoom: 1, ratio: '576 / 470' }} />
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap block" id="harnesses">
+    <div class="split">
+      <h2>Your harness, with everything in it</h2>
+      <p>
+        keelgate runs the harness itself, so an agent works the way you know it. Install a plugin once, and what it brings
+        works in each of them.
+      </p>
+    </div>
+    <table class="harnesses">
+      <caption class="sr-only">What each harness takes from a plugin</caption>
+      <thead>
+        <tr>
+          <td></td>
+          {HARNESSES.map((h) => (
+            <th scope="col">
+              <span>
+                {logo(h.logo).map((l) => <img src={l.src} class={l.on} alt="" width="28" height="28" loading="lazy" />)}
+                {h.name}
+              </span>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {PARTS.map((p) => (
+          <tr>
+            <th scope="row">{p.name}</th>
+            {p.in.map((yes) => (
+              <td>
+                {yes ? (
+                  <svg viewBox="0 0 20 20" width="20" height="20" role="img" aria-label="Yes"><path d="m4.5 10.5 3.7 3.7 7.3-8" /></svg>
+                ) : (
+                  <span class="no">No</span>
+                )}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="wrap block pair shot-first" id="sandboxes">
+    <div class="words">
+      <h2>A sandbox with what the project needs</h2>
+      <p>
+        Each run works in its own sandbox. You choose what it starts with, or let keelgate read a repository and suggest it.
+      </p>
+      <dl class="kinds">
+        <div><dt>Databases and queues</dt><dd>PostgreSQL, MySQL, MongoDB, Redis, Kafka, RabbitMQ, OpenSearch and more</dd></div>
+        <div><dt>Languages</dt><dd>Node.js, Python, Go, Java, Rust, .NET, PHP, Ruby, C and C++</dd></div>
+        <div><dt>Browsers</dt><dd>Chromium, Firefox and WebKit</dd></div>
+        <div><dt>Tools</dt><dd>Semgrep, Trivy, OpenTofu, k6, Pandoc, FFmpeg and more</dd></div>
+        <div><dt>Your own</dt><dd>Images from your registry, services of your own and a setup script</dd></div>
+      </dl>
+      <p><a href="/docs/concepts/environments/">Environments</a></p>
+    </div>
+    <Shot name="software" width={700} alt="The step Software of a new environment, with PostgreSQL 18, Redis 8 and Chromium chosen, and what the agent is told about them." phone={{ zoom: 1.7, ratio: '1 / 1' }} />
+  </section>
+
+  <div class="band">
+    <section class="wrap gate" id="control">
+      <div class="words">
+        <h2>One way out, and you hold the&nbsp;gate</h2>
+        <p>
+          Agents and sandboxes run in a network without a route out. The egress gateway is their only way to a model, a tool
+          or a website, and it answers three questions about every request.
+        </p>
+        <dl>
+          <dt>Who is calling?</dt>
+          <dd>
+            Each agent has its own identity. It works with its own access, or for the person who started it and never beyond
+            what that person may do.
+          </dd>
+          <dt>What is it allowed to do?</dt>
+          <dd>You decide by host, by model and by single tool. Everything else is refused.</dd>
+          <dt>How does it connect?</dt>
+          <dd>
+            The gateway adds the credential on the way out. A prompt that tricks the agent finds no key to steal.
+          </dd>
+        </dl>
+        <p><a href="/docs/concepts/gateway/">How requests are checked</a></p>
+      </div>
+      <figure>
+        <ul class="requests">
+          {REQUESTS.map((r) => (
+            <li data-passes={String(r.passes)}>
+              <span class="asks">
+                <strong>{r.asks}</strong>
+                <code>{r.to}</code>
+              </span>
+              <span class="post" aria-hidden="true"><i /></span>
+              <span class="says">{r.says}</span>
+            </li>
+          ))}
+        </ul>
+        <figcaption>An example: four requests of one agent.</figcaption>
+      </figure>
+    </section>
+    <section class="wrap people">
+      <div class="words">
+        <h3>People get access to a factory</h3>
+        <p>
+          Give each person a role in the factories they work with. It covers the agents that are in the factory now and those
+          that join it.
+        </p>
+      </div>
+      <ol>
+        {ROLES.map((r) => (
+          <li>
+            <strong>{r.name}</strong>
+            <span>{r.may}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  </div>
+
+  <section class="wrap block pair" id="cost">
+    <div class="words">
+      <h2>It stops where you say</h2>
+      <p>Set a limit in US dollars, for a week, a month or a single run. A model without a price does not count.</p>
+      <table class="limits">
+        <caption class="sr-only">Limits, and what happens when one is reached</caption>
+        <thead><tr><th scope="col">A limit for</th><th scope="col">When it is reached</th></tr></thead>
+        <tbody>
+          {LIMITS.map((l) => <tr><th scope="row">{l.name}</th><td>{l.stops}</td></tr>)}
+        </tbody>
+      </table>
+      <p><a href="/docs/concepts/models-and-budgets/">Models and budgets</a></p>
+    </div>
+    <Shot name="budgets" width={760} alt="The page of budgets: the limit of the organization, and each caller with what it spent of its limit." phone={{ zoom: 1.8, ratio: '1 / 1' }} />
+  </section>
+
+  <section class="wrap block pair shot-first" id="quality">
+    <div class="words">
+      <h2>Know when a change makes an agent worse</h2>
+      <p>
+        Another prompt or a cheaper model can break what worked. Three things tell you before your tickets do.
+      </p>
+      <dl class="kinds">
+        <div><dt>Evals</dt><dd>Compare a new version with the present one, on cases taken from real runs. You can hold a change back until it was tried.</dd></div>
+        <div><dt>Graders</dt><dd>A model answers your questions about each finished run, such as whether the tests were run.</dd></div>
+        <div><dt>Memory</dt><dd>An agent proposes what it learned as a short note. Later runs get it once a person accepts it.</dd></div>
+      </dl>
+      <p><a href="/docs/concepts/agents/#evals">Evals and graders</a></p>
+    </div>
+    <Shot name="evals" width={760} ratio="1190 / 688" alt="A comparison of two versions of an agent. The new version is worse: it broke one of the cases." phone={{ zoom: 1.6, ratio: '1 / 1' }} />
+  </section>
+
+  <section class="wrap block" id="architecture">
+    <div class="split">
+      <h2>What runs on your host</h2>
+      <p>
+        A control plane in Go, a console in Next.js, Postgres and Redis, started with Compose. Agents and sandboxes are
+        containers beside them, in a network of their own for each organization.
+      </p>
+    </div>
+    <div class="plan" tabindex="0" role="region" aria-label="Diagram of the architecture">
+      {[{ src: archLight.src, on: 'on-light' }, { src: archDark.src, on: 'on-dark' }].map((a) => (
+        <img src={a.src} class={a.on} width="1128" height="468" loading="lazy" alt="People, and your systems through triggers, start work in the control plane. It starts an agent and its sandbox in the network of the organization. The egress gateway is the only way out: it knows who is calling and what is allowed, and adds the credential before a request reaches models, MCP tools or other services." />
+      ))}
+    </div>
+    <dl class="spec">
+      {SPEC.map((s) => <div><dt>{s.part}</dt><dd>{s.holds}</dd></div>)}
+    </dl>
+  </section>
+
+  <div class="band" id="install">
+    <section class="wrap install">
+      <div class="words">
+        <h2>Install it on your&nbsp;machine</h2>
+        <p>
+          You need Docker with Compose, <code>make</code>, <code>openssl</code> and a Unix shell: Linux, macOS, or Windows
+          with WSL2.
+        </p>
+        <p>
+          For your team, one server is enough. The guide <a href="/docs/start/server/">Install on a server</a> has the
+          steps.
+        </p>
+      </div>
+      <ol class="steps">
+        <li>
+          <p>Point the local names at your machine, in <code>/etc/hosts</code>.</p>
+          <Command label="Lines for /etc/hosts" code={HOSTS} />
+        </li>
+        <li>
+          <p>Build and start everything. The first time builds the images, so it takes a while.</p>
+          <Command label="Commands to start keelgate" code={UP} />
+        </li>
+        <li>
+          <p>
+            Open <code>https://local.keelgate.evoelsewhere.asia</code> on your machine and add a model provider. The guide
+            <a href="/docs/start/try-it/">Try it on your machine</a> has the sign-in and the next steps.
+          </p>
+        </li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="wrap block questions" id="questions">
+    <h2>Questions</h2>
+    <div>
+      {QUESTIONS.map(({ q, a }) => (
+        <details>
+          <summary>{q}</summary>
+          <p>{a}</p>
+        </details>
+      ))}
+    </div>
+  </section>
+
+  <section class="wrap end">
+    <h2>Start with one agent. Add the next when you trust it.</h2>
+    <div class="actions">
+      <a class="button primary" href="/docs/">Read the docs</a>
+      {DEMO && <a class="button plain" href={DEMO}>Open the demo</a>}
+      <a class="button plain" href={REPO}>See the code</a>
+    </div>
+  </section>
+</Site>
+
+<style>
+  .hero {
+    display: grid;
+    gap: 28px;
+    padding-block: clamp(40px, 6vw, 84px) clamp(32px, 4vw, 52px);
+  }
+  .hero h1 {
+    max-width: 11ch;
+  }
+  .lead p {
+    max-width: 32rem;
+    font-size: clamp(1.125rem, 1rem + 0.4vw, 1.3125rem);
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 26px;
+  }
+  @media (min-width: 1000px) {
+    .hero {
+      grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+      align-items: end;
+      column-gap: 48px;
+    }
+    .hero h1 {
+      max-width: none;
+    }
+  }
+  .band {
+    margin-top: clamp(80px, 9vw, 136px);
+    padding-block: clamp(64px, 7.5vw, 112px);
+    background: var(--band);
+  }
+  .band.first {
+    margin-top: clamp(56px, 6vw, 88px);
+  }
+  .source {
+    margin-top: 18px;
+    max-width: 44rem;
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+  .block {
+    margin-top: clamp(80px, 9vw, 136px);
+  }
+  .split {
+    display: grid;
+    gap: 16px;
+    margin-bottom: clamp(28px, 4vw, 48px);
+  }
+  .split p {
+    max-width: 38rem;
+    font-size: 1.0625rem;
+    color: var(--muted);
+  }
+  @media (min-width: 900px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 64px;
+      align-items: end;
+    }
+  }
+
+  .tools {
+    display: grid;
+    gap: 40px 64px;
+  }
+  .tools ul {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 20px;
+  }
+  .tools li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 56px;
+    font-size: 1.0625rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .note {
+    margin-top: 16px;
+    max-width: 34rem;
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+  @media (min-width: 900px) {
+    .tools {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .harnesses {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+  }
+  .harnesses th {
+    font-weight: 500;
+    text-align: left;
+  }
+  .harnesses thead th {
+    padding: 0 0 18px;
+    font-size: 1.125rem;
+    letter-spacing: -0.02em;
+    vertical-align: bottom;
+  }
+  .harnesses thead span {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .harnesses :is(tbody th, tbody td) {
+    height: 52px;
+    padding: 6px 0;
+    vertical-align: middle;
+  }
+  .harnesses tbody tr:nth-child(odd) > * {
+    background: var(--surface);
+    box-shadow:
+      0 1px 0 var(--line),
+      0 -1px 0 var(--line);
+  }
+  .harnesses tbody th {
+    padding-left: 16px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .harnesses svg {
+    display: block;
+    fill: none;
+    stroke: var(--foreground);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .no {
+    color: var(--subtle);
+    font-size: 0.9375rem;
+  }
+  @media (max-width: 599.98px) {
+    .harnesses thead td {
+      width: 34%;
+    }
+    .harnesses thead span {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      min-height: 72px;
+      font-size: 0.875rem;
+      line-height: 1.25;
+    }
+    .harnesses tbody th {
+      padding: 6px 12px 6px 10px;
+      font-size: 0.9375rem;
+      line-height: 1.35;
+    }
+    .harnesses thead th {
+      padding-right: 6px;
+    }
+  }
+
+  /* A text beside a picture. */
+  .pair {
+    display: grid;
+    gap: 36px 64px;
+    align-items: center;
+  }
+  .pair > * {
+    min-width: 0;
+  }
+  @media (min-width: 1000px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    }
+    .pair.shot-first {
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+    .shot-first .words {
+      order: 2;
+    }
+  }
+  .points {
+    margin: 22px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 12px;
+    max-width: 34rem;
+  }
+  .points li {
+    position: relative;
+    padding-left: 26px;
+  }
+  .points li::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 0.5em;
+    width: 11px;
+    height: 6px;
+    border: solid var(--accent);
+    border-width: 0 0 2px 2px;
+    transform: rotate(-45deg);
+  }
+  .files {
+    display: grid;
+    gap: 16px;
+  }
+  .file {
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+  .file p {
+    padding: 12px 18px;
+    font: 500 0.8125rem/1.4 var(--mono);
+    color: var(--muted);
+    box-shadow: 0 1px 0 var(--line);
+  }
+  .file :global(pre) {
+    margin: 0;
+    padding: 16px 18px 20px;
+    overflow-x: auto;
+    font: 0.8125rem/1.62 var(--mono);
+  }
+  .file :global(pre code) {
+    font-size: inherit;
+  }
+  .file :global(span) {
+    color: var(--shiki-dark);
+  }
+  :global([data-theme='light']) .file :global(span) {
+    color: var(--shiki-light);
+  }
+  @media (min-width: 720px) {
+    .files {
+      position: relative;
+      display: block;
+      padding: 0 88px 72px 0;
+    }
+    .over {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: min(58%, 420px);
+    }
+  }
+  .kinds {
+    margin: 26px 0 0;
+  }
+  .kinds > div {
+    display: grid;
+    gap: 2px 20px;
+    padding: 12px 0;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  .kinds dt {
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .kinds dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  @media (min-width: 480px) {
+    .kinds > div {
+      grid-template-columns: 9.5rem 1fr;
+    }
+  }
+
+  .limits {
+    width: 100%;
+    margin-top: 24px;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  .limits :is(th, td) {
+    padding: 11px 16px 11px 0;
+    text-align: left;
+    vertical-align: top;
+    font-weight: 400;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  .limits thead th {
+    padding-top: 0;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  .limits tbody th {
+    width: 9.5rem;
+    font-weight: 500;
+  }
+  .limits td {
+    color: var(--muted);
+  }
+
+  .people {
+    display: grid;
+    gap: 24px 72px;
+    margin-top: clamp(48px, 6vw, 88px);
+  }
+  .people h3 {
+    font-size: 1.375rem;
+    letter-spacing: -0.03em;
+  }
+  .people .words p {
+    margin-top: 8px;
+    font-size: 1rem;
+  }
+  .people ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 4px;
+  }
+  /* Each role holds the ones before it, so each bar is longer. */
+  .people li {
+    display: grid;
+    gap: 2px 16px;
+    padding: 14px 18px;
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+  .people li span {
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .people strong {
+    font-weight: 600;
+  }
+  @media (min-width: 1000px) {
+    .people {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    }
+    .people li {
+      grid-template-columns: 5.5rem 1fr;
+      align-items: baseline;
+    }
+    .people li:nth-child(1) {
+      margin-right: 24%;
+    }
+    .people li:nth-child(2) {
+      margin-right: 16%;
+    }
+    .people li:nth-child(3) {
+      margin-right: 8%;
+    }
+  }
+
+  .plan {
+    overflow-x: auto;
+    border-radius: 12px;
+  }
+  .plan img {
+    display: block;
+    width: 100%;
+    min-width: 860px;
+  }
+  .spec {
+    margin: 40px 0 0;
+    display: grid;
+    gap: 0 64px;
+  }
+  .spec > div {
+    display: grid;
+    gap: 2px 20px;
+    align-content: start;
+    padding: 14px 0;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  .spec dt {
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .spec dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  @media (min-width: 560px) {
+    .spec > div {
+      grid-template-columns: 9.5rem 1fr;
+    }
+  }
+
+  .questions {
+    display: grid;
+    gap: 28px 64px;
+  }
+  details {
+    box-shadow: 0 1px 0 var(--line);
+  }
+  summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding: 18px 0;
+    font-size: 1.125rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::after {
+    content: '';
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin: -5px 6px 0 0;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  details[open] summary::after {
+    margin-top: 5px;
+    transform: rotate(225deg);
+  }
+  summary:hover {
+    color: var(--accent);
+  }
+  summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  details p {
+    max-width: 42rem;
+    padding-bottom: 22px;
+    color: var(--muted);
+  }
+  @media (min-width: 1000px) {
+    .questions {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+    }
+  }
+  .end {
+    margin-block: clamp(80px, 9vw, 136px);
+  }
+  .end h2 {
+    max-width: 17ch;
+    font-size: clamp(2.25rem, 1.3rem + 3.4vw, 4rem);
+    line-height: 1.02;
+  }
+
+  .gate {
+    display: grid;
+    gap: 44px 72px;
+    align-items: center;
+  }
+  .words > p {
+    margin-top: 18px;
+    max-width: 36rem;
+    font-size: 1.0625rem;
+    color: var(--muted);
+  }
+  .gate dl {
+    margin: 30px 0 0;
+    max-width: 36rem;
+  }
+  .gate dt {
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .gate dd {
+    margin: 4px 0 20px;
+  }
+  dd {
+    color: var(--muted);
+  }
+  figure {
+    margin: 0;
+    min-width: 0;
+  }
+  .requests {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    position: relative;
+  }
+  .requests li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr);
+    align-items: center;
+    min-height: 104px;
+  }
+  .asks strong {
+    display: block;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  .asks code {
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+  /* The gate stands between the two columns: a request goes through it, or ends there. */
+  .post {
+    position: relative;
+    align-self: stretch;
+    background: linear-gradient(var(--hades-raw-control), var(--hades-raw-control)) 50% 0 / 3px 100% no-repeat;
+  }
+  .post i {
+    position: absolute;
+    top: 50%;
+    left: 6px;
+    height: 2px;
+    margin-top: -1px;
+  }
+  [data-passes='true'] .post {
+    background:
+      linear-gradient(var(--hades-raw-control), var(--hades-raw-control)) 50% 0 / 3px calc(50% - 15px) no-repeat,
+      linear-gradient(var(--hades-raw-control), var(--hades-raw-control)) 50% 100% / 3px calc(50% - 15px) no-repeat;
+  }
+  [data-passes='true'] .post i {
+    right: 8px;
+    background: var(--hades-raw-flow-work);
+  }
+  [data-passes='true'] .post i::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: -3px;
+    width: 8px;
+    height: 8px;
+    border: solid var(--hades-raw-flow-work);
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+  [data-passes='false'] .post i {
+    right: calc(50% + 5px);
+    background: repeating-linear-gradient(90deg, var(--hades-raw-flow-back) 0 5px, transparent 5px 9px);
+  }
+  .requests .says {
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+  [data-passes='true'] .says {
+    color: var(--hades-raw-flow-work);
+  }
+  [data-passes='false'] .says {
+    color: var(--hades-raw-flow-back);
+  }
+  figcaption {
+    margin-top: 16px;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+  @media (min-width: 1000px) {
+    .gate {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    }
+  }
+  @media (max-width: 599.98px) {
+    .requests li {
+      grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+      font-size: 0.9375rem;
+    }
+  }
+
+  .install {
+    display: grid;
+    gap: 36px 72px;
+  }
+  .steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+    display: grid;
+    gap: 28px;
+    min-width: 0;
+  }
+  .steps li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 44px;
+    min-width: 0;
+  }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: -1px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: 0.875rem;
+    font-weight: 500;
+    box-shadow: inset 0 0 0 1px var(--hades-raw-control);
+  }
+  .steps p + :global(*) {
+    margin-top: 12px;
+  }
+  .steps code {
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 1000px) {
+    .install {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    }
+  }
+</style>

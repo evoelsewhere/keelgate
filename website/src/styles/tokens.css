@@ -1,0 +1,102 @@
+/*
+ * The colours of the console, for a site that does not load Tailwind.
+ *
+ * The values are the raw tokens of frontend/src/packages/hades/src/tokens/tokens.css, under the names they have there.
+ * `pnpm check` fails when one of them differs from that file. DESIGN.md says how they are used.
+ */
+:root {
+  color-scheme: dark;
+  --hades-raw-black: #090a0d;
+  --hades-raw-950: #0f1115;
+  --hades-raw-900: #15171b;
+  --hades-raw-800: #1c1f26;
+  --hades-raw-700: #2b2e35;
+  --hades-raw-300: #9da1aa;
+  --hades-raw-200: #d2d4d8;
+  --hades-raw-white: #ebedf1;
+  --hades-raw-accent-500: #3c77f5;
+  --hades-raw-accent-400: #6497ff;
+  --hades-raw-accent-300: #88b0ff;
+  --hades-raw-accent-fg: #0a0a0a;
+  --hades-raw-healthy: #6fa98a;
+  --hades-raw-degraded: #c9a45c;
+  --hades-raw-error: #e48a82;
+  --hades-raw-subtle: #9da1aa;
+  --hades-raw-control: #797d86;
+  --hades-raw-border: #3a3d45;
+  --hades-raw-border-subtle: #dfe6ff1a;
+  --hades-raw-avatar-1: #73b1ff;
+  --hades-raw-avatar-2: #54bce2;
+  --hades-raw-avatar-3: #62c0ba;
+  --hades-raw-avatar-4: #9ea4ff;
+  --hades-raw-avatar-5: #c598e7;
+  --hades-raw-avatar-6: #a4afbe;
+  --hades-raw-avatar-ink: #171717;
+  --hades-raw-flow-start: #c9a45c;
+  --hades-raw-flow-work: #5fc4b4;
+  --hades-raw-flow-check: #8fa8ff;
+  --hades-raw-flow-decide: #d78ad0;
+  --hades-raw-flow-watch: #9da1aa;
+  --hades-raw-flow-back: #e48a82;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --hades-raw-black: #f9fafc;
+  --hades-raw-950: #ffffff;
+  --hades-raw-900: #ffffff;
+  --hades-raw-800: #ffffff;
+  --hades-raw-700: #e3e5e9;
+  --hades-raw-300: #494d55;
+  --hades-raw-200: #23262d;
+  --hades-raw-white: #15171b;
+  --hades-raw-accent-500: #2161f0;
+  --hades-raw-accent-400: #2161f0;
+  --hades-raw-accent-300: #114dd4;
+  --hades-raw-accent-fg: #ffffff;
+  --hades-raw-healthy: #2c654b;
+  --hades-raw-degraded: #72561a;
+  --hades-raw-error: #873c34;
+  --hades-raw-subtle: #62666e;
+  --hades-raw-control: #8b8f98;
+  --hades-raw-border: #8b8f98;
+  --hades-raw-border-subtle: #0f1a3a17;
+  --hades-raw-avatar-1: #4c8edf;
+  --hades-raw-avatar-2: #089ac3;
+  --hades-raw-avatar-3: #2a9f9a;
+  --hades-raw-avatar-4: #7d80df;
+  --hades-raw-avatar-5: #a474c7;
+  --hades-raw-avatar-6: #7e8ea2;
+  --hades-raw-flow-start: #b05200;
+  --hades-raw-flow-work: #007d6c;
+  --hades-raw-flow-check: #4a50e6;
+  --hades-raw-flow-decide: #b4239f;
+  --hades-raw-flow-watch: #51657f;
+  --hades-raw-flow-back: #d02f2a;
+}
+
+/* The roles that the pages use. */
+:root {
+  --canvas: color-mix(in srgb, var(--hades-raw-black) 62%, var(--hades-raw-700));
+  --background: var(--hades-raw-black);
+  --band: var(--canvas);
+  --surface: var(--hades-raw-950);
+  --raised: var(--hades-raw-900);
+  --foreground: var(--hades-raw-white);
+  --muted: var(--hades-raw-300);
+  --subtle: var(--hades-raw-subtle);
+  --accent: var(--hades-raw-accent-400);
+  --accent-hover: var(--hades-raw-accent-300);
+  --accent-foreground: var(--hades-raw-accent-fg);
+  --line: var(--hades-raw-border-subtle);
+  --edge: var(--hades-raw-border);
+  --ring: 0 0 0 2px var(--background), 0 0 0 4px var(--accent);
+  --sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Code', monospace;
+}
+:root[data-theme='dark'],
+:root:not([data-theme]) {
+  --canvas: var(--hades-raw-black);
+  /* The dark canvas is the background, so a band is a step lighter. */
+  --band: color-mix(in srgb, var(--hades-raw-black) 45%, var(--hades-raw-950));
+}

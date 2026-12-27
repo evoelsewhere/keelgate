@@ -10,11 +10,11 @@ Have a look through [existing issues](https://github.com/evoelsewhere/keelgate/i
 
 - **Bug:** the keelgate version or commit, how keelgate is installed, the steps that reproduce it, what you expected and what happened. Include logs or error messages.
 - **Feature:** the problem and who it affects. Describe the problem before proposing a solution.
-- **Question:** ask in [#help on Discord](https://keelgate.evoelsewhere.asia/discord).
+- **Question:** look in the [documentation](https://keelgate.evoelsewhere.asia/docs/) first. If it does not answer, open a documentation issue: a question it leaves open is a gap in it.
 
 ## Check the docs
 
-The [documentation](https://docs.keelgate.evoelsewhere.asia) is written against the code. We'd especially love help with the guides. Follow one against a real install, and when a step is wrong, unclear or missing, open an issue with the page and the step. If you can see the fix, a pull request is just as welcome, and you don't need a running cluster to change the docs.
+The [documentation](https://keelgate.evoelsewhere.asia/docs/) is written against the code. Its pages are in [`website/src/content/docs`](website/README.md). We'd especially love help with the guides. Follow one against a real install, and when a step is wrong, unclear or missing, open an issue with the page and the step. If you can see the fix, a pull request is just as welcome, and you don't need a running keelgate to change the docs.
 
 ## Change the code
 
