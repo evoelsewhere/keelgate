@@ -268,6 +268,13 @@ describe('tool calls', () => {
     expect(step.diffs?.[0]).toMatchObject({ path: 'a.go', added: 1, removed: 1 });
   });
 
+  it.each(['Task', 'Agent', 'spawnAgent', 'agent'])('reads %s as a subagent', (name) => {
+    expect(stepOf(acpCallOf(tool(name, { description: 'Look around' })))).toMatchObject({
+      kind: 'subagent',
+      target: 'Look around',
+    });
+  });
+
   it('marks a call policy refused as denied', () => {
     const step = stepOf(
       acpCallOf(tool('Bash', { command: 'curl https://example.com' }, { result: 'egress denied' })),

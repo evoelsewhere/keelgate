@@ -308,7 +308,7 @@ function firstLine(text: string): string {
   return lines.length > 1 ? `${lines[0]} …` : text;
 }
 
-const SUBAGENT_TOOLS = new Set(['Task', 'Agent', 'task', 'spawnAgent']);
+const SUBAGENT_TOOLS = new Set(['Task', 'Agent', 'task', 'spawnAgent', 'agent']);
 
 /** Splits `mcp__server__tool`, the name Claude Code and the legacy events give an MCP call. */
 function mcpName(call: AcpToolCall): { server: string; tool: string } | null {
