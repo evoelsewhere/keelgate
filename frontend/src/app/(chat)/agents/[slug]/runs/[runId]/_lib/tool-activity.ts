@@ -167,14 +167,22 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
 
 const DENIAL =
   /egress denied|egress policy denied|tool not permitted|denied by policy|blocked by policy/i;
+/** What the egress proxy answers a command, which can print it and still end with 0. */
+const EGRESS_DENIAL = /egress denied|egress policy denied/i;
 
 /**
  * Reports whether a call was blocked by keelgate policy, and names what was
  * blocked when it can: the host a command reached for, or the MCP tool.
  */
 export function policyDenial(tool: ToolCall): { blocked: string } | null {
-  if (!DENIAL.test(tool.result)) return null;
   const d = describeTool(tool.name, tool.input);
+  // Any other call that policy refuses fails. The words in the result of one that did not are those
+  // of the file or page it read.
+  const refused =
+    d.kind === 'command'
+      ? EGRESS_DENIAL.test(tool.result)
+      : tool.status === 'error' && DENIAL.test(tool.result);
+  if (!refused) return null;
   if (d.kind === 'mcp') return { blocked: d.label };
   const host = /https?:\/\/([^/\s'"]+)/.exec(`${str(tool.input.command)} ${str(tool.input.url)}`);
   return { blocked: host ? host[1] : '' };
