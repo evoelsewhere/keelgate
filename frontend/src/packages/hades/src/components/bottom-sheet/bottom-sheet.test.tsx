@@ -27,7 +27,10 @@ describe('BottomSheet', () => {
   let backSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    pushStateSpy = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
+    pushStateSpy = vi
+      .spyOn(window.history, 'pushState')
+      // The state of the entry on top is what the sheet looks at.
+      .mockImplementation((state) => window.history.replaceState(state, ''));
     backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
   });
 
@@ -134,6 +137,15 @@ describe('BottomSheet', () => {
       );
 
       expect(backSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not go back over the entry of a link in the sheet', () => {
+      const onOpenChange = vi.fn();
+      const { unmount } = renderSheet(true, onOpenChange);
+      // The page that the link leads to.
+      window.history.pushState(null, '', '/elsewhere');
+      unmount();
+      expect(backSpy).not.toHaveBeenCalled();
     });
 
     it('never leaves more than one pushed entry outstanding across repeated open/close cycles', () => {

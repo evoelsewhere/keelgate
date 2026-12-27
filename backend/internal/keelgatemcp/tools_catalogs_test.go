@@ -88,6 +88,7 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"triggers.routing.preview", map[string]any{"routing": routing, "text": "help"}, []string{"POST", "/api/v1/triggers/routing/preview", `{"routing":{"candidates":["at-1"],"model":"liquid/d1"},"text":"help"}`}},
 		{"platform.settings.set", map[string]any{"key": "product_name", "value": "Acme", "version": 3}, []string{"PUT", "/api/v1/identity/platform-settings/product_name", `{"value":"Acme","version":3}`}},
 		{"triggers.fire", map[string]any{"id": "tr-1", "variables": map[string]any{"env": "prod"}}, []string{"POST", "/api/v1/trigger-fires/tr-1", `{"variables":{"env":"prod"}}`}},
+		{"triggers.deliveries.list", map[string]any{"trigger_ids": []any{"tr-1", "tr-2"}}, []string{"GET", "/api/v1/trigger-deliveries?trigger_id=tr-1&trigger_id=tr-2", "null"}},
 		{"triggers.deliveries.list", map[string]any{"trigger_id": "tr-1", "status": "failed", "kind": "manual"}, []string{"GET", "/api/v1/trigger-deliveries?kind=manual&status=failed&trigger_id=tr-1", "null"}},
 		{"runs.list", map[string]any{"q": "fix", "trigger_kind": "none", "created_by": "me"}, []string{"GET", "/api/v1/runs?created_by=me&q=fix&trigger_kind=none", "null"}},
 		{"runs.start", map[string]any{"agent_type_id": "at-1", "model_id": "m", "reasoning_effort": "high"}, []string{"POST", "/api/v1/runs", `{"agent_type_id":"at-1","model_id":"m","reasoning_effort":"high"}`}},

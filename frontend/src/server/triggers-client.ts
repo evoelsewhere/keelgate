@@ -348,7 +348,8 @@ export async function listDeliveries(
   accessToken: string,
   opts: {
     sourceId?: string;
-    triggerId?: string;
+    /** Several match a delivery that reached any of them. */
+    triggerIds?: string[];
     agentTypeId?: string;
     status?: string;
     /** `me` or a person's id: only deliveries whose sender was matched to that person. */
@@ -362,7 +363,6 @@ export async function listDeliveries(
   // outcomes come back without it, and the body is most of a page's bytes.
   const params: Record<string, string | number | undefined> = {
     source_id: opts.sourceId,
-    trigger_id: opts.triggerId,
     agent_type_id: opts.agentTypeId,
     status: opts.status,
     sender_user: opts.senderUser,
@@ -375,6 +375,7 @@ export async function listDeliveries(
   for (const [key, value] of Object.entries(params)) {
     if (value) qs.set(key, String(value));
   }
+  for (const id of opts.triggerIds ?? []) qs.append('trigger_id', id);
   const q = qs.toString();
   const body = await request<{ deliveries?: TriggerDelivery[]; next_cursor?: string }>(
     `/trigger-deliveries${q ? `?${q}` : ''}`,

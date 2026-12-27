@@ -1018,7 +1018,7 @@ func (r *postgresRepository) ListDeliveries(ctx context.Context, tenantID string
 	limit := max(filter.Limit, 1)
 	var query string
 	var args []any
-	if len(filter.TriggerIDs) > 0 {
+	if len(filter.TriggerIDs) > 0 && filter.SenderUserID == "" {
 		query, args = reachDeliveriesQuery(tenantID, filter, limit+1)
 	} else {
 		query, args = tenantDeliveriesQuery(tenantID, filter, limit+1)
@@ -1041,7 +1041,8 @@ func deliveryProjection(filter DeliveryFilter) string {
 	return deliveryColumns
 }
 
-// tenantDeliveriesQuery is one page of the tenant's deliveries.
+// tenantDeliveriesQuery is one page of the tenant's deliveries, or of those from one person that reached some triggers. A person
+// sends few, so their deliveries are read by the person and then checked for the triggers.
 func tenantDeliveriesQuery(tenantID string, filter DeliveryFilter, limit int) (string, []any) {
 	args := []any{tenantID}
 	arg := func(v any) string {
@@ -1061,7 +1062,9 @@ func tenantDeliveriesQuery(tenantID string, filter DeliveryFilter, limit int) (s
 	if !filter.ReceivedAfter.IsZero() {
 		query += ` AND d.received_at >= ` + arg(filter.ReceivedAfter)
 	}
-	if filter.Status != "" {
+	if len(filter.TriggerIDs) > 0 {
+		query += reachedBy(filter, arg)
+	} else if filter.Status != "" {
 		// Scalar equality so idx_trigger_deliveries_tenant_status serves the
 		// filter; ANY over a parameter cannot be an index condition there.
 		query += ` AND d.status = ` + arg(filter.Status)
@@ -1070,6 +1073,21 @@ func tenantDeliveriesQuery(tenantID string, filter DeliveryFilter, limit int) (s
 		query += fmt.Sprintf(` AND (d.received_at, d.id) < (%s::timestamptz, %s)`, arg(c.ReceivedAt), arg(c.ID))
 	}
 	return query + ` ORDER BY d.received_at DESC, d.id DESC LIMIT ` + arg(limit), args
+}
+
+// reachedBy keeps the deliveries that reached one of the triggers of the filter, with its status there.
+func reachedBy(filter DeliveryFilter, arg func(any) string) string {
+	triggers := arg(filter.TriggerIDs)
+	outcomes, recorded := triggerStatusMembers(filter.Status)
+	outcome := ""
+	if filter.Status == "" {
+		recorded = recordedStatuses
+	} else {
+		outcome = ` AND dr.status = ANY(` + arg(outcomes) + `::text[])`
+	}
+	return ` AND (EXISTS (SELECT 1 FROM trigger_delivery_runs dr WHERE dr.tenant_id = d.tenant_id AND dr.delivery_id = d.id
+			AND dr.trigger_id = ANY(` + triggers + `::text[])` + outcome + `)
+		OR (d.trigger_id = ANY(` + triggers + `::text[]) AND d.status = ANY(` + arg(recorded) + `::text[])))`
 }
 
 // reachDeliveriesSQL is one page of the deliveries that reached any trigger in

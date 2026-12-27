@@ -173,14 +173,15 @@ function EnabledSwitch({
 }
 
 /** What switching a trigger on or off needs: write access, run authority, and an open switch. */
-interface ToggleRules {
+export interface ToggleRules {
   /** The caller may switch every trigger. Below that the API says it of each. */
   canWrite: boolean;
   canRunAgent: (agentTypeId: string) => boolean;
   tenantLocked: boolean;
 }
 
-function toggleState(row: TriggerRow, rules: ToggleRules) {
+/** Whether the caller may switch the trigger now, and what they lack when they may not. */
+export function toggleState(row: TriggerRow, rules: ToggleRules) {
   // Turning a trigger on or off also needs run authority on every agent it can start.
   const runs = runTargets(row).every(rules.canRunAgent);
   const may = rules.canWrite || row.canSwitch;

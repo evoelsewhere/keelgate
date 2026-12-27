@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  Badge,
+  Button,
   Code,
   Icon,
   MetricStrip,
@@ -24,6 +24,7 @@ import { isMoving, medianWords, orMore, placeWords, ticketName } from '../../_li
 import { triggerWords } from '../../_lib/trigger-words';
 import { KindChip } from './flow-node';
 import { StepAgents } from './step-agents';
+import { StepTrigger, type StepActions } from './step-triggers';
 import { EDGE_COLOR, KIND_LOOK, tint } from './tones';
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -125,7 +126,15 @@ function InWork({ model, tickets }: { model: FlowModel; tickets: FactoryTicket[]
 }
 
 /** Each thing that starts the step once, with the triggers that wait for it. */
-function Starts({ node, sheet }: { node: FlowNode; sheet: boolean }) {
+function Starts({
+  node,
+  sheet,
+  actions,
+}: {
+  node: FlowNode;
+  sheet: boolean;
+  actions: StepActions;
+}) {
   const groups = new Map<
     string,
     { text: string; value?: string; triggers: FlowNode['triggers'] }
@@ -171,42 +180,26 @@ function Starts({ node, sheet }: { node: FlowNode; sheet: boolean }) {
               </Text>
               <Stack
                 gap="tight"
-                align={sheet ? 'start' : 'end'}
+                align={sheet ? 'stretch' : 'end'}
                 minWidth="none"
-                style={{ maxWidth: '100%' }}
+                style={sheet ? { flex: '1 1 100%' } : { maxWidth: '100%' }}
               >
                 {g.triggers.map((t) => (
-                  <Stack
-                    key={t.name}
-                    direction="horizontal"
-                    align="center"
-                    gap="snug"
-                    minWidth="none"
-                  >
-                    {t.trigger && !t.trigger.enabled && (
-                      <Badge variant="dim" size="sm">
-                        {t.trigger.autoPausedAt ? 'Paused after failures' : 'Off'}
-                      </Badge>
-                    )}
-                    <Text
-                      as="span"
-                      size="caption"
-                      color={t.trigger ? 'accent' : 'muted'}
-                      style={{ overflowWrap: 'anywhere' }}
-                    >
-                      {t.trigger ? (
-                        <Link href={APP_ROUTES.trigger(t.trigger.id)}>{t.name}</Link>
-                      ) : (
-                        t.name
-                      )}
-                    </Text>
-                  </Stack>
+                  <StepTrigger key={t.name} of={t} sheet={sheet} actions={actions} />
                 ))}
               </Stack>
             </Stack>
           );
         })}
       </Rows>
+      {node.triggers.some((t) => t.trigger) && (
+        <Stack align="start">
+          <Button variant="ghost" size="sm" onClick={() => actions.onDeliveries(node.id)}>
+            Last deliveries
+            <Icon name="chevron-right" size="2xs" />
+          </Button>
+        </Stack>
+      )}
     </Part>
   );
 }
@@ -333,11 +326,20 @@ export interface StepPanelProps {
   /** The tickets in work here. */
   tickets: FactoryTicket[];
   onSelect: (id: string) => void;
+  actions: StepActions;
   /** In a sheet on a phone, which has one column and names the step here. The modal's header does that. */
   sheet: boolean;
 }
 
-export function StepPanel({ model, node, activity, tickets, onSelect, sheet }: StepPanelProps) {
+export function StepPanel({
+  model,
+  node,
+  activity,
+  tickets,
+  onSelect,
+  actions,
+  sheet,
+}: StepPanelProps) {
   return (
     <Stack gap="relaxed" minWidth="none">
       {sheet && (
@@ -370,7 +372,7 @@ export function StepPanel({ model, node, activity, tickets, onSelect, sheet }: S
       {activity && !isStart(node) && node.kind !== 'person' && (
         <Figures node={node} activity={activity} />
       )}
-      {node.triggers.length > 0 && <Starts node={node} sheet={sheet} />}
+      {node.triggers.length > 0 && <Starts node={node} sheet={sheet} actions={actions} />}
       <Then model={model} node={node} onSelect={onSelect} />
       {node.agents.length > 0 && <Agents node={node} />}
     </Stack>

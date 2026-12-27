@@ -16,6 +16,8 @@ It starts each agent when there is work, runs it in its own sandbox on a host yo
 
 Make a factory in the console, or keep it in a repository, where its agents, triggers and flow are files that you review like code. Import yours, or start from [keelgate-factory](https://github.com/evoelsewhere/keelgate-factory).
 
+Each factory has its own people, from viewer to manager, and a limit on what its agents may use and cost in a month. Move one from the console into a repository with a pull request, and propose later changes from the same forms.
+
 Triggers for these platforms are built in.
 
 <p>

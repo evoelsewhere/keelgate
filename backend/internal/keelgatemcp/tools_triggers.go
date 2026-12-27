@@ -311,6 +311,9 @@ func registerTriggerDeliveryTools(srv *sdk.Server, base string, jc *keelgatejson
 					q.Set(key, value)
 				}
 			}
+			for _, id := range a.TriggerIDs {
+				q.Add("trigger_id", id)
+			}
 			if a.SenderUser != "" {
 				q.Set("sender_user", a.SenderUser)
 			}
@@ -676,14 +679,15 @@ type retentionArgs struct {
 }
 
 type listDeliveriesArgs struct {
-	TriggerID     string `json:"trigger_id,omitempty" jsonschema:"filter deliveries by trigger id"`
-	AgentTypeID   string `json:"agent_type_id,omitempty" jsonschema:"filter deliveries by agent type id"`
-	Kind          string `json:"kind,omitempty" jsonschema:"webhook, event, scheduled or manual"`
-	Status        string `json:"status,omitempty" jsonschema:"filter deliveries by status"`
-	SourceID      string `json:"source_id,omitempty" jsonschema:"filter deliveries by source id"`
-	SenderUser    string `json:"sender_user,omitempty" jsonschema:"only deliveries from this user id, or from the caller for me (optional)"`
-	Limit         int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
-	ReceivedAfter string `json:"received_after,omitempty" jsonschema:"only deliveries received at or after this RFC 3339 timestamp (optional)"`
-	Cursor        string `json:"cursor,omitempty" jsonschema:"the next_cursor from the previous page (optional); omit for the newest page"`
-	OmitPayload   bool   `json:"omit_payload,omitempty" jsonschema:"leave the full payload out of each delivery (optional); payload_excerpt is kept"`
+	TriggerID     string   `json:"trigger_id,omitempty" jsonschema:"filter deliveries by trigger id"`
+	TriggerIDs    []string `json:"trigger_ids,omitempty" jsonschema:"filter deliveries by several triggers, such as those of a factory"`
+	AgentTypeID   string   `json:"agent_type_id,omitempty" jsonschema:"filter deliveries by agent type id"`
+	Kind          string   `json:"kind,omitempty" jsonschema:"webhook, event, scheduled or manual"`
+	Status        string   `json:"status,omitempty" jsonschema:"filter deliveries by status"`
+	SourceID      string   `json:"source_id,omitempty" jsonschema:"filter deliveries by source id"`
+	SenderUser    string   `json:"sender_user,omitempty" jsonschema:"only deliveries from this user id, or from the caller for me (optional)"`
+	Limit         int      `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
+	ReceivedAfter string   `json:"received_after,omitempty" jsonschema:"only deliveries received at or after this RFC 3339 timestamp (optional)"`
+	Cursor        string   `json:"cursor,omitempty" jsonschema:"the next_cursor from the previous page (optional); omit for the newest page"`
+	OmitPayload   bool     `json:"omit_payload,omitempty" jsonschema:"leave the full payload out of each delivery (optional); payload_excerpt is kept"`
 }

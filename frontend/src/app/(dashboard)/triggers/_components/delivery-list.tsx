@@ -42,7 +42,7 @@ import type { RoutingAgentName } from './delivery-routing';
  * The quick filters: `all`, or the trigger status the API filters this trigger's deliveries on.
  * Each outcome counts under one, and the counts sum to All.
  */
-const FILTERS = [
+export const TRIGGER_STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'started', label: 'Started' },
   { value: 'failed', label: 'Failed' },
@@ -53,7 +53,7 @@ const FILTERS = [
   { value: 'verified', label: 'Verified' },
 ] as const;
 
-export type DeliveryFilter = (typeof FILTERS)[number]['value'];
+export type DeliveryFilter = (typeof TRIGGER_STATUS_OPTIONS)[number]['value'];
 
 /** The outcomes that are failures of this trigger. */
 export const FAILED_OUTCOMES = new Set(['failed', 'denied', 'dropped']);
@@ -110,8 +110,8 @@ const STANDING_FILTERS = new Set<DeliveryFilter>(['all', 'started', 'failed']);
 
 /** The filters on offer, with their counts where the range has them. */
 function filterOptions(range: StatsRange, stats: TriggerStatsRow, selected: DeliveryFilter) {
-  if (range === 'all') return [...FILTERS];
-  return FILTERS.map((f) => ({
+  if (range === 'all') return [...TRIGGER_STATUS_OPTIONS];
+  return TRIGGER_STATUS_OPTIONS.map((f) => ({
     ...f,
     count: f.value === 'all' ? stats.deliveries : (stats.statusCounts[f.value] ?? 0),
   })).filter((f) => f.count > 0 || f.value === selected || STANDING_FILTERS.has(f.value));
