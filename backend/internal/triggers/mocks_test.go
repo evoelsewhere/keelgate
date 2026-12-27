@@ -2245,9 +2245,7 @@ func (m *mockRepository) ReturnAlertPending(_ context.Context, returned []Pendin
 	return settled, nil
 }
 
-// TakeInAlertMessages mirrors the SQL: a claimed message of an alert takes in
-// the waiting ones, and what it became is returned. The transaction is the SQL's,
-// and so is starting from the row rather than from the caller's copy.
+// TakeInAlertMessages mirrors the SQL, the answer being the row as it then stands.
 func (m *mockRepository) TakeInAlertMessages(_ context.Context, p PendingDelivery) (PendingDelivery, []*DeliveryRun, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -2259,10 +2257,8 @@ func (m *mockRepository) TakeInAlertMessages(_ context.Context, p PendingDeliver
 	return waiting, settled, nil
 }
 
-// takeInLocked adds the waiting messages of a claimed row's alert to it, newest
-// first, and returns the row as it is then with the outcome of each message that
-// no longer waits. A row that is no message of an alert comes back as it is, as
-// the SQL's does. The caller holds mu.
+// takeInLocked adds the waiting messages of a claimed row's alert to it and
+// answers with the row, as the SQL does. The caller holds mu.
 func (m *mockRepository) takeInLocked(row *pendingRow, recoveryReason string) (PendingDelivery, []*DeliveryRun) {
 	p := row.PendingDelivery
 	if p.AlertStarts == nil {

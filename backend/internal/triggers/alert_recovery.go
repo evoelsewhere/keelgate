@@ -360,10 +360,8 @@ func placeRecovery(t Trigger, waiting PendingDelivery, p *PendingDelivery, place
 
 // takeInAlert adds to a claimed message of an alert, p, what arrived of its alert
 // while a worker held it, newest first, and returns the message of the alert that
-// is left, with the outcome of each message that no longer waits for that. That
-// message may be another delivery than p: a newer fire takes the place of an older
-// one, and in cancel mode a recovery takes the place of a fire. recoveryReason is
-// the reason recorded on a recovery that is put together with the fire.
+// is left on p's own queue row, with the outcome of each message that no longer
+// waits for that.
 func takeInAlert(t Trigger, p PendingDelivery, arrived []PendingDelivery, recoveryReason string) (waiting PendingDelivery, settled []*DeliveryRun) {
 	waiting = p
 	for _, q := range arrived {
@@ -378,7 +376,17 @@ func takeInAlert(t Trigger, p PendingDelivery, arrived []PendingDelivery, recove
 			settled = append(settled, outcome)
 		}
 	}
-	return waiting, settled
+	return p.rowCarrying(waiting), settled
+}
+
+// rowCarrying is this queue row carrying the message q. The row that stays is the
+// one the worker claimed, and the messages taken in are removed, so the id, the
+// tenant, the trigger, the key and the wait are this row's and only the delivery
+// and what it says come from q.
+func (p PendingDelivery) rowCarrying(q PendingDelivery) PendingDelivery {
+	q.ID, q.TenantID, q.TriggerID = p.ID, p.TenantID, p.TriggerID
+	q.CoalesceKey, q.EnqueuedAt, q.HoldCount, q.TraceParent = p.CoalesceKey, p.EnqueuedAt, p.HoldCount, p.TraceParent
+	return q
 }
 
 func supersededOutcome(t Trigger, deliveryID, by, reason string) *DeliveryRun {

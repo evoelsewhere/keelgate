@@ -309,10 +309,12 @@ type PendingQueue interface {
 	// started and that still take a message.
 	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
 	// TakeInAlertMessages adds to a claimed message of an alert the unclaimed
-	// messages of its alert, in one transaction. waiting is the message as it is
-	// from now on, which may be another delivery than p, and settled the outcome
-	// of each message that no longer waits. The row is what is added to, not the
-	// caller's copy of it. A p that is no longer claimed is refused with
+	// messages of its alert, in one transaction. waiting is the queue row as it
+	// stands afterwards, which carries the delivery of the message of the alert
+	// that is left, and settled the outcome of each message that no longer waits.
+	// The row is what is added to, not the caller's copy of it, and the answer is
+	// that row: the messages taken in are removed in the same transaction, so
+	// nothing else could be written to afterwards. A p that is no longer claimed is refused with
 	// ErrPendingNotClaimed, and comes back as it was.
 	TakeInAlertMessages(ctx context.Context, p PendingDelivery) (waiting PendingDelivery, settled []*DeliveryRun, err error)
 	// AlertKnown reports whether the trigger took a message of this alert before.
