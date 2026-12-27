@@ -311,7 +311,7 @@ export function TriggersPage({
   const createFromWizard = useCallback(
     async (draft: TriggerDraft): Promise<TriggerCreateResult> => {
       const result = await createFromWizardDraft(draft, { ingestHost });
-      if (result.ok || result.createdSource) router.refresh();
+      if (result.ok || result.createdSource || result.removedSource) router.refresh();
       return result;
     },
     [router, ingestHost],

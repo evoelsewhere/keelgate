@@ -913,6 +913,95 @@ describe('generic webhook source', () => {
   });
 });
 
+describe('a create that is tried again', () => {
+  type CreateMock = NonNullable<Parameters<typeof renderWizard>[2]>;
+  const button = (name: RegExp) => screen.getByRole('button', { name });
+  const goTo = (step: string) => fireEvent.click(screen.getByRole('button', { name: step }));
+  const create = async (onCreate: CreateMock, times: number) => {
+    fireEvent.click(button(/Create trigger/));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(times));
+    return onCreate.mock.calls[times - 1]![0].source;
+  };
+
+  /** Makes the source `prod` in a first try, whose trigger is refused, and stays on Review. */
+  async function refusedOnce(sources: TriggerWizardSource[], onCreate: CreateMock) {
+    api.getSource.mockResolvedValue({ source: {}, error: null });
+    onCreate.mockResolvedValueOnce({
+      ok: false,
+      error: 'The name is taken.',
+      createdSource: { id: 'src-new', name: 'prod', provider: 'generic', secret: 'secret-of-prod' },
+    });
+    renderWizard('webhook', sources, onCreate);
+    fireEvent.change(screen.getByLabelText(/Trigger name/), { target: { value: 'linear' } });
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Triage it';
+    fireEvent.input(prompt);
+    fireEvent.click(screen.getByRole('radio', { name: 'New source' }));
+    fireEvent.change(screen.getByLabelText(/Source name/), { target: { value: 'prod' } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Generic webhook' }));
+    fireEvent.click(screen.getByText('Bearer token'));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    await create(onCreate, 1);
+    await screen.findByText('The name is taken.');
+  }
+
+  const onAddress = (id: string) => ({
+    ok: true,
+    triggerId: 'trg-1',
+    sourceId: id,
+    endpoint: `https://api.example.com/api/v1/webhooks/${id}`,
+  });
+
+  it('uses the source of the first try while its settings are the same', async () => {
+    const onCreate = vi.fn();
+    await refusedOnce([], onCreate);
+    onCreate.mockResolvedValueOnce(onAddress('src-new'));
+    expect(await create(onCreate, 2)).toEqual({ existingId: 'src-new' });
+    expect(await screen.findByText('secret-of-prod')).toBeTruthy();
+  });
+
+  it('replaces the source of the first try when its verification changed', async () => {
+    const onCreate = vi.fn();
+    await refusedOnce([], onCreate);
+    goTo('Source');
+    fireEvent.click(screen.getByText('HMAC-SHA256'));
+    fireEvent.change(screen.getByLabelText(/Signature header/), { target: { value: 'X-Sig' } });
+    goTo('Review');
+    expect(screen.getByText('HMAC-SHA256, generated secret')).toBeTruthy();
+
+    // The old source goes, and the new one is refused: the next try has nothing to replace.
+    onCreate.mockResolvedValueOnce({ ok: false, error: 'No.', removedSource: 'src-new' });
+    const changed = {
+      newName: 'prod',
+      provider: 'generic',
+      config: { verification: { method: 'hmac_sha256', header: 'X-Sig', encoding: 'hex' } },
+    };
+    expect(await create(onCreate, 2)).toEqual({ ...changed, replaces: 'src-new' });
+    await screen.findByText('No.');
+    onCreate.mockResolvedValueOnce({ ...onAddress('src-2nd'), secret: 'secret-of-2nd' });
+    expect(await create(onCreate, 3)).toEqual(changed);
+    expect(await screen.findByText('secret-of-2nd')).toBeTruthy();
+  });
+
+  it('shows the secret of a new source only beside that source', async () => {
+    const onCreate = vi.fn();
+    await refusedOnce([GENERIC], onCreate);
+    goTo('Source');
+    fireEvent.click(screen.getByRole('radio', { name: 'linear' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Event type' }), {
+      target: { value: 'issue.created' },
+    });
+    goTo('Review');
+    onCreate.mockResolvedValueOnce(onAddress(GENERIC.id));
+    expect(await create(onCreate, 2)).toEqual({ existingId: GENERIC.id });
+    expect(await screen.findByText(onAddress(GENERIC.id).endpoint)).toBeTruthy();
+    expect(screen.queryByText('secret-of-prod')).toBeNull();
+  });
+});
+
 describe('shared steps', () => {
   const state = {
     ...initialState(TRIGGER_KINDS.webhook, CONTEXT.sources),
