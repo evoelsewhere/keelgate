@@ -32,6 +32,8 @@ const (
 	dreamErrorsSince = 7 * 24 * time.Hour
 	// minDreamErrors is from how many runs on an error is worth a note.
 	minDreamErrors = 3
+	// maxDreamFailures is how many requests in a row may fail before a night ends. It is not about the notes then.
+	maxDreamFailures = 3
 )
 
 // DreamSettings are a tenant's settings of the tidying.
@@ -92,6 +94,8 @@ type dreamStore interface {
 	// repeated errors, since the tidying last looked at each. The one it did not look at for longest is first.
 	DreamOwners(ctx context.Context, tenantID string, limit int) ([]MemoryOwner, error)
 	LookedAt(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error
+	// TriedOwner puts an owner behind the others for the next night. What is new about it stays new.
+	TriedOwner(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error
 	RepeatedErrors(ctx context.Context, tenantID, agentTypeID string, since time.Time, least int) ([]dreamError, error)
 	OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error)
 	CreateMemory(ctx context.Context, m Memory) (saved *Memory, created bool, err error)
@@ -177,37 +181,102 @@ func (d *Dreamer) night(ctx context.Context, tenantID string, s DreamSettings) e
 	n.State = "done"
 	if err != nil {
 		// The message is shown to people. What the gateway said may name addresses, so it goes to the log alone.
-		n.State, n.Message = "failed", "It could not finish. The model or the store did not answer."
+		n.State, n.Message = "failed", strings.TrimSpace("It could not finish. The model or the store did not answer. "+n.Message)
 	}
 	return errors.Join(err, d.store.EndDream(context.WithoutCancel(ctx), n))
 }
 
+// tidy looks at one owner after the other. One whose request fails is left for a later night, and the others get their turn.
 func (d *Dreamer) tidy(ctx context.Context, s DreamSettings, n *Dream) error {
 	owners, err := d.store.DreamOwners(ctx, n.TenantID, maxDreamOwners)
 	if err != nil {
 		return err
 	}
+	var failure error
+	var missed []MemoryOwner
+	defer func() { n.sayMissed(missed) }()
+	asked, answered, inARow := false, false, 0
 	for _, o := range owners {
-		if n.Proposals >= maxDreamProposals {
-			n.Message = fmt.Sprintf("It stopped at %d proposals, the most for one night.", maxDreamProposals)
-			return nil
-		}
-		if n.CostUSD >= s.LimitUSD {
-			n.Message = "It reached its limit."
+		if n.full(s) {
 			return nil
 		}
 		began := d.now()
-		if err = d.tidyOwner(ctx, s, n, o); errors.Is(err, errDreamAnswer) {
-			// The next night has the same notes for it. The owners behind this one get their turn.
-			n.Dropped, n.Message = n.Dropped+1, "The model gave no usable answer about some of the notes."
-		} else if err != nil {
-			return err
+		asked, err = d.tidyOwner(ctx, s, n, o)
+		if errors.Is(err, errDreamRequest) {
+			failure, missed, inARow = err, append(missed, o), inARow+1
+			d.logger.Warn(ctx, "the model did not answer about the memories of an owner", logging.Field{Key: "tenant_id", Value: n.TenantID},
+				logging.Field{Key: "agent_type_id", Value: o.AgentTypeID}, logging.Field{Key: "repository", Value: o.Repository}, logging.Field{Key: "error", Value: err.Error()})
+			if err = d.store.TriedOwner(ctx, n.TenantID, o, began); err != nil || inARow == maxDreamFailures {
+				return errors.Join(err, failure)
+			}
+			continue
 		}
-		if err = d.store.LookedAt(ctx, n.TenantID, o, began); err != nil {
+		if asked {
+			answered, inARow = true, 0
+		}
+		if err = d.settle(ctx, n, o, began, err); err != nil {
 			return err
 		}
 	}
+	if !answered {
+		return failure
+	}
 	return nil
+}
+
+// full reports whether the night may ask nothing more, and says why.
+func (n *Dream) full(s DreamSettings) bool {
+	switch {
+	case n.Proposals >= maxDreamProposals:
+		n.say(fmt.Sprintf("It stopped at %d proposals, the most for one night.", maxDreamProposals))
+	case n.CostUSD >= s.LimitUSD:
+		n.say("It reached its limit.")
+	default:
+		return false
+	}
+	return true
+}
+
+// say adds a sentence to the message of the night, once.
+func (n *Dream) say(sentence string) {
+	if !strings.Contains(n.Message, sentence) {
+		n.Message = strings.TrimSpace(n.Message + " " + sentence)
+	}
+}
+
+// sayMissed names the owners that got no answer. Whoever reads the nights may read the notes of every repository, and not
+// each agent, so agents are only counted.
+func (n *Dream) sayMissed(missed []MemoryOwner) {
+	var names []string
+	unnamed := 0
+	for _, o := range missed {
+		if o.Repository == "" {
+			unnamed++
+		} else {
+			names = append(names, o.Repository)
+		}
+	}
+	switch {
+	case unnamed == 1:
+		names = append(names, "1 agent")
+	case unnamed > 1:
+		names = append(names, fmt.Sprintf("%d agents", unnamed))
+	}
+	if len(names) > 0 {
+		n.say("No answer about the notes of " + strings.Join(names, ", ") + ". A later night asks again.")
+	}
+}
+
+// settle notes how far the night got with an owner that the model answered about, or that needed no question.
+func (d *Dreamer) settle(ctx context.Context, n *Dream, o MemoryOwner, began time.Time, err error) error {
+	if errors.Is(err, errDreamAnswer) {
+		// The next night has the same notes for it. The owners behind this one get their turn.
+		n.Dropped++
+		n.say("The model gave no usable answer about some of the notes.")
+	} else if err != nil {
+		return err
+	}
+	return d.store.LookedAt(ctx, n.TenantID, o, began)
 }
 
 // dreamNote is a note as the model reads it.
@@ -249,26 +318,31 @@ const dreamInstructions = "You look after the short notes that an AI agent start
 	`{"changes": [{"action": "replace", "notes": ["<id>"], "text": "<the new note>", "reason": "<why, in one sentence>"}]}` +
 	`. An empty list is a good answer.`
 
-var errDreamAnswer = errors.New("the model gave no usable answer")
+var (
+	errDreamAnswer = errors.New("the model gave no usable answer")
+	// errDreamRequest is a request that failed for what may be a reason of its own, such as a content filter or its length.
+	errDreamRequest = errors.New("the model did not answer")
+)
 
-func (d *Dreamer) tidyOwner(ctx context.Context, s DreamSettings, n *Dream, o MemoryOwner) error {
+// tidyOwner reports whether the model answered, also when the answer is of no use.
+func (d *Dreamer) tidyOwner(ctx context.Context, s DreamSettings, n *Dream, o MemoryOwner) (answered bool, err error) {
 	v, err := d.view(ctx, n.TenantID, o)
 	if err != nil || !v.worthAsking() {
-		return err
+		return false, err
 	}
 	changes, cost, err := d.ask(ctx, n.TenantID, s.Model, map[string]any{"notes": v.shown, "repeated_errors": v.errors})
 	n.CostUSD += cost
 	if err != nil {
-		return err
+		return errors.Is(err, errDreamAnswer), err
 	}
 	n.Owners++
 	for _, c := range changes {
 		if n.Proposals >= maxDreamProposals {
-			return nil
+			return true, nil
 		}
 		kept, err := d.propose(ctx, *n, o, v, c)
 		if err != nil {
-			return err
+			return true, err
 		}
 		if kept {
 			n.Proposals++
@@ -276,7 +350,7 @@ func (d *Dreamer) tidyOwner(ctx context.Context, s DreamSettings, n *Dream, o Me
 			n.Dropped++
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // dreamView is what the tidying sees of one owner.
@@ -325,8 +399,12 @@ func (d *Dreamer) ask(ctx context.Context, tenantID, model string, data any) ([]
 	}
 	reply, err := d.model.ChatCompletion(ctx, bearer, inference.ChatRequest{Model: model, MaxTokens: dreamAnswer,
 		Messages: []inference.ChatMessage{{Role: "system", Content: dreamInstructions}, {Role: "user", Content: string(body)}}})
-	if err != nil {
+	switch {
+	case err != nil && (ctx.Err() != nil || errors.Is(err, inference.ErrForbidden) || errors.Is(err, inference.ErrModelNotFound)):
+		// The next request would end the same way: the night is over, the grant or the budget refuses, or the model is gone.
 		return nil, 0, fmt.Errorf("ask the model: %w", err)
+	case err != nil:
+		return nil, 0, fmt.Errorf("%w: %w", errDreamRequest, err)
 	}
 	cost := 0.0
 	if reply.CostUSD != nil {

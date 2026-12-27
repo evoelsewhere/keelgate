@@ -3,9 +3,13 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 )
 
 func TestPostgres_Dreams(t *testing.T) {
@@ -161,5 +165,84 @@ func TestPostgres_Dreams(t *testing.T) {
 	}
 	if got, _ := b.r.Dreams(ctx, b.tenant, 1); got[0].State != "failed" || got[0].EndedAt == nil {
 		t.Errorf("a night whose process is gone is %+v", got[0])
+	}
+}
+
+// nightModel answers from the notes that it is shown.
+type nightModel func(notes string) (string, error)
+
+func (f nightModel) ChatCompletion(_ context.Context, _ string, r inference.ChatRequest) (inference.ChatResponse, error) {
+	answer, err := f(r.Messages[1].Content)
+	return inference.ChatResponse{Content: answer, CostUSD: new(0.01)}, err
+}
+
+const noChanges = `{"changes":[]}`
+
+// tidyingNights plays nights for one tenant alone, each under a date of its own.
+func tidyingNights(t *testing.T) (*memoryBoard, func(nightModel) Dream) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	t.Cleanup(func() {
+		for _, table := range []string{"memory_dreams", "memory_dream_owners"} {
+			_, _ = b.r.pool.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id=$1`, b.tenant)
+		}
+	})
+	types, _ := newModeTestService(t)
+	date := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	return b, func(m nightModel) Dream {
+		t.Helper()
+		date = date.AddDate(0, 0, 1)
+		n := Dream{ID: newEvalID("dream"), TenantID: b.tenant, Night: date.Format(time.DateOnly), Model: "m/a"}
+		if begun, err := b.r.BeginDream(ctx, n); err != nil || !begun {
+			t.Fatal(begun, err)
+		}
+		if err := (&Dreamer{store: b.r, model: m, tokens: fixedToken{}, logger: types.logger, now: b.now}).tidy(ctx, DreamSettings{Model: "m/a", LimitUSD: 1}, &n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+}
+
+// now is the clock of the database, so that a test does not depend on two clocks that agree.
+func (b *memoryBoard) now() time.Time {
+	b.t.Helper()
+	var at time.Time
+	if err := b.r.pool.QueryRow(context.Background(), `SELECT clock_timestamp()`).Scan(&at); err != nil {
+		b.t.Fatal(err)
+	}
+	return at
+}
+
+// One repository whose request always fails takes no night from the others.
+func TestPostgres_DreamGoesOnPastAFailure(t *testing.T) {
+	b, night := tidyingNights(t)
+	ctx := context.Background()
+	bad, good := MemoryOwner{Repository: "github.com/acme/bad"}, MemoryOwner{Repository: "github.com/acme/good"}
+	for _, o := range []MemoryOwner{good, bad} {
+		for i := range 2 {
+			b.add(b.memory(o, MemoryActive, fmt.Sprintf("%s %d", o.Repository, i), ""))
+		}
+	}
+	asked := []string{}
+	for day := range 4 {
+		night(func(notes string) (string, error) {
+			if strings.Contains(notes, "acme/bad") {
+				asked = append(asked, "bad")
+				return "", inference.ErrInvalidRequest
+			}
+			asked = append(asked, "good")
+			return noChanges, nil
+		})
+		// Somebody works on the other repository every day.
+		notes, err := b.r.OwnerMemories(ctx, b.tenant, good)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = b.r.ChangeMemory(ctx, b.tenant, notes[0].ID, notes[0].Version, "u", func(m *Memory) error { m.Reason = fmt.Sprint(day); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both are asked about each night, in the order of the night before.
+	if want := []string{"bad", "good", "bad", "good", "bad", "good", "bad", "good"}; !slices.Equal(asked, want) {
+		t.Errorf("in four nights it asked about %v", asked)
 	}
 }

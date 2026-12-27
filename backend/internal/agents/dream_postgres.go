@@ -101,9 +101,20 @@ func (r *PostgresRepository) FailCutDreams(ctx context.Context, before time.Time
 func (r *PostgresRepository) LookedAt(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO memory_dream_owners (tenant_id, agent_type_id, repository, looked_at) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET looked_at = EXCLUDED.looked_at`, tenantID, o.AgentTypeID, o.Repository, at)
+		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET looked_at = EXCLUDED.looked_at, tried_at = NULL`, tenantID, o.AgentTypeID, o.Repository, at)
 	if err != nil {
 		return fmt.Errorf("note what a dream looked at: %w", err)
+	}
+	return nil
+}
+
+// TriedOwner notes that a night asked about an owner and got no further. looked_at stays, so what is new since stays new.
+func (r *PostgresRepository) TriedOwner(ctx context.Context, tenantID string, o MemoryOwner, at time.Time) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO memory_dream_owners (tenant_id, agent_type_id, repository, looked_at, tried_at) VALUES ($1, $2, $3, '-infinity', $4)
+		ON CONFLICT (tenant_id, agent_type_id, repository) DO UPDATE SET tried_at = EXCLUDED.tried_at`, tenantID, o.AgentTypeID, o.Repository, at)
+	if err != nil {
+		return fmt.Errorf("note what a dream tried: %w", err)
 	}
 	return nil
 }
@@ -124,7 +135,7 @@ func (r *PostgresRepository) DreamOwners(ctx context.Context, tenantID string, l
 		latest AS (SELECT COALESCE(agent_type_id, '') AS agent, COALESCE(repository, '') AS repo, MAX(at) AS at FROM news GROUP BY 1, 2)
 		SELECT l.agent, l.repo FROM latest l LEFT JOIN memory_dream_owners o ON o.tenant_id = $1 AND o.agent_type_id = l.agent AND o.repository = l.repo
 		WHERE  o.looked_at IS NULL OR l.at > o.looked_at
-		ORDER  BY o.looked_at NULLS FIRST, l.at DESC LIMIT $2`, tenantID, limit, minDreamErrors, time.Now().Add(-dreamErrorsSince))
+		ORDER  BY GREATEST(o.looked_at, o.tried_at) NULLS FIRST, l.at DESC LIMIT $2`, tenantID, limit, minDreamErrors, time.Now().Add(-dreamErrorsSince))
 	if err != nil {
 		return nil, fmt.Errorf("query what a dream looks at: %w", err)
 	}

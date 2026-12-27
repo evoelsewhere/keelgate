@@ -24,6 +24,7 @@ type fakeDreams struct {
 	ended   *Dream
 	set     *DreamSettings
 	looked  []MemoryOwner
+	tried   []MemoryOwner
 }
 
 func (f *fakeDreams) DueDreams(context.Context, time.Time) (map[string]DreamSettings, error) {
@@ -34,6 +35,10 @@ func (f *fakeDreams) EndDream(_ context.Context, d Dream) error       { f.ended 
 func (f *fakeDreams) FailCutDreams(context.Context, time.Time) error  { return nil }
 func (f *fakeDreams) LookedAt(_ context.Context, _ string, o MemoryOwner, _ time.Time) error {
 	f.looked = append(f.looked, o)
+	return nil
+}
+func (f *fakeDreams) TriedOwner(_ context.Context, _ string, o MemoryOwner, _ time.Time) error {
+	f.tried = append(f.tried, o)
 	return nil
 }
 func (f *fakeDreams) DreamOwners(context.Context, string, int) ([]MemoryOwner, error) {
@@ -179,6 +184,60 @@ func TestDream_Bounds(t *testing.T) {
 	store, model := &fakeDreams{waits: true, owners: []MemoryOwner{ofAgent}, notes: two}, &fakeDreamModel{}
 	if dreamOf(t, store, model); store.ended != nil {
 		t.Error("a night began while a run waits")
+	}
+}
+
+// refusingModel fails for the owners whose notes hold a word, and answers about the others.
+type refusingModel struct {
+	word  string
+	err   error
+	asked []string
+}
+
+func (m *refusingModel) ChatCompletion(_ context.Context, _ string, r inference.ChatRequest) (inference.ChatResponse, error) {
+	m.asked = append(m.asked, r.Messages[1].Content)
+	if strings.Contains(r.Messages[1].Content, m.word) {
+		return inference.ChatResponse{}, m.err
+	}
+	return inference.ChatResponse{Content: `{"changes":[]}`}, nil
+}
+
+// perOwner gives each owner two notes that name it.
+type perOwner struct{ *fakeDreams }
+
+func (perOwner) OwnerMemories(_ context.Context, _ string, o MemoryOwner) ([]Memory, error) {
+	name := o.AgentTypeID + o.Repository
+	return []Memory{note(name+"1", o, TrustPerson, 1, name+" one"), note(name+"2", o, TrustPerson, 1, name+" two")}, nil
+}
+
+// A request that fails is about one owner until several in a row say otherwise.
+func TestDream_RequestFails(t *testing.T) {
+	repo := func(name string) MemoryOwner { return MemoryOwner{Repository: "github.com/acme/" + name} }
+	refused := fmt.Errorf("%w: dial tcp 10.0.0.1", inference.ErrInvalidRequest)
+	for name, tc := range map[string]struct {
+		owners               []MemoryOwner
+		err                  error
+		asked, looked, tried int
+		state, message       string
+	}{
+		"one of three": {[]MemoryOwner{repo("bad"), ofAgent, repo("good")}, refused, 3, 2, 1, "done", "No answer about the notes of github.com/acme/bad. A later night asks again."},
+		"an agent":     {[]MemoryOwner{{AgentTypeID: "at-bad"}, repo("good")}, refused, 2, 1, 1, "done", "No answer about the notes of 1 agent. A later night asks again."},
+		"every one":    {[]MemoryOwner{repo("bad"), repo("bad2")}, refused, 2, 0, 2, "failed", "It could not finish. The model or the store did not answer. No answer about the notes of github.com/acme/bad, github.com/acme/bad2. A later night asks again."},
+		"three in a row": {[]MemoryOwner{ofAgent, repo("bad"), repo("bad2"), repo("bad3"), repo("good")}, refused, 4, 1, 3, "failed",
+			"It could not finish. The model or the store did not answer. No answer about the notes of github.com/acme/bad, github.com/acme/bad2, github.com/acme/bad3. A later night asks again."},
+		"the budget is used up": {[]MemoryOwner{ofAgent, repo("bad"), repo("good")}, inference.ErrBudgetExceeded, 2, 1, 0, "failed", "It could not finish. The model or the store did not answer."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, model := &fakeDreams{owners: tc.owners}, &refusingModel{word: "bad", err: tc.err}
+			types, _ := newModeTestService(t)
+			(&Dreamer{store: perOwner{store}, model: model, tokens: fixedToken{}, logger: types.logger, now: time.Now}).Step(t.Context())
+			if len(model.asked) != tc.asked || len(store.looked) != tc.looked || len(store.tried) != tc.tried {
+				t.Errorf("asked %d, looked at %v, tried %v", len(model.asked), store.looked, store.tried)
+			}
+			if store.ended.State != tc.state || store.ended.Message != tc.message {
+				t.Errorf("the night ended as %s, %q", store.ended.State, store.ended.Message)
+			}
+		})
 	}
 }
 
