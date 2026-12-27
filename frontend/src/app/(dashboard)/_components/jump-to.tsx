@@ -238,10 +238,17 @@ function JumpTo({ onDone }: { onDone: () => void }) {
   const typed = search.trim();
 
   const places = useMemo(() => groups.flatMap((group) => group.places), [groups]);
-  const opens = (id: string) => places.some((place) => place.id === id);
-  const agents = useList(opens('agents') ? ApiRoute.agentTypes.list() : null, pickAgents);
-  const runs = useList(opens('runs') ? RECENT_RUNS_URL : null, pickRunList);
-  const triggers = useList(opens('triggers') ? ApiRoute.triggers.list({}) : null, pickTriggers);
+  const opens = (href: string) =>
+    places.some((place) => place.pages.some((page) => page.href === href));
+  const agents = useList(
+    opens(APP_ROUTES.agents.list) ? ApiRoute.agentTypes.list() : null,
+    pickAgents,
+  );
+  const runs = useList(opens(APP_ROUTES.runs) ? RECENT_RUNS_URL : null, pickRunList);
+  const triggers = useList(
+    opens(APP_ROUTES.triggers) ? ApiRoute.triggers.list({}) : null,
+    pickTriggers,
+  );
   const mayWrite = useHasScope('agents:types:write');
   const locked = useTenantLocked();
   const mayBuild = mayWrite && !locked;
@@ -346,7 +353,7 @@ function JumpTo({ onDone }: { onDone: () => void }) {
                 />
               </ComboboxGroup>
             )}
-            {typed !== '' && opens('runs') && (
+            {typed !== '' && opens(APP_ROUTES.runs) && (
               // Always there: older runs are not in the list above.
               <ComboboxGroup forceMount>
                 <Entry

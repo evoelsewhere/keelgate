@@ -1,63 +1,23 @@
 'use client';
 
-/** @tier 3 — agents/[slug]-scoped. The Triggers page's own list, modal,
- * deliveries and wizard, scoped to THIS agent. This file owns the scoping and
- * nothing else: every row, cell, tone, action and API call is the Triggers
- * feature's, imported rather than reimplemented, so the two surfaces cannot
- * drift. */
+/**
+ * @tier 3 — agents/[slug]-scoped. The triggers that start THIS agent. This file owns the scoping and nothing else: the list,
+ * the dialogs and every action are the Triggers feature's own.
+ */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  Heading,
-  Icon,
-  SegmentedControl,
-  Skeleton,
-  Stack,
-  Text,
-  EmptyState,
-} from '@keelgate/hades';
-import { TriggerWizard } from '../../../triggers/_components/trigger-wizard';
-import type {
-  TriggerCreateResult,
-  TriggerDraft,
-  TriggerWizardAgent,
-} from '../../../triggers/_components/trigger-wizard';
-import { TriggerList } from '../../../triggers/_components/trigger-list';
-import { TriggerDetailModal } from '../../../triggers/_components/trigger-detail-modal';
-import { DeliveryGrid } from '../../../triggers/_components/delivery-grid';
-import {
-  DeliveryDetailPanel,
-  runHrefFor,
-} from '../../../triggers/_components/delivery-detail-panel';
-import { useTriggerActions } from '../../../triggers/_components/use-trigger-actions';
-import { DeleteTriggerDialog } from '../../../triggers/_components/delete-trigger-dialog';
-import type { TriggerNotice } from '../../../triggers/_components/use-trigger-actions';
-import { createFromWizardDraft } from '../../../triggers/_services/create-from-wizard';
-import { listSources, listTriggers } from '../../../triggers/_services/triggers-api';
-import { useTriggerDeliveries } from '../../../triggers/_components/use-trigger-deliveries';
-import { runTargets, toSourceRow, toTriggerRow } from '../../../triggers/_types';
-import type { DeliveryRow, SourceRow, TargetPatch, TriggerRow } from '../../../triggers/_types';
-import { STATS_RANGE_OPTIONS, statsWindowOf } from '../../../triggers/_types/stats';
-import type { StatsRange } from '../../../triggers/_types/stats';
-import type { TriggerStatsWindow } from '@keelgate/shared/api';
-import { useStatsRange } from '../../../triggers/_components/use-stats-range';
-import { useApiHost } from '@keelgate/lib/api-host';
-import { INGEST_HOST_FALLBACK } from '../../../triggers/_lib/endpoints';
+import { useEffect, useState } from 'react';
+import { EmptyState } from '@keelgate/hades';
+import { TriggerSection } from '../../../triggers/_components/trigger-section';
+import type { TargetPatch, TriggerRow } from '../../../triggers/_types';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
-import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
-import { ManagedInGitCallout, PermissionHint } from '@keelgate/components';
 import { fetchAgentTypes } from '../../_services/agents-api';
 import type { AgentTypeRow } from '../../_types';
 
-/** The range in words, above the list it covers. */
-const RANGE_TEXT: Record<StatsRange, string> = {
-  '24h': 'Last 24 hours',
-  '7d': 'Last 7 days',
-  all: 'All time',
+const WORDS = {
+  none: 'No triggers for this agent',
+  noneHint:
+    'Create a trigger to run this agent automatically from a webhook event, a schedule, or a manual fire.',
+  deleteNote: ' for this agent',
 };
 
 function startsAgent(target: TargetPatch, agentId: string): boolean {
@@ -68,132 +28,15 @@ function startsAgent(target: TargetPatch, agentId: string): boolean {
 
 export function AgentTriggersTab() {
   const { agent } = useAgentDetailContext();
-  const ingestHost = useApiHost() ?? INGEST_HOST_FALLBACK;
-
-  const [sources, setSources] = useState<SourceRow[]>([]);
-  const [triggers, setTriggers] = useState<TriggerRow[]>([]);
   // Every tenant agent, so a routed trigger's other candidates show by name.
   const [tenantAgents, setTenantAgents] = useState<AgentTypeRow[]>([]);
-  // The window the listed triggers' stats cover; null until the first list lands.
-  const [loadedWindow, setLoadedWindow] = useState<TriggerStatsWindow | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [wizardOpen, setWizardOpen] = useState(false);
-  const canWrite = useHasScope('triggers:write');
-  const locked = useTenantLocked();
-  const [notice, setNotice] = useState<TriggerNotice | null>(null);
-  const [modalTrigger, setModalTrigger] = useState<TriggerRow | null>(null);
-  const [detailDelivery, setDetailDelivery] = useState<DeliveryRow | null>(null);
-
   const agentId = agent?.id ?? '';
-  // One range for the list's activity column, the deliveries and the open modal.
-  const { range, setRange } = useStatsRange();
-  const statsWindow = statsWindowOf(range);
-  // The list shows a placeholder until the range's stats land. A reload after an
-  // action keeps the lists on screen.
-  const loading = loadedWindow !== statsWindow;
-
-  // Sources and agent types only name what the triggers list shows. Their
-  // failures do not block the tab.
-  const loadContext = useCallback(() => {
+  useEffect(() => {
     if (!agentId) return;
-    void Promise.all([listSources(), fetchAgentTypes()]).then(([src, types]) => {
-      setSources(src.sources.map(toSourceRow));
-      setTenantAgents(types.data);
-    });
+    void fetchAgentTypes().then((types) => setTenantAgents(types.data));
   }, [agentId]);
 
-  // Only the newest request lands.
-  const latest = useRef(0);
-  const loadTriggers = useCallback(() => {
-    if (!agentId) return;
-    const mine = ++latest.current;
-    void listTriggers({ agentTypeId: agentId, window: statsWindow }).then((trg) => {
-      if (mine !== latest.current) return;
-      setTriggers(trg.triggers.map(toTriggerRow));
-      setLoadError(trg.error);
-      setLoadedWindow(statsWindow);
-    });
-  }, [agentId, statsWindow]);
-
-  useEffect(() => loadContext(), [loadContext]);
-  useEffect(() => loadTriggers(), [loadTriggers]);
-  const load = useCallback(() => {
-    loadContext();
-    loadTriggers();
-  }, [loadContext, loadTriggers]);
-
-  // The deliveries in the range that reached this agent's triggers, paged from the server.
-  const feed = useTriggerDeliveries({ agentTypeId: agentId, window: range });
-  const { retry: reloadFeed } = feed;
-  const refresh = useCallback(() => {
-    load();
-    reloadFeed();
-  }, [load, reloadFeed]);
-
-  // The same actions the platform Triggers page performs, refreshing this
-  // page's lists and raising notices on its own Alert.
-  const {
-    rotateSecret,
-    saveAttribution,
-    toggleTrigger,
-    saveTriggerEdit,
-    redeliver,
-    fireManualTrigger,
-    deleteCandidate,
-    setDeleteCandidate,
-    deleting,
-    deleteError,
-    confirmDelete,
-    closeDeleteDialog,
-  } = useTriggerActions({ refresh, notify: setNotice });
-
-  const sourceName = useMemo(() => {
-    const map = new Map(sources.map((s) => [s.id, s.name]));
-    return (id: string) => map.get(id) ?? id;
-  }, [sources]);
-
-  const sourceCategory = useMemo(() => {
-    const map = new Map(sources.map((s) => [s.id, s.category]));
-    return (id: string) => map.get(id);
-  }, [sources]);
-
-  /**
-   * Creates from the wizard's draft, then reloads this page's lists.
-   *
-   * The orchestration is the Triggers page's, shared rather than reimplemented:
-   * a trigger created here is created exactly as one created there.
-   */
-  const createTriggerForAgent = useCallback(
-    async (draft: TriggerDraft): Promise<TriggerCreateResult> => {
-      const result = await createFromWizardDraft(draft, { ingestHost });
-      if (result.ok || result.createdSource) load();
-      return result;
-    },
-    [ingestHost, load],
-  );
-
-  // What an earlier action said is not about the trigger opened now.
-  const openTrigger = (t: TriggerRow) => {
-    setNotice(null);
-    setModalTrigger(t);
-  };
-
-  // Read the open trigger back out of the live list rather than trusting the
-  // row captured when the modal opened: saving a setting inside the panel
-  // reloads the lists, and a snapshot would show the value it had before.
-  const modalRow =
-    modalTrigger === null ? null : (triggers.find((t) => t.id === modalTrigger.id) ?? modalTrigger);
-
   if (!agent) return null;
-
-  // This agent still names itself when the tenant list failed to load.
-  const agentNames: TriggerWizardAgent[] = tenantAgents.length > 0 ? tenantAgents : [agent];
-  // A routed trigger needs run authority on every candidate, not only this agent.
-  const canRunAgent = (id: string) =>
-    id === agent.id ? agent.canRun : tenantAgents.some((a) => a.id === id && a.canRun);
-  const canRunTrigger = (t: TriggerRow | null | undefined) =>
-    t != null && runTargets(t).every(canRunAgent);
 
   // Delegated agents cannot be bound to automated sources at all — explain the
   // constraint here instead of offering a form that would be refused on submit.
@@ -207,194 +50,27 @@ export function AgentTriggersTab() {
     );
   }
 
-  const createButton = locked ? undefined : (
-    <PermissionHint allowed={canWrite} action="create triggers">
-      <Button variant="outline" size="sm" disabled={!canWrite} onClick={() => setWizardOpen(true)}>
-        <Icon name="plus" size="xs" />
-        New trigger
-      </Button>
-    </PermissionHint>
-  );
-
-  // A period over nothing says nothing: it goes once the agent is known to have no triggers.
-  const showPeriod = loadedWindow === null || triggers.length > 0 || feed.deliveries.length > 0;
-
   return (
-    <Stack gap="comfortable">
-      {locked && <ManagedInGitCallout subject="Triggers in this tenant" />}
-      {/* An open trigger's dialog covers the page and says it itself. */}
-      {notice && modalRow === null && (
-        <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>
-      )}
-
-      {showPeriod && (
-        <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-          <Text size="supporting" weight="emphasis">
-            {RANGE_TEXT[range]}
-          </Text>
-          <SegmentedControl
-            aria-label="Period"
-            value={range}
-            onChange={setRange}
-            options={STATS_RANGE_OPTIONS}
-          />
-        </Stack>
-      )}
-
-      {loading ? (
-        <TriggerListSkeleton />
-      ) : loadError ? (
-        <Stack role="alert">
-          <EmptyState
-            icon="triangle-alert"
-            title="Triggers did not load"
-            description={loadError}
-            action={
-              <Button variant="outline" size="sm" onClick={load}>
-                Try again
-              </Button>
-            }
-          />
-        </Stack>
-      ) : triggers.length === 0 ? (
-        <EmptyState
-          icon="zap"
-          title="No triggers for this agent"
-          description="Create a trigger to run this agent automatically from a webhook event, a schedule, or a manual fire."
-          action={createButton}
-        />
-      ) : (
-        <TriggerList
-          triggers={triggers}
-          sourceName={sourceName}
-          sourceCategory={sourceCategory}
-          onOpen={openTrigger}
-          onToggle={(t) => void toggleTrigger(t, !t.enabled)}
-          canRunAgent={canRunAgent}
-          emptyMessage="No triggers for this agent."
-          hideAgent
-          window={statsWindow}
-          toolbarActions={createButton}
-        />
-      )}
-
-      {feed.deliveries.length > 0 && (
-        <Stack gap="snug">
-          <Heading variant="section">Recent deliveries</Heading>
-          <DeliveryGrid
-            resetKey={range}
-            deliveries={feed.deliveries}
-            paging={feed}
-            sourceName={sourceName}
-            onOpen={setDetailDelivery}
-            emptyMessage="No deliveries for this agent yet."
-          />
-        </Stack>
-      )}
-
-      {/* The Triggers page's own modal, so configuring a trigger here is the
-          same surface, byte for byte, as configuring it there. */}
-      <TriggerDetailModal
-        trigger={modalRow}
-        canRunAgent={canRunTrigger(modalRow)}
-        sources={sources}
-        ingestHost={ingestHost}
-        onClose={() => setModalTrigger(null)}
-        onToggleEnabled={toggleTrigger}
-        onDelete={(t) => {
-          setModalTrigger(null);
-          setDeleteCandidate(t);
-        }}
-        onEdit={async (t, patch) => {
-          const failure = await saveTriggerEdit(t, patch);
-          // A trigger that no longer starts this agent leaves this tab, so its panel closes.
-          if (
-            failure === null &&
-            patch.target !== undefined &&
-            !startsAgent(patch.target, agent.id)
-          ) {
-            setModalTrigger(null);
-            setNotice({ ok: true, message: `${t.name} no longer starts this agent.` });
-          }
-          return failure;
-        }}
-        onRedeliver={redeliver}
-        onRotateSecret={rotateSecret}
-        onSaveAttribution={saveAttribution}
-        onFire={fireManualTrigger}
-        notice={notice}
-        agents={agentNames}
-        window={range}
-      />
-
-      {detailDelivery !== null && (
-        <DeliveryDetailPanel
-          delivery={detailDelivery}
-          onClose={() => setDetailDelivery(null)}
-          onRedeliver={redeliver}
-          redeliverAllowed={canRunTrigger(triggers.find((t) => t.id === detailDelivery.triggerId))}
-          agents={agentNames}
-          runHref={runHrefFor(triggers.find((t) => t.id === detailDelivery.triggerId))}
-          onOpenTrigger={(triggerId) => {
-            const owner = triggers.find((t) => t.id === triggerId);
-            setDetailDelivery(null);
-            if (owner !== undefined) openTrigger(owner);
-          }}
-        />
-      )}
-
-      {wizardOpen && (
-        <TriggerWizard
-          agents={[
-            {
-              id: agent.id,
-              slug: agent.slug,
-              name: agent.name,
-              identityMode: agent.identityMode,
-              canRun: agent.canRun,
-            },
-          ]}
-          sources={sources}
-          ingestHost={ingestHost}
-          onCreate={createTriggerForAgent}
-          onClose={() => {
-            setWizardOpen(false);
-            load();
-          }}
-        />
-      )}
-
-      <DeleteTriggerDialog
-        trigger={deleteCandidate}
-        sources={sources}
-        description={`Permanently delete "${deleteCandidate?.name ?? ''}"? It will stop firing runs for this agent.`}
-        confirming={deleting}
-        error={deleteError}
-        onConfirm={(source) => void confirmDelete(source)}
-        onClose={closeDeleteDialog}
-      />
-    </Stack>
-  );
-}
-
-/**
- * Stands in for the trigger list during the first load only, so the tab never
- * sits blank under its header. Later reloads keep the lists on screen.
- */
-function TriggerListSkeleton() {
-  return (
-    <Card column aria-busy="true">
-      <CardContent padded>
-        <Stack gap="snug" role="status" aria-label="Loading triggers">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Stack key={i} direction="horizontal" align="center" gap="comfortable">
-              <Skeleton shape="line" width="quarter" size="sm" />
-              <Skeleton shape="line" width="half" size="sm" />
-              <Skeleton shape="line" width="quarter" size="sm" />
-            </Stack>
-          ))}
-        </Stack>
-      </CardContent>
-    </Card>
+    <TriggerSection
+      agentTypeId={agent.id}
+      // This agent still names itself when the tenant list failed to load.
+      agents={tenantAgents.length > 0 ? tenantAgents : [agent]}
+      canRunAgent={(id) =>
+        id === agent.id ? agent.canRun : tenantAgents.some((a) => a.id === id && a.canRun)
+      }
+      createFor={[
+        {
+          id: agent.id,
+          slug: agent.slug,
+          name: agent.name,
+          identityMode: agent.identityMode,
+          canRun: agent.canRun,
+        },
+      ]}
+      words={WORDS}
+      leaves={(t: TriggerRow, target: TargetPatch) =>
+        startsAgent(target, agent.id) ? null : `${t.name} no longer starts this agent.`
+      }
+    />
   );
 }

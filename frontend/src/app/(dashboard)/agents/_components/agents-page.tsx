@@ -5,33 +5,11 @@
  * or as cards from 1100 px and as a row list below it, then where the spend went.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  Button,
-  Card,
-  CardContent,
-  EmptyState,
-  Grid,
-  Icon,
-  Input,
-  SegmentedControl,
-  Skeleton,
-  Stack,
-} from '@keelgate/hades';
-import {
-  ManagedInGitCallout,
-  PageHeader,
-  PermissionHint,
-  RecordList,
-  ScrollRow,
-  SmartTable,
-  useFitsTable,
-  useIsWide,
-  ViewToggle,
-} from '@keelgate/components';
-import type { ViewMode } from '@keelgate/components';
+import { Button, EmptyState, Icon, Skeleton, Stack } from '@keelgate/hades';
+import { ManagedInGitCallout, PageHeader, PermissionHint, useIsWide } from '@keelgate/components';
 import type { AgentInsightsResponse } from '@keelgate/shared/api';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAgentsContext } from '../_context/agents-context';
@@ -40,24 +18,12 @@ import { AgentDefaultsButton } from './repository-content';
 import { useAgentsInsights } from '../_hooks/use-agents-insights';
 import { openBuilder } from '../_lib/builder-url';
 import { DraftsButton, DraftsList, useDrafts } from './drafts-section';
-import { agentColumns } from './agent-columns';
-import { AgentCard } from './agent-card';
-import { AgentRecordCard } from './agent-record-card';
+import { AgentList } from './agent-list';
 import { useFactoryOfAgents } from '../../factories/_hooks/use-factories';
 import { AgentsFigures } from './agents-figures';
 import { AgentsSpendCard } from './agents-spend-card';
 import { DEFAULT_PERIOD, PERIOD_TEXT } from '../_lib/spend';
 import type { Period } from '../_lib/spend';
-import type { AgentListRow } from '../_types';
-
-type IdentityFilter = 'all' | 'autonomous' | 'delegated';
-
-function matchesSearch(row: AgentListRow, query: string): boolean {
-  const q = query.toLowerCase();
-  return [row.name, row.slug, row.description, row.framework].some((text) =>
-    text.toLowerCase().includes(q),
-  );
-}
 
 interface AgentsPageProps {
   /** The default window's insights, fetched by the server render so first paint has data. */
@@ -67,19 +33,10 @@ interface AgentsPageProps {
 export function AgentsPage({ initialInsights }: AgentsPageProps) {
   const { agentTypes, runStats, status, error, refresh } = useAgentsContext();
   const router = useRouter();
-  const table = useFitsTable();
   // On a phone the header's buttons share one row, which has no room for their icons.
   const wide = useIsWide();
   const { drafts, refresh: refreshDrafts } = useDrafts();
 
-  const startRun = useCallback(
-    (agent: AgentListRow) => router.push(APP_ROUTES.chatWith(agent.slug)),
-    [router],
-  );
-  const openAgent = (agent: AgentListRow) => router.push(APP_ROUTES.agents.detail(agent.slug));
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const [identity, setIdentity] = useState<IdentityFilter>('all');
-  const [search, setSearch] = useState('');
   const [draftsOpen, setDraftsOpen] = useState(false);
   const factoryOf = useFactoryOfAgents(agentTypes.some((a) => a.declared));
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
@@ -131,63 +88,8 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
       : null);
   const live = runStats?.current;
 
-  const columns = useMemo(
-    () =>
-      agentColumns({
-        period,
-        live: live?.live_by_agent_type ?? null,
-        spend,
-        factoryOf,
-        onRun: startRun,
-      }),
-    [period, live, spend, factoryOf, startRun],
-  );
-
-  // One search and one filter narrow the table, the cards and the narrow list alike.
-  const inIdentity =
-    identity === 'all' ? agentTypes : agentTypes.filter((a) => a.identityMode === identity);
-  const query = search.trim();
-  const shown = [...(query ? inIdentity.filter((a) => matchesSearch(a, query)) : inIdentity)].sort(
-    (a, b) => a.name.localeCompare(b.name),
-  );
-  const filtered = query !== '' || identity !== 'all';
-  const clearFilters = () => {
-    setSearch('');
-    setIdentity('all');
-  };
-
   const loadFailed = status === 'error';
   const loading = status === 'loading';
-  const listMissing = loadFailed || loading;
-  const identityFilter = (
-    <SegmentedControl
-      aria-label="Filter agents by identity mode"
-      value={identity}
-      onChange={(value) => setIdentity(value as IdentityFilter)}
-      options={(['all', 'autonomous', 'delegated'] as const).map((value) => ({
-        value,
-        label: value === 'all' ? 'All' : value === 'autonomous' ? 'Autonomous' : 'Delegated',
-        // With no list read there is no count to give.
-        ...(!listMissing && {
-          count:
-            value === 'all'
-              ? agentTypes.length
-              : agentTypes.filter((a) => a.identityMode === value).length,
-        }),
-      }))}
-    />
-  );
-  const viewToggle = <ViewToggle viewMode={viewMode} onToggle={setViewMode} />;
-  const searchInput = (
-    <Input
-      type="search"
-      value={search}
-      onChange={(e) => setSearch(e.target.value)}
-      placeholder="Search agents…"
-      aria-label="Search agents…"
-      startAdornment={<Icon name="search" size="2xs" label="" />}
-    />
-  );
 
   const newAgent = (
     <PermissionHint allowed={canCreate} action="create agents">
@@ -223,92 +125,6 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
       ))}
     </Stack>
   ) : undefined;
-
-  const list =
-    table && viewMode === 'list' ? (
-      <SmartTable
-        tableId="agents"
-        data={shown}
-        columns={columns}
-        getRowKey={(row) => row.id}
-        noun="agents"
-        searchPlaceholder="Search agents…"
-        searchFn={matchesSearch}
-        searchQuery={search}
-        onSearchChange={setSearch}
-        filtered={identity !== 'all'}
-        onClearFilters={clearFilters}
-        defaultSortId="name"
-        defaultSortDir="asc"
-        quickFilters={identityFilter}
-        toolbarActions={viewToggle}
-        filteredEmptyMessage="No agents match"
-        onRowClick={openAgent}
-        rowLabel={(row) => `Open ${row.name}`}
-        {...(failure && { bodyState: failure })}
-      />
-    ) : (
-      <Stack gap="cozy">
-        <Stack direction={{ base: 'vertical', md: 'horizontal' }} gap="snug" justify="between">
-          <Stack direction={{ base: 'vertical', md: 'horizontal' }} gap="snug" minWidth="none">
-            {searchInput}
-            <ScrollRow>{identityFilter}</ScrollRow>
-          </Stack>
-          {table && viewToggle}
-        </Stack>
-        {failure ? (
-          <Card>
-            <CardContent padded>{failure}</CardContent>
-          </Card>
-        ) : !table ? (
-          <RecordList
-            data={shown}
-            getRowKey={(row) => row.id}
-            noun="agents"
-            // The filter's "All" already counts them.
-            showCount={false}
-            filtered={filtered}
-            onClearFilters={clearFilters}
-            emptyMessage="No agents match"
-            filteredEmptyMessage="No agents match"
-            renderItem={(row) => (
-              <AgentRecordCard
-                agent={row}
-                liveRuns={live ? (live.live_by_agent_type[row.id] ?? 0) : null}
-                spend={spend ? (spend.byAgent[row.slug] ?? 0) : null}
-                factory={factoryOf.get(row.id)}
-                onOpen={openAgent}
-                onRun={startRun}
-              />
-            )}
-          />
-        ) : shown.length === 0 ? (
-          <EmptyState
-            icon="search-x"
-            title="No agents match"
-            description="Try a different search or filter."
-            action={
-              <Button variant="outline" size="sm" onClick={clearFilters}>
-                Clear filters
-              </Button>
-            }
-          />
-        ) : (
-          <Grid cols={{ base: 1, sm: 2, lg: 3 }} gap="comfortable">
-            {shown.map((agent) => (
-              <AgentCard
-                key={agent.id}
-                agent={agent}
-                liveRuns={live ? (live.live_by_agent_type[agent.id] ?? 0) : null}
-                spend={spend ? (spend.byAgent[agent.slug] ?? 0) : null}
-                factory={factoryOf.get(agent.id)}
-                onRun={startRun}
-              />
-            ))}
-          </Grid>
-        )}
-      </Stack>
-    );
 
   return (
     <Stack gap="comfortable">
@@ -387,7 +203,14 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
               spend={spend}
             />
           )}
-          {list}
+          <AgentList
+            agents={agentTypes}
+            period={period}
+            live={live?.live_by_agent_type ?? null}
+            spend={spend}
+            factoryOf={factoryOf}
+            failure={failure}
+          />
           {!failure && (
             <AgentsSpendCard
               agents={spendByAgent}

@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3: factories-scoped. One factory: its state and what can be done with it, and the tabs Flow, Tickets, Parts and
- * Repository. The address holds the tab, the chosen step and the followed ticket.
+ * @tier 3: factories-scoped. One factory: its state and what can be done with it, and the tabs Flow, Tickets, Agents,
+ * Triggers and Repository. The address holds the tab, the chosen step and the followed ticket.
  */
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -30,17 +30,22 @@ import { useFactory } from '../../_hooks/use-factory';
 import { useFactoryActions } from '../../_hooks/use-factory-actions';
 import { flowModel } from '../../_lib/flow-model';
 import { factoryState, factoryTriggers, inWork, isOff, orMore } from '../../_lib/factory-words';
-import { errorLines, refusedItems } from '../../_lib/repository-import';
+import { appliedIds, errorLines, refusedItems } from '../../_lib/repository-import';
 import { useCanImport } from '../use-can-import';
 import { FactoryState } from '../factory-state';
+import { AgentsTab } from './agents-tab';
 import { FlowTab, TicketsMissing } from './flow-tab';
-import { PartsTab } from './parts-tab';
 import { PowerDialog } from './power-dialog';
 import { RepositoryTab } from './repository-tab';
 import { TicketList } from './ticket-list';
+import { TriggersTab } from './triggers-tab';
 
-const TABS = ['flow', 'tickets', 'parts', 'repository'] as const;
+const TABS = ['flow', 'tickets', 'agents', 'triggers', 'repository'] as const;
 type Tab = (typeof TABS)[number];
+
+/** The tab an address names. What the repository brings was once a tab of its own, `parts`. */
+const tabOf = (named: string | null): Tab =>
+  named === 'parts' ? 'repository' : (TABS.find((tab) => tab === named) ?? 'flow');
 
 function Loading() {
   return (
@@ -96,8 +101,7 @@ export function FactoryPage({ id }: { id: string }) {
   const [power, setPower] = useState<'on' | 'off' | null>(null);
 
   const params = useMemo(() => new URLSearchParams(search), [search]);
-  const named = params.get('tab') as Tab;
-  const tab: Tab = TABS.includes(named) ? named : 'flow';
+  const tab = tabOf(params.get('tab'));
 
   // The history API changes only the query, which Next passes on to useSearchParams without asking the server. Another tab
   // is a place to come back from; a step or a ticket is not.
@@ -227,13 +231,13 @@ export function FactoryPage({ id }: { id: string }) {
           </Stack>
         </Alert>
       )}
-      {refused.length > 0 && tab !== 'parts' && (
+      {refused.length > 0 && tab !== 'repository' && (
         <Alert variant="warning">
           <Stack direction="horizontal" align="center" gap="snug" wrap>
             <Text size="supporting">
               {`${plural(refused.length, 'part was', 'parts were')} not applied.`}
             </Text>
-            <Button variant="outline" size="xs" onClick={() => setTab('parts')}>
+            <Button variant="outline" size="xs" onClick={() => setTab('repository')}>
               See why
             </Button>
           </Stack>
@@ -252,9 +256,13 @@ export function FactoryPage({ id }: { id: string }) {
             Tickets
             {activity.data && <Count>{orMore(tickets.length, activity.data.tickets_capped)}</Count>}
           </TabsTrigger>
-          <TabsTrigger value="parts">
-            Parts
-            <Count>{factory.items.length}</Count>
+          <TabsTrigger value="agents">
+            Agents
+            <Count>{appliedIds(factory, 'agents').size}</Count>
+          </TabsTrigger>
+          <TabsTrigger value="triggers">
+            Triggers
+            <Count>{appliedIds(factory, 'triggers').size}</Count>
           </TabsTrigger>
           <TabsTrigger value="repository">Repository</TabsTrigger>
         </TabsList>
@@ -289,12 +297,16 @@ export function FactoryPage({ id }: { id: string }) {
             <TicketsMissing activity={activity.data} error={activity.error} />
           )}
         </TabsContent>
-        <TabsContent value="parts">
-          <PartsTab factory={factory} parts={parts} actions={actions} canWrite={canWrite} />
+        <TabsContent value="agents">
+          <AgentsTab factory={factory} parts={parts} />
+        </TabsContent>
+        <TabsContent value="triggers">
+          <TriggersTab factory={factory} parts={parts} onChanged={refreshTriggers} />
         </TabsContent>
         <TabsContent value="repository">
           <RepositoryTab
             factory={factory}
+            parts={parts}
             actions={actions}
             canWrite={canWrite}
             onDisconnected={() => router.push(APP_ROUTES.factories.list)}

@@ -20,8 +20,8 @@ export interface AgentColumnData {
   live: Record<string, number> | null;
   /** Spend in the period by agent slug, or null when it could not be read. */
   spend: { byAgent: Record<string, number>; total: number } | null;
-  /** The factories the agents came from, by the agent's id. */
-  factoryOf: ReadonlyMap<string, FactoryRef>;
+  /** The factories the agents came from, by the agent's id. Without it the rows do not say where an agent comes from. */
+  factoryOf?: ReadonlyMap<string, FactoryRef> | undefined;
   onRun: (agent: AgentListRow) => void;
 }
 
@@ -102,7 +102,7 @@ export function agentColumns({
             </Badge>
           )}
           {/* The column is too narrow for a repository, so the tooltip names it. */}
-          {row.declared && (
+          {row.declared && factoryOf && (
             <Stack
               maxWidth="full"
               {...(row.repository && { title: `Managed by ${row.repository}` })}

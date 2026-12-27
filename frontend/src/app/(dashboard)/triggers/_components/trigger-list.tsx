@@ -65,6 +65,8 @@ interface TriggerDisplayRow extends TriggerRow {
   consoleKind: ConsoleKind;
   /** The one word the trigger is in. */
   state: TriggerState;
+  /** Its row says that it is managed in git. */
+  saysOrigin: boolean;
 }
 
 /** What this trigger fires on, in its own vocabulary. */
@@ -215,7 +217,7 @@ function makeColumns(
               <Text as="span" size="supporting" weight="emphasis" truncate title={row.name}>
                 {row.name}
               </Text>
-              {row.declared && <ManagedInGitBadge repository={row.repository} />}
+              {row.saysOrigin && <ManagedInGitBadge repository={row.repository} />}
             </Stack>
             <Text size="caption" color="subtle" truncate title={triggerSubtitle(row, sourceName)}>
               {triggerSubtitle(row, sourceName)}
@@ -328,7 +330,7 @@ function TriggerCard({
           <StateLabel state={row.state} />
           <StartsOn row={row} size="caption" />
           {!hideAgent && <Target row={row} size="caption" />}
-          {row.declared && <ManagedInGitBadge repository={row.repository} />}
+          {row.saysOrigin && <ManagedInGitBadge repository={row.repository} />}
         </Stack>
       }
       onClick={() => onOpen(row)}
@@ -376,6 +378,8 @@ interface TriggerListProps {
   resetKey?: string;
   /** Leaves out who each trigger starts, on a page that is about that one agent. */
   hideAgent?: boolean;
+  /** Leaves out which triggers are managed in git, on a page where all of them come from one repository. */
+  hideOrigin?: boolean;
   /** A filter the page holds is narrowing the rows. */
   filtered?: boolean;
   /** Clears the page's filters, offered as "Clear filters" when they leave no rows. */
@@ -398,6 +402,7 @@ export function TriggerList({
   filtered = false,
   onClearFilters,
   hideAgent = false,
+  hideOrigin = false,
   window: range,
 }: TriggerListProps) {
   const isWide = useIsWide();
@@ -418,6 +423,7 @@ export function TriggerList({
         firesOnLabel: firesOn(t, consoleKind),
         consoleKind,
         state: triggerState(t),
+        saysOrigin: t.declared && !hideOrigin,
       };
     });
     // The default order, which a column sort replaces: what needs attention, then by name.
@@ -425,7 +431,7 @@ export function TriggerList({
       (a, b) =>
         Number(needsAttention(b)) - Number(needsAttention(a)) || a.name.localeCompare(b.name),
     );
-  }, [triggers, sourceCategory]);
+  }, [triggers, sourceCategory, hideOrigin]);
 
   const canWrite = useHasScope('triggers:write');
   const tenantLocked = useTenantLocked();

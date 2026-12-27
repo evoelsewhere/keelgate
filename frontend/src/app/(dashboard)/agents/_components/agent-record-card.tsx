@@ -22,6 +22,8 @@ export interface AgentRecordCardProps {
   spend: number | null;
   /** Where a declared agent comes from, when that is known. */
   factory: FactoryRef | undefined;
+  /** Says where a declared agent comes from. */
+  origin: boolean;
   onOpen: (agent: AgentListRow) => void;
   onRun: (agent: AgentListRow) => void;
 }
@@ -31,12 +33,13 @@ export function AgentRecordCard({
   liveRuns,
   spend,
   factory,
+  origin,
   onOpen,
   onRun,
 }: AgentRecordCardProps) {
   // A phone has room for the icon alone, under the status; wider, the button stands beside it.
   const wide = useIsWide();
-  const marked = agent.identityMode === 'delegated' || agent.declared;
+  const marked = agent.identityMode === 'delegated' || (origin && agent.declared);
   return (
     <RecordCard
       leading={<AgentAvatar slug={agent.slug} size={32} />}
@@ -74,7 +77,9 @@ export function AgentRecordCard({
                 Delegated
               </Badge>
             )}
-            {agent.declared && <OriginBadge factory={factory} repository={agent.repository} />}
+            {origin && agent.declared && (
+              <OriginBadge factory={factory} repository={agent.repository} />
+            )}
           </Stack>
         ),
       })}

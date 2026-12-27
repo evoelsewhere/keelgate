@@ -74,46 +74,44 @@ const HOME: NavPlace[] = [
 ];
 
 const BUILD: NavPlace[] = [
-  single('factories', 'Factories', 'place-factories', APP_ROUTES.factories.list, {
-    requiredScope: 'agents:types:read',
-  }),
+  // A factory holds agents and the triggers that start them. The lists of all agents and all triggers stand beside it, for
+  // those that no factory holds and for a viewer who may see single agents only.
   {
-    id: 'agents',
-    label: 'Agents',
-    icon: 'place-agents',
+    id: 'factories',
+    label: 'Factories',
+    icon: 'place-factories',
     pages: [
       {
-        id: 'agents.page',
-        label: 'Agents',
+        id: 'factories.page',
+        label: 'Factories',
+        href: APP_ROUTES.factories.list,
+        requiredScope: 'agents:types:read',
+      },
+      {
+        id: 'factories.agents',
+        label: 'All agents',
         href: APP_ROUTES.agents.list,
         requiredScope: 'agents:types:read',
         allowNarrowerScope: true,
       },
-      // The memories of repositories. An agent's own are a tab of its page.
       {
-        id: 'agents.memory',
-        label: 'Memory',
-        href: APP_ROUTES.memory.list,
-        requiredScope: 'agents:memories:read',
-      },
-    ],
-  },
-  {
-    id: 'triggers',
-    label: 'Triggers',
-    icon: 'place-triggers',
-    pages: [
-      {
-        id: 'triggers.list',
-        label: 'Triggers',
+        id: 'factories.triggers',
+        label: 'All triggers',
         href: APP_ROUTES.triggers,
         requiredScope: 'triggers:read',
       },
       {
-        id: 'triggers.deliveries',
+        id: 'factories.deliveries',
         label: 'Deliveries',
         href: `${APP_ROUTES.triggers}?${TRIGGER_LINK.tab}=${TRIGGER_LINK.deliveriesTab}`,
         requiredScope: 'triggers:read',
+      },
+      // The memories of repositories. An agent's own are a tab of its page.
+      {
+        id: 'factories.memory',
+        label: 'Memory',
+        href: APP_ROUTES.memory.list,
+        requiredScope: 'agents:memories:read',
       },
     ],
   },

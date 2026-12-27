@@ -140,14 +140,26 @@ export const SyncError: Story = story(BROKEN, DESK_ACTIVITY());
 
 /** An agent asks for more than the person who imported may give, and a name is taken. */
 export const PartRefused: Story = story(ALERT_DESK, NO_ACTIVITY(ALERT_DESK), {
-  query: { tab: 'parts' },
+  query: { tab: 'repository' },
   agents: [agentOf('triage', 'Triage')],
   triggers: [triggerOf('alert-fired', 'triage', { event_type: 'alert.firing' })],
 });
 
 export const Tickets: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'tickets' } });
 
-export const Parts: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'parts' } });
+export const Agents: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'agents' } });
+
+export const AgentsPhone: Story = inFrame(Agents, PHONE);
+
+export const Triggers: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'triggers' } });
+
+export const TriggersPhone: Story = inFrame(Triggers, PHONE);
+
+/** Some of its agents are not shared with the viewer. */
+export const SomeAgentsHidden: Story = story(DESK, DESK_ACTIVITY(), {
+  query: { tab: 'agents' },
+  agents: DESK_AGENTS.slice(0, 3),
+});
 
 export const Repository: Story = story(DESK, DESK_ACTIVITY(), { query: { tab: 'repository' } });
 
