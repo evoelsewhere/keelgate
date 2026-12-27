@@ -105,6 +105,12 @@ func TestTriggers_ShowWhatTheCallerMaySee(t *testing.T) {
 		if (list.Stats != nil) != tc.tenant {
 			t.Errorf("%s: the figures of the tenant = %v", name, list.Stats)
 		}
+		// A filter that leaves nothing out of the list hides no trigger, and the figures still count the others.
+		if body := decode[struct {
+			Stats *TenantTriggerStats `json:"stats"`
+		}](t, call(t, c.handleListTriggers, http.MethodGet, "/triggers?kind=scheduled", nil, nil)); (body.Stats != nil) != tc.tenant {
+			t.Errorf("%s: the figures of the tenant beside an empty list = %v", name, body.Stats)
+		}
 		for _, tr := range []*Trigger{coder, security, both, tell, tellAll} {
 			status := http.StatusNotFound
 			if sees(tr.ID) {
@@ -290,5 +296,26 @@ func TestTriggers_SomewhereNeedsARight(t *testing.T) {
 		if got != want {
 			t.Errorf("%s = %v, want %v", scope, got, want)
 		}
+	}
+}
+
+// Who sees some triggers narrows their deliveries to a source or a kind, as the first delivery of a new trigger is looked for.
+func TestDeliveries_OfASourceForWhoSeesSomeTriggers(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	src := mustSource(t, deps.sources)
+	mine := mustTrigger(t, deps.triggers, src.ID, nil, "mine")
+	c.eval = coveringEvaluator{scopeSetEvaluator{held: map[string]bool{"triggers:agents:code-reviewer:read": true}}}
+	for id, d := range map[string]Delivery{"d-mine": {SourceID: src.ID, TriggerID: &mine.ID}, "d-hidden": {SourceID: src.ID, TriggerID: new("other")}, "d-elsewhere": {SourceID: "src-2", TriggerID: &mine.ID}} {
+		d.ID, d.TenantID, d.Kind, d.Status = id, testTenant, KindWebhook, StatusDispatched
+		if _, err := deps.repo.InsertDelivery(t.Context(), &d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := call(t, c.handleListDeliveries, http.MethodGet, "/trigger-deliveries?limit=5&kind=webhook&source_id="+src.ID, nil, nil)
+	got := decode[struct {
+		Deliveries []Delivery `json:"deliveries"`
+	}](t, w).Deliveries
+	if w.Code != http.StatusOK || len(got) != 1 || got[0].ID != "d-mine" {
+		t.Errorf("%d %+v", w.Code, got)
 	}
 }
