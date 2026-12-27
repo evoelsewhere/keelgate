@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { toScopeOption } from '@keelgate/components/scope-option';
@@ -41,6 +43,15 @@ export default async function GrantsPage({ searchParams }: Props) {
 
   const grants = grantsResult.ok ? (grantsResult.data.grants ?? []) : [];
   const total = grantsResult.ok ? (grantsResult.data.total ?? 0) : 0;
+  // Revoking the last grant of the last page, or an old link, asks for a page that is not there.
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_LIMIT));
+  if (grantsResult.ok && page > lastPage) {
+    const query = new URLSearchParams({
+      ...(type && { type }),
+      ...(lastPage > 1 && { page: String(lastPage) }),
+    }).toString();
+    redirect(query ? `${APP_ROUTES.policy.grants}?${query}` : APP_ROUTES.policy.grants);
+  }
   const vocabulary = vocabResult.ok ? (vocabResult.data.scopes ?? []) : [];
 
   // With PAGE_LIMIT=50, the ids are safely under the backend’s 100-ID cap.

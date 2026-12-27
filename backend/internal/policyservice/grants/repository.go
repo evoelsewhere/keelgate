@@ -152,21 +152,17 @@ func (r *postgresRepository) GetByID(ctx context.Context, id string) (*Grant, er
 }
 
 func (r *postgresRepository) List(ctx context.Context, tenantID string, principalType PrincipalType, principalID string, limit, offset int) ([]*Grant, int, error) {
-	query := `
-		SELECT id, tenant_id, principal_type, principal_id, scopes, budget, delegation_required, created_at,
-		       COUNT(*) OVER() AS total_count
-		FROM policy_grants
-		WHERE tenant_id = $1`
+	matching := ` FROM policy_grants WHERE tenant_id = $1`
 	args := []any{tenantID}
 	if principalType != "" {
 		args = append(args, string(principalType))
-		query += fmt.Sprintf(" AND principal_type = $%d", len(args))
+		matching += fmt.Sprintf(" AND principal_type = $%d", len(args))
 	}
 	if principalID != "" {
 		args = append(args, principalID)
-		query += fmt.Sprintf(" AND principal_id = $%d", len(args))
+		matching += fmt.Sprintf(" AND principal_id = $%d", len(args))
 	}
-	query += " ORDER BY principal_type, principal_id, created_at"
+	query := `SELECT ` + grantColumns + `, COUNT(*) OVER() AS total_count` + matching + ` ORDER BY principal_type, principal_id, created_at, id`
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
 	}
@@ -175,26 +171,19 @@ func (r *postgresRepository) List(ctx context.Context, tenantID string, principa
 		return nil, 0, fmt.Errorf("list grants: %w", err)
 	}
 	defer rows.Close()
-	return r.collectGrantsWithTotal(rows)
+	gs, total, err := r.collectGrantsWithTotal(rows)
+	if err != nil || len(gs) > 0 || offset == 0 {
+		return gs, total, err
+	}
+	// A page past the last one has no row that carries the total.
+	if err = r.pool.QueryRow(ctx, `SELECT COUNT(*)`+matching, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count grants: %w", err)
+	}
+	return nil, total, nil
 }
 
 func (r *postgresRepository) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*Grant, int, error) {
-	query := `
-		SELECT id, tenant_id, principal_type, principal_id, scopes, budget, delegation_required, created_at,
-		       COUNT(*) OVER() AS total_count
-		FROM policy_grants
-		WHERE tenant_id = $1
-		ORDER BY principal_type, principal_id, created_at, id`
-	args := []any{tenantID}
-	if limit > 0 {
-		query += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
-	}
-	rows, err := r.pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list grants by tenant: %w", err)
-	}
-	defer rows.Close()
-	return r.collectGrantsWithTotal(rows)
+	return r.List(ctx, tenantID, "", "", limit, offset)
 }
 
 func (r *postgresRepository) UpdateBudget(ctx context.Context, id, tenantID string, budget *BudgetAssignment) error {

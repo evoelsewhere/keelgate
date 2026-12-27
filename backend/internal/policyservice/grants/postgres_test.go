@@ -121,3 +121,33 @@ func TestPostgres_PurgeScopeFromAll_QualifiedGrantScopes(t *testing.T) {
 		t.Errorf("scopes = %v, want %v", got.Scopes, kept)
 	}
 }
+
+// A page past the last one is empty and still says how many grants there are.
+func TestPostgres_ListPastTheEndKeepsTheTotal(t *testing.T) {
+	repo, tenant := testGrantsRepo(t)
+	ctx := context.Background()
+	for _, kind := range []PrincipalType{PrincipalTypeAgent, PrincipalTypeHuman, PrincipalTypeHuman} {
+		g := &Grant{TenantID: tenant, PrincipalType: kind, PrincipalID: uuid.NewString(), Scopes: []string{"agents:read"}}
+		if err := repo.Create(ctx, g); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+	}
+	for _, tc := range []struct {
+		name                string
+		kind                PrincipalType
+		offset, rows, total int
+	}{
+		{"every type, the last page", "", 2, 1, 3},
+		{"every type, past the end", "", 4, 0, 3},
+		{"one type, past the end", PrincipalTypeHuman, 2, 0, 2},
+		{"a type without grants", PrincipalTypePAT, 2, 0, 0},
+	} {
+		gs, total, err := repo.List(ctx, tenant, tc.kind, "", 2, tc.offset)
+		if err != nil || len(gs) != tc.rows || total != tc.total {
+			t.Errorf("%s: %d grants of %d, %v; want %d of %d", tc.name, len(gs), total, err, tc.rows, tc.total)
+		}
+	}
+	if gs, total, err := repo.ListByTenant(ctx, tenant, 2, 4); err != nil || len(gs) != 0 || total != 3 {
+		t.Errorf("ListByTenant past the end: %d grants of %d, %v; want none of 3", len(gs), total, err)
+	}
+}
