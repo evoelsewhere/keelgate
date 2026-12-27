@@ -17,6 +17,7 @@ const SHOWN_DETAILS = [
   'missing_scopes',
   'verdict',
   'agents',
+  'url',
 ];
 
 interface AgentsRequest {

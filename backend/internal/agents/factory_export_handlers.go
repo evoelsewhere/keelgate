@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -19,6 +20,7 @@ func (c *Controller) bootFactoryExports(mux *api.Mux) {
 	mux.Handle("GET /api/v1/factories/{id}/export/archive", c.handleFactoryArchive)
 	mux.Handle("POST /api/v1/factories/{id}/export", c.handleOpenFactoryExport)
 	mux.Handle("DELETE /api/v1/factories/{id}/export", c.handleCancelFactoryExport)
+	mux.Handle("POST /api/v1/factories/{id}/proposals", c.handleProposeFactoryChange)
 }
 
 // handleFactoryFiles handles GET /api/v1/factories/{id}/export. With for=repository the files are those of the pull request.
@@ -98,13 +100,41 @@ func (c *Controller) handleCancelFactoryExport(w http.ResponseWriter, r *http.Re
 	api.NoBody(w, http.StatusNoContent)
 }
 
+// handleProposeFactoryChange handles POST /api/v1/factories/{id}/proposals. A file that moved on in the branch is a 409 with the
+// reason file_moved, until the body agrees.
+func (c *Controller) handleProposeFactoryChange(w http.ResponseWriter, r *http.Request) {
+	ctx, tenantID, by, ok := c.importWriter(w, r)
+	if !ok {
+		return
+	}
+	var req FactoryProposalRequest
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	out, err := c.repositoryImports.Propose(ctx, tenantID, r.PathValue("id"), by, req)
+	if err != nil {
+		c.exportRefused(ctx, w, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusCreated, out)
+}
+
 func (c *Controller) exportRefused(ctx context.Context, w http.ResponseWriter, err error) {
 	var occupied errExportOccupied
+	var invalid errProposalInvalid
+	var moved *errFileMoved
 	switch {
+	case errors.As(err, &moved):
+		err = api.ConflictError(api.ErrCodeConflict, moved.Error(), map[string]any{"reason": "file_moved", "url": moved.url})
+	case errors.As(err, &invalid):
+		err = api.ValidationError(api.ErrCodeInvalidField, invalid.Error(), nil)
+	case errors.Is(err, errProposalKind), errors.Is(err, errProposalTitle):
+		err = api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, errFactoryGeneral), errors.Is(err, errFactoryImported):
 		c.factoryRefused(ctx, w, err)
 		return
-	case errors.Is(err, errExportOpen), errors.Is(err, errExportEmpty), errors.Is(err, errExportOff), errors.Is(err, ErrUnknownFactory):
+	case errors.Is(err, errExportOpen), errors.Is(err, errExportEmpty), errors.Is(err, errExportOff), errors.Is(err, ErrUnknownFactory),
+		errors.Is(err, errProposalsFull), errors.Is(err, errProposalGone), errors.Is(err, repoimport.ErrSame):
 		err = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
 	case errors.As(err, &occupied):
 		err = api.ConflictError(api.ErrCodeConflict, occupied.Error(), map[string]any{"field": "repository"})

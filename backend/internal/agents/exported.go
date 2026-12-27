@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,28 +60,46 @@ func connectorSpecs(in []Connector) []v1alpha1.Connector {
 	return out
 }
 
+// Change says that an environment has no form for a change of its file.
+func (a *EnvironmentApplier) Change(context.Context, string, string, declarative.Change) (declarative.Changed, error) {
+	return declarative.Changed{Problem: "An environment of a repository is changed in its file."}, nil
+}
+
 // Export returns the agent with the id as its resource, with the budget that its grant holds.
 func (a *AgentApplier) Export(ctx context.Context, tenantID, id string) (declarative.Exported, error) {
+	at, err := a.storedItem(ctx, tenantID, id)
+	if err != nil {
+		return declarative.Exported{}, err
+	}
+	return a.exported(ctx, *at)
+}
+
+// storedItem returns the agent with its budget.
+func (a *AgentApplier) storedItem(ctx context.Context, tenantID, id string) (*AgentType, error) {
 	at, err := a.store.GetAgentType(ctx, id)
 	if errors.Is(err, ErrNotFound) || (err == nil && (at.TenantID != tenantID || at.TrialOf != "")) {
-		return declarative.Exported{}, declarative.ErrNoItem
+		return nil, declarative.ErrNoItem
 	}
 	if err != nil {
-		return declarative.Exported{}, fmt.Errorf("get agent type %q: %w", id, err)
+		return nil, fmt.Errorf("get agent type %q: %w", id, err)
 	}
 	// An export without the budget would lift it.
 	if at.Budget, err = a.writer.AgentBudget(ctx, *at); err != nil {
-		return declarative.Exported{}, fmt.Errorf("get the budget of agent %q: %w", at.Slug, err)
+		return nil, fmt.Errorf("get the budget of agent %q: %w", at.Slug, err)
 	}
+	return at, nil
+}
+
+func (a *AgentApplier) exported(ctx context.Context, at AgentType) (declarative.Exported, error) {
 	names := map[string]string{}
 	for _, e := range at.Environments {
-		env, envErr := a.store.GetEnvironment(ctx, tenantID, e.EnvironmentID)
-		if envErr != nil {
-			return declarative.Exported{}, fmt.Errorf("get environment %q: %w", e.EnvironmentID, envErr)
+		env, err := a.store.GetEnvironment(ctx, at.TenantID, e.EnvironmentID)
+		if err != nil {
+			return declarative.Exported{}, fmt.Errorf("get environment %q: %w", e.EnvironmentID, err)
 		}
 		names[e.EnvironmentID] = env.Slug
 	}
-	spec, unsaid := agentAsSpec(*at, names)
+	spec, unsaid := agentAsSpec(at, names)
 	if unsaid != "" {
 		return declarative.Exported{Name: at.Slug, Unsaid: unsaid}, nil
 	}
@@ -89,6 +108,67 @@ func (a *AgentApplier) Export(ctx context.Context, tenantID, id string) (declara
 		out.Environments = append(out.Environments, e.EnvironmentID)
 	}
 	return out, err
+}
+
+// Change returns the agent as its resource is and as it would be after the update that the change holds.
+func (a *AgentApplier) Change(ctx context.Context, tenantID, id string, change declarative.Change) (declarative.Changed, error) {
+	at, err := a.storedItem(ctx, tenantID, id)
+	if err != nil {
+		return declarative.Changed{}, err
+	}
+	var out declarative.Changed
+	if out.Before, err = a.exported(ctx, *at); err != nil {
+		return declarative.Changed{}, err
+	}
+	var req UpdateAgentTypeRequest
+	if err = json.Unmarshal(change.Request, &req); err != nil {
+		return declarative.Changed{Problem: "the change is not an update of an agent: " + err.Error()}, nil
+	}
+	if req.FactoryID != nil {
+		return declarative.Changed{Problem: "An agent of a repository stays in its factory."}, nil
+	}
+	had := budgeted(at.Budget)
+	err = a.writer.ApplyForFile(ctx, at, req)
+	if invalidAgentTypeField(err) || errors.Is(err, ErrIdentityModeImmutable) {
+		return declarative.Changed{Problem: err.Error()}, nil
+	}
+	if err != nil {
+		return declarative.Changed{}, err
+	}
+	if out.After, err = a.exported(ctx, *at); err != nil {
+		return declarative.Changed{}, err
+	}
+	if had && !budgeted(at.Budget) && out.After.Unsaid == "" {
+		// A sync keeps the budget of an agent whose file names none, so the file has to say that there is none.
+		if out.After.Spec, err = withField(out.After.Spec, "budget", map[string]any{}); err != nil {
+			return declarative.Changed{}, err
+		}
+	}
+	out.Problem = cmp.Or(out.Before.Unsaid, out.After.Unsaid)
+	return out, nil
+}
+
+func budgeted(b *AgentBudget) bool { return b != nil && (b.LimitUSD > 0 || b.PerRunLimitUSD > 0) }
+
+func withField(raw json.RawMessage, key string, value any) (json.RawMessage, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, fmt.Errorf("read a spec: %w", err)
+	}
+	fields[key] = value
+	return json.Marshal(fields)
+}
+
+// ApplyForFile applies the update to at as an edit would, and saves nothing.
+func (s *AgentTypeService) ApplyForFile(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
+	if err := s.validateAgentTypeUpdate(ctx, at, req); err != nil {
+		return err
+	}
+	applyAgentTypeUpdates(at, req)
+	if req.ModelID != nil && (req.GrantScopes == nil || !hasInferenceScope(req.GrantScopes)) {
+		at.GrantScopes = reconcileInferenceScopes(at.GrantScopes, at.ModelID)
+	}
+	return nil
 }
 
 // agentAsSpec is the way back from agentCreateRequest. environments are the slugs by id. unsaid says why a file cannot hold the
@@ -127,7 +207,7 @@ func agentAsSpec(at AgentType, environments map[string]string) (spec v1alpha1.Ag
 			WaitRearmWarn: int32Ptr(g.WaitRearmWarn), WaitRearmPause: int32Ptr(g.WaitRearmPause),
 		}
 	}
-	if b := at.Budget; b != nil && (b.LimitUSD > 0 || b.PerRunLimitUSD > 0) {
+	if b := at.Budget; budgeted(b) {
 		spec.Budget = &v1alpha1.AgentBudget{LimitUSD: b.LimitUSD, ResetCadence: b.ResetCadence, PerRunLimitUSD: b.PerRunLimitUSD}
 	}
 	return spec, ""

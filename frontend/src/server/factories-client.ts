@@ -13,6 +13,8 @@ import type {
   FactoryFiles,
   FactoryLimit,
   FactoryLimitState,
+  FactoryProposal,
+  FactoryProposalRequest,
   FactoryWrite,
 } from '@keelgate/shared/api';
 
@@ -86,3 +88,11 @@ export async function getArchive(accessToken: string, id: string): Promise<Respo
   const err = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
   throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
 }
+
+/** A file that moved on in the branch is a 409 with the reason `file_moved`, until `on_top` agrees. */
+export const proposeChange = (accessToken: string, id: string, body: FactoryProposalRequest) =>
+  agentsRequest<FactoryProposal>(`${FACTORIES}/${segment(id)}/proposals`, accessToken, {
+    method: 'POST',
+    body,
+    timeoutMs: EXPORT_TIMEOUT_MS,
+  });

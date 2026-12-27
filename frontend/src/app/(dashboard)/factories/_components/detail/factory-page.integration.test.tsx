@@ -48,6 +48,7 @@ import {
   agentOf,
   triggerOf,
   withBudget,
+  PROPOSALS,
 } from '../factories-mock-data';
 
 function serve(
@@ -308,6 +309,21 @@ describe('FactoryPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
     expect(await screen.findByText(/changed meanwhile/)).toBeInTheDocument();
     expect(asked).toBe(1);
+  });
+
+  it('lists the changes that wait for a merge', async () => {
+    const waiting: Factory = { ...DESK, proposals: PROPOSALS };
+    serve(waiting);
+    open(waiting);
+    await userEvent.click(await screen.findByRole('tab', { name: /^Repository\s*2/ }));
+    const list = within(await screen.findByRole('region', { name: 'Proposed changes' }));
+    expect(list.getByRole('link', { name: '#58 Let the Builder think longer' })).toHaveAttribute(
+      'href',
+      PROPOSALS[0]!.url,
+    );
+    expect(list.getAllByRole('listitem')[1]).toHaveTextContent(
+      'The trigger desk-heartbeat, by Maya Chen, 3h ago',
+    );
   });
 
   it('turns the automatic sync off, and disconnects the repository', async () => {

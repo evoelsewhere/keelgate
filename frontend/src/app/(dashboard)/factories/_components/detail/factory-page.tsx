@@ -330,7 +330,12 @@ export function FactoryPage({ id }: { id: string }) {
           </TabsTrigger>
           {people && <TabsTrigger value="people">People</TabsTrigger>}
           {!factory.general && <TabsTrigger value="limits">Limits</TabsTrigger>}
-          {(repository || canExport) && <TabsTrigger value="repository">Repository</TabsTrigger>}
+          {(repository || canExport) && (
+            <TabsTrigger value="repository">
+              Repository
+              {!!factory.proposals?.length && <Count>{factory.proposals.length}</Count>}
+            </TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="flow">
           {model.nodes.length === 0 ? (
@@ -400,6 +405,7 @@ export function FactoryPage({ id }: { id: string }) {
               factory={repository}
               parts={parts}
               actions={actions}
+              proposals={factory.proposals ?? []}
               canWrite={canManage}
               onDisconnected={() => {
                 // The factory stays, and has no repository to show.

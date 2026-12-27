@@ -31,6 +31,8 @@ interface AgentOverviewTabProps {
   status: WindowStatus;
   period: Period;
   onPeriodChange: (period: Period) => void;
+  /** Changes become pull requests, since a repository holds the agent. */
+  canPropose?: boolean;
   /** Opens the Configure modal at the Behaviour step. */
   onEditInstructions: () => void;
   /** Opens the Configure modal at the Tools step. */
@@ -45,6 +47,7 @@ export function AgentOverviewTab({
   status,
   period,
   onPeriodChange,
+  canPropose = false,
   onEditInstructions,
   onAddAccess,
   onViewAllRuns,
@@ -59,7 +62,7 @@ export function AgentOverviewTab({
   const runs = overview?.runs;
   const loading = status === 'loading';
   // Edit stays visible but disabled where the Configure form would be read only.
-  const canEdit = agent.canEdit && !managedInGit(agent.declared, locked);
+  const canEdit = canPropose || (agent.canEdit && !managedInGit(agent.declared, locked));
 
   const recent = <RecentRunsCard onViewAll={onViewAllRuns} onStartRun={onStartRun} />;
   const instructions = (

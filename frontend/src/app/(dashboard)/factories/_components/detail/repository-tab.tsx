@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   CardContent,
+  CardHeader,
   ConfirmDialog,
   FactList,
   Heading,
@@ -18,7 +19,7 @@ import {
   type Fact,
 } from '@keelgate/hades';
 import { TimeAgo } from '@keelgate/components';
-import type { RepositoryImport } from '@keelgate/shared/api';
+import type { FactoryProposal, RepositoryImport } from '@keelgate/shared/api';
 import type { FactoryActions } from '../../_hooks/use-factory-actions';
 import type { FactoryParts } from '../../_lib/flow-model';
 import { kindCounts, refusedItems, shortCommit } from '../../_lib/repository-import';
@@ -28,15 +29,44 @@ export interface RepositoryTabProps {
   factory: RepositoryImport;
   parts: FactoryParts;
   actions: FactoryActions;
+  /** The open pull requests that change its agents and triggers. */
+  proposals: FactoryProposal[];
   /** The person may write agents and the tenant takes writes from the console. */
   canWrite: boolean;
   onDisconnected: () => void;
+}
+
+/** What people proposed from the console and nobody merged yet. */
+function Proposals({ proposals }: { proposals: FactoryProposal[] }) {
+  return (
+    <Card column divide aria-label="Proposed changes" role="region">
+      <CardHeader compact title={`Proposed changes (${proposals.length})`} />
+      <CardContent padded>
+        <Stack gap="cozy" role="list">
+          {proposals.map((p) => (
+            <Stack key={p.id} gap="none" role="listitem" minWidth="none">
+              <Text size="supporting" style={{ overflowWrap: 'anywhere' }}>
+                <Anchor href={p.url} target="_blank" rel="noopener noreferrer">
+                  #{p.number} {p.title}
+                </Anchor>
+              </Text>
+              <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere' }}>
+                The {p.kind === 'agents' ? 'agent' : 'trigger'} {p.name}
+                {p.opened_by.name && `, by ${p.opened_by.name}`}, <TimeAgo at={p.opened_at} />
+              </Text>
+            </Stack>
+          ))}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function RepositoryTab({
   factory,
   parts,
   actions,
+  proposals,
   canWrite,
   onDisconnected,
 }: RepositoryTabProps) {
@@ -95,6 +125,7 @@ export function RepositoryTab({
   return (
     <Stack gap="comfortable" maxWidth="document">
       {refused && brings}
+      {proposals.length > 0 && <Proposals proposals={proposals} />}
       <Card>
         <CardContent padded>
           <FactList facts={facts} />

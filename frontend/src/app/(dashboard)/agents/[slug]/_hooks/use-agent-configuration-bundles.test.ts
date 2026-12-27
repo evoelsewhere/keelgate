@@ -228,3 +228,27 @@ describe('useAgentConfiguration held by the gate', () => {
     expect(result.current.untried).toBeNull();
   });
 });
+
+describe('useAgentConfiguration for an agent of a repository', () => {
+  it('hands over the fields that changed, and saves nothing', async () => {
+    detail.updateAgentType.mockReset();
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const propose = vi.fn();
+    const { result } = renderHook(() => useAgentConfiguration(propose));
+
+    act(() => result.current.setDescription('Reads every diff.'));
+    let saved = true;
+    await act(async () => {
+      saved = await result.current.handleSave();
+    });
+    const change = propose.mock.calls[0]![0] as UpdateAgentTypeRequest;
+    expect(change.description).toBe('Reads every diff.');
+    // The form trims texts, which would change lines of the file that nobody touched.
+    for (const untouched of ['name', 'system_prompt', 'model_id', 'guardrails', 'connectors']) {
+      expect(change).not.toHaveProperty(untouched);
+    }
+    expect(saved).toBe(false);
+    expect(detail.updateAgentType).not.toHaveBeenCalled();
+    expect(result.current.isDirty).toBe(true);
+  });
+});

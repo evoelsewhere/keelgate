@@ -205,6 +205,10 @@ func (f *importedKind) Export(_ context.Context, _, id string) (Exported, error)
 	return Exported{Name: id, Spec: json.RawMessage(`{"enabled":true}`)}, nil
 }
 
+func (f *importedKind) Change(_ context.Context, _, id string, change Change) (Changed, error) {
+	return Changed{Before: Exported{Name: id}, After: Exported{Name: id, Spec: change.Request}}, nil
+}
+
 func TestImporterWritesOnlyItsItems(t *testing.T) {
 	const importer = "SYSTEM/keelgate-agents"
 	mine, sources := &importedKind{}, &fakeApplier{}
@@ -233,6 +237,7 @@ func TestImporterWritesOnlyItsItems(t *testing.T) {
 		"release an import":        {http.MethodPost, "/internal/declared/triggers/a/release", `{"uids":"repository:1:"}`, Holding{}, http.StatusNoContent},
 		"release everything":       {http.MethodPost, "/internal/declared/triggers/a/release", `{"uids":"repository:"}`, Holding{}, http.StatusBadRequest},
 		"export an item":           {http.MethodGet, "/internal/declared/triggers/a/id-1/export", "", Holding{}, http.StatusOK},
+		"change an item":           {http.MethodPost, "/internal/declared/triggers/a/id-1/change", `{"request":{"name":"x"}}`, Holding{}, http.StatusOK},
 		"export what is gone":      {http.MethodGet, "/internal/declared/triggers/a/gone/export", "", Holding{}, http.StatusNotFound},
 		"export a source":          {http.MethodGet, "/internal/declared/triggersources/a/id-1/export", "", Holding{}, http.StatusNotFound},
 		"release files":            {http.MethodPost, "/internal/declared/triggers/a/release", `{"uids":""}`, Holding{}, http.StatusBadRequest},

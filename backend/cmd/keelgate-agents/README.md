@@ -418,6 +418,26 @@ A factory of the console can go into a repository. Who manages it does that on t
   download has them.
 - Every field of a resource has to come back from an export. `TestExport_SaysEveryFieldOf...` fails for one that does not.
 
+### Changes to a factory from a repository
+
+An agent or a trigger that a repository holds is changed there. `POST /api/v1/factories/{id}/proposals`, and **Propose change** in
+the console, does that by a pull request:
+
+```json
+{"kind": "agents", "item_id": "...", "change": {"model_id": "anthropic/haiku"}, "title": "A smaller model"}
+```
+
+- `change` is what the `PATCH` of the agent or the trigger takes. **Nothing changes here** until the pull request is merged and
+  synced. What it brings is bounded as any other change of the repository.
+- **Only the lines of a field that changes are written anew.** Comments and the order of the file stay. A resource that is
+  written in one line, or in another way that cannot be changed line by line, is written anew.
+- **When the item moved on in the branch** since it was applied here, the answer is a 409 with `reason: file_moved` and the
+  history of the file. With `on_top` the change is made on top of it, and what changed there stays.
+- It takes the right to write the item in its factory, and `contents:write` and `pulls:write` of the connection.
+- A name, the switch of a trigger and the factory are not changed this way. A trigger is turned on and off here.
+- `proposals` of the factory are the pull requests that are open. keelgate looks every two minutes, and forgets those that were
+  merged or closed.
+
 ### From a repository: `keelgate.yml`
 
 A repository can hold the environments, agents and triggers of a factory. `keelgate.yml` at its root says where they are. A

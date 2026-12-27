@@ -26,6 +26,7 @@ const ConfigComponent = "config"
 //	GET    /internal/declared/{kind}/{tenant}/{name}
 //	POST   /internal/declared/{kind}/{tenant}/release
 //	GET    /internal/declared/{kind}/{tenant}/{id}/export
+//	POST   /internal/declared/{kind}/{tenant}/{id}/change
 //
 // Paths sit under the service's base path. Only the config command may call them, and an importer the items of its
 // imports.
@@ -91,6 +92,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /internal/declared/{kind}/{tenant}", c.handleList)
 	mux.Handle("GET /internal/declared/{kind}/{tenant}/{name}", c.handleHolder)
 	mux.Handle("GET /internal/declared/{kind}/{tenant}/{id}/export", c.handleExport)
+	mux.Handle("POST /internal/declared/{kind}/{tenant}/{id}/change", c.handleChange)
 	mux.Handle("POST /internal/declared/{kind}/{tenant}/release", c.handleRelease)
 }
 
@@ -218,11 +220,34 @@ func (c *Controller) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := ia.Export(ctx, r.PathValue("tenant"), r.PathValue("id"))
+	c.itemAnswer(ctx, w, out, err)
+}
+
+func (c *Controller) handleChange(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, ok := c.applier(w, r)
+	if !ok {
+		return
+	}
+	var change Change
+	if !api.DecodeJSON(ctx, r, w, c.logger, &change) {
+		return
+	}
+	ia, holds := a.(ImportApplier)
+	if !holds {
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "a repository cannot hold this kind", nil), nil)
+		return
+	}
+	out, err := ia.Change(ctx, r.PathValue("tenant"), r.PathValue("id"), change)
+	c.itemAnswer(ctx, w, out, err)
+}
+
+func (c *Controller) itemAnswer(ctx context.Context, w http.ResponseWriter, out any, err error) {
 	switch {
 	case errors.Is(err, ErrNoItem):
 		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, ErrNoItem.Error(), nil), nil)
 	case err != nil:
-		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "export a declared item", nil), err)
+		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "read a declared item", nil), err)
 	default:
 		api.JSON(ctx, w, c.logger, http.StatusOK, out)
 	}

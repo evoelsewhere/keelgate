@@ -56,6 +56,7 @@ import { canMove, canStartRun } from '../../_components/agent-actions';
 import { MoveAgentDialog } from '../../_components/move-agent-dialog';
 import { OriginBadge } from '../../../factories/_components/factory-badge';
 import { useFactoryOfAgents } from '../../../factories/_hooks/use-factories';
+import { useProposalFactory } from '../../../factories/_hooks/use-proposal-factory';
 
 /** The tab, the open Grader and the runs' grade filter a URL names. Triggers needs `triggers:read`. */
 function viewOf(params: URLSearchParams, canReadTriggers: boolean) {
@@ -102,6 +103,11 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   const [moves, setMoves] = useState(0);
   const factoryOf = useFactoryOfAgents(agent !== null, moves);
   const locked = useTenantLocked();
+  const proposeIn = useProposalFactory(
+    'agents',
+    agent?.declared ? agent.id : null,
+    agent?.identityMode === 'delegated' ? 'agents:delegated:write' : 'agents:autonomous:write',
+  );
   // The URL holds the tab, the open Grader and the runs' grade filter.
   const { tab, grader, gradeFilter, evals } = useMemo(
     () => viewOf(new URLSearchParams(search), canReadTriggers),
@@ -289,6 +295,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
             status={overviewStatus}
             period={period}
             onPeriodChange={setPeriod}
+            canPropose={proposeIn !== null}
             onEditInstructions={() => openConfigure('behaviour')}
             onAddAccess={() => openConfigure('tools')}
             onViewAllRuns={() => setTab('runs')}
@@ -350,6 +357,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
       <AgentConfigureModal
         open={configureOpen}
         initialSection={configureSection}
+        proposeIn={proposeIn}
         onClose={() => setConfigureOpen(false)}
       />
     </Stack>

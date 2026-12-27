@@ -10,6 +10,7 @@ import type {
   FactoryFiles,
   FactoryLimitState,
   FactoryPeople,
+  FactoryProposal,
   FactoryRight,
   FactoryStepFigures,
   FactoryTicket,
@@ -826,6 +827,30 @@ export const EXPORT: FactoryExport = {
   opened_by: { id: 'usr_42b7e9', name: 'Dev Operator' },
   opened_at: minutesAgo(25),
 };
+
+/** Two changes of the desk that wait for a merge. */
+export const PROPOSALS: FactoryProposal[] = [
+  {
+    id: 'prop-2',
+    kind: 'agents',
+    name: 'builder',
+    title: 'Let the Builder think longer',
+    number: 58,
+    url: 'https://github.com/example-org/issue-desk/pull/58',
+    opened_by: { id: 'usr_42b7e9', name: 'Dev Operator' },
+    opened_at: minutesAgo(12),
+  },
+  {
+    id: 'prop-1',
+    kind: 'triggers',
+    name: 'desk-heartbeat',
+    title: 'Look every two hours',
+    number: 55,
+    url: 'https://github.com/example-org/issue-desk/pull/55',
+    opened_by: { id: 'usr_9d51a3', name: 'Maya Chen' },
+    opened_at: minutesAgo(3 * 60),
+  },
+];
 
 /** What an export of Support holds, and what stays. */
 export const FILES: FactoryFiles = {

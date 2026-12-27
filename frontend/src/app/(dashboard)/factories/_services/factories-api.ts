@@ -11,6 +11,8 @@ import type {
   FactoryLimit,
   FactoryLimitState,
   FactoryPeople,
+  FactoryProposal,
+  FactoryProposalRequest,
   FactoryPerson,
   FactoryRole,
   FactoryWrite,
@@ -59,6 +61,9 @@ export const openExport = (id: string, body: FactoryExportRequest) =>
 /** The pull request stays open on GitHub. */
 export const cancelExport = (id: string) =>
   writeRequest<void>('DELETE', ApiRoute.factories.export(id));
+
+export const proposeChange = (id: string, body: FactoryProposalRequest) =>
+  writeRequest<FactoryProposal>('POST', ApiRoute.factories.proposals(id), body);
 
 export const readPeople = (id: string) =>
   writeRequest<FactoryPeople>('GET', ApiRoute.factories.people(id));

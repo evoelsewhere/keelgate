@@ -66,6 +66,15 @@ type factoryExportArgs struct {
 	Folder     string `json:"folder,omitempty" jsonschema:"the folder for the agents, triggers and environments; leave it out for the usual one"`
 }
 
+type factoryProposeArgs struct {
+	ID     string         `json:"id" jsonschema:"the factory id, from factories.list; one that comes from a repository"`
+	Kind   string         `json:"kind" jsonschema:"what to change"`
+	ItemID string         `json:"item_id" jsonschema:"the id of the agent or the trigger"`
+	Change map[string]any `json:"change" jsonschema:"the fields to change, as agents.update or triggers.update takes them, without the id"`
+	Title  string         `json:"title,omitempty" jsonschema:"the title of the pull request; leave it out for one that names the item"`
+	OnTop  bool           `json:"on_top,omitempty" jsonschema:"agree to a change of something that moved on in the branch since the last sync; what changed there stays"`
+}
+
 // registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
 func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	base := b.Agents + "/api/v1/factories"
@@ -221,5 +230,17 @@ func registerFactoryExportTools(srv *sdk.Server, jc *keelgatejson.Client, base s
 				return toolError(err), nil
 			}
 			return jsonResult(jc.Delete(ctx, caller(ctx), base, "/{id}/export", nil, a.ID))
+		})
+
+	addEnumTool(srv, "factories.propose_change",
+		"Open a pull request that changes an agent or a trigger of a factory from a repository, in the file that holds it. Nothing "+
+			"changes until it is merged and synced. proposals in factories.list are those that are open.",
+		map[string][]any{"kind": {"agents", "triggers"}},
+		func(ctx context.Context, a factoryProposeArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID, "item_id", a.ItemID); err != nil {
+				return toolError(err), nil
+			}
+			body := map[string]any{"kind": a.Kind, "item_id": a.ItemID, "change": a.Change, "title": a.Title, "on_top": a.OnTop}
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "/{id}/proposals", body, a.ID))
 		})
 }

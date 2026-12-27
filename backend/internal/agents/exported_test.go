@@ -2,11 +2,13 @@ package agents
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
@@ -107,5 +109,61 @@ func TestExport_OfAnAgent(t *testing.T) {
 		if _, unsaid = agentAsSpec(at, nil); !strings.Contains(unsaid, says) {
 			t.Errorf("%s = %q", says, unsaid)
 		}
+	}
+}
+
+// A change of a declared agent is told as its resource before and after, and the agent stays as it is.
+func TestChange_OfAnAgent(t *testing.T) {
+	ctx := t.Context()
+	_, repo, counting := newAgentApplier()
+	for id, env := range repo.envs {
+		env.Slug = id
+	}
+	writer := &budgetWriter{countingWriter: counting}
+	a := NewAgentApplier(slugStore{repo}, writer)
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
+	if err != nil || res.Outcome != declarative.OutcomeProjected {
+		t.Fatalf("apply = %+v, %v", res, err)
+	}
+	waitActive(t, repo, res.ID)
+	for name, tc := range map[string]struct {
+		request, says, field, value string
+	}{
+		"its model":         {`{"model_id":"anthropic/haiku"}`, "", "model", `{"family":"anthropic","name":"haiku"}`},
+		"its name":          {`{"name":"Reviewer"}`, "", "displayName", `"Reviewer"`},
+		"its environments":  {`{"environments":[{"environment_id":"env-go-2","is_default":true}]}`, "", "environments", `[{"default":true,"name":"env-go-2"}]`},
+		"its tools":         {`{"mcp_tools":["mcp:github:list_prs:use"]}`, "", "mcpTools", `[{"server":"github","tools":["list_prs"]}]`},
+		"a wrong guardrail": {`{"max_concurrent_runs":-1}`, "max_concurrent_runs", "", ""},
+		"another factory":   {`{"factory_id":"f-2"}`, "stays in its factory", "", ""},
+		"no update":         {`[]`, "not an update of an agent", "", ""},
+	} {
+		out, err := a.Change(ctx, applierTenant, res.ID, declarative.Change{Request: json.RawMessage(tc.request)})
+		if err != nil || (out.Problem == "") != (tc.says == "") || !strings.Contains(out.Problem, tc.says) {
+			t.Errorf("%s: %+v, %v", name, out, err)
+			continue
+		}
+		if tc.says != "" {
+			continue
+		}
+		var before, after map[string]json.RawMessage
+		if json.Unmarshal(out.Before.Spec, &before) != nil || json.Unmarshal(out.After.Spec, &after) != nil {
+			t.Fatalf("%s: %s", name, out.After.Spec)
+		}
+		var got, want any
+		_, _ = json.Unmarshal(after[tc.field], &got), json.Unmarshal([]byte(tc.value), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %s", name, after[tc.field])
+		}
+		delete(before, tc.field)
+		delete(after, tc.field)
+		if !reflect.DeepEqual(before, after) {
+			t.Errorf("%s changed more: %s", name, out.After.Spec)
+		}
+	}
+	if at := repo.agentTypes[res.ID]; at.Name != "Code reviewer" || *at.ModelID != "anthropic/sonnet" {
+		t.Errorf("the agent changed: %+v", at)
+	}
+	if _, err = a.Change(ctx, "another", res.ID, declarative.Change{Request: json.RawMessage(`{}`)}); !errors.Is(err, declarative.ErrNoItem) {
+		t.Errorf("of another tenant = %v", err)
 	}
 }

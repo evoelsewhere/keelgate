@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { fireEvent, userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import { DESK, applied } from '../../factories/_components/factories-mock-data';
 import { TriggersShell } from './triggers-shell';
 import { catalogRoutes, deliveryRoutes } from './triggers-story-routes';
 import {
@@ -340,6 +341,31 @@ export const ScheduledAgentConfigurationDelivery: Story = {
 /** A manual trigger has only a name to set here; there is no source. */
 export const ManualAgentConfigurationTrigger: Story = {
   play: openTrigger('manual-agent', 'Configuration', 'Trigger'),
+};
+
+/** The same trigger for who may propose changes to the repository that holds it. */
+export const WebhookAgentProposeConfigurationDelivery: Story = {
+  decorators: [
+    dashboardPage({
+      ...catalogRoutes,
+      ...deliveryRoutes(PERMUTATION_DELIVERIES),
+      'GET /api/agents/factories': {
+        factories: [
+          {
+            ...DESK,
+            import: {
+              ...DESK.import!,
+              items: PERMUTATION_TRIGGERS.map((t) => applied('triggers', t.name, { id: t.id })),
+            },
+          },
+        ],
+      },
+    }),
+  ],
+  play: async (ctx) => {
+    await openTrigger('webhook-agent-managed-in-git', 'Configuration', 'Delivery')!(ctx);
+    await userEvent.click(await body().findByRole('button', { name: 'Fewer parallel runs' }));
+  },
 };
 
 /** Every control disabled under the managed-in-git notice. */

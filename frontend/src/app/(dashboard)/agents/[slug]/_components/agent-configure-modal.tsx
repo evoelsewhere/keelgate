@@ -32,7 +32,7 @@ import {
   SectionNav,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
+import type { AgentFramework, ModelObject, UpdateAgentTypeRequest } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
@@ -57,6 +57,9 @@ import { CONFIG_SECTIONS } from './configuration-sections';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
 import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
+import type { ProposalFactory } from '../../../factories/_hooks/use-proposal-factory';
+import { ProposeDialog } from '../../../factories/_components/propose-dialog';
+import { ProposeNotice } from '../../../factories/_components/propose-notice';
 import { UntriedReason } from './untried-version';
 import { isFactSection, ReadOnlyConfig } from './read-only-config';
 
@@ -116,23 +119,39 @@ interface AgentConfigureModalProps {
   open: boolean;
   /** The rail step to open on, e.g. Behaviour from the Instructions card. */
   initialSection?: string | undefined;
+  /** The factory from a repository that takes changes of this agent as pull requests. */
+  proposeIn?: ProposalFactory | null;
   onClose: () => void;
 }
 
 /** Mounts the form only while open, so each open starts from the current agent with no stale edits. */
-export function AgentConfigureModal({ open, initialSection, onClose }: AgentConfigureModalProps) {
+export function AgentConfigureModal({
+  open,
+  initialSection,
+  proposeIn = null,
+  onClose,
+}: AgentConfigureModalProps) {
   if (!open) return null;
-  return <ConfigureBody initialSection={initialSection ?? 'identity'} onClose={onClose} />;
+  return (
+    <ConfigureBody
+      initialSection={initialSection ?? 'identity'}
+      proposeIn={proposeIn}
+      onClose={onClose}
+    />
+  );
 }
 
 function ConfigureBody({
   initialSection,
+  proposeIn,
   onClose,
 }: {
   initialSection: string;
+  proposeIn: ProposalFactory | null;
   onClose: () => void;
 }) {
-  const cfg = useAgentConfiguration();
+  const [proposal, setProposal] = useState<UpdateAgentTypeRequest | null>(null);
+  const cfg = useAgentConfiguration(proposeIn ? setProposal : undefined);
   const { productName } = useBrand();
   const [active, setActive] = useState(initialSection);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -144,7 +163,7 @@ function ConfigureBody({
   // A declared agent, or any agent in a locked tenant, changes only in the configuration repository.
   const managedInGit = isManagedInGit(agent.declared, locked);
   // Without edit access, or managed in git, every field is read only; the notice above the form says why.
-  const readOnly = !agent.canEdit || managedInGit;
+  const readOnly = proposeIn === null && (!agent.canEdit || managedInGit);
   const dirty = !readOnly && cfg.isDirty;
   // An agent managed in git is deleted in its repository, so it has no Danger zone.
   const sections = managedInGit
@@ -264,7 +283,13 @@ function ConfigureBody({
           }
           borderless={false}
         />
-        {managedInGit && <ManagedBanner repository={agent.repository} />}
+        {proposeIn ? (
+          <Stack paddingInline="comfortable" paddingBlock="cozy">
+            <ProposeNotice into={proposeIn} />
+          </Stack>
+        ) : (
+          managedInGit && <ManagedBanner repository={agent.repository} />
+        )}
         <Stack direction={{ base: 'vertical', lg: 'horizontal' }} grow overflow="hidden" gap="none">
           <SectionNav
             label="Configuration sections"
@@ -632,7 +657,9 @@ function ConfigureBody({
                       ? 'Saving…'
                       : cfg.untried !== null
                         ? 'Save all the same'
-                        : 'Save changes'}
+                        : proposeIn
+                          ? 'Propose change'
+                          : 'Save changes'}
                   </Button>
                 </Stack>
               </Stack>
@@ -642,7 +669,7 @@ function ConfigureBody({
       </Modal>
 
       <Modal open={leaveOpen} onClose={() => setLeaveOpen(false)} size="sm">
-        <ModalHeader title="Save your changes?" />
+        <ModalHeader title={proposeIn ? 'Propose your changes?' : 'Save your changes?'} />
         <ModalBody flushY>
           <Text size="supporting" color="muted">
             You changed {inWords(cfg.changes)}.
@@ -656,10 +683,22 @@ function ConfigureBody({
             Discard
           </Button>
           <Button size="sm" onClick={() => void saveAndClose()}>
-            Save changes
+            {proposeIn ? 'Propose change' : 'Save changes'}
           </Button>
         </ModalFooter>
       </Modal>
+
+      {proposal && proposeIn && (
+        <ProposeDialog
+          into={proposeIn}
+          kind="agents"
+          itemId={agent.id}
+          name={agent.name}
+          change={proposal}
+          onCancel={() => setProposal(null)}
+          onDone={onClose}
+        />
+      )}
 
       <ConfirmDialog
         open={cfg.deleteOpen}

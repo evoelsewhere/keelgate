@@ -24,6 +24,7 @@ import type {
   RunModelChoice,
   SkillBundle,
   TrialVerdict,
+  UpdateAgentTypeRequest,
 } from '@keelgate/shared/api';
 import {
   fetchConnections,
@@ -135,7 +136,11 @@ function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
   };
 }
 
-export function useAgentConfiguration() {
+/**
+ * With `propose` a save hands the fields that changed over, as a PATCH takes them, and saves nothing: the agent comes from a
+ * repository.
+ */
+export function useAgentConfiguration(propose?: (change: UpdateAgentTypeRequest) => void) {
   const { agent, applyAgent, deleteAgent } = useAgentDetailContext();
   const router = useRouter();
 
@@ -363,7 +368,7 @@ export function useAgentConfiguration() {
     const budgetChanged =
       !sameAgentBudget(budgets, savedBaseline.budgets) ||
       !sameRunBudget(budgets, savedBaseline.budgets);
-    const result = await updateAgentType(agent.id, {
+    const request: UpdateAgentTypeRequest = {
       name: trimmedName,
       description: trimmedDescription,
       framework,
@@ -395,7 +400,32 @@ export function useAgentConfiguration() {
           }
         : {}),
       ...(untried !== null && untriedReason.trim() ? { untried_reason: untriedReason.trim() } : {}),
-    });
+    };
+    if (propose) {
+      setSaving(false);
+      // A field that nobody touched is not written again, since the form trims texts.
+      const same: Partial<Record<keyof UpdateAgentTypeRequest, boolean>> = {
+        name: name === savedBaseline.name,
+        description: description === savedBaseline.description,
+        system_prompt: systemPrompt === savedBaseline.systemPrompt,
+        model_id: modelId === savedBaseline.modelId,
+        guardrails: JSON.stringify(loopGuardrails) === JSON.stringify(savedBaseline.loopGuardrails),
+        mcp_tools: sortedJson(mcpTools) === sortedJson(savedBaseline.mcpTools),
+        connectors:
+          normalizeConnectors(connectors) === normalizeConnectors(savedBaseline.connectors),
+        connectivity:
+          connectivityMode === savedBaseline.connectivityMode &&
+          connectivityHosts === savedBaseline.connectivityHosts,
+        environments: environmentsKey(environments) === environmentsKey(savedBaseline.environments),
+      };
+      propose(
+        Object.fromEntries(
+          Object.entries(request).filter(([key]) => !same[key as keyof UpdateAgentTypeRequest]),
+        ),
+      );
+      return false;
+    }
+    const result = await updateAgentType(agent.id, request);
     setSaving(false);
     setHeld(result.untried === undefined ? null : { version, verdict: result.untried });
     // The footer asks for a reason then, in place of the error.
@@ -447,6 +477,7 @@ export function useAgentConfiguration() {
     saveSuccessTimerRef.current = setTimeout(() => setSaveSuccess(false), 2000);
     return true;
   }, [
+    propose,
     agent,
     name,
     description,

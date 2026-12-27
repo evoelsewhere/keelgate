@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
@@ -15,31 +16,126 @@ import (
 // Export returns the trigger with the id as its resource. It names agents by their slugs, and an integration instead of the
 // source that it owns.
 func (s *TriggerService) Export(ctx context.Context, tenantID, id string) (declarative.Exported, error) {
-	t, err := s.repo.GetTrigger(ctx, tenantID, id)
-	if errors.Is(err, ErrTriggerNotFound) {
-		return declarative.Exported{}, declarative.ErrNoItem
-	}
+	t, err := s.storedItem(ctx, tenantID, id)
 	if err != nil {
 		return declarative.Exported{}, err
 	}
+	return s.exported(ctx, t)
+}
+
+func (s *TriggerService) storedItem(ctx context.Context, tenantID, id string) (*Trigger, error) {
+	t, err := s.repo.GetTrigger(ctx, tenantID, id)
+	if errors.Is(err, ErrTriggerNotFound) {
+		return nil, declarative.ErrNoItem
+	}
+	return t, err
+}
+
+func (s *TriggerService) exported(ctx context.Context, t *Trigger) (declarative.Exported, error) {
 	out := declarative.Exported{Name: t.Name}
 	if out.Unsaid = unsaidOf(t); out.Unsaid != "" {
 		return out, nil
 	}
 	spec := triggerSpec(t)
 	if t.Kind == KindWebhook {
-		src, srcErr := s.repo.GetSource(ctx, tenantID, t.SourceID)
-		if srcErr != nil {
-			return declarative.Exported{}, srcErr
+		src, err := s.repo.GetSource(ctx, t.TenantID, t.SourceID)
+		if err != nil {
+			return declarative.Exported{}, err
 		}
 		if spec.Integration = src.Integration; src.Integration == "" {
 			spec.Source = src.Name
 		}
 	}
+	var err error
 	if out.Spec, err = json.Marshal(spec); err != nil {
 		return declarative.Exported{}, fmt.Errorf("encode the spec of trigger %q: %w", t.Name, err)
 	}
 	return out, nil
+}
+
+// Change returns the trigger as its resource is and as it would be after the update that the change holds. It checks what an
+// import would refuse, and not whether a caller may do it: nothing is written, and whoever merges the change decides.
+func (s *TriggerService) Change(ctx context.Context, tenantID, id string, change declarative.Change) (declarative.Changed, error) {
+	t, err := s.storedItem(ctx, tenantID, id)
+	if err != nil {
+		return declarative.Changed{}, err
+	}
+	var out declarative.Changed
+	if out.Before, err = s.exported(ctx, t); err != nil {
+		return declarative.Changed{}, err
+	}
+	var req UpdateTriggerRequest
+	if err = json.Unmarshal(change.Request, &req); err != nil {
+		return declarative.Changed{Problem: "the change is not an update of a trigger: " + err.Error()}, nil
+	}
+	err = s.changeForFile(ctx, t, req, change.Agents)
+	if errors.Is(err, ErrValidation) {
+		return declarative.Changed{Problem: err.Error()}, nil
+	}
+	if err != nil {
+		return declarative.Changed{}, err
+	}
+	out.After, err = s.exported(ctx, t)
+	out.Problem = cmp.Or(out.Before.Unsaid, out.After.Unsaid)
+	return out, err
+}
+
+// changeForFile applies the update to t. agents are the slugs of the agents that it may name, by id.
+func (s *TriggerService) changeForFile(ctx context.Context, t *Trigger, req UpdateTriggerRequest, agents map[string]string) error {
+	switch {
+	case req.Name != nil && strings.TrimSpace(*req.Name) != t.Name:
+		return fmt.Errorf("%w: the name is what the repository knows this trigger by. Rename it there", ErrValidation)
+	case req.Enabled != nil && *req.Enabled != t.Enabled:
+		return fmt.Errorf("%w: a trigger is turned on and off here, without a change of its file", ErrValidation)
+	case req.FactoryID != nil:
+		return fmt.Errorf("%w: a trigger of a repository stays in its factory", ErrValidation)
+	}
+	if err := checkRetarget(t, req); err != nil {
+		return err
+	}
+	applyTriggerEdits(t, req)
+	if err := applyAdmissionUpdate(t, req); err != nil {
+		return err
+	}
+	if err := applyKindConfigUpdate(t, req); err != nil {
+		return err
+	}
+	if err := s.applyKindUpdate(ctx, t, req); err != nil {
+		return err
+	}
+	bind := func(_ context.Context, id string) (*agentsclient.AgentType, error) {
+		slug, ok := agents[id]
+		if !ok {
+			return nil, fmt.Errorf("%w: a trigger of a repository starts agents of the same repository only", ErrValidation)
+		}
+		return &agentsclient.AgentType{ID: id, TenantID: t.TenantID, Slug: slug}, nil
+	}
+	return s.retargetForFile(ctx, t, req, bind)
+}
+
+// retargetForFile applies a new agent, routing or message.
+func (s *TriggerService) retargetForFile(ctx context.Context, t *Trigger, req UpdateTriggerRequest, bind binder) (err error) {
+	switch {
+	case req.AgentTypeID != nil:
+		at, bindErr := bind(ctx, strings.TrimSpace(*req.AgentTypeID))
+		if bindErr != nil {
+			return bindErr
+		}
+		t.TargetKind, t.AgentTypeID, t.AgentSlug, t.Routing = TargetKindAgent, at.ID, at.Slug, nil
+	case req.Routing != nil:
+		stored := t.Routing
+		if t.Routing, err = resolveRouting(ctx, req.Routing, bind); err != nil {
+			return err
+		}
+		if t.Routing.Router == "" && stored != nil && stored.Model == t.Routing.Model {
+			t.Routing.Router = stored.Router
+		}
+		t.TargetKind, t.AgentTypeID, t.AgentSlug, t.Routing.Router = TargetKindRouted, "", "", t.Routing.routerKind()
+	case req.Message != nil:
+		t.Message, err = s.messages.resolve(t.TenantID, *req.Message)
+		return err
+	}
+	return restrictRouting(t)
 }
 
 // unsaidOf says why a file cannot hold the trigger, "" when it can.

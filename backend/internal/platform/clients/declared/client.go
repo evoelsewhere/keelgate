@@ -96,6 +96,20 @@ func (c *Client) Export(ctx context.Context, kind, tenantID, id string) (declara
 	return out, err
 }
 
+// Change returns the item with the id before and after a change, or declarative.ErrNoItem. Nothing is written.
+func (c *Client) Change(ctx context.Context, kind, tenantID, id string, change declarative.Change) (declarative.Changed, error) {
+	var out declarative.Changed
+	body, err := c.EncodeJSON(change)
+	if err != nil {
+		return out, fmt.Errorf("encode change: %w", err)
+	}
+	err = c.call(ctx, http.MethodPost, "/internal/declared/{kind}/{tenantID}/{id}/change", []string{kind, tenantID, id}, body, http.StatusOK, &out)
+	if errors.Is(err, errNotFound) {
+		return out, declarative.ErrNoItem
+	}
+	return out, err
+}
+
 // ConsoleResources returns the resources created in the console, which
 // keelgate-agents holds. version is the one of the last answer, or "": the
 // answer is Unchanged, without resources, while it is current.
@@ -186,4 +200,9 @@ func (k *KindClient) Release(ctx context.Context, tenantID, uids string) error {
 // Export implements declarative.ImportApplier.
 func (k *KindClient) Export(ctx context.Context, tenantID, id string) (declarative.Exported, error) {
 	return k.client.Export(ctx, k.kind, tenantID, id)
+}
+
+// Change implements declarative.ImportApplier.
+func (k *KindClient) Change(ctx context.Context, tenantID, id string, change declarative.Change) (declarative.Changed, error) {
+	return k.client.Change(ctx, k.kind, tenantID, id, change)
 }

@@ -87,3 +87,57 @@ func TestPostgres_FactoryExports(t *testing.T) {
 		t.Errorf("after the factory is deleted = %v, %v", all, err)
 	}
 }
+
+func TestPostgres_FactoryProposals(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	store := NewRepositoryImportStore(r.pool)
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM factory_proposals WHERE tenant_id = $1`, tenant) })
+	factory := uuid.NewString()
+	first := FactoryProposal{ID: uuid.NewString(), TenantID: tenant, FactoryID: factory, Kind: "agents", Name: "po", Title: "One", Number: 1, URL: "u/1", OpenedBy: ImportApprover{ID: "u", Name: "An"}, OpenedAt: time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)}
+	second := first
+	second.ID, second.Title, second.OpenedAt = uuid.NewString(), "Two", first.OpenedAt.Add(time.Minute)
+	for _, p := range []FactoryProposal{first, second} {
+		if err := store.InsertFactoryProposal(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := store.FactoryProposalsOf(ctx, tenant)
+	// The database gives the times in the zone of the machine.
+	same := func(got, want FactoryProposal) bool {
+		at := got.OpenedAt
+		got.OpenedAt = want.OpenedAt
+		return got == want && at.Equal(want.OpenedAt)
+	}
+	if err != nil || len(all[factory]) != 2 || !same(all[factory][0], second) || !same(all[factory][1], first) {
+		t.Errorf("proposals = %+v, %v, want the newest first", all, err)
+	}
+	if n, countErr := store.CountFactoryProposals(ctx, tenant, factory); countErr != nil || n != 2 {
+		t.Errorf("count = %d, %v", n, countErr)
+	}
+	if other, otherErr := store.FactoryProposalsOf(ctx, "other-"+tenant); otherErr != nil || len(other) != 0 {
+		t.Errorf("another tenant reads %v, %v", other, otherErr)
+	}
+	if _, err = r.pool.Exec(ctx, `UPDATE factory_proposals SET next_check_at = now() WHERE id::text = $1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	mine := func() []FactoryProposal {
+		due, claimErr := store.ClaimDueFactoryProposals(ctx, time.Hour, 100)
+		if claimErr != nil {
+			t.Fatal(claimErr)
+		}
+		return slices.DeleteFunc(due, func(p FactoryProposal) bool { return p.TenantID != tenant })
+	}
+	if due := mine(); len(due) != 1 || !same(due[0], first) {
+		t.Errorf("due = %+v", due)
+	}
+	if due := mine(); len(due) != 0 {
+		t.Errorf("claimed twice = %+v", due)
+	}
+	if err = store.DeleteFactoryProposal(ctx, tenant, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := store.CountFactoryProposals(ctx, tenant, factory); n != 1 {
+		t.Errorf("after a merge = %d", n)
+	}
+}

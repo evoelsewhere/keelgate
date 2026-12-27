@@ -27,8 +27,11 @@ const setRunModelChoice = vi.fn();
 const setBudget = vi.fn();
 const storedMcpTools = ['mcp:github:issues.list:use', 'mcp:github:pulls.get:use', 'mcp:slack:use'];
 
+let proposes: ((change: object) => void) | undefined;
+
 vi.mock('../_hooks/use-agent-configuration', () => ({
-  useAgentConfiguration: () => ({
+  useAgentConfiguration: (propose?: (change: object) => void) => ({
+    ...((proposes = propose), {}),
     agent: current,
     name: current.name,
     setName: vi.fn(),
@@ -75,6 +78,7 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
 }));
 
 import { AgentConfigureModal } from './agent-configure-modal';
+import { DESK, PROPOSALS } from '../../../factories/_components/factories-mock-data';
 import { agentBudgetValues } from '../../_lib/budgets';
 
 function renderModal(
@@ -268,6 +272,31 @@ describe('AgentConfigureModal', () => {
     current = { ...agent, declared: true };
     renderModal({ initialSection: 'behaviour' });
     expect(screen.getByText('bogus')).toBeInTheDocument();
+  });
+
+  it('takes changes of an agent of a repository, and proposes them', async () => {
+    current = { ...agent, declared: true, canEdit: false };
+    handleSave.mockImplementationOnce(async () => {
+      proposes?.({ name: 'Reviewer 2' });
+      return false;
+    });
+    const onClose = vi.fn();
+    renderWithProviders(
+      <AgentConfigureModal
+        open
+        onClose={onClose}
+        proposeIn={{ factory: DESK, open: PROPOSALS.slice(0, 1), refresh: vi.fn() }}
+      />,
+    );
+    expect(screen.getByDisplayValue('Reviewer')).toBeEnabled();
+    expect(screen.queryByText('Managed in git')).toBeNull();
+    expect(screen.getByRole('link', { name: /#58 Let the Builder/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete agent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+    expect(await screen.findByRole('textbox', { name: 'Title of the pull request' })).toHaveValue(
+      'Change Reviewer',
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('has no Danger zone for an agent managed in git', () => {
