@@ -624,3 +624,63 @@ func jsonFields(t *testing.T, file, name string) []string {
 	}
 	return fields
 }
+
+// toolValues are the closed lists of values that a tool explains in its text. A new constant needs a word there, or an
+// agent meets a value it knows nothing of.
+var toolValues = []struct {
+	tools        []string
+	file, prefix string
+}{
+	{[]string{"triggers.sources.list", "triggers.sources.get", "triggers.providers.event_types"}, "triggers/adapter.go", "Category"},
+	{[]string{"triggers.deliveries.list"}, "triggers/models.go", "RunStatus"},
+	{[]string{"triggers.create", "triggers.update"}, "triggers/alert_recovery.go", "AlertOver"},
+	{[]string{"triggers.create"}, "triggers/admission.go", "Overflow"},
+}
+
+func TestToolTextNamesEveryValue(t *testing.T) {
+	_, tools := connectTools(t, keelgatemcp.Backends{})
+	for _, want := range toolValues {
+		values := constValues(t, want.file, want.prefix)
+		for _, name := range want.tools {
+			i := slices.IndexFunc(tools, func(tool *sdk.Tool) bool { return tool.Name == name })
+			if i < 0 {
+				t.Errorf("no tool %s", name)
+				continue
+			}
+			schema, err := json.Marshal(tools[i].InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, value := range values {
+				if !regexp.MustCompile(`\b` + regexp.QuoteMeta(value) + `\b`).MatchString(tools[i].Description + string(schema)) {
+					t.Errorf("%s does not name %q (%s*, %s)", name, value, want.prefix, want.file)
+				}
+			}
+		}
+	}
+}
+
+// constValues reads the string constants of a file whose names start with prefix.
+func constValues(t *testing.T, file, prefix string) []string {
+	t.Helper()
+	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join("../../internal", file), nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values []string
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok || !strings.HasPrefix(spec.Names[0].Name, prefix) || len(spec.Values) == 0 {
+			return true
+		}
+		if lit, ok := spec.Values[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			value, _ := strconv.Unquote(lit.Value)
+			values = append(values, value)
+		}
+		return true
+	})
+	if len(values) == 0 {
+		t.Fatalf("%s has no constant %s*", file, prefix)
+	}
+	return values
+}

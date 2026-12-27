@@ -33,7 +33,8 @@ func registerTriggerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, 
 func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *keelgatejson.Client) {
 	addTool(srv, "triggers.providers.event_types",
 		"List the event types a provider (e.g. github, alertmanager, slack) sends, from its schema. category is chat for a "+
-			"chat platform, whose providers share the chat events mention and direct_message, and webhook otherwise. senders "+
+			"chat platform, whose providers share the chat events mention and direct_message, alert for a monitoring tool, whose "+
+			"providers share alert.firing, alert.acknowledged and alert.resolved, and webhook otherwise. senders "+
 			"is present when the provider identifies who caused an event, and senders.roles lists the roles a trigger's "+
 			"sender_restriction may name, each with its label and description (empty when the provider reports no roles).",
 		func(ctx context.Context, a providerArgs) (*sdk.CallToolResult, error) {
@@ -47,7 +48,8 @@ func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *keelgat
 		"List the fields of one provider event type, by schema path (e.g. comment.body), with descriptions and "+
 			"allowed values. These paths are what prompt_template placeholders and match_condition keys name. A chat "+
 			"provider lists the chat fields (text, user.id, conversation.id, thread.id, workspace.id, platform), and its "+
-			"triggers can reference only those and the meta fields.",
+			"triggers can reference only those and the meta fields. An alert provider lists the fields every monitoring tool "+
+			"fills (alert.title, alert.severity, alert.key), with those of the tool itself beside them.",
 		func(ctx context.Context, a providerFieldsArgs) (*sdk.CallToolResult, error) {
 			if a.Provider == "" || a.EventType == "" {
 				return toolError(errors.New("provider and event_type are required")), nil
@@ -62,7 +64,7 @@ func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *keelgat
 // that receive external events).
 func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *keelgatejson.Client) {
 	addTool(srv, "triggers.sources.list",
-		"List the trigger sources in the caller's tenant: each source's provider, category (chat or webhook) and "+
+		"List the trigger sources in the caller's tenant: each source's provider, category (chat, alert or webhook) and "+
 			"enabled state (the signing secret is never returned). A source an integration owns has its name in "+
 			"`integration`; integrations.get reads it.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
@@ -70,7 +72,8 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *keelgatejso
 		})
 
 	addTool(srv, "triggers.sources.get",
-		"Get a single trigger source by id, including its category (chat or webhook).",
+		"Get a single trigger source by id, including its category (chat, alert or webhook). accepted_count and last_accepted_at "+
+			"say whether its sender gets through; rejection_count and last_rejection_reason say why it does not.",
 		func(ctx context.Context, a triggerIDArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -89,8 +92,8 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *keelgatejso
 
 	addTool(srv, "triggers.sources.create",
 		"Create a webhook trigger source. Returns the source and, when the platform generates the signing secret, "+
-			"that secret (shown once). provider selects the payload format (alertmanager or generic); config holds "+
-			"provider-specific settings. GitHub, Slack, Plane, GitLab and Atlassian sources come from integrations"+
+			"that secret (shown once). provider selects the payload format: alertmanager, alert for any other "+
+			"monitoring tool whose payload can be written, or generic. config holds provider-specific settings. GitHub, Slack, Plane, GitLab and Atlassian sources come from integrations"+
 			" and cannot be created here.",
 		func(ctx context.Context, a createSourceArgs) (*sdk.CallToolResult, error) {
 			if a.Name == "" || a.Provider == "" {
@@ -277,6 +280,12 @@ func registerTriggerDeliveryTools(srv *sdk.Server, base string, jc *keelgatejson
 			"each delivery; payload_excerpt, trigger outcomes and runs are kept. Use it for wide listings, since payloads "+
 			"dominate the response size. A coalescing trigger records the key it rendered in coalesce_keys, and a fire a newer "+
 			"one replaced has a superseded run whose superseded_by names the delivery that replaced it. "+
+			"A delivery with redelivery_of repeats another, and its reason says why; one that still has a payload may be a "+
+			"different event under an id its sender used twice. The status of each run says what one trigger made of the "+
+			"delivery. dispatched, joined and sent did their work: a new run, a message to an open run, a message to people. "+
+			"failed, denied and dropped did not, and error says why. The others started nothing and are no failure: filtered, "+
+			"unrouted, superseded, paused, cancelled, over_limit (the ticket's cost), repeated, no_work, and alert_over (the "+
+			"alert ended and no run had to be told). "+
 			"sender_user keeps deliveries from that user id, or from the caller for me. trigger_id, agent_type_id, kind and "+
 			"status narrow the list too.",
 		func(ctx context.Context, a listDeliveriesArgs) (*sdk.CallToolResult, error) {
@@ -625,11 +634,11 @@ type senderRestriction struct {
 }
 
 type providerArgs struct {
-	Provider string `json:"provider" jsonschema:"the provider (e.g. github, alertmanager, slack)"`
+	Provider string `json:"provider" jsonschema:"the provider (e.g. github, alertmanager, alert, slack)"`
 }
 
 type providerFieldsArgs struct {
-	Provider  string `json:"provider" jsonschema:"the provider (e.g. github, alertmanager, slack)"`
+	Provider  string `json:"provider" jsonschema:"the provider (e.g. github, alertmanager, alert, slack)"`
 	EventType string `json:"event_type" jsonschema:"the provider event type (e.g. issue_comment)"`
 }
 
