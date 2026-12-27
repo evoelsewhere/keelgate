@@ -507,8 +507,8 @@ func (s *Service) ChatCompletionStream(
 // as canceled rather than as a provider failure.
 var errClientDisconnected = errors.New("client disconnected")
 
-// drainOpenAIStream forwards chunks from upstream to out, accumulating token
-// usage counts. Both the outer receive and inner forward check ctx so a
+// drainOpenAIStream forwards chunks from upstream to out and returns the token
+// counts of the call. Both the outer receive and inner forward check ctx so a
 // client disconnect is detected promptly even when upstream is idle.
 func drainOpenAIStream(
 	ctx context.Context,
@@ -516,6 +516,7 @@ func drainOpenAIStream(
 	out chan<- OpenAIStreamResult,
 	observe ...func(OpenAIStreamResult),
 ) (promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens int, streamErr error) {
+	var usage openai.CompletionUsage
 	for {
 		select {
 		case result, ok := <-upstream:
@@ -533,15 +534,12 @@ func drainOpenAIStream(
 				}
 				return
 			}
-			// Accumulate usage — some providers send it only in the final chunk.
-			// Additive accumulation handles providers that split across chunks.
 			if result.Chunk != nil {
-				promptTokens += int(result.Chunk.Usage.PromptTokens)
-				completionTokens += int(result.Chunk.Usage.CompletionTokens)
-				totalTokens += int(result.Chunk.Usage.TotalTokens)
-				cacheReadTokens += int(result.Chunk.Usage.PromptTokensDetails.CachedTokens)
+				usage = LargestUsage(usage, result.Chunk.Usage)
+				promptTokens, completionTokens = int(usage.PromptTokens), int(usage.CompletionTokens)
+				totalTokens, cacheReadTokens = int(usage.TotalTokens), int(usage.PromptTokensDetails.CachedTokens)
 			}
-			cacheCreationTokens += int(result.CacheCreationTokens)
+			cacheCreationTokens = max(cacheCreationTokens, int(result.CacheCreationTokens))
 			select {
 			case out <- result:
 			case <-ctx.Done():

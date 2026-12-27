@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/respjson"
 	"github.com/openai/openai-go/v3/responses"
 	"go.opentelemetry.io/otel/codes"
@@ -64,6 +65,19 @@ func (t *streamTally) chat(r OpenAIStreamResult) {
 			t.finishSeen = true
 		}
 	}
+}
+
+// LargestUsage is the larger of a and b in each count. OpenAI sends the usage of
+// a stream once, at its end. Others, such as xAI, send the counts so far with
+// every chunk, so the chunks of one stream must not be added up.
+func LargestUsage(a, b openai.CompletionUsage) openai.CompletionUsage {
+	out := openai.CompletionUsage{
+		PromptTokens:     max(a.PromptTokens, b.PromptTokens),
+		CompletionTokens: max(a.CompletionTokens, b.CompletionTokens),
+		TotalTokens:      max(a.TotalTokens, b.TotalTokens),
+	}
+	out.PromptTokensDetails.CachedTokens = max(a.PromptTokensDetails.CachedTokens, b.PromptTokensDetails.CachedTokens)
+	return out
 }
 
 // chatReasoning reads the two names providers give a chat delta's reasoning

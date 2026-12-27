@@ -115,7 +115,7 @@ func TestDrainOpenAIStream_ExtractsCacheReadTokens(t *testing.T) {
 	out := make(chan OpenAIStreamResult, 2)
 
 	// Providers that support prompt caching send cached tokens in the usage chunk.
-	// Use two chunks to verify additive accumulation across chunks.
+	// Two chunks hold the counts so far, which are not added up.
 	upstream <- OpenAIStreamResult{Chunk: &openai.ChatCompletionChunk{
 		Usage: openai.CompletionUsage{
 			PromptTokens:        100,
@@ -124,7 +124,7 @@ func TestDrainOpenAIStream_ExtractsCacheReadTokens(t *testing.T) {
 	}}
 	upstream <- OpenAIStreamResult{Chunk: &openai.ChatCompletionChunk{
 		Usage: openai.CompletionUsage{
-			PromptTokensDetails: openai.CompletionUsagePromptTokensDetails{CachedTokens: 10},
+			PromptTokensDetails: openai.CompletionUsagePromptTokensDetails{CachedTokens: 50},
 		},
 	}}
 	close(upstream)
@@ -134,7 +134,7 @@ func TestDrainOpenAIStream_ExtractsCacheReadTokens(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if cacheRead != 50 {
-		t.Errorf("cacheReadTokens = %d, want 50 (40+10 from two chunks)", cacheRead)
+		t.Errorf("cacheReadTokens = %d, want 50, the larger of the two", cacheRead)
 	}
 }
 
@@ -144,14 +144,14 @@ func TestDrainOpenAIStream_ExtractsCacheCreationTokens(t *testing.T) {
 	out := make(chan OpenAIStreamResult, 2)
 
 	// CacheCreationTokens travels as a side-channel on OpenAIStreamResult (not in
-	// the OpenAI chunk wire format). Use two results to verify additive accumulation.
+	// the OpenAI chunk wire format). Two results hold the counts so far, which are not added up.
 	upstream <- OpenAIStreamResult{
 		Chunk:               &openai.ChatCompletionChunk{},
 		CacheCreationTokens: 60,
 	}
 	upstream <- OpenAIStreamResult{
 		Chunk:               &openai.ChatCompletionChunk{},
-		CacheCreationTokens: 15,
+		CacheCreationTokens: 75,
 	}
 	close(upstream)
 
@@ -160,7 +160,7 @@ func TestDrainOpenAIStream_ExtractsCacheCreationTokens(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if cacheCreation != 75 {
-		t.Errorf("cacheCreationTokens = %d, want 75 (60+15 from two results)", cacheCreation)
+		t.Errorf("cacheCreationTokens = %d, want 75, the larger of the two", cacheCreation)
 	}
 }
 
