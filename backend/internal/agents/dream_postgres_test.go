@@ -246,3 +246,52 @@ func TestPostgres_DreamGoesOnPastAFailure(t *testing.T) {
 		t.Errorf("in four nights it asked about %v", asked)
 	}
 }
+
+// Notes that a night did not get through come back the next night, and a model that never helps is not paid for ever.
+func TestPostgres_DreamComesBackToNotes(t *testing.T) {
+	useless := func(asked *int) nightModel {
+		return func(string) (string, error) { *asked++; return "Sorry, I cannot help.", nil }
+	}
+	t.Run("an answer of no use", func(t *testing.T) {
+		b, night := tidyingNights(t)
+		own, asked := MemoryOwner{AgentTypeID: b.agent.ID}, 0
+		m := b.add(b.memory(own, MemoryActive, "Lint first.", ""))
+		b.add(b.memory(own, MemoryActive, "Run lint before tests.", ""))
+		for range maxDreamTries + 2 {
+			night(useless(&asked))
+		}
+		if asked != maxDreamTries {
+			t.Errorf("asked %d times about the same notes, want %d", asked, maxDreamTries)
+		}
+		// Something new gives it another try, and an answer starts the count again.
+		if _, err := b.r.ChangeMemory(context.Background(), b.tenant, m.ID, 1, "u", func(m *Memory) error { m.Reason = "New."; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		night(useless(&asked))
+		night(useless(&asked))
+		if asked != maxDreamTries+1 {
+			t.Errorf("asked %d times after a change, want once more", asked)
+		}
+	})
+	t.Run("more than a night may propose", func(t *testing.T) {
+		b, night := tidyingNights(t)
+		own, asked := MemoryOwner{AgentTypeID: b.agent.ID}, 0
+		var changes []string
+		for i := range maxDreamProposals + 2 {
+			m := b.add(b.memory(own, MemoryActive, fmt.Sprintf("Note %d.", i), ""))
+			changes = append(changes, fmt.Sprintf(`{"action":"replace","notes":[%q],"text":"Better %d","reason":"r"}`, m.ID, i))
+		}
+		model := func(string) (string, error) { asked++; return `{"changes":[` + strings.Join(changes, ",") + `]}`, nil }
+		first, second := night(model), night(model)
+		if first.Proposals != maxDreamProposals || first.Message != "It stopped at 5 proposals, the most for one night." {
+			t.Errorf("the first night: %+v", first)
+		}
+		// What waits already is neither proposed again nor counted as an answer that broke a rule.
+		if second.Proposals != 2 || second.Dropped != 0 || second.Message != "" {
+			t.Errorf("the second night: %+v", second)
+		}
+		if night(model); asked != 2 {
+			t.Errorf("asked %d times, want 2", asked)
+		}
+	})
+}

@@ -225,7 +225,9 @@ them, and the agents of which three runs or more ended with an error in a week. 
 one that a night did not reach is among the first of the next. For each it makes one chat completion without tools:
 the notes, what runs said about them, and those errors. It reads no transcript. One whose request fails keeps its place for
 a later night, behind the others, and the message of the night names it: a repository by its name, agents by their number.
-Three failures in a row, or a refusal by the grant or a budget, end the night as `failed`.
+Three failures in a row, or a refusal by the grant or a budget, end the night as `failed`. Notes that a night did not get
+through, because the answer was of no use or suggested more than the night may propose, come back too. After three such nights
+they wait until something about them is new.
 
 It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
 notes in use, which retire when a person accepts it and are not retired when somebody changed one of them meanwhile, `retire` leaves an advice on a note that a run called wrong, and `add`

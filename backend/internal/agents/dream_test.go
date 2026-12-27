@@ -25,6 +25,7 @@ type fakeDreams struct {
 	set     *DreamSettings
 	looked  []MemoryOwner
 	tried   []MemoryOwner
+	paid    int // of the tried ones
 }
 
 func (f *fakeDreams) DueDreams(context.Context, time.Time) (map[string]DreamSettings, error) {
@@ -37,8 +38,11 @@ func (f *fakeDreams) LookedAt(_ context.Context, _ string, o MemoryOwner, _ time
 	f.looked = append(f.looked, o)
 	return nil
 }
-func (f *fakeDreams) TriedOwner(_ context.Context, _ string, o MemoryOwner, _ time.Time) error {
+func (f *fakeDreams) TriedOwner(_ context.Context, _ string, o MemoryOwner, _ time.Time, paid bool) error {
 	f.tried = append(f.tried, o)
+	if paid {
+		f.paid++
+	}
 	return nil
 }
 func (f *fakeDreams) DreamOwners(context.Context, string, int) ([]MemoryOwner, error) {
@@ -234,7 +238,7 @@ func TestDream_RequestFails(t *testing.T) {
 			if len(model.asked) != tc.asked || len(store.looked) != tc.looked || len(store.tried) != tc.tried {
 				t.Errorf("asked %d, looked at %v, tried %v", len(model.asked), store.looked, store.tried)
 			}
-			if store.ended.State != tc.state || store.ended.Message != tc.message {
+			if store.ended.State != tc.state || store.ended.Message != tc.message || store.paid != 0 {
 				t.Errorf("the night ended as %s, %q", store.ended.State, store.ended.Message)
 			}
 		})
