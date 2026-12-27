@@ -143,7 +143,8 @@ export function dashboardRoutes(): MockRoutes {
         data: {
           triggers,
           stats: {
-            deliveries: sum('deliveries'),
+            // Some of them reached no trigger.
+            deliveries: sum('deliveries') + 31,
             started: sum('started'),
             failed: sum('failed'),
             dispatch_p50_ms: 840,

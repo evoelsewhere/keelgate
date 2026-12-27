@@ -184,6 +184,7 @@ export function EnvironmentWizard({
     return initialPreset ? { ...saved, preset: initialPreset } : saved;
   });
   const [egressHosts, setEgressHosts] = useState<string[]>(environment?.egressHosts ?? []);
+  const [hostDraft, setHostDraft] = useState('');
   const [connectors, setConnectors] = useState<Connector[]>(environment?.connectors ?? []);
   const [software, setSoftware] = useState<SoftwareSelection[]>(() =>
     currentVersions(environment?.software ?? [], catalog),
@@ -217,6 +218,7 @@ export function EnvironmentWizard({
     size,
     software,
     egressHosts,
+    hostDraft.trim(),
     connectors,
     variables.filter((v) => v.name !== '' || v.value !== ''),
     script,
@@ -232,6 +234,7 @@ export function EnvironmentWizard({
       sizes ? sizeChoiceFor(environment?.size, sizes) : null,
       software,
       egressHosts,
+      '',
       connectors,
       variables,
       script,
@@ -248,6 +251,7 @@ export function EnvironmentWizard({
     setSoftware([]);
     if (sizes) setSize(sizeChoiceFor(undefined, sizes));
     setEgressHosts([]);
+    setHostDraft('');
     setConnectors([]);
     setVariables([]);
     setScript('');
@@ -340,7 +344,9 @@ export function EnvironmentWizard({
   const imageHint = problem ? 'Choose a valid image.' : undefined;
   const softwareHint = badSoftware ? 'Fix the software before you continue.' : undefined;
   const sizeHint = badSize ? 'Fix the size before you continue.' : undefined;
-  const accessHint = connectorProblem(connectors);
+  const accessHint =
+    connectorProblem(connectors) ??
+    (hostDraft.trim() ? 'Add the host you typed under Access, or clear its field.' : undefined);
   const setupHint = namelessVariable ? 'Give every variable a name.' : undefined;
   const copyHint = copyMissing ? 'Choose an environment to copy.' : undefined;
   const otherHint = copyHint ?? imageHint ?? softwareHint ?? sizeHint ?? accessHint ?? setupHint;
@@ -595,7 +601,12 @@ export function EnvironmentWizard({
             )}
             <Stack gap="snug">
               <SectionLabel>Hosts</SectionLabel>
-              <EgressHostsEditor value={egressHosts} onChange={setEgressHosts} />
+              <EgressHostsEditor
+                value={egressHosts}
+                onChange={setEgressHosts}
+                draft={hostDraft}
+                onDraftChange={setHostDraft}
+              />
             </Stack>
             <Stack gap="snug">
               <SectionLabel>Connections</SectionLabel>

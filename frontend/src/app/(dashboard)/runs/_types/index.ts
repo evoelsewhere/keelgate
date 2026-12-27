@@ -17,6 +17,20 @@ export const STATE_FILTERS: { value: QuickFilter; label: string; states?: RunSta
   { value: 'failed', label: 'Failed', states: ['failed', 'budget_exhausted'] },
 ];
 
+/** How a run ended, as a figure elsewhere counts it: narrower than a state filter, or across them. */
+export type RunOutcome = 'failed' | 'ended';
+
+/** What the page calls each outcome, and the run states it keeps in place of the state filter's. */
+export const OUTCOMES: Record<RunOutcome, { label: string; states: RunState[] }> = {
+  failed: { label: 'Failed, not stopped at a budget', states: ['failed'] },
+  ended: {
+    label: 'Completed, failed or stopped at a budget',
+    states: ['completed', 'failed', 'budget_exhausted'],
+  },
+};
+
+const isOutcome = (raw: string | null): raw is RunOutcome => raw === 'failed' || raw === 'ended';
+
 /**
  * How many runs a state filter holds, from the run stats. The counts are of every run the viewer
  * may read: the stats take no other filter.
@@ -62,6 +76,8 @@ export interface RunFilters {
   endedBefore: string | null;
   /** Only runs that failed for this reason. Links to the page set it. */
   error: RunErrorCode | null;
+  /** Only runs that ended like this. Links to the page set it, and picking a state takes it away. */
+  outcome: RunOutcome | null;
 }
 
 export const DEFAULT_RUN_FILTERS: RunFilters = {
@@ -73,16 +89,19 @@ export const DEFAULT_RUN_FILTERS: RunFilters = {
   endedAfter: null,
   endedBefore: null,
   error: null,
+  outcome: null,
 };
 
 /** The filters no control of the page sets: they come with a link and can only be taken away. */
-export const isPastOnly = ({ endedAfter, endedBefore, error }: RunFilters): boolean =>
-  endedAfter !== null || endedBefore !== null || error !== null;
+export const isPastOnly = ({ endedAfter, endedBefore, error, outcome }: RunFilters): boolean =>
+  endedAfter !== null || endedBefore !== null || error !== null || outcome !== null;
 
 /** The run list and stream query for the filters, without page params. */
 export function runFilterParams(filters: RunFilters): URLSearchParams {
   const params = new URLSearchParams();
-  const states = STATE_FILTERS.find((f) => f.value === filters.quick)?.states;
+  const states = filters.outcome
+    ? OUTCOMES[filters.outcome].states
+    : STATE_FILTERS.find((f) => f.value === filters.quick)?.states;
   if (states) params.set('state', states.join(','));
   if (filters.mine) params.set('mine', 'true');
   if (filters.agentTypeId) params.set('agent_type_id', filters.agentTypeId);
@@ -110,6 +129,7 @@ export const RUN_URL_KEYS = [
   'ended_after',
   'ended_before',
   'error',
+  'outcome',
 ] as const;
 
 /** The filters as the Runs page's own query, with the API's names where they map. */
@@ -121,6 +141,7 @@ export function runFiltersToUrl(filters: RunFilters): URLSearchParams {
   if (filters.source) params.set('trigger_kind', filters.source);
   if (filters.query) params.set('q', filters.query);
   setPastOnly(params, filters);
+  if (filters.outcome) params.set('outcome', filters.outcome);
   return params;
 }
 
@@ -138,6 +159,7 @@ const timeIn = (raw: string | null) =>
 export function runFiltersFromUrl(params: URLSearchParams): RunFilters {
   const quick = STATE_FILTERS.find((f) => f.value === params.get('quick'))?.value;
   const source = RUN_SOURCES.find((s) => s.value === params.get('trigger_kind'))?.value;
+  const outcome = params.get('outcome');
   return {
     quick: quick ?? DEFAULT_RUN_FILTERS.quick,
     // `quick=mine` is how older links asked for the viewer's own runs.
@@ -148,5 +170,6 @@ export function runFiltersFromUrl(params: URLSearchParams): RunFilters {
     endedAfter: timeIn(params.get('ended_after')),
     endedBefore: timeIn(params.get('ended_before')),
     error: isRunErrorCode(params.get('error')) ? (params.get('error') as RunErrorCode) : null,
+    outcome: isOutcome(outcome) ? outcome : null,
   };
 }

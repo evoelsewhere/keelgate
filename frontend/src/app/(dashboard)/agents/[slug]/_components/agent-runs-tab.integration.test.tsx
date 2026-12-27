@@ -124,6 +124,12 @@ describe('Agent runs tab', () => {
     expect(screen.getByRole('button', { name: 'Start run' })).toBeInTheDocument();
   });
 
+  it('says that the search reads the loaded runs while there are more', async () => {
+    renderTab(rawRuns(0, 3), 'page-2');
+    await userEvent.type(screen.getByPlaceholderText('Search loaded runs…'), 'nothing like it');
+    expect(await screen.findByText('No loaded run matches.')).toBeInTheDocument();
+  });
+
   it('appends the next page on load more and hides the button on the last page', async () => {
     const queries = serveRuns({ ':page-2': { data: rawRuns(3, 5), next_cursor: null } });
     renderTab(rawRuns(0, 3), 'page-2');

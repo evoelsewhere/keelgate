@@ -92,42 +92,18 @@ func (r *postgresUserProfileRepository) List(ctx context.Context, tenantID strin
 	}
 	offset := (page - 1) * limit
 
-	var (
-		rows pgx.Rows
-		err  error
-	)
+	matching, args := ` FROM user_profiles WHERE tenant_id = $1`, []any{tenantID}
 	switch {
 	case len(filter.IDs) > 0:
-		rows, err = r.pool.Query(ctx, `
-			SELECT id, tenant_id, email, display_name, roles, created_at, updated_at,
-			       COUNT(*) OVER() AS total_count
-			FROM   user_profiles
-			WHERE  tenant_id = $1
-			  AND  id = ANY($2)
-			ORDER BY display_name ASC, id ASC
-			LIMIT $3 OFFSET $4
-		`, tenantID, filter.IDs, limit, offset)
+		matching += ` AND id = ANY($2)`
+		args = append(args, filter.IDs)
 	case filter.Search != "":
-		pattern := "%" + likeEscaper.Replace(filter.Search) + "%"
-		rows, err = r.pool.Query(ctx, `
-			SELECT id, tenant_id, email, display_name, roles, created_at, updated_at,
-			       COUNT(*) OVER() AS total_count
-			FROM   user_profiles
-			WHERE  tenant_id = $1
-			  AND  (email ILIKE $2 OR display_name ILIKE $2)
-			ORDER BY display_name ASC, id ASC
-			LIMIT $3 OFFSET $4
-		`, tenantID, pattern, limit, offset)
-	default:
-		rows, err = r.pool.Query(ctx, `
-			SELECT id, tenant_id, email, display_name, roles, created_at, updated_at,
-			       COUNT(*) OVER() AS total_count
-			FROM   user_profiles
-			WHERE  tenant_id = $1
-			ORDER BY display_name ASC, id ASC
-			LIMIT $2 OFFSET $3
-		`, tenantID, limit, offset)
+		matching += ` AND (email ILIKE $2 OR display_name ILIKE $2)`
+		args = append(args, "%"+likeEscaper.Replace(filter.Search)+"%")
 	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, tenant_id, email, display_name, roles, created_at, updated_at, COUNT(*) OVER() AS total_count`+matching+
+		fmt.Sprintf(` ORDER BY display_name ASC, id ASC LIMIT %d OFFSET %d`, limit, offset), args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list user profiles: %w", err)
 	}
@@ -137,13 +113,19 @@ func (r *postgresUserProfileRepository) List(ctx context.Context, tenantID strin
 	var total int
 	for rows.Next() {
 		var p UserProfile
-		if err := rows.Scan(&p.ID, &p.TenantID, &p.Email, &p.DisplayName, &p.Roles, &p.CreatedAt, &p.UpdatedAt, &total); err != nil {
+		if err = rows.Scan(&p.ID, &p.TenantID, &p.Email, &p.DisplayName, &p.Roles, &p.CreatedAt, &p.UpdatedAt, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan user profile: %w", err)
 		}
 		profiles = append(profiles, p)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("iterate user profiles: %w", err)
+	}
+	if len(profiles) == 0 && offset > 0 {
+		// A page past the last one has no row that carries the total.
+		if err = r.pool.QueryRow(ctx, `SELECT COUNT(*)`+matching, args...).Scan(&total); err != nil {
+			return nil, 0, fmt.Errorf("count user profiles: %w", err)
+		}
 	}
 	return profiles, total, nil
 }

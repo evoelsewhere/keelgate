@@ -144,7 +144,7 @@ export function RecordCardView<T>({
         <EmptyState
           icon="search"
           title="No matches"
-          description={`No ${noun} match "${query.trim()}".`}
+          description={`No ${more?.hasMore === true ? 'loaded ' : ''}${noun} match "${query.trim()}".`}
           action={clearButton}
         />
       ) : (

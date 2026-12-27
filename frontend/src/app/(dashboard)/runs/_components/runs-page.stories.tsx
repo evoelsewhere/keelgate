@@ -74,6 +74,17 @@ export const FailedForAReason: Story = {
   }),
 };
 
+/** Opened from the dashboard: the runs that failed in a week, without those stopped at a budget. */
+export const FailedAlone: Story = {
+  decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],
+  parameters: at({
+    quick: 'failed',
+    outcome: 'failed',
+    ended_after: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+    ended_before: new Date().toISOString(),
+  }),
+};
+
 /** Waiting is picked. */
 export const WaitingFilter: Story = {
   decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],

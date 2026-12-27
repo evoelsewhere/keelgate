@@ -58,3 +58,16 @@ export const EditPermissions: Story = {
     />
   ),
 };
+
+/** The owner of the key has lost one of its permissions since. */
+export const EditPermissionsLost: Story = {
+  render: () => (
+    <EditScopesModal
+      pat={{ ...PATS[1]!, scopes: [...PATS[1]!.scopes, 'agents:environments:write'] }}
+      availableScopes={SCOPES.filter((scope) => scope !== 'agents:environments:write')}
+      onClose={fn()}
+      onUpdated={fn()}
+      update={async () => ({ ok: true })}
+    />
+  ),
+};

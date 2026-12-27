@@ -421,6 +421,27 @@ func TestPostgres_IntegrationLinks_Sweep(t *testing.T) {
 	}
 }
 
+// A page past the last one is empty and still says how many people there are.
+func TestPostgres_PeoplePastTheEndKeepTheTotal(t *testing.T) {
+	f := newLinkFixture(t)
+	profiles := NewPostgresUserProfileRepository(storage.NewPool(f.raw))
+	for _, tc := range []struct {
+		filter      UserProfileFilter
+		rows, total int
+	}{
+		{UserProfileFilter{Page: 2, Limit: 2}, 1, 3},
+		{UserProfileFilter{Page: 3, Limit: 2}, 0, 3},
+		{UserProfileFilter{Page: 2, Limit: 2, Search: "dana"}, 0, 1},
+		{UserProfileFilter{Page: 2, Limit: 2, IDs: []string{f.dana, f.kim}}, 0, 2},
+		{UserProfileFilter{Page: 2, Limit: 2, Search: "nobody"}, 0, 0},
+	} {
+		people, total, err := profiles.List(context.Background(), f.tenant, tc.filter)
+		if err != nil || len(people) != tc.rows || total != tc.total {
+			t.Errorf("List %+v = %d people of %d, %v; want %d of %d", tc.filter, len(people), total, err, tc.rows, tc.total)
+		}
+	}
+}
+
 // A person who types _ or % searches for that character, not for any.
 func TestPostgres_PeopleSearch_TakesWildcardsLiterally(t *testing.T) {
 	f := newLinkFixture(t)

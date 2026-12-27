@@ -21,6 +21,8 @@ export interface AttentionItem {
   agentSlug?: string;
   /** When it happened, when that is known. */
   at?: string;
+  /** The runs it is one of, where it is a run. */
+  run?: 'waiting' | 'failed';
 }
 
 export interface AttentionSources {
@@ -31,7 +33,8 @@ export interface AttentionSources {
   budgets?: AgentBudgetStatus[] | undefined;
 }
 
-const DAY_MS = 86_400_000;
+/** A failed run needs a look for this long. */
+export const FAILED_FOR_MS = 86_400_000;
 /** The share of a limit from which a budget is worth a look. */
 const BUDGET_SHARE = 0.8;
 
@@ -47,6 +50,7 @@ function runItem(r: RunWithAttribution, tone: AttentionItem['tone'], what: strin
     href: APP_ROUTES.agents.run(slug, r.id),
     agentSlug: slug,
     at: tone === 'error' ? endedAt(r) : r.updated_at,
+    run: tone === 'error' ? 'failed' : 'waiting',
   };
 }
 
@@ -97,7 +101,7 @@ export function attentionItems(sources: AttentionSources, now: number): Attentio
       })),
     ...budgetItems(budgets),
     ...failed
-      .filter((r) => now - Date.parse(endedAt(r)) < DAY_MS)
+      .filter((r) => now - Date.parse(endedAt(r)) < FAILED_FOR_MS)
       .map((r) =>
         runItem(r, 'error', r.state === 'budget_exhausted' ? 'stopped at its budget' : 'failed'),
       ),

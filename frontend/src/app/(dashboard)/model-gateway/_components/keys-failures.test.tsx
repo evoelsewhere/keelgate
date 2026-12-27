@@ -1,6 +1,6 @@
 /** What the key dialogs say when the identity service could not finish a change. */
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { EditScopesModal } from './edit-scopes-modal';
@@ -51,6 +51,49 @@ describe('a scope change that did not finish', () => {
   it('shows any other refusal as the service words it', async () => {
     save(403, 'You cannot grant that permission.');
     expect(await screen.findByText('You cannot grant that permission.')).toBeVisible();
+  });
+});
+
+describe('a key with a permission that its owner has no more', () => {
+  const edit = (scopes: string[], held: string[]) => {
+    const update = vi.fn().mockResolvedValue({ ok: true });
+    renderWithProviders(
+      <EditScopesModal
+        pat={{ ...PAT, scopes }}
+        availableScopes={held}
+        onClose={vi.fn()}
+        onUpdated={vi.fn()}
+        update={update}
+      />,
+    );
+    return update;
+  };
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
+
+  it('names it, does not count it and saves without it', async () => {
+    const update = edit(['inference:chat', 'policy:write'], ['inference:chat', 'agents:read']);
+    expect(screen.getByText('1 permission selected')).toBeVisible();
+    expect(screen.getByText(/^You no longer have this permission of the key/)).toBeVisible();
+    expect(screen.getByText('policy:write')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all agents permissions' }));
+    press();
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith('k1', ['inference:chat', 'agents:read']),
+    );
+  });
+
+  it('keeps a part of what the owner has, with a row to take it away', async () => {
+    const narrow = 'inference:example:small-model:use';
+    const update = edit([narrow], ['inference:example:use', 'inference:chat']);
+    expect(screen.queryByText(/no longer have/)).toBeNull();
+    expect(screen.getByRole('checkbox', { name: `Select ${narrow}` })).toBeChecked();
+    press();
+    await waitFor(() => expect(update).toHaveBeenCalledWith('k1', [narrow]));
+  });
+
+  it('says nothing of the key while the permissions of the owner are not known', () => {
+    edit(['inference:chat'], []);
+    expect(screen.queryByText(/no longer have/)).toBeNull();
   });
 });
 

@@ -36,7 +36,8 @@ import { formatDuration, runTitle, shortElapsed } from '../../agents/_types';
 import { usePermissions } from '../../_components/permissions-provider';
 import { isEntryVisible } from '../../_utils/nav-layout';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
-import { attentionItems } from '../_lib/attention';
+import { runsHref } from '../../runs/_types';
+import { FAILED_FOR_MS, attentionItems, type AttentionItem } from '../_lib/attention';
 import { changeWords } from '../_lib/monitoring';
 import { triggerWindow } from '../_lib/widgets';
 import type { Resource } from '../_lib/resource-store';
@@ -179,6 +180,39 @@ export function OverviewWidget({ period }: { period: DashboardPeriod }) {
 
 /** At most this many entries, so one kind of trouble does not fill the page. */
 const ATTENTION_ROWS = 7;
+const HOUR_MS = 3_600_000;
+
+/** How many entries have no row, and the lists that hold the runs among them. */
+function NotShown({
+  hidden,
+  more,
+  failedSince,
+}: {
+  hidden: readonly AttentionItem[];
+  /** There are runs that were not read, so the number is the least it can be. */
+  more: boolean;
+  failedSince: string;
+}) {
+  const n = hidden.length.toLocaleString('en-US');
+  const holds = (run: AttentionItem['run']) => hidden.some((item) => item.run === run);
+  return (
+    <Stack direction="horizontal" align="baseline" gap="cozy" wrap>
+      <Text size="caption" color="muted">
+        {more ? `At least ${n} more not shown` : `${n} more not shown`}
+      </Text>
+      {holds('waiting') && (
+        <Anchor asChild size="sm">
+          <Link href={runsHref({ quick: 'waiting' })}>All waiting runs</Link>
+        </Anchor>
+      )}
+      {holds('failed') && (
+        <Anchor asChild size="sm">
+          <Link href={runsHref({ quick: 'failed', endedAfter: failedSince })}>All failed runs</Link>
+        </Anchor>
+      )}
+    </Stack>
+  );
+}
 
 export function AttentionWidget({ period }: { period: DashboardPeriod }) {
   const now = useNow();
@@ -186,8 +220,10 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
   const mayIntegrations = useMayRead('platform:integrations:read');
   const maySpend = useMayRead('agents:usage:read', true);
   const waiting = useResource<RunsPageResponse>(runsUrl({ state: 'idle', limit: '20' }));
+  // By the hour, so that the address stays the same from one tick of the clock to the next.
+  const failedSince = new Date(Math.floor(now / HOUR_MS) * HOUR_MS - FAILED_FOR_MS).toISOString();
   const failed = useResource<RunsPageResponse>(
-    runsUrl({ state: 'failed,budget_exhausted', limit: '20' }),
+    runsUrl({ state: 'failed,budget_exhausted', ended_after: failedSince, limit: '20' }),
   );
   const triggers = useResource<{ data: TriggerList }>(
     mayTriggers ? ApiRoute.triggers.list({ window: triggerWindow(period) }) : null,
@@ -248,9 +284,11 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
         </LinkRows>
       )}
       {items.length > ATTENTION_ROWS && (
-        <Text size="caption" color="muted">
-          {`${items.length - ATTENTION_ROWS} more not shown`}
-        </Text>
+        <NotShown
+          hidden={items.slice(ATTENTION_ROWS)}
+          more={[waiting, failed].some((runs) => Boolean(dataOf(runs.resource)?.next_cursor))}
+          failedSince={failedSince}
+        />
       )}
       {broken.length > 0 && (
         <Stack direction="horizontal" align="center" gap="snug" wrap role="alert">

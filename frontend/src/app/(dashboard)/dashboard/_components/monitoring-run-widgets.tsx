@@ -98,7 +98,11 @@ export function RunTrendWidget({ period }: { period: DashboardPeriod }) {
               label={`Runs that ended in the ${text}: ${data.completed} completed, ${data.failed} failed, ${data.budget_exhausted} stopped at a budget`}
               series={[
                 { key: 'completed', label: 'Completed' },
-                { key: 'failed', label: 'Failed', href: runsHref(window) },
+                {
+                  key: 'failed',
+                  label: 'Failed',
+                  href: runsHref({ ...window, outcome: 'failed' }),
+                },
                 {
                   key: 'budget_exhausted',
                   label: 'Stopped at budget',
@@ -109,7 +113,7 @@ export function RunTrendWidget({ period }: { period: DashboardPeriod }) {
                 start: b.start,
                 label: trendLabel(period, b, zone),
                 title: bucketTitle(period, b, zone),
-                href: runsHref({ endedAfter: b.start, endedBefore: b.end }),
+                href: runsHref({ endedAfter: b.start, endedBefore: b.end, outcome: 'ended' }),
                 completed: b.completed,
                 failed: b.failed,
                 budget_exhausted: b.budget_exhausted,

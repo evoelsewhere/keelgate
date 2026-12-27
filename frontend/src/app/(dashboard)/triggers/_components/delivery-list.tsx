@@ -381,6 +381,8 @@ export function DeliveryList({
     );
   }
 
+  // The search reads the rows that are loaded, which with older pages left are not all there are.
+  const searchPlaceholder = hasMore ? 'Search loaded deliveries…' : 'Search deliveries…';
   const searchRow = ({ d, status, label, result }: DeliveryTableRow, q: string) =>
     d.id.toLowerCase().includes(q) ||
     (d.eventType || d.kind).toLowerCase().includes(q) ||
@@ -399,7 +401,7 @@ export function DeliveryList({
           getKey={({ d }) => d.id}
           noun="deliveries"
           searchFn={searchRow}
-          searchPlaceholder="Search deliveries…"
+          searchPlaceholder={searchPlaceholder}
           emptyMessage={emptyMessage}
           emptyDescription={emptyDescription(sourceName, eventType)}
           emptyIcon="activity"
@@ -483,8 +485,9 @@ export function DeliveryList({
         columnToggle={false}
         maxHeight={TABLE_MAX_HEIGHT}
         emptyMessage={emptyMessage}
+        {...(hasMore && { filteredEmptyMessage: 'No loaded delivery matches your search.' })}
         bodyState={bodyState}
-        searchPlaceholder="Search deliveries…"
+        searchPlaceholder={searchPlaceholder}
         searchFn={searchRow}
         rowLabel={({ d }) => `Show payload for delivery ${d.id}`}
         quickFilters={

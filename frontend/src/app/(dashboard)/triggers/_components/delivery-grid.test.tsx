@@ -298,3 +298,25 @@ describe('without rows', () => {
     expect(onClearFilters).toHaveBeenCalledOnce();
   });
 });
+
+describe('the search while older deliveries are not loaded', () => {
+  const paging = {
+    loading: false,
+    loadingMore: false,
+    hasMore: true,
+    error: null,
+    loadOlder: vi.fn(),
+  };
+
+  it.each([
+    ['the table', true, 'No loaded delivery matches your search.'],
+    ['cards', false, 'No loaded deliveries match "nobody".'],
+  ])('says on %s that it reads the loaded ones', async (_, wide, none) => {
+    mockViewport(wide);
+    render(grid({ deliveries: many(2), paging }));
+    fireEvent.change(screen.getByPlaceholderText('Search loaded deliveries…'), {
+      target: { value: 'nobody' },
+    });
+    expect(await screen.findByText(none)).toBeTruthy();
+  });
+});

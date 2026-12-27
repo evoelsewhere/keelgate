@@ -3,6 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
+import { buildRuns, runsRoutes } from '../../runs/_components/runs-mock-data';
 import { WIDGETS } from '../_lib/widgets';
 import {
   mockInsightsResponse,
@@ -172,6 +173,31 @@ export const AgentBudgetsNotLoaded: Story = {
       withWidgets([
         { id: 'budgets', size: 'half' },
         { id: 'attention', size: 'half' },
+      ]),
+    ),
+  ],
+};
+
+/** More runs wait for a reply than Needs attention reads: it says so and leads to them. */
+export const ManyWait: Story = {
+  decorators: [
+    dashboardPage(
+      {
+        ...dashboardRoutes(),
+        ...runsRoutes(
+          buildRuns({ runs: 60 }).map((run) => ({
+            ...run,
+            state: 'idle' as const,
+            completed_at: null,
+          })),
+        ),
+      },
+      undefined,
+      withWidgets([
+        { id: 'overview', size: 'full' },
+        { id: 'attention', size: 'half' },
+        { id: 'triggers', size: 'half' },
+        { id: 'run-trend', size: 'full' },
       ]),
     ),
   ],

@@ -157,6 +157,16 @@ describe('DeliveryList filters', () => {
   });
 });
 
+describe('DeliveryList search', () => {
+  it('says that it reads the loaded deliveries while there are older ones', async () => {
+    renderList({ hasMore: true });
+    fireEvent.change(screen.getByPlaceholderText('Search loaded deliveries…'), {
+      target: { value: 'nobody' },
+    });
+    expect(await screen.findByText('No loaded delivery matches your search.')).toBeInTheDocument();
+  });
+});
+
 describe('DeliveryList words', () => {
   it('writes each outcome and what came of it in sentence case', () => {
     renderList();
