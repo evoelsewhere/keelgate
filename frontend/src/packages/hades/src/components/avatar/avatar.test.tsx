@@ -20,6 +20,8 @@ describe('Avatar', () => {
     const el = container.querySelector('[data-slot="avatar"]');
     expect(el).toHaveTextContent('DL');
     expect(el).toHaveAttribute('aria-hidden', 'true');
+    // The accent itself has 4.2:1 on its own tint in light, too little for letters this small.
+    expect(el).toHaveClass('bg-accent/15', 'text-accent-hover');
   });
 
   it('is an image named by its label', () => {

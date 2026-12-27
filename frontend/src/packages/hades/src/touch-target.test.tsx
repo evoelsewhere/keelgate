@@ -51,7 +51,9 @@ describe('touch targets', () => {
   it('keeps the drawn size of a switch and widens what takes the tap', () => {
     render(<Toggle checked onChange={() => {}} aria-label="On" />);
     const toggle = screen.getByRole('switch');
-    expect(toggle).toHaveClass('h-5', 'relative', 'pointer-coarse:before:-inset-3');
+    expect(toggle.querySelector('[data-slot="toggle-track"]')).toHaveClass('h-5', 'w-9');
+    // A mouse gets 24 px, and the margin gives back what that adds to the line.
+    expect(toggle).toHaveClass('h-6', '-my-0.5', 'relative', 'pointer-coarse:before:-inset-3');
     expect(toggle).not.toHaveClass(GROWS);
   });
 });

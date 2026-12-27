@@ -8,7 +8,8 @@ import { cn } from '../../utils';
 const avatarVariants = cva(
   [
     'inline-flex shrink-0 items-center justify-center rounded-full',
-    'bg-accent/15 text-accent font-semibold leading-none select-none uppercase',
+    // The step beside the accent: the accent itself is too close to its own tint in small letters.
+    'bg-accent/15 text-accent-hover font-semibold leading-none select-none uppercase',
   ],
   {
     variants: {
