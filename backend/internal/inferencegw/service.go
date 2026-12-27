@@ -258,7 +258,7 @@ func (s *Service) ChatCompletion(
 		totalTokens = promptTokens + completionTokens
 	}
 	cacheReadTokens := int(resp.Usage.PromptTokensDetails.CachedTokens)
-	cacheCreationTokens := int(result.CacheCreationTokens)
+	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.PromptTokensDetails.CacheWriteTokens)
 
 	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
@@ -539,7 +539,7 @@ func drainOpenAIStream(
 				promptTokens, completionTokens = int(usage.PromptTokens), int(usage.CompletionTokens)
 				totalTokens, cacheReadTokens = int(usage.TotalTokens), int(usage.PromptTokensDetails.CachedTokens)
 			}
-			cacheCreationTokens = max(cacheCreationTokens, int(result.CacheCreationTokens))
+			cacheCreationTokens = max(cacheCreationTokens, cacheWriteTokens(result.CacheCreationTokens, usage.PromptTokensDetails.CacheWriteTokens))
 			select {
 			case out <- result:
 			case <-ctx.Done():
@@ -1649,6 +1649,13 @@ func (s *Service) resolvePricing(provider ProviderName, modelID string) resolved
 	}
 }
 
+// cacheWriteTokens is how many tokens of its prompt a call wrote to the cache:
+// bridged when a bridge to Anthropic's API counted them, and otherwise reported,
+// which OpenAI sends as cache_write_tokens. Both are part of prompt_tokens.
+func cacheWriteTokens(bridged, reported int64) int {
+	return int(max(bridged, reported))
+}
+
 // disjointPromptTokens subtracts the cache buckets an OpenAI-dialect provider
 // counts inside prompt_tokens, leaving the buckets estimatedCostUSD expects.
 // Pass zero for a bucket the dialect cannot report separately; those tokens
@@ -2208,7 +2215,7 @@ func (s *Service) Responses(
 		totalTokens = promptTokens + completionTokens
 	}
 	cacheReadTokens := int(resp.Usage.InputTokensDetails.CachedTokens)
-	cacheCreationTokens := int(result.CacheCreationTokens)
+	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.InputTokensDetails.CacheWriteTokens)
 	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
@@ -2442,7 +2449,7 @@ func drainResponsesStream(
 				inputTokens = int(result.Event.Response.Usage.InputTokens)
 				outputTokens = int(result.Event.Response.Usage.OutputTokens)
 				cacheReadTokens = int(result.Event.Response.Usage.InputTokensDetails.CachedTokens)
-				cacheCreationTokens = int(result.CacheCreationTokens)
+				cacheCreationTokens = cacheWriteTokens(result.CacheCreationTokens, result.Event.Response.Usage.InputTokensDetails.CacheWriteTokens)
 			}
 			// response.incomplete means the model hit max_output_tokens — it is a
 			// successful, billable completion. Forward it and let the caller decide

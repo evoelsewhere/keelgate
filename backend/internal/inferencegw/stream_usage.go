@@ -77,6 +77,7 @@ func LargestUsage(a, b openai.CompletionUsage) openai.CompletionUsage {
 		TotalTokens:      max(a.TotalTokens, b.TotalTokens),
 	}
 	out.PromptTokensDetails.CachedTokens = max(a.PromptTokensDetails.CachedTokens, b.PromptTokensDetails.CachedTokens)
+	out.PromptTokensDetails.CacheWriteTokens = max(a.PromptTokensDetails.CacheWriteTokens, b.PromptTokensDetails.CacheWriteTokens)
 	return out
 }
 
@@ -112,7 +113,8 @@ func (t *streamTally) responses(r ResponsesStreamResult) {
 		u := r.Event.Response.Usage
 		t.usageSeen, t.finishSeen = u.InputTokens > 0 || u.OutputTokens > 0, true
 	case kind == "response.failed":
-		t.failedUsage, t.failedCacheWrite = r.Event.Response.Usage, int(r.CacheCreationTokens)
+		u := r.Event.Response.Usage
+		t.failedUsage, t.failedCacheWrite = u, cacheWriteTokens(r.CacheCreationTokens, u.InputTokensDetails.CacheWriteTokens)
 	case strings.HasSuffix(kind, ".delta") && !strings.Contains(kind, "audio"):
 		t.outputBytes += len(r.Event.Delta)
 	}

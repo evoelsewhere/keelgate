@@ -27,11 +27,10 @@ type OpenAIConnector interface {
 	ChatCompletionStream(ctx context.Context, req openai.ChatCompletionNewParams) (<-chan OpenAIStreamResult, error)
 }
 
-// OpenAIResult is a non-streaming chat answer plus its cache-write token count.
-// Anthropic prices a cache write above ordinary input, and neither the OpenAI
-// nor the Responses usage shape has a field for that bucket, so a provider
-// translating from Anthropic reports it here. Zero for providers that do not
-// write cache. Never serialized to the client.
+// OpenAIResult is a non-streaming chat answer plus the cache-write token count
+// of a bridge to Anthropic's API, whose usage in OpenAI's shape leaves it out.
+// Zero for a provider that speaks OpenAI's API: its usage holds the count, in
+// cache_write_tokens. Never serialized to the client.
 type OpenAIResult struct {
 	Completion          *openai.ChatCompletion
 	CacheCreationTokens int64
