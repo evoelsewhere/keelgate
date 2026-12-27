@@ -16,7 +16,7 @@ It starts each agent when there is work, runs it in its own sandbox on a host yo
 
 A factory is a repository: its agents, triggers and flow are files that you review like code. Import one in the console, or start from [keelgate-factory](https://github.com/evoelsewhere/keelgate-factory).
 
-Triggers for these platforms are built in. Any other system can start an agent through a webhook.
+Triggers for these platforms are built in.
 
 <p>
   <picture>
@@ -26,6 +26,21 @@ Triggers for these platforms are built in. Any other system can start an agent t
     <img src=".github/assets/platforms-light.svg" alt="GitHub, GitLab, Slack, Atlassian Jira, Plane and Alertmanager." width="100%">
   </picture>
 </p>
+
+For these tools, the console has a template: the trigger, its prompt and the steps to follow in the tool.
+
+<p>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/assets/templates-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset=".github/assets/templates-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/templates-dark.svg">
+    <img src=".github/assets/templates-light.svg" alt="Datadog, Dynatrace, Elastic, Grafana, PagerDuty, Sentry, ServiceNow and Zabbix." width="100%">
+  </picture>
+</p>
+
+An alert that repeats goes to the run it started, and so does the news that it is over. In ServiceNow, an agent can also write its findings into the record. The templates for Grafana and Zabbix were tried with the real tools. The others follow the documentation of their tool and wait for a trial on a real account.
+
+Any other system can start an agent through a webhook.
 
 ## Everything in your harness
 
