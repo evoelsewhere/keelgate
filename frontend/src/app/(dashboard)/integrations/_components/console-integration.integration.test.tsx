@@ -304,12 +304,24 @@ describe('a console integration', () => {
     );
   });
 
+  it('says that triggers on ServiceNow events stay when it disconnects', async () => {
+    const mock = fromForm('servicenow');
+    serve(mock);
+    renderWithProviders(<IntegrationDetailPage name={mock.integration.name} />);
+    await press('Disconnect');
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Triggers on ServiceNow events stay');
+    expect(dialog).not.toHaveTextContent('stop starting agents');
+  });
+
   it('names what uses it before it disconnects', async () => {
     serve();
     open();
     await press('Disconnect');
 
     const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('GitHub events stop starting agents');
     expect(await within(dialog).findByText('Review pull requests')).toBeVisible();
     expect(within(dialog).getByText('Reviewer')).toBeVisible();
     expect(within(dialog).getByText('Tool user')).toBeVisible();
