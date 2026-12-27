@@ -215,3 +215,45 @@ func TestPostgres_CauseBefore(t *testing.T) {
 		t.Errorf("cause %s, %t, %v, want the person's run %s", cause.ID, found, err, person)
 	}
 }
+
+// A person who said no is not asked again about the same words, for a while. What the person writes is not held to it.
+func TestPostgres_DeclinedWords(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state    MemoryState
+		decision string
+	}{"rejected": {MemoryProposed, "reject"}, "retired": {MemoryActive, "retire"}} {
+		t.Run(name, func(t *testing.T) {
+			b, ctx := newMemoryBoard(t), context.Background()
+			own := MemoryOwner{AgentTypeID: b.agent.ID}
+			m := b.add(b.memory(own, tc.state, "The tests need -p 1.", b.run()))
+			if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 1, "user-2", func(m *Memory) error { return MemoryChange{Decision: tc.decision}.apply(m, time.Now()) }); err != nil {
+				t.Fatal(err)
+			}
+			again := func() error {
+				_, _, err := b.r.CreateMemory(ctx, b.memory(own, MemoryProposed, "the tests need  -p 1", b.run()))
+				return err
+			}
+			if err := again(); !errors.Is(err, ErrMemoryDeclined) {
+				t.Errorf("a run proposed it again: %v", err)
+			}
+			b.add(b.memory(own, MemoryProposed, "The tests need Docker.", b.run()))
+			if _, err := b.r.pool.Exec(ctx, `UPDATE memories SET decided_at = now() - interval '91 days' WHERE id = $1`, m.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := again(); err != nil {
+				t.Errorf("three months later: %v", err)
+			}
+		})
+	}
+	b := newMemoryBoard(t)
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	m := b.add(b.memory(own, MemoryProposed, "The tests need -p 1.", b.run()))
+	if _, err := b.r.ChangeMemory(context.Background(), b.tenant, m.ID, 1, "user-2", func(m *Memory) error { m.State = MemoryRejected; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	b.add(b.memory(own, MemoryActive, "The tests need -p 1.", ""))
+	// The words are in use now, so a run hears that they are known.
+	if same, created, err := b.r.CreateMemory(context.Background(), b.memory(own, MemoryProposed, "The tests need -p 1.", b.run())); err != nil || created || same.State != MemoryActive {
+		t.Errorf("a proposal of what is in use: created %t, %+v, %v", created, same, err)
+	}
+}

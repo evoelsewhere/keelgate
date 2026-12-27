@@ -214,7 +214,8 @@ A run whose notes cannot be read starts without them. A start tried again gives 
 Each run has the tools `recall`, `remember` and `memory_feedback`. `remember` proposes one note for each run, and never for a
 delegated agent. The platform sets where it comes from (`trust`): `person`, `agent` for a run that somebody of the tenant or a
 schedule caused, and `outside` for any other. A run handed on by an agent takes the trust of the run before it that none
-handed on. A trust of `agent` says who caused the run and not what the run read.
+handed on. A trust of `agent` says who caused the run and not what the run read. A proposal in the words of a note that a
+person rejected or retired in the last 90 days is refused, and the run is told so. A person may still write or restore it.
 
 Only a person may write, accept or retire a note, whatever the scopes of an agent are. A note of an agent follows the right
 to read or change that agent, and a note of a repository takes `agents:memories:read` or `:write`.
@@ -225,8 +226,8 @@ to read or change that agent, and a note of a repository takes `agents:memories:
 run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked at
 them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first, so
 one that a night did not reach is among the first of the next. The notes of a deleted agent are left alone. For each it
-makes one chat completion without tools: the notes, what runs said about them, and those errors. It reads no transcript. One whose request fails keeps its place for
-a later night, behind the others, and the message of the night names it: a repository by its name, agents by their number.
+makes one chat completion without tools: the notes, what runs said about them, those errors, and the suggestions of its own
+that people rejected in the last 90 days. It reads no transcript. One whose request fails keeps its place for a later night, behind the others, and the message of the night names it: a repository by its name, agents by their number.
 Three failures in a row, or a refusal by the grant or a budget, end the night as `failed`. Notes that a night did not get
 through, because the answer was of no use or suggested more than the night may propose, come back too. After three such nights
 they wait until something about them is new.

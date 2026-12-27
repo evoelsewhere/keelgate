@@ -33,6 +33,8 @@ const (
 	maxMemoryDays     = 180
 	// proposalWaits is how long a proposal waits for a person.
 	proposalWaits = 30 * 24 * time.Hour
+	// declinedFor is how long a proposal in the words of a note that a person rejected or retired is refused.
+	declinedFor = 90 * 24 * time.Hour
 )
 
 // MemoryState is where a note stands.
@@ -73,6 +75,8 @@ var (
 	ErrMemoryLimit = errors.New("too many memories")
 	// ErrMemoryKnown is returned when a note in use says the same already.
 	ErrMemoryKnown = errors.New("a memory in use says the same already")
+	// ErrMemoryDeclined is returned for a proposal in the words of a note that a person rejected or retired lately.
+	ErrMemoryDeclined = errors.New("a person rejected or retired a note that says the same; do not propose it again")
 	// ErrMemoryNeedsPerson is returned to an agent or a service that writes or decides a note.
 	ErrMemoryNeedsPerson = errors.New("only a person may write, accept or retire a memory; a run proposes one with its remember tool")
 	// ErrMemoryChanged is returned when the note is not in the version or state the caller saw.

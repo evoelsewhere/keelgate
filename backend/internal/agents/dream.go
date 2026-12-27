@@ -36,6 +36,8 @@ const (
 	maxDreamFailures = 3
 	// maxDreamTries is how many nights in a row pay for an answer about the same notes and do not get through them.
 	maxDreamTries = 3
+	// maxDreamDeclined is how many of its rejected suggestions the tidying is shown.
+	maxDreamDeclined = 20
 )
 
 // DreamSettings are a tenant's settings of the tidying.
@@ -325,7 +327,8 @@ const (
 	// changeBroken is one that breaks a rule.
 	changeBroken changeFate = iota
 	changeProposed
-	// changeNeedless is one that a note already says, or about a note that somebody changed while the model thought.
+	// changeNeedless is one that a note already says or a person decided against, or about a note that somebody changed
+	// while the model thought.
 	changeNeedless
 )
 
@@ -336,6 +339,7 @@ const dreamInstructions = "You look after the short notes that an AI agent start
 	`"replace" puts one new text in place of the notes it names, when two or more say the same or contradict each other, or when the reports show how one is wrong; ` +
 	`"retire" names one note that the reports show to be wrong and that has nothing true left; ` +
 	`"add" is a new note about an error that kept coming back, only when the errors themselves show what to do. ` +
+	"A person decided against each text in rejected_suggestions: suggest none of them again, in no other words either. " +
 	"Never add what the data does not show, never widen what a note claims, and keep its words where they are right. " +
 	"A text has at most 500 characters and stands by itself. " +
 	"Answer with one JSON object and nothing else: " +
@@ -356,7 +360,7 @@ func (d *Dreamer) tidyOwner(ctx context.Context, s DreamSettings, n *Dream, o Me
 	if err != nil || !v.worthAsking() {
 		return false, err
 	}
-	changes, cost, err := d.ask(ctx, n.TenantID, s.Model, map[string]any{"notes": v.shown, "repeated_errors": v.errors})
+	changes, cost, err := d.ask(ctx, n.TenantID, s.Model, map[string]any{"notes": v.shown, "repeated_errors": v.errors, "rejected_suggestions": v.rejected})
 	n.CostUSD += cost
 	if err != nil {
 		return errors.Is(err, errDreamAnswer), err
@@ -386,18 +390,24 @@ type dreamView struct {
 	notes  map[string]Memory
 	shown  []dreamNote
 	errors []dreamError
+	// rejected are its own suggestions that a person decided against lately.
+	rejected []string
 	// outside is true when something it was shown may be the words of a stranger: a report or a proposal of a run that
 	// somebody outside caused, or what runs ended with. What the model writes then may be their words too.
 	outside bool
 }
 
 func (d *Dreamer) view(ctx context.Context, tenantID string, o MemoryOwner) (dreamView, error) {
-	v := dreamView{notes: map[string]Memory{}}
+	v := dreamView{notes: map[string]Memory{}, rejected: []string{}}
 	stored, err := d.store.OwnerMemories(ctx, tenantID, o)
 	if err != nil {
 		return v, err
 	}
 	for _, m := range stored {
+		if m.State == MemoryRejected && m.DreamID != "" && m.decidedSince(d.now().Add(-declinedFor)) && len(v.rejected) < maxDreamDeclined {
+			v.rejected = append(v.rejected, m.Text)
+			v.outside = v.outside || m.Trust == TrustOutside
+		}
 		if m.State == MemoryActive && !m.Expired || m.State == MemoryProposed {
 			v.notes[m.ID] = m
 			v.outside = v.outside || m.wrongOutside || m.Trust == TrustOutside
@@ -489,8 +499,11 @@ func (d *Dreamer) propose(ctx context.Context, n Dream, o MemoryOwner, v dreamVi
 		return changeBroken, nil
 	}
 	_, created, err := d.store.CreateMemory(ctx, m)
-	if errors.Is(err, ErrMemoryLimit) {
+	switch {
+	case errors.Is(err, ErrMemoryLimit):
 		return changeBroken, nil
+	case errors.Is(err, ErrMemoryDeclined):
+		return changeNeedless, nil
 	}
 	return proposedIf(created), err
 }

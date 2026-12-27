@@ -104,6 +104,15 @@ func (r *PostgresRepository) lockMemoryOwner(ctx context.Context, tenantID strin
 	return nil
 }
 
+// declines reports whether a person decided lately against the words of a proposal. What a person writes or accepts is not
+// held to it.
+func (m Memory) declines(proposal Memory, now time.Time) bool {
+	return proposal.State == MemoryProposed && (m.State == MemoryRejected || m.State == MemoryRetired) &&
+		m.decidedSince(now.Add(-declinedFor)) && sameMemory(m.Text, proposal.Text)
+}
+
+func (m Memory) decidedSince(t time.Time) bool { return m.DecidedAt != nil && m.DecidedAt.After(t) }
+
 // roomFor refuses one more note in the state for the owner, and names the note that says the same already.
 func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memory, err error) {
 	notes, err := r.OwnerMemories(ctx, m.TenantID, m.owner())
@@ -114,7 +123,9 @@ func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memor
 	if m.State == MemoryProposed {
 		limit = maxWaitingMemories
 	}
+	declined, now := false, time.Now()
 	for i, x := range notes {
+		declined = declined || x.declines(m, now)
 		if x.ID == m.ID || x.State == MemoryActive && x.Expired {
 			continue
 		}
@@ -124,6 +135,9 @@ func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memor
 		if x.State == m.State {
 			n++
 		}
+	}
+	if declined {
+		return nil, ErrMemoryDeclined
 	}
 	if n >= limit {
 		return nil, fmt.Errorf("%w: %d is the most for one agent or repository", ErrMemoryLimit, limit)

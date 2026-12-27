@@ -157,6 +157,30 @@ func TestDream_Proposes(t *testing.T) {
 	}
 }
 
+// The tidying hears which of its suggestions people rejected, and none of the words of others.
+func TestDream_ShowsWhatWasRejected(t *testing.T) {
+	declined := func(id, dream string, trust MemoryTrust, days int) Memory {
+		m := note(id, ofAgent, trust, 1, "Rejected "+id+".")
+		m.State, m.DreamID, m.DecidedAt = MemoryRejected, dream, new(time.Now().AddDate(0, 0, -days))
+		return m
+	}
+	store := &fakeDreams{owners: []MemoryOwner{ofAgent}, notes: []Memory{
+		note("a", ofAgent, TrustPerson, 1, "One."), note("b", ofAgent, TrustPerson, 1, "Two."),
+		declined("own", "d", TrustAgent, 3), declined("old", "d", TrustAgent, 91), declined("run", "", TrustOutside, 3)}}
+	model := &fakeDreamModel{answer: change("replace", "Both.", "x", "a", "b")}
+	dreamOf(t, store, model)
+	if asked := model.asked[0].Messages[1].Content; !strings.Contains(asked, `"rejected_suggestions":["Rejected own."]`) {
+		t.Errorf("the model was shown %s", asked)
+	}
+	if store.created[0].Trust != TrustAgent {
+		t.Errorf("trust %s", store.created[0].Trust)
+	}
+	store.notes[2].Trust, store.created, store.ended = TrustOutside, nil, nil
+	if dreamOf(t, store, model); store.created[0].Trust != TrustOutside {
+		t.Error("a suggestion written beside the words of a stranger has the trust of the tenant")
+	}
+}
+
 func TestDream_Bounds(t *testing.T) {
 	two := []Memory{note("a", ofAgent, TrustPerson, 1, "One."), note("b", ofAgent, TrustPerson, 1, "Two.")}
 	many := []string{}
