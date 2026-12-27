@@ -81,3 +81,24 @@ func TestProposeChange(t *testing.T) {
 		t.Errorf("refused = %v after %v", err, calls)
 	}
 }
+
+// A refusal says what GitHub says, also when the body is longer than what goes into the error.
+func TestStatusErrorHasTheReason(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"message":"Repository was archived so is read-only."}`:                                                "Repository was archived so is read-only.",
+		`{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"base","code":"invalid"}]}`: "Validation Failed: base invalid",
+		`{"message":"Rules","errors":["` + strings.Repeat("x", 600) + `"]}`:                                     "Rules: " + strings.Repeat("x", maxReason-7),
+		`{"message":"Rules","errors":[{"message":"No\ntags"}]}`:                                                 "Rules: No tags",
+		`<html>`: "",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, body)
+		}))
+		_, err := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard)).GetPullRequest(t.Context(), "tok", "acme", "shop", 7)
+		srv.Close()
+		if status, ok := errors.AsType[*StatusError](err); !ok || status.Code != http.StatusUnprocessableEntity || status.Message != want {
+			t.Errorf("%s = %+v", body, err)
+		}
+	}
+}

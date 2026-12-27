@@ -1,10 +1,15 @@
 package github
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 )
@@ -60,6 +65,36 @@ func (c *Client) DeleteReaction(ctx context.Context, token, owner, repo, on, id,
 		[]string{owner, repo, id, reactionID}, nil, nil, nil)
 }
 
+// maxErrorBody bounds what is read of an error, and maxReason what is shown of it.
+const (
+	maxErrorBody = 64 << 10
+	maxReason    = 300
+)
+
+// reasonOf is what GitHub's error body says to people, "" for a body of another shape.
+func reasonOf(body []byte) string {
+	var said struct {
+		Message string            `json:"message"`
+		Errors  []json.RawMessage `json:"errors"`
+	}
+	if json.Unmarshal(body, &said) != nil {
+		return ""
+	}
+	parts := []string{said.Message}
+	for _, raw := range said.Errors {
+		var one struct{ Message, Field, Code string }
+		var text string
+		if json.Unmarshal(raw, &text) != nil && json.Unmarshal(raw, &one) == nil {
+			text = cmp.Or(one.Message, strings.TrimSpace(one.Field+" "+one.Code))
+		}
+		if text != "" {
+			parts = append(parts, text)
+		}
+	}
+	reason := []rune(strings.Join(strings.Fields(strings.Join(parts, ": ")), " "))
+	return string(reason[:min(len(reason), maxReason)])
+}
+
 // send makes one call with body and decodes a 2xx answer into out when out
 // is set. A failed status matches the statusError classes.
 func (c *Client) send(ctx context.Context, token, method, path string, params []string, query url.Values, body, out any) error {
@@ -84,8 +119,11 @@ func (c *Client) send(ctx context.Context, token, method, path string, params []
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		err := statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
-		return &StatusError{Code: resp.StatusCode, Err: err}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+		again := *resp
+		again.Body = io.NopCloser(bytes.NewReader(body))
+		err := statusError(resp, c.HandleErrorResponse(span, &again, ErrUnexpectedStatus), http.StatusNotFound)
+		return &StatusError{Code: resp.StatusCode, Message: reasonOf(body), Err: err}
 	}
 	if out == nil {
 		return nil
