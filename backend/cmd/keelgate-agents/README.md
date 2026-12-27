@@ -269,8 +269,9 @@ In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a
 comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
 
 A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. It is looked at between
-two runs, and each run may cost that much by itself, so the last one can go over it. A model without a
-price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
+two runs, and each run may cost that much by itself, so the last one can go over it. A run that reaches the agent's own limit
+for a run (`perRunLimitUSD`) failed. One that the limit of the comparison or another budget cut, such as that of the tenant,
+says nothing about its version: the comparison stops with the reason, and no later one uses that run. A model without a price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
 without a result.
 
 **The gate** of an agent is `off`, `warn` or `hold`. With `hold`, an edit in the console or over the API that changes how the

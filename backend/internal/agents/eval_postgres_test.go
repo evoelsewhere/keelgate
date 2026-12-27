@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -364,5 +365,82 @@ func TestPostgres_WorksSince(t *testing.T) {
 	}
 	if since, err := b.r.WorksSince(ctx, run); err != nil || since == nil || time.Since(*since) > time.Minute {
 		t.Errorf("works since %v, %v", since, err)
+	}
+}
+
+// boardRuns ends each run of a comparison as it is told, over the real store.
+type boardRuns struct {
+	*PostgresRepository
+	state   RunState
+	cost    float64
+	ceiling *inference.RunBudget
+	began   int
+}
+
+func (h *boardRuns) UnpreparedCases(context.Context) ([]EvalCase, error) { return nil, nil }
+func (h *boardRuns) WorkWaits(context.Context) (bool, error)             { return false, nil }
+func (h *boardRuns) startEvalRun(context.Context, evalRun) error         { h.began++; return nil }
+func (h *boardRuns) checkTrialRun(context.Context, string, string) (caseCheck, error) {
+	return caseCheck{passed: true}, nil
+}
+func (h *boardRuns) endTrialRun(context.Context, Run)           {}
+func (h *boardRuns) stopTrialRun(context.Context, string) error { return nil }
+func (h *boardRuns) readTrialRun(_ context.Context, id string) (*Run, float64, string, error) {
+	return &Run{ID: id, State: h.state}, h.cost, "", nil
+}
+func (h *boardRuns) budgetStop(context.Context, string) (*inference.RunBudget, bool, error) {
+	return h.ceiling, true, nil
+}
+
+// play moves a comparison on until it ends.
+func (b *evalBoard) play(h *boardRuns, t EvalTrial) *EvalTrial {
+	b.t.Helper()
+	ctx := context.Background()
+	types, _ := newModeTestService(b.t)
+	w := &EvalWorker{store: h, runs: h, agents: h, logger: types.logger, now: time.Now}
+	for range 40 {
+		got, err := b.r.EvalTrial(ctx, b.tenant, t.ID)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		if !got.open() {
+			return got
+		}
+		if err = w.advance(ctx, *got, false); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	b.t.Fatal("the comparison does not end")
+	return nil
+}
+
+func (b *evalBoard) prepared() {
+	b.t.Helper()
+	if _, err := b.r.pool.Exec(context.Background(), `UPDATE eval_cases SET seal_state = 'ready', seal_key = 'k' WHERE id = $1`, b.c.ID); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// A run that a budget outside of the agent cut leaves nothing behind for the next comparison.
+func TestPostgres_ACutRunIsNotUsedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ceiling inference.RunBudget
+		reason  string
+	}{
+		"the limit of the comparison": {inference.RunBudget{Window: "run", LimitUSD: 2.5}, "It reached its limit of 2.50 USD."},
+		"the budget of the tenant":    {inference.RunBudget{Window: "monthly", LimitUSD: 100}, "A budget outside of the comparison is used up, so no run can go on."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newEvalBoard(t)
+			b.prepared()
+			h := &boardRuns{PostgresRepository: b.r, state: RunStateBudgetExhausted, ceiling: &tc.ceiling}
+			if got := b.play(h, b.begin()); got.State != TrialStopped || got.StopReason != tc.reason || h.began != 1 {
+				t.Errorf("the first comparison: %s %q after %d runs", got.State, got.StopReason, h.began)
+			}
+			h.state, h.cost, h.began = RunStateIdle, 0.02, 0
+			if got := b.play(h, b.begin()); got.Verdict != TrialNoDifference || h.began != 4 {
+				t.Errorf("the second comparison: %q after %d runs, want %q after 4", got.Verdict, h.began, TrialNoDifference)
+			}
+		})
 	}
 }

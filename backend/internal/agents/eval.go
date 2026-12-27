@@ -28,7 +28,10 @@ const (
 	maxRunsOfOneCase   = 4 * evalTries
 	staleCheckingAfter = 3 * maxCheckTimeout
 	// startingFor is how long a run that is recorded may not exist yet: the process that recorded it is about to create it.
+	// The event that names the budget which stopped a run may be as late.
 	startingFor = time.Minute
+	// limitStep is the smallest difference between two limits in USD that the store keeps.
+	limitStep = 0.0001
 	// maxSealWait is how long the run that prepares a folder may wait for its agent, which is busy.
 	maxSealWait = time.Hour
 )
@@ -225,6 +228,8 @@ type EvalResult struct {
 	VersionKey string `json:"-"`
 	// questionsUSD is the part of CostUSD that asking the questions of the case took.
 	questionsUSD float64
+	// stops is why no further run of the comparison can go on, "" when one can.
+	stops string
 }
 
 // CaseAnswer is what a model said to a question about a run.
