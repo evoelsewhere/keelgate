@@ -6,7 +6,7 @@
 // without prop-drilling. The RSC page passes `initialData` to `ModelsProvider`
 // which bootstraps `useModels` synchronously — no useEffect hydration flash.
 
-import { createContext, useContext } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import { useModels } from '../_hooks/use-models';
 import type { ModelsStateShape } from '../_hooks/use-models';
 import type { ModelRow } from '../_types';
@@ -27,23 +27,27 @@ interface ModelsProviderProps {
 export function ModelsProvider({ initialData, initialError, children }: ModelsProviderProps) {
   const { preferences, updatePreferences } = usePreferences();
 
-  function handleFavouritesChange(next: Set<string>) {
-    updatePreferences((prev) => ({
-      ...prev,
-      modelGateway: { favouriteModels: [...next] },
-    }));
-  }
-
-  // Pass preference-seeded favourites as the initial value. useModels only
-  // consumes this in useState() initialization, so re-renders of ModelsProvider
-  // won't overwrite the user's in-session toggles.
-  const state = useModels(
-    initialData,
-    initialError,
-    new Set(preferences.modelGateway.favouriteModels),
-    handleFavouritesChange,
+  const state = useModels(initialData, initialError);
+  const { favouriteModels } = preferences.modelGateway;
+  const favourites = useMemo(() => new Set(favouriteModels), [favouriteModels]);
+  const toggleFavourite = useCallback(
+    (id: string) =>
+      updatePreferences((prev) => {
+        const { favouriteModels: had } = prev.modelGateway;
+        return {
+          ...prev,
+          modelGateway: {
+            favouriteModels: had.includes(id) ? had.filter((x) => x !== id) : [...had, id],
+          },
+        };
+      }),
+    [updatePreferences],
   );
-  return <ModelsContext.Provider value={state}>{children}</ModelsContext.Provider>;
+  return (
+    <ModelsContext.Provider value={{ ...state, favourites, toggleFavourite }}>
+      {children}
+    </ModelsContext.Provider>
+  );
 }
 
 // ── Consumer hook ─────────────────────────────────────────────────────────────

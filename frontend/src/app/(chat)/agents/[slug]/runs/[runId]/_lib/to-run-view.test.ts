@@ -268,6 +268,13 @@ describe('tool calls', () => {
     expect(step.diffs?.[0]).toMatchObject({ path: 'a.go', added: 1, removed: 1 });
   });
 
+  it.each(['Task', 'Agent', 'spawnAgent', 'agent'])('reads %s as a subagent', (name) => {
+    expect(stepOf(acpCallOf(tool(name, { description: 'Look around' })))).toMatchObject({
+      kind: 'subagent',
+      target: 'Look around',
+    });
+  });
+
   it('marks a call policy refused as denied', () => {
     const step = stepOf(
       acpCallOf(tool('Bash', { command: 'curl https://example.com' }, { result: 'egress denied' })),
@@ -345,7 +352,7 @@ function hookState(over: Partial<UseRunReturn>): UseRunReturn {
     connectionStatus: 'open',
     liveActivity: null,
     addHumanMessage: () => {},
-    closedDraft: null,
+    refusedAsEnded: false,
     returned: null,
     loadStatus: null,
     retryLoad: () => {},
@@ -863,14 +870,21 @@ describe('title', () => {
 });
 
 describe('earlierRunsOf', () => {
-  it('marks a failed run and a working run', () => {
-    const run = (id: string, state: RunWithAttribution['state']) =>
-      ({ id, state, created_at: '2026-10-14T08:00:00Z', summary: id }) as RunWithAttribution;
-    const got = earlierRunsOf([run('a', 'failed'), run('b', 'active'), run('c', 'completed')]);
-    expect(got.map((r) => [r.id, r.failed, r.running])).toEqual([
-      ['a', true, false],
-      ['b', false, true],
-      ['c', false, false],
-    ]);
+  it.each([
+    ['pending', 'waiting'],
+    ['starting', 'running'],
+    ['active', 'running'],
+    ['idle', 'waiting'],
+    ['completing', 'running'],
+    ['completed', undefined],
+    ['terminated', undefined],
+    ['failed', 'failed'],
+    ['budget_exhausted', 'failed'],
+  ] as const)('marks a run that is %s as %s', (state, mark) => {
+    const run = { id: 'a', state, created_at: '2026-10-14T08:00:00Z' } as RunWithAttribution;
+    const got = earlierRunsOf([run])[0]!;
+    expect((['running', 'waiting', 'failed'] as const).filter((m) => got[m])).toEqual(
+      mark ? [mark] : [],
+    );
   });
 });

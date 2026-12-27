@@ -51,6 +51,40 @@ describe('useAgentConfiguration bundles', () => {
   });
 });
 
+describe('useAgentConfiguration texts', () => {
+  it('is clean after a save of texts that end in blanks, which are no change', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setSystemPrompt('Read the diff first.\n'));
+    expect(result.current.changes).toEqual(['the instructions']);
+    await act(() => result.current.handleSave());
+    expect(sentBodies()[0]?.system_prompt).toBe('Read the diff first.');
+    expect(result.current.changes).toEqual([]);
+
+    act(() => result.current.setName(`${result.current.name} `));
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it('refuses an empty display name', async () => {
+    detail.updateAgentType.mockReset();
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setName('  '));
+    let saved = true;
+    await act(async () => {
+      saved = await result.current.handleSave();
+    });
+    expect(saved).toBe(false);
+    expect(result.current.saveError).toBe('Enter a display name.');
+    expect(result.current.saveErrorSection).toBe('identity');
+    expect(sentBodies()).toHaveLength(0);
+  });
+});
+
 describe('useAgentConfiguration effort', () => {
   it('names a changed effort, sends it, and sends an empty one to clear it', async () => {
     detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });

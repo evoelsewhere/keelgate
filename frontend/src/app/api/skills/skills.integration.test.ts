@@ -7,10 +7,10 @@ const mocks = vi.hoisted(() => ({
   fetchSkills: vi.fn(),
   fetchPlugins: vi.fn(),
   fetchBundles: vi.fn(),
-  getPreferences: vi.fn(),
+  readPreferences: vi.fn(),
 }));
 vi.mock('../../(dashboard)/_preferences/preferences-server', () => ({
-  getPreferences: mocks.getPreferences,
+  readPreferences: mocks.readPreferences,
 }));
 vi.mock('@keelgate/server/session', () => ({
   getSession: vi.fn().mockResolvedValue({ accessToken: 'test-token' }),
@@ -79,11 +79,17 @@ describe('GET /api/skills/library', () => {
   });
 
   it('takes the favourites from the stored preferences, not from the request', async () => {
-    mocks.getPreferences.mockResolvedValue({ skills: { favouriteSkills: ['a:pdf'] } });
+    mocks.readPreferences.mockResolvedValue({ skills: { favouriteSkills: ['a:pdf'] } });
 
     const res = await callLibrary('favourites=1&keys=a%3Alint');
 
     expect((await res.json()).data.items.map((i: { title: string }) => i.title)).toEqual(['pdf']);
+  });
+
+  it('does not say that there are no favourites when they could not be read', async () => {
+    mocks.readPreferences.mockResolvedValue(null);
+    expect((await callLibrary('favourites=1')).status).toBe(503);
+    expect((await callLibrary('')).status).toBe(200);
   });
 
   it('fails when neither kind can be read', async () => {

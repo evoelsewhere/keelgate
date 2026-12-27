@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import type { Loaded } from '@keelgate/server/load-failure';
 import { getSession, isSessionValid } from '@keelgate/server/session';
-import { getPreferences } from '../_preferences/preferences-server';
+import { readPreferences } from '../_preferences/preferences-server';
 import { CatalogsShell } from './_components/catalogs-shell';
 import { loadLibrary } from './_services/library-server';
 import { loadBundles, loadMarketplaces, loadSources } from './_services/skills-server';
@@ -42,8 +42,8 @@ export default async function CatalogsRoute({ searchParams }: CatalogsRouteProps
   // The library reads who has what from the bundles that the Bundles page shows.
   const reading = loadBundles(accessToken);
   const [library, sources, marketplaces, bundles] = await Promise.all([
-    getPreferences(accessToken).then(({ skills }) =>
-      loadLibrary(accessToken, browse, skills.favouriteSkills, reading),
+    readPreferences(accessToken).then((stored) =>
+      loadLibrary(accessToken, browse, stored?.skills.favouriteSkills ?? null, reading),
     ),
     loadSources(accessToken),
     loadMarketplaces(accessToken),

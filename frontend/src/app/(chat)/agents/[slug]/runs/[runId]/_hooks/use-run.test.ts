@@ -209,7 +209,14 @@ describe('useRun — server event envelope', () => {
   it('hands back a message the ended run refused, and does not keep it in the thread', async () => {
     server.use(
       http.post('/api/agents/runs/:runId/messages', () =>
-        HttpResponse.json({ code: 'run_closed', message: 'run is closed' }, { status: 409 }),
+        HttpResponse.json(
+          {
+            code: 'conflict',
+            message: 'run is not accepting messages',
+            details: { reason: 'run_closed' },
+          },
+          { status: 409 },
+        ),
       ),
     );
     const { result } = renderHook(() => useRun('run-1', 'slug'));
@@ -220,7 +227,8 @@ describe('useRun — server event envelope', () => {
       FakeEventSource.instances[0].open();
       result.current.addHumanMessage('one more thing');
     });
-    await waitFor(() => expect(result.current.closedDraft).toBe('one more thing'));
+    await waitFor(() => expect(result.current.refusedAsEnded).toBe(true));
+    expect(result.current.returned?.draft).toEqual({ text: 'one more thing', mentions: [] });
     expect(result.current.turns).toEqual([]);
     expect(result.current.isPending).toBe(false);
   });
@@ -787,6 +795,46 @@ describe('useRun — starting state', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('reads the run again on retryLoad, and says so when that fails too', async () => {
+    let up = false;
+    server.use(
+      http.get('/api/agents/runs/:runId', () =>
+        up
+          ? HttpResponse.json({ data: { id: 'run-1', state: 'pending' } })
+          : new HttpResponse(null, { status: 502 }),
+      ),
+    );
+    const { result } = renderHook(() => useRun('run-1', 'slug'));
+    await waitFor(() => expect(result.current.loadError).not.toBeNull());
+
+    act(() => result.current.retryLoad());
+    expect(result.current.loadError).toBeNull();
+    await waitFor(() => expect(result.current.loadError).not.toBeNull());
+
+    // A queued run's stream has no event that would have the run read.
+    up = true;
+    act(() => result.current.retryLoad());
+    await waitFor(() => expect(result.current.run?.id).toBe('run-1'));
+    expect(result.current.loadError).toBeNull();
+  });
+
+  it('takes the error away once the stream has the run read again', async () => {
+    let up = false;
+    server.use(
+      http.get('/api/agents/runs/:runId', () =>
+        up
+          ? HttpResponse.json({ data: { id: 'run-1', state: 'idle' } })
+          : new HttpResponse(null, { status: 502 }),
+      ),
+    );
+    const { result } = renderHook(() => useRun('run-1', 'slug'));
+    await waitFor(() => expect(result.current.loadError).not.toBeNull());
+    up = true;
+    act(() => replayOneExchange(FakeEventSource.instances[0]));
+    await waitFor(() => expect(result.current.run?.id).toBe('run-1'));
+    expect(result.current.loadError).toBeNull();
   });
 
   it('is starting only while the loaded state is pending or starting', async () => {

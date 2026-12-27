@@ -9,6 +9,7 @@ import { Fragment, useId, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  Button,
   Icon,
   NavItem,
   Skeleton,
@@ -176,6 +177,39 @@ export function NavEmpty({ rail }: { rail: boolean }) {
       <Text size="caption" color="muted">
         Your account holds no access to the console yet. Ask an administrator for a role.
       </Text>
+    </Stack>
+  );
+}
+
+/** What the viewer may open could not be read, which says nothing about their access. */
+export function NavUnread({ rail, onRetry }: { rail: boolean; onRetry?: () => void }) {
+  if (rail) {
+    return (
+      <Stack align="center" paddingBlock="comfortable" role="status">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Your permissions did not load. Try again"
+          title="Your permissions did not load. Try again"
+          onClick={onRetry}
+        >
+          <Icon name="triangle-alert" color="status-degraded" label="" />
+        </Button>
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap="snug" align="start" paddingInline="cozy" paddingBlock="comfortable" role="status">
+      <Icon name="triangle-alert" color="status-degraded" />
+      <Text size="supporting" weight="emphasis">
+        Your permissions did not load
+      </Text>
+      <Text size="caption" color="muted">
+        The console could not read what you may open. It tries again by itself.
+      </Text>
+      <Button size="sm" variant="outline" onClick={onRetry}>
+        Try again
+      </Button>
     </Stack>
   );
 }

@@ -25,7 +25,9 @@
  * GET  — returns the public (non-sensitive) portion of the current session for
  *        use by client components that need to know who is logged in.
  *
- *        Response: 200 { user, expiresAt, permissions, apiAuthoring, tenants }: active session
+ *        Response: 200 { user, expiresAt, permissions, apiAuthoring, tenants }: active session.
+ *                      `permissions.unread` is set when they could not be read: the scopes are then
+ *                      empty, which does not say that the person holds none
  *                  401 { error: 'unauthorized' }: no or expired session
  *
  * The access token and refresh token are NEVER included in GET responses —
@@ -109,9 +111,9 @@ interface ScopesResponse {
 
 /**
  * Fetches the principal's effective scope set from the policy authorization API.
- * Fail-closed: returns an empty scope set on any error.
+ * Null when it could not be read.
  */
-async function fetchScopes(accessToken: string): Promise<string[]> {
+async function fetchScopes(accessToken: string): Promise<string[] | null> {
   try {
     const res = await fetch(`${config.policyGatewayUrl}/policy/scopes`, {
       method: 'GET',
@@ -123,12 +125,12 @@ async function fetchScopes(accessToken: string): Promise<string[]> {
       signal: AbortSignal.timeout(5_000),
     });
 
-    if (!res.ok) return [];
+    if (!res.ok) return null;
 
     const data = (await res.json()) as ScopesResponse;
     return data.scopes ?? [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -348,7 +350,8 @@ export async function GET(): Promise<Response> {
   return Response.json({
     user: session.user,
     expiresAt: session.expiresAt,
-    permissions: { scopes },
+    // Fail-closed: without an answer nothing is allowed.
+    permissions: { scopes: scopes ?? [], ...(!scopes && { unread: true }) },
     apiAuthoring: session.apiAuthoring ?? true,
     tenants: tenantOptions(session),
     tenantId: session.tenantId,

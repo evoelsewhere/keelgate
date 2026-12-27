@@ -22,6 +22,7 @@ import { describeTool, policyDenial, type ToolKind } from './tool-activity';
 import {
   commandParts,
   ENDED,
+  WORKING,
   stepOf,
   str,
   type AcpKind,
@@ -557,7 +558,9 @@ export interface EarlierRun {
   /** How long ago it started: "3h". */
   meta: string;
   running: boolean;
-  /** The run ended in failure. */
+  /** For a reply or its place in the queue. */
+  waiting: boolean;
+  /** The run ended in failure or at its budget. */
   failed: boolean;
 }
 
@@ -566,7 +569,8 @@ export function earlierRunsOf(runs: RunWithAttribution[]): EarlierRun[] {
     id: r.id,
     label: r.summary || `Run ${r.id.slice(0, 8)}`,
     meta: relativeTime(r.created_at).replace(/ ago$/, ''),
-    running: r.state === 'active' || r.state === 'starting',
-    failed: r.state === 'failed',
+    running: WORKING.has(r.state),
+    waiting: r.state === 'pending' || r.state === 'idle',
+    failed: r.state === 'failed' || r.state === 'budget_exhausted',
   }));
 }

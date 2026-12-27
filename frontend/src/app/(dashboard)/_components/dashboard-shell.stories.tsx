@@ -166,6 +166,20 @@ export const Loading: Story = {
   decorators: [dashboardPage({ 'GET /api/auth/session': () => new Promise(() => {}) })],
 };
 
+/** The policy service does not answer: the sidebar says so and offers to try again. */
+export const PermissionsUnread: Story = {
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  decorators: [
+    dashboardPage({
+      'GET /api/auth/session': {
+        user: MOCK_USER,
+        permissions: { scopes: [], unread: true },
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      },
+    }),
+  ],
+};
+
 /** Someone without any role: the sidebar says there are no pages to open. */
 export const NoScopes: Story = {
   globals: { viewport: { value: 'desktop', isRotated: false } },

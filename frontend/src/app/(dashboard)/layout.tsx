@@ -4,8 +4,7 @@ import { DashboardShell } from './_components/dashboard-shell';
 import { TimeZoneCookie } from './_components/time-zone-cookie';
 import { AgentBuilderRoot } from './agents/_components/builder/agent-builder-root';
 import { PreferencesProvider } from './_preferences/preferences-context';
-import { getPreferences } from './_preferences/preferences-server';
-import { mergeWithDefaults } from './_preferences/preferences.schema';
+import { readPreferences } from './_preferences/preferences-server';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 
 /**
@@ -29,8 +28,8 @@ import { getSession, isSessionValid } from '@keelgate/server/session';
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
   const initialPreferences = isSessionValid(session)
-    ? await getPreferences(session.accessToken)
-    : mergeWithDefaults({});
+    ? await readPreferences(session.accessToken)
+    : null;
 
   return (
     <PermissionsProvider>

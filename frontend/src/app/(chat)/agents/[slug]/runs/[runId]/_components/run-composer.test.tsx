@@ -1,12 +1,15 @@
+import { createElement, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { RunView } from '../_lib/run-view';
+import { carriedDraft, forgetCarriedDraft } from '../../../../../chat/_lib/hand-over';
 import { Composer } from './run-composer';
 
 const context = vi.hoisted(() => ({
   canSteer: true,
   isStarting: false,
-  closedDraft: null as string | null,
+  refusedAsEnded: false,
   returned: null as unknown,
   addHumanMessage: vi.fn(),
 }));
@@ -18,6 +21,12 @@ vi.mock('../_context/run-context', () => ({
     stopError: null,
     ...context,
   }),
+}));
+
+// Outside of Next there is no router to navigate with, so a click stands for the navigation.
+vi.mock('next/link', () => ({
+  default: ({ onNavigate, ...props }: ComponentProps<'a'> & { onNavigate?: () => void }) =>
+    createElement('a', { ...props, onClick: onNavigate }),
 }));
 
 const run = { agent: { name: 'Coder', slug: 'coder' }, queued: [] } as unknown as RunView;
@@ -45,7 +54,8 @@ describe('Composer states', () => {
   beforeEach(() => {
     context.canSteer = true;
     context.isStarting = false;
-    context.closedDraft = null;
+    context.refusedAsEnded = false;
+    context.returned = null;
     context.addHumanMessage.mockClear();
   });
 
@@ -89,7 +99,8 @@ describe('Composer states', () => {
   });
 
   it('keeps a message the ended run refused, and offers a new run', () => {
-    context.closedDraft = 'One more thing';
+    context.refusedAsEnded = true;
+    context.returned = { draft: { text: 'One more thing', mentions: [] }, error: null };
     render(<Composer run={{ ...run, state: 'completed' }} />);
     expect(screen.getByRole('textbox')).toHaveTextContent('One more thing');
     expect(screen.getByRole('status')).toHaveTextContent('This run has ended.');
@@ -99,9 +110,31 @@ describe('Composer states', () => {
     );
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
+
+  it('takes the message along to the new run', async () => {
+    context.refusedAsEnded = true;
+    context.returned = { draft: { text: 'One more thing', mentions: [] }, error: null };
+    render(<Composer run={{ ...run, state: 'completed' }} />);
+    await userEvent.click(screen.getByRole('link', { name: 'New run' }));
+    expect(carriedDraft()?.text).toBe('One more thing');
+    forgetCarriedDraft();
+  });
 });
 
 describe('A message the API refused', () => {
+  it('comes back from a run that ended before what was typed since', async () => {
+    context.returned = null;
+    const { rerender } = render(<Composer run={{ ...run, state: 'idle' }} />);
+    const field = screen.getByRole('textbox', { name: 'Message Coder' });
+    await userEvent.type(field, 'And the tests');
+    context.returned = { draft: { text: 'One more thing', mentions: [] }, error: null };
+    context.refusedAsEnded = true;
+    rerender(<Composer run={{ ...run, state: 'idle' }} />);
+    expect(field).toHaveTextContent('One more thing And the tests');
+    context.returned = null;
+    context.refusedAsEnded = false;
+  });
+
   it('comes back with its tag marked, before what was typed since', () => {
     context.returned = null;
     const { rerender } = render(<Composer run={{ ...run, state: 'idle' }} />);

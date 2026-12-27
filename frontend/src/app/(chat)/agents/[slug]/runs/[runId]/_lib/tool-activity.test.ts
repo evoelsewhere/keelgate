@@ -55,6 +55,23 @@ describe('policyDenial', () => {
     expect(policyDenial(tool)).toEqual({ blocked: 'GitHub, merge' });
   });
 
+  const TEXT = 'A call that policy forbids is denied by policy and logged as "egress denied".';
+  it.each([
+    ['Read', { file_path: 'POLICY.md' }],
+    ['Grep', { pattern: 'policy' }],
+    ['Edit', { file_path: 'POLICY.md' }],
+    ['WebSearch', { query: 'policy' }],
+    ['Agent', { description: 'read the policy' }],
+    ['mcp__github__get_file_contents', { path: 'POLICY.md' }],
+  ])('does not take what a %s that succeeded brought back for a refusal', (name, input) => {
+    expect(policyDenial(call(name, input, { result: TEXT }))).toBeNull();
+  });
+
+  it('does not take a printed text about policy for the answer of the proxy', () => {
+    const result = 'A call that policy forbids is denied by policy and logged.';
+    expect(policyDenial(call('Bash', { command: 'cat POLICY.md' }, { result }))).toBeNull();
+  });
+
   it('ignores ordinary results', () => {
     expect(policyDenial(call('Bash', {}, { result: 'all good' }))).toBeNull();
   });

@@ -29,6 +29,10 @@ interface SessionContextValue {
   user: SessionUser | null;
   /** Whether the session has been loaded from the BFF. */
   loaded: boolean;
+  /** The permissions could not be read, so the empty `scopes` do not say that there are none. */
+  unread?: boolean;
+  /** Reads the session again now. It is also read again by itself while `unread`. */
+  retry?: () => void;
   /** False when the tenant takes its changes from its configuration repository. */
   apiAuthoring?: boolean;
   /** The eligible set from the last sign-in or switch. Empty for older sessions. */
@@ -49,10 +53,15 @@ const SessionContext = createContext<SessionContextValue>({
 
 // ── Provider ─────────────────────────────────────────────────────────────────
 
+const RETRY_MS = { first: 5_000, longest: 60_000 };
+
 /**
  * Fetches the full session (user identity + permissions) from the BFF and
  * provides both to all child components via a single context. This avoids
  * duplicate session fetches from multiple consumers.
+ *
+ * When the permissions cannot be read, it tries again by itself. Until then nothing is allowed on a
+ * first read, and a later one leaves what is known.
  *
  * Renders children immediately — components that depend on session data
  * check `loaded` to handle the async loading window.
@@ -65,25 +74,45 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   });
   const [reads, setReads] = useState(0);
   const refresh = useCallback(() => setReads((n) => n + 1), []);
+  const retry = useCallback(() => {
+    setValue((prev) => ({ ...prev, loaded: false, unread: false }));
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let mounted = true;
+    let retryMs = RETRY_MS.first;
 
     async function loadSession() {
-      const res = await fetch(ApiRoute.session.GET());
-      const data = res.ok ? await res.json() : null;
+      // A 401 is an answer: there is no session.
+      const { data, failed } = await fetch(ApiRoute.session.GET())
+        .then(async (res) => ({
+          data: res.ok ? await res.json() : null,
+          failed: !res.ok && res.status !== 401,
+        }))
+        .catch(() => ({ data: null, failed: true }));
 
       if (!mounted) return;
 
-      setValue({
+      const unread = failed || data?.permissions?.unread === true;
+      const read: SessionContextValue = {
         scopes: data?.permissions?.scopes ?? [],
         user: data?.user ?? null,
         loaded: true,
+        unread,
         apiAuthoring: data?.apiAuthoring,
         tenants: data?.tenants ?? [],
         tenantId: data?.tenantId,
-      });
+      };
+      setValue((prev) => (unread && stillHolds(prev, data) ? prev : read));
+
+      if (unread) {
+        timer = setTimeout(loadSession, retryMs);
+        retryMs = Math.min(retryMs * 2, RETRY_MS.longest);
+        return;
+      }
+      retryMs = RETRY_MS.first;
 
       // Schedule a proactive re-fetch 4 minutes before the token expires so
       // the context stays in sync for long-lived sessions. The middleware
@@ -97,9 +126,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    loadSession().catch(() => {
-      if (mounted) setValue({ scopes: [], user: null, loaded: true });
-    });
+    void loadSession();
 
     return () => {
       mounted = false;
@@ -107,8 +134,17 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
     };
   }, [reads]);
 
-  const session = useMemo(() => ({ ...value, refresh }), [value, refresh]);
+  const session = useMemo(() => ({ ...value, retry, refresh }), [value, retry, refresh]);
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
+}
+
+/** Whether permissions that were read are still those of the session that answers, if one does. */
+function stillHolds(
+  known: SessionContextValue,
+  data: { user?: SessionUser; tenantId?: string } | null,
+): boolean {
+  if (!known.loaded || known.unread || !known.user) return false;
+  return !data || (data.user?.sub === known.user.sub && data.tenantId === known.tenantId);
 }
 
 /** Supplies a fixed, loaded scope set. For tests and stories, where no BFF session exists. */

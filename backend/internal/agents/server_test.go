@@ -972,6 +972,24 @@ func TestHandleUpdateAgentType_MaxConcurrentRunsBelowOneIs400(t *testing.T) {
 	}
 }
 
+func TestHandleUpdateAgentType_EmptyNameIs400(t *testing.T) {
+	c, repo, _, _ := newTestController(t)
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot", Name: "Bot"})
+	for _, name := range []string{"", "  "} {
+		req := withTenantRequest(httptest.NewRequest(http.MethodPatch, "/api/v1/agent-types/at-1",
+			strings.NewReader(`{"name":"`+name+`"}`)), "t-1")
+		req.SetPathValue("id", "at-1")
+		w := httptest.NewRecorder()
+		c.handleUpdateAgentType(w, req)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name cannot be empty") {
+			t.Errorf("name %q: status %d body %s, want 400", name, w.Code, w.Body.String())
+		}
+	}
+	if at, err := repo.GetAgentType(t.Context(), "at-1"); err != nil || at.Name != "Bot" {
+		t.Errorf("stored agent = %+v, %v, want its name kept", at, err)
+	}
+}
+
 // slowReader holds every write until released, as a browser that stopped reading does.
 type slowReader struct {
 	streamRecorder

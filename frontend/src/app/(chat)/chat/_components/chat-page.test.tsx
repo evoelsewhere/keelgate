@@ -7,7 +7,7 @@ import type { ModelObject, RunWithAttribution } from '@keelgate/shared/api';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import { PreferencesProvider } from '@keelgate/app/(dashboard)/_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '@keelgate/app/(dashboard)/_preferences/preferences.schema';
-import { handedOver } from '../_lib/hand-over';
+import { carryDraft, handedOver } from '../_lib/hand-over';
 import { ChatPage } from './chat-page';
 
 const api = vi.hoisted(() => ({
@@ -106,6 +106,15 @@ describe('ChatPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'What should we work on next, Sam?' }),
     ).toBeInTheDocument();
+  });
+
+  it('takes over a message written for a run that ended, once', async () => {
+    carryDraft({ text: 'Take the second option', mentions: [] });
+    const { unmount } = render(<ChatPage agentSlug="coder" />);
+    expect(await composerFor('Coder')).toHaveTextContent('Take the second option');
+    unmount();
+    render(<ChatPage agentSlug="coder" />);
+    expect(await composerFor('Coder')).not.toHaveTextContent('Take the second option');
   });
 
   it('selects the agent of the newest run', async () => {

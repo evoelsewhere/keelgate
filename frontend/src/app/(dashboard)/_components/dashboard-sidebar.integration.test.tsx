@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
 import { PreferencesProvider } from '../_preferences/preferences-context';
@@ -196,6 +197,16 @@ describe('forms', () => {
       'true',
     );
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('does not say that there is no access when the permissions could not be read', async () => {
+    const retry = vi.fn();
+    as([], { user: { sub: 'u-1', name: 'Sam', email: 'sam@example.com' }, unread: true, retry });
+    renderSidebar();
+    expect(screen.getByRole('status')).toHaveTextContent('Your permissions did not load');
+    expect(screen.queryByText('No pages to open')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
   });
 
   it('says so to someone without any role, though some places need no scope', () => {

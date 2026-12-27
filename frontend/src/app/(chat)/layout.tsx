@@ -1,6 +1,5 @@
 import { PreferencesProvider } from '@keelgate/app/(dashboard)/_preferences/preferences-context';
-import { getPreferences } from '@keelgate/app/(dashboard)/_preferences/preferences-server';
-import { mergeWithDefaults } from '@keelgate/app/(dashboard)/_preferences/preferences.schema';
+import { readPreferences } from '@keelgate/app/(dashboard)/_preferences/preferences-server';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { ChatFrame } from './_components/chat-frame';
 
@@ -12,8 +11,8 @@ import { ChatFrame } from './_components/chat-frame';
 export default async function ChatLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
   const initialPreferences = isSessionValid(session)
-    ? await getPreferences(session.accessToken)
-    : mergeWithDefaults({});
+    ? await readPreferences(session.accessToken)
+    : null;
   return (
     <PreferencesProvider initialPreferences={initialPreferences}>
       <ChatFrame>{children}</ChatFrame>

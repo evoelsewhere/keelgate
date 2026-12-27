@@ -153,8 +153,8 @@ export interface UseRunReturn extends RunChatState {
   addHumanMessage: (content: string, draft?: MentionFieldValue) => void;
   /** A message the API refused, to put back in the composer. */
   returned: ReturnedMessage | null;
-  /** A message the run refused because it had ended (409 `run_closed`); it was not sent. */
-  closedDraft: string | null;
+  /** True once the run refused a message because it had ended. The message is in `returned`. */
+  refusedAsEnded: boolean;
   /** The HTTP status behind `loadError`; null when the server could not be reached. */
   loadStatus: number | null;
   /** Reads the run again after a failed first read. */
@@ -201,11 +201,13 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   const [canSteer, setCanSteer] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadStatus, setLoadStatus] = useState<number | null>(null);
+  // Bumped to read everything about the run again after a failed first read.
+  const [loadKey, setLoadKey] = useState(0);
   const [stopError, setStopError] = useState<string | null>(null);
   const [committedTurns, setCommittedTurns] = useState<Turn[]>([]);
   const [inProgressTurn, setInProgressTurn] = useState<AgentTurn | null>(null);
   const [isPending, setIsPending] = useState(false);
-  const [closedDraft, setClosedDraft] = useState<string | null>(null);
+  const [refusedAsEnded, setRefusedAsEnded] = useState(false);
   const [returned, setReturned] = useState<ReturnedMessage | null>(null);
   // Live run spend; refreshes as turns complete.
   const [spentUsd, setSpentUsd] = useState(0);
@@ -267,7 +269,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     const seq = ++loadSeq.current;
     // A failed re-read keeps the page it already drew; only a failed first read replaces it.
     const fail = (message: string, status: number | null = null) => {
-      if (loadedRef.current) return;
+      if (loadedRef.current || seq !== loadSeq.current) return;
       setLoadError(message);
       setLoadStatus(status);
     };
@@ -292,6 +294,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         }) => {
           if (!body.data || seq !== loadSeq.current) return;
           loadedRef.current = true;
+          setLoadError(null);
           setCanSteer(typeof body.can_steer === 'boolean' ? body.can_steer : null);
           setTraceUrl(body.trace_url ?? null);
           setRun(body.data);
@@ -369,10 +372,11 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           return;
         }
         const body = (await r.json()) as RunsPageResponse;
+        setEarlierRunsError(null);
         setEarlierRuns((body.data ?? []).filter((x) => x.id !== runId));
       })
       .catch(() => setEarlierRunsError(failed));
-  }, [runId, slug, loadRun, loadUsage]);
+  }, [runId, slug, loadKey, loadRun, loadUsage]);
 
   // Subscribe to the SSE event stream for this run.
   useEffect(() => {
@@ -1063,12 +1067,12 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           message?: string;
           details?: Record<string, unknown>;
         };
-        if (res.status === 409 && body.code === 'run_closed') {
+        if (res.status === 409 && body.details?.reason === 'run_closed') {
           // Not a failed message: it goes back to the composer, which offers a new run.
           fail('');
           setCommittedTurns((prev) => prev.filter((t) => t.id !== id));
-          setClosedDraft(content);
-          if (draft && mentions) setReturned({ draft, error: null });
+          setReturned({ draft: draft ?? { text: content, mentions: [] }, error: null });
+          setRefusedAsEnded(true);
           return;
         }
         if (draft && mentions && TAG_REFUSED.has(res.status)) {
@@ -1090,6 +1094,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
 
   function retryLoad(): void {
     setLoadError(null);
+    setLoadKey((k) => k + 1);
     reconnect();
   }
 
@@ -1147,7 +1152,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     spentUsd,
     addHumanMessage,
     returned,
-    closedDraft,
+    refusedAsEnded,
     interruptRun,
     reconnect,
   };

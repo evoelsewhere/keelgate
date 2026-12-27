@@ -113,8 +113,10 @@ export function RunPage({
 }) {
   const ctx = useRunContext();
   const live = !ENDED.has(ctx.runState ?? 'pending');
-  // A message an ended run refused stays in its composer until the reader leaves.
-  const composing = live || !!ctx.closedDraft;
+  // What was being written when the run ended stays in its composer until the reader leaves, and so
+  // does a message that the ended run refused.
+  const [writing, setWriting] = useState(false);
+  const composing = live || writing || ctx.refusedAsEnded;
   const now = useNow(live);
   const canRaiseBudget = useHasScope('platform:budgets:write');
   // The view and its rows rebuild when the run changes, not on the clock's tick or with each word
@@ -321,7 +323,11 @@ export function RunPage({
                                 'linear-gradient(to top, var(--color-background) 60%, transparent)',
                             }}
                           >
-                            <Composer run={run} enterFrom={enter?.from} />
+                            <Composer
+                              run={run}
+                              enterFrom={enter?.from}
+                              onWriting={live ? setWriting : undefined}
+                            />
                           </Stack>
                         ) : (
                           // Safari drops a scroller's bottom padding.

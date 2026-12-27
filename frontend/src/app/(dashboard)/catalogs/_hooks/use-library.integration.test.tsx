@@ -30,6 +30,9 @@ function serveLibrary(
       requests.push(Object.fromEntries(query));
       return respond(query);
     }),
+    http.get('/api/preferences', () =>
+      HttpResponse.json({ skills: { favouriteSkills: FAVOURITES } }),
+    ),
     http.put('/api/preferences', () => {
       requests.push({ saved: 'preferences' });
       return HttpResponse.json({});

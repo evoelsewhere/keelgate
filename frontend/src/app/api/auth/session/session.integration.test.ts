@@ -695,6 +695,20 @@ describe('GET /api/auth/session', () => {
     expect(body.apiAuthoring).toBe(returned);
   });
 
+  it.each([
+    [() => HttpResponse.json({}, { status: 503 }), true],
+    [() => HttpResponse.json({ scopes: [] }), undefined],
+  ])('tells permissions that could not be read from none', async (respond, unread) => {
+    vi.mocked(getSession).mockResolvedValue(
+      createSessionPayload() as unknown as IronSession<SessionPayload>,
+    );
+    vi.mocked(isSessionValid).mockReturnValue(true);
+    server.use(http.get('http://test-policy-service/policy/scopes', respond));
+
+    const body = (await (await GET()).json()) as { permissions: unknown };
+    expect(body.permissions).toEqual({ scopes: [], ...(unread && { unread }) });
+  });
+
   it('returns empty scopes when the policy authorization API is unavailable', async () => {
     const payload = createSessionPayload();
     vi.mocked(getSession).mockResolvedValue(payload as unknown as IronSession<SessionPayload>);

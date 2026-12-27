@@ -53,6 +53,12 @@ describe('ScopeGuard', () => {
     expect(screen.getByText('Protected content')).toBeInTheDocument();
   });
 
+  it('does not say Forbidden when the permissions could not be read', () => {
+    vi.mocked(useSession).mockReturnValue({ scopes: [], user: null, loaded: true, unread: true });
+    renderGuard('platform:grants:read');
+    expect(screen.getByText('Protected content')).toBeInTheDocument();
+  });
+
   it('renders the Forbidden message when the required scope is absent', () => {
     vi.mocked(useSession).mockReturnValue({ scopes: [], user: null, loaded: true });
     renderGuard('platform:grants:read');

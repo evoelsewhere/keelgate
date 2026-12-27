@@ -5,7 +5,7 @@ import { NAV_GROUPS } from '../_utils';
 import { AgentsAtWork, useOpenRunCount } from './agents-at-work';
 import { JumpToButton } from './jump-to';
 import { useSession } from './permissions-provider';
-import { NavEmpty, NavSkeleton, PlaceGroup, type RowContext } from './sidebar-nav-rows';
+import { NavEmpty, NavSkeleton, NavUnread, PlaceGroup, type RowContext } from './sidebar-nav-rows';
 import { useSidebarState } from './sidebar-state';
 import { useNav } from './use-nav';
 
@@ -25,7 +25,7 @@ export function DashboardSidebar({
   onNavigate?: () => void;
   variant?: 'fixed' | 'drawer';
 }) {
-  const { scopes, user, loaded } = useSession();
+  const { scopes, user, loaded, unread, retry } = useSession();
   const { mode } = useSidebarState();
   const { groups, active } = useNav();
   const openRuns = useOpenRunCount();
@@ -41,7 +41,7 @@ export function DashboardSidebar({
     }),
   };
   // Some places need no scope, but someone without any role finds nothing behind them. With no
-  // user the session could not be read, which says nothing about their access.
+  // user there is no session, which says nothing about their access.
   const empty = groups.length === 0 || (user !== null && scopes.length === 0);
 
   return (
@@ -50,6 +50,8 @@ export function DashboardSidebar({
         {variant === 'fixed' && <JumpToButton form={rail ? 'icon' : 'field'} />}
         {!loaded ? (
           <NavSkeleton rail={rail} groups={NAV_GROUPS} />
+        ) : unread ? (
+          <NavUnread rail={rail} onRetry={retry} />
         ) : empty ? (
           <NavEmpty rail={rail} />
         ) : (

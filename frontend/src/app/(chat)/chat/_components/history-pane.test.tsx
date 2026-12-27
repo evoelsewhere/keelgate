@@ -52,6 +52,23 @@ describe('HistoryPane', () => {
     },
   );
 
+  it('marks the open run waiting while it waits for a reply', () => {
+    render(<HistoryPane own={own([])} open={{ ...open, run: { ...open.run, state: 'idle' } }} />);
+    expect(screen.getByLabelText('Waiting')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['failed', 'Failed'],
+    ['budget_exhausted', 'Failed'],
+    ['idle', 'Waiting'],
+    ['pending', 'Waiting'],
+    ['active', 'Running'],
+    ['completed', 'Done'],
+  ] as const)('marks an earlier run that is %s as %s', (state, mark) => {
+    render(<HistoryPane own={own([{ ...run('run-1', 'Earlier', 'coder'), state }])} />);
+    expect(screen.getByLabelText(mark)).toBeInTheDocument();
+  });
+
   it('marks the open run done once it ended', () => {
     render(
       <HistoryPane own={own([])} open={{ ...open, run: { ...open.run, state: 'completed' } }} />,

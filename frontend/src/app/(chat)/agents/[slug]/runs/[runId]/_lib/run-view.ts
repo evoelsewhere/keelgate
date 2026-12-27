@@ -308,7 +308,7 @@ function firstLine(text: string): string {
   return lines.length > 1 ? `${lines[0]} …` : text;
 }
 
-const SUBAGENT_TOOLS = new Set(['Task', 'Agent', 'task', 'spawnAgent']);
+const SUBAGENT_TOOLS = new Set(['Task', 'Agent', 'task', 'spawnAgent', 'agent']);
 
 /** Splits `mcp__server__tool`, the name Claude Code and the legacy events give an MCP call. */
 function mcpName(call: AcpToolCall): { server: string; tool: string } | null {
@@ -669,6 +669,9 @@ export const ENDED: ReadonlySet<RunState> = new Set([
   'budget_exhausted',
   'terminated',
 ]);
+
+/** States a run works in, apart from waiting for a reply or in the queue. */
+export const WORKING: ReadonlySet<RunState> = new Set(['starting', 'active', 'completing']);
 
 /** "4m 05s", "18s", "820ms"; from two days on "3d 4h". */
 export function formatSpan(ms: number): string {
