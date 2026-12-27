@@ -107,7 +107,7 @@ describe('what it finds', () => {
     const [first, second] = options();
     expect(first).toContain('Task r-1');
     expect(second).toBe('Dashboard');
-    expect(options()).toContain('DeliveriesTriggers');
+    expect(options()).toContain('DeliveriesFactories');
     expect(options().at(-1)).toBe('New agent');
   });
 
@@ -131,6 +131,17 @@ describe('what it finds', () => {
     await user.type(field, 'grants policy');
     await user.click(await screen.findByRole('option', { name: /Grants/ }));
     expect(nav.push).toHaveBeenCalledWith('/policy/grants');
+  });
+
+  it.each([
+    ['agents', 'All agentsFactories', '/agents'],
+    ['triggers', 'All triggersFactories', '/triggers'],
+  ])('finds the list of all %s by that word', async (word, name, href) => {
+    const { user, field } = await open();
+    await user.type(field, word);
+    await waitFor(() => expect(options()).toContain(name));
+    await user.click(screen.getAllByRole('option').find((o) => o.textContent === name)!);
+    expect(nav.push).toHaveBeenCalledWith(href);
   });
 
   it('finds a place by its former name, and a page that the top bar leaves out', async () => {
@@ -159,7 +170,7 @@ describe('what it finds', () => {
     await open(['events:read']);
     await screen.findByRole('option', { name: /Task r-1/ });
     expect(options()).not.toContain('New agent');
-    expect(options()).not.toContain('Agents');
+    expect(options()).not.toContain('All agentsFactories');
     expect(options()).toContain('Events');
     expect(asked).toEqual([]);
   });

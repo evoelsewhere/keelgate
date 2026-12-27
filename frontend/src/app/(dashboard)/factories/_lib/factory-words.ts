@@ -5,7 +5,7 @@ import type { FactoryActivity, FactoryTicket, RepositoryImport } from '@keelgate
 import { shortElapsed } from '../../agents/_types';
 import type { TriggerRow } from '../../triggers/_types';
 import type { FlowModel } from './flow-model';
-import { importState, refusedItems } from './repository-import';
+import { appliedIds, importState, refusedItems } from './repository-import';
 
 export interface StateWords {
   text: string;
@@ -17,7 +17,7 @@ export function factoryTriggers(
   factory: RepositoryImport,
   triggers: TriggerRow[] | null,
 ): TriggerRow[] {
-  const ids = new Set(factory.items.flatMap((i) => (i.kind === 'triggers' && i.id ? [i.id] : [])));
+  const ids = appliedIds(factory, 'triggers');
   return triggers?.filter((t) => ids.has(t.id)) ?? [];
 }
 

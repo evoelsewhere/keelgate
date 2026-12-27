@@ -54,7 +54,15 @@ export function FactoryRowActions({ factory, canWrite, busy, onSync }: FactoryRo
             <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=tickets`}>Tickets</Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
-            <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=parts`}>Parts</Link>
+            <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=agents`}>Agents</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=triggers`}>Triggers</Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=repository`}>
+              Repository
+            </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

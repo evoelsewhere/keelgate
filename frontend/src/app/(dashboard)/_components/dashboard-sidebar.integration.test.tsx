@@ -78,8 +78,6 @@ describe('places', () => {
     expect(placesOf('Start')).toEqual(['Dashboard', 'Runs']);
     expect(placesOf('Build')).toEqual([
       'Factories',
-      'Agents',
-      'Triggers',
       'Environments',
       'Skills & plugins',
       'Integrations',
@@ -92,7 +90,8 @@ describe('places', () => {
   it('leaves out what the scopes do not admit, and leads to the page that is open', () => {
     as(['platform:roles:read', 'agents:types:pr-summariser:read']);
     renderSidebar();
-    expect(placesOf('Build')).toEqual(['Agents', 'Integrations']);
+    expect(placesOf('Build')).toEqual(['Factories', 'Integrations']);
+    expect(screen.getByRole('link', { name: 'Factories' })).toHaveAttribute('href', '/agents');
     expect(screen.getByRole('link', { name: 'Policy' })).toHaveAttribute('href', '/policy/roles');
     expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
       'href',
@@ -114,12 +113,12 @@ describe('places', () => {
 
   it('fetches a page ahead when a mouse or the focus reaches its link, never on touch', () => {
     renderSidebar();
-    const link = screen.getByRole('link', { name: 'Agents' });
+    const link = screen.getByRole('link', { name: 'Runs' });
     fireEvent.pointerEnter(link, { pointerType: 'touch' });
     expect(nav.prefetch).not.toHaveBeenCalled();
     fireEvent.pointerEnter(link, { pointerType: 'mouse' });
     fireEvent.focus(link);
-    expect(nav.prefetch.mock.calls).toEqual([['/agents'], ['/agents']]);
+    expect(nav.prefetch.mock.calls).toEqual([['/runs'], ['/runs']]);
   });
 });
 

@@ -1,6 +1,7 @@
 'use client';
 
-/** @tier 3: factories-scoped. Everything the repository brings, what the last sync did with it, and the way into each. */
+/** @tier 3: factories-scoped. Everything the repository brings, what the last sync did with it, and the way into each. A part of
+ * the Repository tab. */
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -136,14 +137,14 @@ function PartRow({ item, parts }: { item: RepositoryImportItem; parts: FactoryPa
   );
 }
 
-export interface PartsTabProps {
+export interface PartsListProps {
   factory: RepositoryImport;
   parts: FactoryParts;
   actions: FactoryActions;
   canWrite: boolean;
 }
 
-export function PartsTab({ factory, parts, actions, canWrite }: PartsTabProps) {
+export function PartsList({ factory, parts, actions, canWrite }: PartsListProps) {
   const [replacing, setReplacing] = useState(false);
   const replaceable = factory.items.filter((i) => i.replaceable);
   if (factory.items.length === 0) {

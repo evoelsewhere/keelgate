@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3: factories-scoped. Where a factory comes from, how it is kept in step, and the way to let it go. */
+/** @tier 3: factories-scoped. Where a factory comes from, what it brings, how it is kept in step, and the way to let it go. */
 
 import { useState } from 'react';
 import {
@@ -11,6 +11,7 @@ import {
   CardContent,
   ConfirmDialog,
   FactList,
+  Heading,
   Stack,
   Text,
   Toggle,
@@ -19,17 +20,26 @@ import {
 import { TimeAgo } from '@keelgate/components';
 import type { RepositoryImport } from '@keelgate/shared/api';
 import type { FactoryActions } from '../../_hooks/use-factory-actions';
-import { kindCounts, shortCommit } from '../../_lib/repository-import';
+import type { FactoryParts } from '../../_lib/flow-model';
+import { kindCounts, refusedItems, shortCommit } from '../../_lib/repository-import';
+import { PartsList } from './parts-list';
 
 export interface RepositoryTabProps {
   factory: RepositoryImport;
+  parts: FactoryParts;
   actions: FactoryActions;
   /** The person may write agents and the tenant takes writes from the console. */
   canWrite: boolean;
   onDisconnected: () => void;
 }
 
-export function RepositoryTab({ factory, actions, canWrite, onDisconnected }: RepositoryTabProps) {
+export function RepositoryTab({
+  factory,
+  parts,
+  actions,
+  canWrite,
+  onDisconnected,
+}: RepositoryTabProps) {
   const [leaving, setLeaving] = useState(false);
   const github = `https://github.com/${factory.repository}`;
   const facts: Fact[] = [
@@ -68,8 +78,23 @@ export function RepositoryTab({ factory, actions, canWrite, onDisconnected }: Re
   const failed = (action: string) =>
     actions.problem?.action === action ? actions.problem.message : null;
 
+  // What was refused is why a person comes here, so it stands first.
+  const refused = refusedItems(factory).length > 0;
+  const brings = (
+    <Stack gap="cozy">
+      <Stack gap="tight">
+        <Heading variant="label">What it brings</Heading>
+        <Text size="caption" color="muted">
+          {kindCounts(factory.items) || 'Nothing yet'}, and what the last sync did with each.
+        </Text>
+      </Stack>
+      <PartsList factory={factory} parts={parts} actions={actions} canWrite={canWrite} />
+    </Stack>
+  );
+
   return (
     <Stack gap="comfortable" maxWidth="document">
+      {refused && brings}
       <Card>
         <CardContent padded>
           <FactList facts={facts} />
@@ -101,6 +126,8 @@ export function RepositoryTab({ factory, actions, canWrite, onDisconnected }: Re
           </Stack>
         </CardContent>
       </Card>
+
+      {refused ? null : brings}
 
       {canWrite && (
         <Card>

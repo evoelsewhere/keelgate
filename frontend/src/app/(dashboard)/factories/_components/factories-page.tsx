@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Alert,
@@ -224,7 +225,19 @@ export function FactoriesPage() {
           icon="place-factories"
           title="No factories yet"
           description="A factory is a GitHub repository with agents, the triggers that start them and the sandboxes they work in. Import one and they work through a job together: one writes, another checks, a person decides."
-          {...(!locked && { action: importButton })}
+          {...(!locked && {
+            action: (
+              <Stack direction="horizontal" gap="snug" justify="center" wrap>
+                {importButton}
+                {canWrite && (
+                  // One agent on its own needs no repository.
+                  <Button variant="outline" asChild>
+                    <Link href={APP_ROUTES.agents.new}>New agent</Link>
+                  </Button>
+                )}
+              </Stack>
+            ),
+          })}
         />
       ) : (
         <>

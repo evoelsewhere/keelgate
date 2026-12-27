@@ -1,6 +1,8 @@
 // Example data for the stories and tests of the factories: invented repositories, people and tickets.
 
 import type {
+  AgentInsightsResponse,
+  AgentRunStats,
   AgentType,
   FactoryActivity,
   FactoryStepFigures,
@@ -616,6 +618,36 @@ export const BROKEN: RepositoryImport = {
 /** Where the triggers of the factories come from. */
 export const SOURCES = [{ id: 'src-github', name: 'github', provider: 'github' }];
 
+/** What each agent spent in a period, for the tab Agents. */
+export const DESK_INSIGHTS: AgentInsightsResponse = {
+  period: '7d',
+  time_zone: 'Europe/Berlin',
+  usage: DESK_AGENTS.map((a, i) => ({
+    agent_slug: a.slug,
+    prompt_tokens: 90_000,
+    completion_tokens: 12_000,
+    cache_read_tokens: 400_000,
+    cache_creation_tokens: 30_000,
+    total_tokens: 532_000,
+    estimated_cost_usd: [6.1, 3.2, 4.4, 13.9, 7.8, 4.2, 1.1, 0.5][i] ?? 1,
+  })),
+  total_cost_usd: 63.7,
+  previous_total_usd: 58.2,
+  models: [],
+  trend: [],
+};
+
+/** Two runs of the Builder and one of QA are live. */
+export const DESK_RUN_STATS = {
+  current: {
+    total: 90,
+    by_state: { active: 3 },
+    live: 3,
+    longest_live_ms: 22 * 60_000,
+    live_by_agent_type: { 'at-builder': 2, 'at-qa': 1 },
+  },
+} as unknown as AgentRunStats;
+
 export function factoryRoutes(
   factories: [RepositoryImport, FactoryActivity][],
   {
@@ -634,5 +666,7 @@ export function factoryRoutes(
     'GET /api/agents/types': { data: agents },
     'GET /api/trigger-sources': { data: SOURCES },
     'GET /api/triggers': { data: { triggers, stats: null } },
+    'GET /api/agents/insights': DESK_INSIGHTS,
+    'GET /api/agents/runs/stats': { data: DESK_RUN_STATS },
   };
 }

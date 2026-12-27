@@ -73,6 +73,21 @@ describe('resolveNav', () => {
     expect(b([]).pages.map((p) => p.id)).toEqual(['b.x']);
   });
 
+  it('leads who may see single agents only from Factories to the list of agents', () => {
+    const factories = (scopes: string[]) =>
+      resolveNav(NAV_GROUPS, scopes)
+        .flatMap((g) => g.places)
+        .find((p) => p.id === 'factories');
+    expect(factories(['agents:types:apollo:read'])).toMatchObject({
+      href: '/agents',
+      pages: [{ label: 'All agents' }],
+    });
+    expect(factories(['triggers:read'])!.pages.map((p) => p.label)).toEqual([
+      'All triggers',
+      'Deliveries',
+    ]);
+  });
+
   it('shows someone with no scopes what needs none', () => {
     const places = resolveNav(NAV_GROUPS, []).flatMap((g) => g.places);
     expect(places.map((p) => [p.label, p.href])).toEqual([
@@ -139,7 +154,7 @@ describe('NAV_GROUPS', () => {
   });
 
   it('keeps the sidebar short enough to fit a laptop screen', () => {
-    expect(places).toHaveLength(14);
+    expect(places).toHaveLength(12);
   });
 
   it('opens the Model Gateway index on its overview', () => {
@@ -156,10 +171,12 @@ describe('findActive', () => {
   };
 
   it.each([
-    ['/agents', null, ['agents', 'agents.page', true]],
-    ['/agents/apollo/runs/1', null, ['agents', 'agents.page', false]],
-    ['/triggers', null, ['triggers', 'triggers.list', true]],
-    ['/triggers', 'deliveries', ['triggers', 'triggers.deliveries', true]],
+    ['/agents', null, ['factories', 'factories.agents', true]],
+    ['/agents/apollo/runs/1', null, ['factories', 'factories.agents', false]],
+    ['/triggers', null, ['factories', 'factories.triggers', true]],
+    ['/triggers', 'deliveries', ['factories', 'factories.deliveries', true]],
+    ['/factories/4f1c', null, ['factories', 'factories.page', false]],
+    ['/memory', null, ['factories', 'factories.memory', true]],
     ['/environments/images', null, ['environments', 'environments.images', true]],
     ['/catalogs/bundles/review', null, ['skills', 'skills.bundles', false]],
     ['/catalogs/skills/team/pdf', null, ['skills', 'skills.list', false]],
@@ -178,7 +195,7 @@ describe('findActive', () => {
   });
 
   it('takes an unknown tab for the first page of the address', () => {
-    expect(at('/triggers', 'gone')).toEqual(['triggers', 'triggers.list', true]);
+    expect(at('/triggers', 'gone')).toEqual(['factories', 'factories.triggers', true]);
   });
 
   it('keeps the place for a viewer who may not open the page of the bare address', () => {

@@ -21,6 +21,8 @@ export interface AgentCardProps {
   spend: number | null;
   /** Where a declared agent comes from, when that is known. */
   factory: FactoryRef | undefined;
+  /** Says where a declared agent comes from. */
+  origin: boolean;
   onRun: (agent: AgentListRow) => void;
 }
 
@@ -32,7 +34,7 @@ const CLAMP_2 = {
   overflow: 'hidden',
 } as const;
 
-export function AgentCard({ agent, liveRuns, spend, factory, onRun }: AgentCardProps) {
+export function AgentCard({ agent, liveRuns, spend, factory, origin, onRun }: AgentCardProps) {
   const router = useRouter();
   const href = APP_ROUTES.agents.detail(agent.slug);
   const facts = [
@@ -72,14 +74,16 @@ export function AgentCard({ agent, liveRuns, spend, factory, onRun }: AgentCardP
               />
             </Stack>
           </Stack>
-          {(agent.identityMode === 'delegated' || agent.declared) && (
+          {(agent.identityMode === 'delegated' || (origin && agent.declared)) && (
             <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
               {agent.identityMode === 'delegated' && (
                 <Text size="caption" color="subtle">
                   Delegated
                 </Text>
               )}
-              {agent.declared && <OriginBadge factory={factory} repository={agent.repository} />}
+              {origin && agent.declared && (
+                <OriginBadge factory={factory} repository={agent.repository} />
+              )}
             </Stack>
           )}
           <Text size="supporting" color="muted" style={CLAMP_2}>

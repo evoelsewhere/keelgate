@@ -31,11 +31,15 @@ import {
   DESK,
   DESK_ACTIVITY,
   DESK_AGENTS,
+  DESK_INSIGHTS,
+  DESK_RUN_STATS,
   DESK_TRIGGERS,
   DESK_WITHOUT_FLOW,
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
   SOURCES,
+  agentOf,
+  triggerOf,
 } from '../factories-mock-data';
 
 function serve(
@@ -49,6 +53,8 @@ function serve(
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
     http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
+    http.get('/api/agents/insights', () => HttpResponse.json(DESK_INSIGHTS)),
+    http.get('/api/agents/runs/stats', () => HttpResponse.json({ data: DESK_RUN_STATS })),
   );
 }
 
@@ -109,11 +115,13 @@ describe('FactoryPage', () => {
 
   it('holds the tab, the step and the followed ticket in the address', async () => {
     serve(DESK);
+    // The address of the tab that Repository holds now.
     open(DESK, '?tab=parts');
-    expect(await screen.findByRole('tab', { name: /^Parts/ })).toHaveAttribute(
+    expect(await screen.findByRole('tab', { name: 'Repository' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
+    expect(screen.getByRole('heading', { name: 'What it brings' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Flow' }));
     expect(query().get('tab')).toBeNull();
 
@@ -354,6 +362,63 @@ describe('FactoryPage', () => {
     expect(sent).toHaveLength(12);
     expect(sent).not.toContain('tr-desk-new');
     expect(sent).not.toContain('tr-desk-comment');
+  });
+
+  it('lists its agents with what they cost and run, and no agent of others', async () => {
+    serve(DESK);
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({ data: [...DESK_AGENTS, agentOf('stranger', 'Stranger')] }),
+      ),
+    );
+    open(DESK, '?tab=agents');
+    const row = async (name: string) =>
+      (await screen.findByRole('row', { name: new RegExp(`Open ${name}|^${name}`) })).textContent;
+    await screen.findByText('$13.90');
+    expect(await row('Builder')).toMatch(/builder.*Healthy.*2\$13\.90/);
+    expect(screen.getByRole('tab', { name: 'Agents8' })).toBeInTheDocument();
+    expect(screen.queryByText('Stranger')).not.toBeInTheDocument();
+    // Every agent here is of this factory, so no row says it.
+    expect(screen.queryByText('Issue desk', { selector: 'a' })).not.toBeInTheDocument();
+  });
+
+  it('says how many of its agents are not shared with the viewer', async () => {
+    serve(DESK);
+    server.use(
+      http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS.slice(0, 7) })),
+    );
+    open(DESK, '?tab=agents');
+    expect(await screen.findByText('One more agent is not shared with you.')).toBeInTheDocument();
+  });
+
+  it('lists its own triggers, turns one off, and shows that in the diagram', async () => {
+    const stranger = triggerOf('stranger', 'builder');
+    let triggers = [...DESK_TRIGGERS, stranger];
+    serve(DESK);
+    server.use(
+      http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
+      http.patch('/api/triggers/:id', async ({ params, request }) => {
+        const body = (await request.json()) as { enabled: boolean };
+        triggers = triggers.map((t) => (t.id === params.id ? { ...t, ...body } : t));
+        return HttpResponse.json({ data: triggers.find((t) => t.id === params.id) });
+      }),
+    );
+    open(DESK, '?tab=triggers');
+    const heartbeat = await screen.findByRole('switch', { name: /desk-heartbeat/ });
+    expect(screen.queryByText('stranger')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New trigger' })).not.toBeInTheDocument();
+    await userEvent.click(heartbeat);
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: /desk-heartbeat/ })).not.toBeChecked(),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Flow' }));
+    expect(await node(/^Every hour: trigger\..*turned off/)).toBeInTheDocument();
+  });
+
+  it('says that triggers are not shared with who may not see them', async () => {
+    serve(DESK);
+    open(DESK, '?tab=triggers', ['agents:types:read']);
+    expect(await screen.findByText('You may not see triggers')).toBeInTheDocument();
   });
 
   it('offers no change to who may only read, and draws the flow without the triggers', async () => {
