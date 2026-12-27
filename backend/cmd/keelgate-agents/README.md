@@ -196,8 +196,8 @@ differ in `not_restored`. An agent of a file or a repository is refused as for a
 A memory is a note of at most 500 characters that later runs start with. It belongs to one agent or to one repository
 (`host/owner/name`). Only repositories on the host of `github.webURL` have notes, since runs know no others: a name without a
 host is one there, and a note for another host is refused. One that was written before can be read and retired. `memories`
-holds its state, `memory_versions` a row for each edit of its text, and `run_memories` which run got which version. Nothing
-is deleted.
+holds its state, `memory_versions` a row for each edit of its text, and `run_memories` which run got which version. What a run
+says about a note counts for the version that it read last. Nothing is deleted.
 
 At its start a run gets the notes in use of its agent, then those of the repositories it knows from its start and whose
 contents its agent may read through a connection: 10 at most, and 5,000 characters. A run of an agent that works with a

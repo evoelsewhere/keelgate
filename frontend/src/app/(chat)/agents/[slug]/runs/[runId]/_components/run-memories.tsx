@@ -131,9 +131,11 @@ function Group({ title, children }: { title: string; children: ReactNode[] }) {
 function memoriesWords(data: RunMemoriesResponse | null | undefined): string {
   const got = data?.memories ?? [];
   if (!got.length) return '1 proposed';
+  // A memory that changed while the run worked is there in each version that the run read.
+  const memories = new Set(got.map((m) => m.id)).size;
   const helped = got.filter((m) => m.feedback === 'helped').length;
   const wrong = got.filter((m) => m.feedback === 'wrong').length;
-  return [`${got.length}`, helped > 0 && `${helped} helped`, wrong > 0 && `${wrong} wrong`]
+  return [`${memories}`, helped > 0 && `${helped} helped`, wrong > 0 && `${wrong} wrong`]
     .filter(Boolean)
     .join(', ');
 }
@@ -174,12 +176,12 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
         <Stack gap="relaxed">
           <Group title="Started with">
             {atStart.map((m) => (
-              <Given key={m.id} memory={m} />
+              <Given key={`${m.id} ${m.version}`} memory={m} />
             ))}
           </Group>
           <Group title="Found by searching">
             {found.map((m) => (
-              <Given key={m.id} memory={m} />
+              <Given key={`${m.id} ${m.version}`} memory={m} />
             ))}
           </Group>
           <Group title="Proposed by this run">

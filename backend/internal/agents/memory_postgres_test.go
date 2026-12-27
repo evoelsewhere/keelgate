@@ -328,3 +328,62 @@ func TestPostgres_RestoreOfARejectedJoinedNote(t *testing.T) {
 		t.Errorf("in use: %v, want both", got)
 	}
 }
+
+// What a run says about a note counts for the version that it read last, whatever became of the note since.
+func TestPostgres_FeedbackOnTheVersionReadLast(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	m := b.add(b.memory(MemoryOwner{AgentTypeID: b.agent.ID}, MemoryActive, "Use --old.", ""))
+	run, other := b.run(), b.run()
+	give := func(run, given string, m *Memory) {
+		t.Helper()
+		if err := b.r.GiveMemories(ctx, run, given, []Memory{*m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit := func(version int, text string) *Memory {
+		t.Helper()
+		m, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, version, "user-2", func(m *Memory) error { m.Text = text; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	give(run, givenAtStart, m)
+	give(other, givenAtStart, m)
+	second := edit(1, "Use --new.")
+	give(run, givenByRecall, second)
+	give(run, givenByRecall, second)
+	say := func(run string) *Memory {
+		t.Helper()
+		if err := b.r.PutFeedback(ctx, run, m.ID, FeedbackWrong, "There is no --new.", false); err != nil {
+			t.Fatal(err)
+		}
+		now, err := b.r.Memory(ctx, b.tenant, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now
+	}
+	// The other run read the first version alone, so what it says is not about the second.
+	if now := say(other); now.Wrong != 0 || now.Runs != 2 {
+		t.Errorf("a report on the first version counts for the second: %d wrong, %d runs", now.Wrong, now.Runs)
+	}
+	if now := say(run); now.Wrong != 1 || now.Runs != 2 {
+		t.Errorf("%d wrong and %d runs, want 1 and 2", now.Wrong, now.Runs)
+	}
+	given, err := b.r.GivenMemories(ctx, run)
+	if err != nil || len(given) != 2 {
+		t.Fatalf("given %+v, %v", given, err)
+	}
+	if g := given[0]; g.Given != givenAtStart || g.Text != "Use --old." || g.Feedback != "" {
+		t.Errorf("it started with %+v", g)
+	}
+	if g := given[1]; g.Given != givenByRecall || g.Text != "Use --new." || g.Feedback != FeedbackWrong {
+		t.Errorf("it found %+v", g)
+	}
+	// A third version that the run never read takes no report on the second.
+	edit(2, "Use --newest.")
+	if now := say(run); now.Version != 3 || now.Wrong != 0 {
+		t.Errorf("version %d has %d reports of a run that did not read it", now.Version, now.Wrong)
+	}
+}

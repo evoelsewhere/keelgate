@@ -86,6 +86,39 @@ const press =
 /** The memories as the run got them, those it found later, and the one it proposed. */
 export const Memories: Story = { ...Page, play: press(/^Memories/, /^Started with/) };
 
+const [GIVEN] = RUN_MEMORIES.memories;
+const CHANGED = startedWith('9b1d0e6f-3a8c-4d21-8f7a-5b7e6e1f0b7d', {
+  configuration: CONFIGURATION,
+  memories: {
+    memories: [
+      { ...GIVEN!, changed_since: true, feedback: '', feedback_reason: '' },
+      {
+        ...GIVEN!,
+        text: 'Route.Length returns metres since version 3.',
+        version: 2,
+        given: 'recall',
+        feedback: 'wrong',
+        feedback_reason: 'The test of version 4 still divides by 1000.',
+      },
+    ],
+    proposal: null,
+  },
+});
+
+/** A person changed a memory while the run worked: the run read both texts, and spoke of the later one. */
+export const MemoryChangedMeanwhile: Story = {
+  decorators: [
+    (Story) => (
+      <ChatFrame>
+        <Story />
+      </ChatFrame>
+    ),
+    ...runStory([CHANGED]),
+  ],
+  render: () => <RunShell slug="code-reviewer" runId={CHANGED.body.data.id} />,
+  play: press(/^Memories/, /^Started with/),
+};
+
 /** What is different from the version before. */
 export const Changes: Story = { ...Page, play: press(/^Version/, 'Show what changed') };
 

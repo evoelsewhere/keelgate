@@ -136,6 +136,27 @@ describe('RailMemories', () => {
     );
   });
 
+  it('shows both versions of a memory that changed while the run worked, and counts it once', async () => {
+    const [first] = RUN_MEMORIES.memories;
+    serveMemories({
+      memories: [
+        { ...first!, text: 'Use --old.', changed_since: true, feedback: '', feedback_reason: '' },
+        { ...first!, text: 'Use --new.', version: 2, given: 'recall', feedback: 'wrong' },
+      ],
+      proposal: null,
+    });
+    renderWithProviders(<RailMemories runId="run-1" slug="code-reviewer" />);
+    await open('Memories 1, 1 wrong');
+    await userEvent.click(screen.getByRole('button', { name: 'Started with 1 memory' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const start = within(dialog.getByRole('region', { name: 'Started with' }));
+    expect(start.getByText('Use --old.')).toBeInTheDocument();
+    expect(start.getByText('The run did not say whether it helped.')).toBeInTheDocument();
+    const found = within(dialog.getByRole('region', { name: 'Found by searching' }));
+    expect(found.getByText('Use --new.')).toBeInTheDocument();
+    expect(found.getByText(/The run said that it is wrong/)).toBeInTheDocument();
+  });
+
   it('shows nothing when there is none, and reads nothing before the run starts', async () => {
     const reads = serveMemories({ memories: [], proposal: null });
     run.state = 'pending';
