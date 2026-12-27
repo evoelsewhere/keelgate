@@ -793,6 +793,67 @@ func TestAlertOver_EveryMessageTakenInGetsItsOutcome(t *testing.T) {
 	}
 }
 
+// What a claimed message of an alert becomes when it takes in what arrived of its
+// alert is the queue row the worker holds. The rows of the messages taken in are
+// removed in the same transaction, so a message that came back under the id of one
+// of them would have every later write of its dispatch refused: the hold for a
+// starting run, the wait for a fault to pass. The row carries the delivery of the
+// message that is left, which is another than the claimed one in three of the four
+// cases a dispatch meets.
+func TestTakeInAlert_TheRowThatStaysIsTheOneTheWorkerClaimed(t *testing.T) {
+	claimed := alertMessage("row-claimed", "del-claimed", integrations.AlertFiring)
+	repeat := alertMessage("row-repeat", "del-repeat", integrations.AlertFiring)
+	over := alertMessage("row-over", "del-over", integrations.AlertResolved)
+	for _, c := range []struct {
+		name string
+		// over is what the trigger does when an alert is over, held the message a
+		// worker holds and arrived the one of the same alert that arrives meanwhile.
+		over     string
+		held     PendingDelivery
+		arrived  PendingDelivery
+		delivery string
+		starts   bool
+		settled  *DeliveryRun
+	}{
+		{"a newer fire takes the place of the fire", AlertOverTell, claimed, repeat, repeat.DeliveryID, true,
+			supersededOutcome(Trigger{ID: "tr-1", TenantID: "t-1", Name: "answer"}, claimed.DeliveryID, repeat.DeliveryID, reasonAlertRepeated)},
+		{"the recovery goes into the fire", AlertOverTell, claimed, over, claimed.DeliveryID, true,
+			refusedOutcome(Trigger{ID: "tr-1", TenantID: "t-1", Name: "answer"}, over.DeliveryID, RunStatusAlertOver, reasonAlertToldAtOnce)},
+		{"in cancel mode the recovery takes the place of the fire", AlertOverCancel, claimed, over, over.DeliveryID, false,
+			supersededOutcome(Trigger{ID: "tr-1", TenantID: "t-1", Name: "answer"}, claimed.DeliveryID, over.DeliveryID, reasonAlertRecovered)},
+		{"a fire takes the place of the recovery", AlertOverTell, over, repeat, repeat.DeliveryID, true,
+			refusedOutcome(Trigger{ID: "tr-1", TenantID: "t-1", Name: "answer"}, over.DeliveryID, RunStatusAlertOver, reasonAlertAgain)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := Trigger{ID: "tr-1", TenantID: "t-1", Name: "answer", AlertOver: c.over}
+			got, settled := takeInAlert(tr, c.held, []PendingDelivery{c.arrived}, reasonAlertToldAtOnce)
+			if got.ID != c.held.ID || got.TenantID != c.held.TenantID || got.TriggerID != c.held.TriggerID {
+				t.Errorf("the message is on row %q of tenant %q and trigger %q, want the claimed row %q of %q and %q",
+					got.ID, got.TenantID, got.TriggerID, c.held.ID, c.held.TenantID, c.held.TriggerID)
+			}
+			if got.DeliveryID != c.delivery {
+				t.Errorf("the delivery is %q, want %q", got.DeliveryID, c.delivery)
+			}
+			if deref(got.AlertStarts) != c.starts {
+				t.Errorf("the message starts a run: %v, want %v", deref(got.AlertStarts), c.starts)
+			}
+			if len(settled) != 1 || settled[0].DeliveryID != c.settled.DeliveryID || settled[0].Status != c.settled.Status || deref(settled[0].Error) != deref(c.settled.Error) {
+				t.Errorf("settled = %+v, want %s recorded as %s (%q)", settled, c.settled.DeliveryID, c.settled.Status, deref(c.settled.Error))
+			}
+		})
+	}
+}
+
+func alertMessage(id, deliveryID, status string) PendingDelivery {
+	news := newAlertNews(integrations.Alert{Status: status, Key: "disk-db-1", Title: "Disk full"}, false)
+	return PendingDelivery{
+		ID: id, TenantID: "t-1", TriggerID: "tr-1", DeliveryID: deliveryID,
+		Fields:      map[string]string{alertNewsField: news.encode()},
+		CoalesceKey: "disk-db-1", AlertStarts: new(status != integrations.AlertResolved),
+		EnqueuedAt: time.Now(), HoldCount: 2, TraceParent: "00-trace",
+	}
+}
+
 // The queue hands out one message of an alert at a time: none while another of
 // the same alert is being dispatched, and of those that wait only the oldest,
 // even when a younger one is ready to go. A recovery handed out before the fire
