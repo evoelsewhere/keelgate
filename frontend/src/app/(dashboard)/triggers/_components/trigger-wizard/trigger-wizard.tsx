@@ -18,6 +18,7 @@ import {
   type ConsoleKind,
   type CreatedSource,
   type SourceRemoval,
+  type StepValidation,
   type TriggerDraft,
   type TriggerWizardProps,
   type TriggerWizardSource,
@@ -157,9 +158,17 @@ export function TriggerWizard({
   }, [step, backToPicker]);
 
   const currentStep = steps[step];
-  const validation =
-    definition && state && currentStep ? currentStep.validate(state, context) : { valid: false };
   const isLast = steps.length > 0 && step === steps.length - 1;
+  const checks = state === null ? [] : steps.map((s) => s.validate(state, context));
+  const firstInvalid = checks.findIndex((check) => !check.valid);
+  // The last step creates the trigger, so it waits for every step and names the one at fault.
+  const validation: StepValidation =
+    isLast && firstInvalid !== -1
+      ? {
+          valid: false,
+          hint: `${steps[firstInvalid]?.title}: ${checks[firstInvalid]?.hint ?? 'This step is not complete.'}`,
+        }
+      : (checks[step] ?? { valid: false });
 
   const handleNext = useCallback(async () => {
     if (!definition || !state || !validation.valid || pending) return;
@@ -232,7 +241,8 @@ export function TriggerWizard({
             label="New trigger"
             steps={wizardSteps}
             current={step}
-            maxVisited={maxVisited}
+            // No mark leads past a step that is not valid.
+            maxVisited={firstInvalid === -1 ? maxVisited : Math.min(maxVisited, firstInvalid)}
             onGoTo={(i) => {
               setStep(i);
               setError(null);

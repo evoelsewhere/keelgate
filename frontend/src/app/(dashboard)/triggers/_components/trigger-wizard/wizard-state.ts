@@ -223,7 +223,8 @@ export function validateFilters(filters: FilterRow[]): StepValidation {
   const halfWritten = filters.some((row) => {
     const hasField = Boolean(row.field.trim());
     const hasValues = splitFilterValues(row.values).length > 0;
-    return hasField !== hasValues;
+    // A pattern with no name yet is chosen, but is no field.
+    return hasField !== hasValues || (row.pattern !== undefined && !hasField);
   });
   if (halfWritten) return { valid: false, hint: 'Finish or remove the empty filter' };
   // A typed field path must parse; a field from the schema always does.

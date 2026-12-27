@@ -392,6 +392,8 @@ describe('validateFilters', () => {
     expect(noValues.hint).toBe('Finish or remove the empty filter');
 
     expect(validateFilters([{ field: '', values: 'opened' }]).valid).toBe(false);
+    const unnamed = { field: '', pattern: 'commonLabels.<name>', patternName: '', values: '' };
+    expect(validateFilters([unnamed]).valid).toBe(false);
   });
 
   it('blocks a typed field that is not a dotted path', () => {

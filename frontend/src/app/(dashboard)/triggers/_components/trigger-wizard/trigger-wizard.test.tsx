@@ -913,6 +913,137 @@ describe('generic webhook source', () => {
   });
 });
 
+describe('a step left half done after Review was reached', () => {
+  const button = (name: RegExp) => screen.getByRole('button', { name });
+  const mark = (step: string) => screen.getByRole('button', { name: step });
+  const type = (label: RegExp | string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('holds the mark of Review back while a filter is half written', async () => {
+    renderWizard('webhook', [GENERIC]);
+    type(/Trigger name/, 'linear');
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Triage it';
+    fireEvent.input(prompt);
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Event type' }), {
+      target: { value: 'issue.created' },
+    });
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    expect(button(/Create trigger/)).toBeEnabled();
+
+    fireEvent.click(mark('Source'));
+    fireEvent.click(button(/Add filter/));
+    type('Filter 1 values', 'created');
+    fireEvent.click(mark('Review'));
+    expect(screen.queryByRole('button', { name: /Create trigger/ })).toBeNull();
+    expect(screen.getByText('Finish or remove the empty filter')).toBeTruthy();
+
+    type('Filter 1 values', '');
+    fireEvent.click(mark('Review'));
+    expect(button(/Create trigger/)).toBeEnabled();
+  });
+
+  /** A message to a web address on a platform event, taken to Review. */
+  async function messageOnReview() {
+    renderWizardWithRouting();
+    type(/Trigger name/, 'tell');
+    fireEvent.click(screen.getByRole('button', { name: 'Event type' }));
+    fireEvent.click(await screen.findByText('agents.run.failed.v1'));
+    fireEvent.click(screen.getByRole('switch', { name: /Send a message/ }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'A web address' }));
+    type(/Address/, 'https://hooks.example.com/x');
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    expect(screen.getByText('hooks.example.com')).toBeTruthy();
+  }
+
+  const routing = (models: { id: string; name: string }[]) =>
+    routingOptions.useRoutingOptions.mockReturnValue({
+      candidates: {
+        status: 'ready',
+        items: [
+          { id: 'at-1', slug: 'coder', name: 'Coder', description: 'Codes.', runnable: true },
+        ],
+      },
+      models: { status: 'ready', items: models },
+      chatModels: { status: 'ready', items: [] },
+    } as never);
+  const wizard = (kind: ConsoleKind) => (
+    <StaticPermissionsProvider scopes={['events:read']}>
+      <TriggerWizard
+        initialKind={kind}
+        agents={CONTEXT.agents}
+        sources={[]}
+        ingestHost={CONTEXT.ingestHost}
+        allowRouting
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </StaticPermissionsProvider>
+  );
+  const renderWizardWithRouting = () => {
+    routing([]);
+    return render(wizard('event'));
+  };
+  afterEach(() => void routingOptions.useRoutingOptions.mockReturnValue(undefined));
+
+  it.each(['', 'https://'])('stays on Target while the address is %j', async (url) => {
+    await messageOnReview();
+    fireEvent.click(mark('Target'));
+    type(/Address/, url);
+    fireEvent.click(mark('Review'));
+    expect(screen.getByLabelText(/Address/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Create trigger/ })).toBeNull();
+  });
+
+  it('draws Review for an address that is half typed', () => {
+    const state = initialState(TRIGGER_KINDS.event, []);
+    for (const url of ['', 'https://', 'hooks']) {
+      const view = render(
+        <StepReview
+          state={{
+            ...state,
+            sendsMessage: true,
+            message: { ...state.message, channel: 'webhook', url },
+          }}
+          patch={vi.fn()}
+          context={CONTEXT}
+          definition={TRIGGER_KINDS.event}
+          error={null}
+        />,
+      );
+      expect(screen.getByText('Host')).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it('names the step at fault when it stops being valid while Review is open', () => {
+    routing([{ id: 'liquid/d1', name: 'Liquid d1' }]);
+    const view = render(wizard('scheduled'));
+    type(/Trigger name/, 'nightly');
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Report';
+    fireEvent.input(prompt);
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(screen.getByRole('radio', { name: 'A decision model chooses' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Liquid d1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Coder/ }));
+    fireEvent.click(screen.getByRole('radio', { name: "Don't start a run" }));
+    fireEvent.click(button(/Continue/));
+    fireEvent.click(button(/Continue/));
+    expect(button(/Create trigger/)).toBeEnabled();
+
+    routing([]);
+    view.rerender(wizard('scheduled'));
+    expect(button(/Create trigger/)).toBeDisabled();
+    expect(screen.getByText('Target: This step is not complete.')).toBeTruthy();
+  });
+});
+
 describe('a create that is tried again', () => {
   type CreateMock = NonNullable<Parameters<typeof renderWizard>[2]>;
   const button = (name: RegExp) => screen.getByRole('button', { name });

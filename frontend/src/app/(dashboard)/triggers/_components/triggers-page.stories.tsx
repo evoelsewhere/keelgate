@@ -383,6 +383,19 @@ export const WizardWebhook: Story = {
   },
 };
 
+/** Back from Review with a step left half done: no mark leads past it, and the footer says why. */
+export const WizardStepAtFault: Story = {
+  decorators: frame,
+  play: async (context) => {
+    await WizardReview.play?.(context);
+    const body = within(document.body);
+    for (let i = 0; i < 3; i++)
+      await userEvent.click(await body.findByRole('button', { name: /Back/ }));
+    await userEvent.clear(await body.findByLabelText(/Trigger name/));
+    await body.findByText('Give the trigger a name.');
+  },
+};
+
 /** An existing source chosen on the webhook step, with Delete source under it. */
 export const WizardDeleteSource: Story = {
   decorators: frame,

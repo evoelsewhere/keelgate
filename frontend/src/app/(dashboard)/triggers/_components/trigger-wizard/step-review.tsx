@@ -49,6 +49,9 @@ function routingRows(routing: RoutingDraft, options: RoutingOptions, joinable: b
   ];
 }
 
+/** The host of an address that may be half typed. */
+const hostOf = (url: string) => (URL.canParse(url) && new URL(url).host) || '—';
+
 function targetRows(state: WizardState, context: StepComponentProps['context'], joins: boolean) {
   if (state.sendsMessage)
     return state.message.channel === 'slack'
@@ -59,7 +62,7 @@ function targetRows(state: WizardState, context: StepComponentProps['context'], 
         ]
       : [
           { label: 'Target', value: 'A message to a web address' },
-          { label: 'Host', value: new URL(state.message.url).host, mono: true },
+          { label: 'Host', value: hostOf(state.message.url), mono: true },
         ];
   if (context.routing !== undefined && isRouted(state, context))
     return routingRows(state.routing, context.routing, joins);
