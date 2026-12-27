@@ -1,8 +1,9 @@
-// Client-side calls for factories, which the API calls imports from a repository. Never throws.
+// Client-side calls for factories and for the repositories that hold them. Never throws.
 
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { writeRequest } from '@keelgate/lib/write-request';
 import type {
+  Factory,
   FactoryActivity,
   RepositoryBranches,
   RepositoryImport,
@@ -10,14 +11,14 @@ import type {
   RepositoryImportRequest,
 } from '@keelgate/shared/api';
 
-export const listImports = () =>
-  writeRequest<{ imports: RepositoryImport[] }>('GET', ApiRoute.repositoryImports.list());
+export const listFactories = () =>
+  writeRequest<{ factories: Factory[] }>('GET', ApiRoute.factories.list());
 
-export const readImport = (id: string) =>
-  writeRequest<RepositoryImport>('GET', ApiRoute.repositoryImports.detail(id));
+export const readFactory = (id: string) =>
+  writeRequest<Factory>('GET', ApiRoute.factories.detail(id));
 
 export const readActivity = (id: string) =>
-  writeRequest<FactoryActivity>('GET', ApiRoute.repositoryImports.activity(id));
+  writeRequest<FactoryActivity>('GET', ApiRoute.factories.activity(id));
 
 export const readBranches = (connection: string, repository: string) =>
   writeRequest<RepositoryBranches>(

@@ -67,6 +67,7 @@ var routesWithoutTool = map[string]string{
 	"POST /api/v1/identity/tokens":                                "it returns a long-lived credential, which an agent must not mint",
 	"PUT /v1/plugins/{source}/{name}/programs":                    humanDecision,
 	"PUT /v1/plugins/{source}/{name}/servers/{server}":            humanDecision,
+	"GET /api/v1/factories/{id}":                                  covered,
 	"GET /api/v1/repository-imports/{id}":                         covered,
 	"GET /api/v1/integrations/setups":                             browserFlow,
 	"DELETE /api/v1/integrations/setups/{id}":                     browserFlow,
@@ -466,6 +467,8 @@ var writeTools = map[string]struct {
 	"agents.environments.create":  {file: "agents/environments.go", body: "EnvironmentRequest"},
 	"agents.environments.replace": {file: "agents/environments.go", body: "EnvironmentRequest"},
 	"agents.environments.suggest": {"agents/suggestions.go", "SuggestionRequest", []string{"files"}},
+	"factories.create":            {file: "agents/factories.go", body: "FactoryWrite"},
+	"factories.update":            {file: "agents/factories.go", body: "FactoryChange"},
 	"agents.imports.create":       {file: "agents/repository_imports.go", body: "RepositoryImportRequest"},
 	"agents.imports.preview": {"agents/repository_imports.go", "RepositoryImportRequest", []string{
 		"commit", "follow", "take_over", "start_triggers", // agents.imports.create

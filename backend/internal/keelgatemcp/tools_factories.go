@@ -1,0 +1,85 @@
+package keelgatemcp
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type factoryIDArgs struct {
+	ID string `json:"id" jsonschema:"the factory id, from factories.list; general for the agents that are in no other factory"`
+}
+
+type factoryCreateArgs struct {
+	Name        string `json:"name" jsonschema:"what the factory is called, at most 80 characters"`
+	Description string `json:"description,omitempty" jsonschema:"one sentence on what its agents do together, at most 200 characters"`
+}
+
+type factoryUpdateArgs struct {
+	ID          string  `json:"id" jsonschema:"the factory id, from factories.list"`
+	Name        *string `json:"name,omitempty" jsonschema:"the new name; omit to keep it"`
+	Description *string `json:"description,omitempty" jsonschema:"the new description; omit to keep it"`
+}
+
+type factoryDeleteArgs struct {
+	ID         string `json:"id" jsonschema:"the factory id, from factories.list"`
+	KeepAgents bool   `json:"agents_to_general,omitempty" jsonschema:"let the agents it holds go to General; without it a factory that holds agents is not deleted"`
+}
+
+// registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
+func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
+	base := b.Agents + "/api/v1/factories"
+
+	addTool(srv, "factories.list",
+		"List the factories: teams of agents with the triggers that start them. Every agent is in one, and General holds those that "+
+			"are in no other. import is set for one that comes from a repository, whose agents change only there. A trigger marked "+
+			"shared starts agents of several factories.",
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "factories")(jc.Get(ctx, caller(ctx), base, "", nil))
+		})
+
+	forward(srv, "factories.activity",
+		"Say what the agents of a factory did: the tickets of the last 30 days with the step each one is at and the way it took, and "+
+			"for each step the runs, returns, median time and cost of the last 7 days. The steps are those of flow in factories.list, or "+
+			"the agents when it has none. An empty step is not known. Whether a check passed is not known either. Only runs the caller "+
+			"may read count, and others_hidden says that there are others.",
+		func(ctx context.Context, a factoryIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/{id}/activity", nil, a.ID)
+		})
+
+	forward(srv, "factories.create",
+		"Make an empty factory in keelgate. agents.imports.create makes one from a repository.",
+		func(ctx context.Context, a factoryCreateArgs) (json.RawMessage, error) {
+			if err := given("name", a.Name); err != nil {
+				return nil, err
+			}
+			return jc.Post(ctx, caller(ctx), base, "", a)
+		})
+
+	forward(srv, "factories.update",
+		"Rename or describe a factory that no repository holds.",
+		func(ctx context.Context, a factoryUpdateArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Patch(ctx, caller(ctx), base, "/{id}", map[string]any{"name": a.Name, "description": a.Description}, a.ID)
+		})
+
+	forward(srv, "factories.delete",
+		"Delete a factory that no repository holds. No agent, trigger or run is deleted with it.",
+		func(ctx context.Context, a factoryDeleteArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			q := newQuery()
+			if a.KeepAgents {
+				q = q.str("agents", "general")
+			}
+			return jc.Delete(ctx, caller(ctx), base, "/{id}", q.values(), a.ID)
+		})
+}

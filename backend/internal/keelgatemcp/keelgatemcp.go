@@ -116,6 +116,7 @@ var accessNouns = map[string]string{
 	"agents.connectors":        "connections",
 	"agents.sandbox_services.": "agent environments",
 	"agents.defaults.":         "the defaults of agents",
+	"factories.":               "factories",
 	"connections.":             "connections",
 	"mcp_servers.":             "MCP servers",
 	"oauth_clients.":           "OAuth clients",

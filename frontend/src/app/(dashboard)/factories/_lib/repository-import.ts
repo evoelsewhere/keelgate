@@ -60,10 +60,6 @@ export const refusedItems = (imp: RepositoryImport): RepositoryImportItem[] =>
 export const notedItems = (imp: RepositoryImport): RepositoryImportItem[] =>
   imp.items.filter((i) => i.outcome !== 'Projected' && (i.outcome !== 'Pending' || i.message));
 
-/** The ids of the items of a kind that exist here. */
-export const appliedIds = (imp: RepositoryImport, kind: ImportKind): ReadonlySet<string> =>
-  new Set(imp.items.flatMap((i) => (i.kind === kind && i.id ? [i.id] : [])));
-
 export type ImportState = 'error' | 'refused' | 'working' | 'synced';
 
 export function importState(imp: RepositoryImport): ImportState {

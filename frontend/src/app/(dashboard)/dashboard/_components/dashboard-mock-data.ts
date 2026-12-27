@@ -128,7 +128,7 @@ export function dashboardRoutes(): MockRoutes {
           [RELEASE_NOTES, NO_ACTIVITY(RELEASE_NOTES)],
           [ALERT_DESK, NO_ACTIVITY(ALERT_DESK)],
         ]),
-      ).filter(([route]) => route.includes('repository-imports')),
+      ).filter(([route]) => route.includes('/factories')),
     ),
     'GET /api/analytics/model-health': ({ url }: MockRequest) => ({
       data: mockModelHealth(periodOf(url)),
@@ -186,7 +186,7 @@ const noCalls = { requests: 0, failed: 0, p95_latency_ms: null, cache_hit_rate: 
 export function quietDashboardRoutes(): MockRoutes {
   return {
     ...dashboardRoutes(),
-    'GET /api/agents/repository-imports': { imports: [] },
+    'GET /api/agents/factories': { factories: [] },
     'GET /api/agents/runs': { data: [], next_cursor: null },
     'GET /api/agents/runs/stats': { data: statsFor([]) },
     'GET /api/agents/runs/queue': { data: [], total: 0 },

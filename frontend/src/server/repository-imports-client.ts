@@ -4,7 +4,6 @@ import 'server-only';
 import { agentsRequest } from '@keelgate/server/agents-write';
 import { segment } from '@keelgate/server/path-segment';
 import type {
-  FactoryActivity,
   RepositoryBranches,
   RepositoryImport,
   RepositoryImportPreview,
@@ -18,15 +17,6 @@ const IMPORTS = '/api/v1/repository-imports';
 
 const write = <T>(accessToken: string, path: string, method: string, body?: unknown) =>
   agentsRequest<T>(path, accessToken, { method, body, timeoutMs: TIMEOUT_MS });
-
-export const listImports = (accessToken: string) =>
-  agentsRequest<{ imports: RepositoryImport[] }>(IMPORTS, accessToken);
-
-export const getImport = (accessToken: string, id: string) =>
-  agentsRequest<RepositoryImport>(`${IMPORTS}/${segment(id)}`, accessToken);
-
-export const getActivity = (accessToken: string, id: string) =>
-  agentsRequest<FactoryActivity>(`${IMPORTS}/${segment(id)}/activity`, accessToken);
 
 export const listBranches = (accessToken: string, connection: string, repository: string) =>
   write<RepositoryBranches>(

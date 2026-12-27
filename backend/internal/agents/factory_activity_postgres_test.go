@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 )
 
 // What the page of a factory reads: only the tenant's runs of the factory's agents, in the window, each with whether the
@@ -65,9 +63,9 @@ func TestPostgres_FactoryActivity(t *testing.T) {
 
 	s := &RunService{repo: b.r}
 	s.SetTickets(b.r, fakeStages{})
-	imp := &RepositoryImport{TenantID: b.tenant, Items: []ImportItem{{Kind: declarative.KindAgents, Name: "builder", ID: builder.ID}, {Kind: declarative.KindAgents, Name: "tester", ID: tester.ID}}}
+	f := &Factory{TenantID: b.tenant, Agents: []FactoryMember{{ID: builder.ID, Name: "builder"}, {ID: tester.ID, Name: "tester"}}}
 	out := FactoryActivity{TicketsSince: b.started.Add(-30 * 24 * time.Hour)}
-	if err := s.addFactoryTickets(ctx, b.tenant, scope, newFactoryPlan(imp), &out); err != nil {
+	if err := s.addFactoryTickets(ctx, b.tenant, scope, newFactoryPlan(f), &out); err != nil {
 		t.Fatal(err)
 	}
 	got = nil

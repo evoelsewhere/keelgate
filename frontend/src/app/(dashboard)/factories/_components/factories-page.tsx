@@ -31,7 +31,7 @@ import {
   useIsWide,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { RepositoryImport } from '@keelgate/shared/api';
+import type { Factory } from '@keelgate/shared/api';
 import { useTenantLocked } from '../../_components/permissions-provider';
 import { useFactories } from '../_hooks/use-factories';
 import { useFactoriesActivity } from '../_hooks/use-factories-activity';
@@ -77,7 +77,7 @@ export function FactoriesPage() {
   const total = totalsOf(rows).cost;
 
   const sync = useCallback(
-    async (factory: RepositoryImport) => {
+    async (factory: Factory) => {
       setSyncing(factory.id);
       setProblem(null);
       const res = await applyImport(factory.id);

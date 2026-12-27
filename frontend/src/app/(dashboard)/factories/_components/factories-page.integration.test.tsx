@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { setViewportWidth } from '@keelgate/test-utils/viewport';
-import type { FactoryActivity, RepositoryImport, Trigger } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, Trigger } from '@keelgate/shared/api';
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
@@ -19,19 +19,21 @@ import {
   BROKEN,
   DESK,
   DESK_ACTIVITY,
+  GENERAL,
+  SUPPORT,
   DESK_TRIGGERS,
   NO_ACTIVITY,
   RELEASE_NOTES,
   triggerOf,
 } from './factories-mock-data';
 
-function serve(list: RepositoryImport[], triggers: Trigger[] = DESK_TRIGGERS) {
+function serve(list: Factory[], triggers: Trigger[] = DESK_TRIGGERS) {
   const activities: Record<string, FactoryActivity> = Object.fromEntries(
     list.map((f) => [f.id, f.id === DESK.id ? DESK_ACTIVITY() : NO_ACTIVITY(f)]),
   );
   server.use(
-    http.get('/api/agents/repository-imports', () => HttpResponse.json({ imports: list })),
-    http.get('/api/agents/repository-imports/:id/activity', ({ params }) =>
+    http.get('/api/agents/factories', () => HttpResponse.json({ factories: list })),
+    http.get('/api/agents/factories/:id/activity', ({ params }) =>
       HttpResponse.json(activities[String(params['id'])]),
     ),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
@@ -78,7 +80,7 @@ describe('FactoriesPage', () => {
     cleanup();
     serve([DESK, ALERT_DESK]);
     server.use(
-      http.get(`/api/agents/repository-imports/${ALERT_DESK.id}/activity`, () =>
+      http.get(`/api/agents/factories/${ALERT_DESK.id}/activity`, () =>
         HttpResponse.json({}, { status: 500 }),
       ),
     );
@@ -103,6 +105,18 @@ describe('FactoriesPage', () => {
     expect(screen.queryByText('Docs desk')).toBeNull();
     await userEvent.clear(screen.getByLabelText('Search factories…'));
     expect(await row('Docs desk')).toBeInTheDocument();
+  });
+
+  it('lists a factory of the console and General, which nothing can sync', async () => {
+    serve([DESK, SUPPORT, GENERAL]);
+    renderWithProviders(<FactoriesPage />);
+    const support = within(await row('Support'));
+    expect(support.getByText('Ready')).toBeInTheDocument();
+    expect(support.queryByRole('button', { name: /^Sync/ })).not.toBeInTheDocument();
+    expect(within(await row('General')).getByRole('img', { name: '1 agent: notes' })).toBeVisible();
+    await userEvent.click(support.getByRole('button', { name: 'More actions for Support' }));
+    expect(await screen.findByRole('menuitem', { name: 'Agents' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Repository' })).not.toBeInTheDocument();
   });
 
   it('opens a factory by a press on its row, and syncs it without opening it', async () => {
@@ -146,7 +160,7 @@ describe('FactoriesPage', () => {
   it('says that the list did not load, and reads it again', async () => {
     server.use(
       http.get('/api/triggers', () => HttpResponse.json({}, { status: 403 })),
-      http.get('/api/agents/repository-imports', () =>
+      http.get('/api/agents/factories', () =>
         HttpResponse.json({ message: 'the service did not answer' }, { status: 503 }),
       ),
     );
@@ -161,9 +175,7 @@ describe('FactoriesPage', () => {
   it('keeps a row whose figures cannot be read', async () => {
     serve([DESK]);
     server.use(
-      http.get('/api/agents/repository-imports/:id/activity', () =>
-        HttpResponse.json({}, { status: 500 }),
-      ),
+      http.get('/api/agents/factories/:id/activity', () => HttpResponse.json({}, { status: 500 })),
     );
     renderWithProviders(<FactoriesPage />);
     expect(await within(await row('Issue desk')).findAllByText('–')).toHaveLength(3);

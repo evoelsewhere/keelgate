@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { setViewportWidth } from '@keelgate/test-utils/viewport';
-import type { FactoryActivity, RepositoryImport, Trigger } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, Trigger } from '@keelgate/shared/api';
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), listeners: new Set<() => void>() }));
 // Next passes a change by the history API on to useSearchParams.
@@ -38,18 +38,19 @@ import {
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
   SOURCES,
+  SUPPORT,
   agentOf,
   triggerOf,
 } from '../factories-mock-data';
 
 function serve(
-  factory: RepositoryImport,
+  factory: Factory,
   activity: FactoryActivity = DESK_ACTIVITY(),
   triggers: Trigger[] = DESK_TRIGGERS,
 ) {
   server.use(
-    http.get('/api/agents/repository-imports/:id', () => HttpResponse.json(factory)),
-    http.get('/api/agents/repository-imports/:id/activity', () => HttpResponse.json(activity)),
+    http.get('/api/agents/factories/:id', () => HttpResponse.json(factory)),
+    http.get('/api/agents/factories/:id/activity', () => HttpResponse.json(activity)),
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
     http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
@@ -58,7 +59,7 @@ function serve(
   );
 }
 
-function open(factory: RepositoryImport, query = '', scopes?: string[]) {
+function open(factory: Factory, query = '', scopes?: string[]) {
   window.history.replaceState(null, '', `/factories/${factory.id}${query}`);
   return renderWithProviders(<FactoryPage id={factory.id} />, scopes && { scopes });
 }
@@ -254,16 +255,26 @@ describe('FactoryPage', () => {
 
   it('turns the automatic sync off, and disconnects the repository', async () => {
     serve(DESK);
+    let connected = true;
     const asked: string[] = [];
     server.use(
       http.patch('/api/agents/repository-imports/:id', async ({ request }) => {
         asked.push(JSON.stringify(await request.json()));
-        return HttpResponse.json({ ...DESK, follow: false });
+        return HttpResponse.json({ ...DESK.import, follow: false });
       }),
       http.delete('/api/agents/repository-imports/:id', () => {
         asked.push('delete');
+        connected = false;
         return new HttpResponse(null, { status: 204 });
       }),
+    );
+    server.use(
+      http.get('/api/agents/factories/:id', () =>
+        HttpResponse.json({
+          ...DESK,
+          import: connected ? { ...DESK.import, follow: asked.length === 0 } : undefined,
+        }),
+      ),
     );
     open(DESK, '?tab=repository');
     const toggle = await screen.findByRole('switch', {
@@ -275,8 +286,42 @@ describe('FactoryPage', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/2 environments, 8 agents, 14 triggers from/)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Disconnect' }));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/factories'));
+    // The factory stays, with the flow it had and without a repository.
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: 'Repository' })).not.toBeInTheDocument(),
+    );
+    expect(await node(/^Build check: checks/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
+    expect(nav.push).not.toHaveBeenCalled();
     expect(asked).toEqual(['{"follow":false}', 'delete']);
+  });
+
+  it('shows a factory of the console without anything about a repository', async () => {
+    serve(
+      SUPPORT,
+      { ...NO_ACTIVITY(SUPPORT), handovers: [{ from: 'helper', to: 'writer', runs: 4 }] },
+      [
+        triggerOf('question', 'helper', { source: 'api' }),
+        triggerOf('any-comment', ['helper', 'builder'], { source: 'api' }),
+      ],
+    );
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({ data: [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')] }),
+      ),
+    );
+    // The address of a tab that this factory does not have.
+    open(SUPPORT, '?tab=repository');
+    expect(await screen.findByRole('tab', { name: 'Flow' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await node(/^Helper: works.*then Writer/)).toBeInTheDocument();
+    expect(screen.getByText('Ready')).toBeInTheDocument();
+    expect(screen.queryByText(/synced/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Repository' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/keelgate.yml/)).not.toBeInTheDocument();
   });
 
   it('says which parts were not applied, and replaces one once the person agrees', async () => {
@@ -286,8 +331,8 @@ describe('FactoryPage', () => {
       http.post('/api/agents/repository-imports/:id/apply', async ({ request }) => {
         sent = await request.json();
         return HttpResponse.json({
-          ...ALERT_DESK,
-          items: ALERT_DESK.items.filter((i) => !i.replaceable),
+          ...ALERT_DESK.import,
+          items: ALERT_DESK.import!.items.filter((i) => !i.replaceable),
         });
       }),
     );
@@ -436,7 +481,7 @@ describe('FactoryPage', () => {
   it('says that a factory is gone, and that one did not load', async () => {
     serve(DESK);
     server.use(
-      http.get('/api/agents/repository-imports/:id', () =>
+      http.get('/api/agents/factories/:id', () =>
         HttpResponse.json({ message: 'import not found' }, { status: 404 }),
       ),
     );
@@ -444,9 +489,7 @@ describe('FactoryPage', () => {
     expect(await screen.findByText('Factory not found')).toBeInTheDocument();
     view.unmount();
 
-    server.use(
-      http.get('/api/agents/repository-imports/:id', () => HttpResponse.json({}, { status: 503 })),
-    );
+    server.use(http.get('/api/agents/factories/:id', () => HttpResponse.json({}, { status: 503 })));
     open(DESK);
     expect(await screen.findByText('The factory did not load')).toBeInTheDocument();
     serve(DESK);
@@ -457,7 +500,7 @@ describe('FactoryPage', () => {
   it('keeps the flow when what it did cannot be read', async () => {
     serve(DESK);
     server.use(
-      http.get('/api/agents/repository-imports/:id/activity', () =>
+      http.get('/api/agents/factories/:id/activity', () =>
         HttpResponse.json({ message: 'failed to read' }, { status: 500 }),
       ),
     );

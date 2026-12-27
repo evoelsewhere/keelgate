@@ -172,6 +172,8 @@ function Hairline({ children }: { children: ReactNode }) {
 
 export interface FlowTabProps {
   model: FlowModel;
+  /** A repository holds the factory, whose keelgate.yml can say how the work goes. */
+  inRepository: boolean;
   activity: FactoryActivity | null;
   /** Why the activity could not be read. */
   activityError: string | null;
@@ -184,6 +186,7 @@ export interface FlowTabProps {
 
 export function FlowTab({
   model,
+  inRepository,
   activity,
   activityError,
   selected: selectedInAddress,
@@ -299,7 +302,8 @@ export function FlowTab({
               >
                 <Text size="caption" color="subtle">
                   Drawn from the triggers and from the runs that one agent handed to another in the
-                  last 7 days. A flow in keelgate.yml gives the steps names and an order.
+                  last 7 days.
+                  {inRepository && ' A flow in keelgate.yml gives the steps names and an order.'}
                 </Text>
               </Stack>
             )}

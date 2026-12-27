@@ -62,8 +62,10 @@ export interface TriggerSectionWords {
 export interface TriggerSectionProps {
   /** Only the triggers that start this agent, with their recent deliveries. */
   agentTypeId?: string;
-  /** Only the triggers with these ids, which all come from one place, so that no row says it. */
+  /** Only the triggers with these ids. */
   only?: ReadonlySet<string>;
+  /** Leaves out which triggers are managed in git, where all of them come from one repository. */
+  hideOrigin?: boolean;
   /** The agents a trigger can name, by which the list and the dialogs show them. */
   agents: TriggerWizardAgent[];
   canRunAgent: (agentTypeId: string) => boolean;
@@ -79,6 +81,7 @@ export interface TriggerSectionProps {
 export function TriggerSection({
   agentTypeId,
   only,
+  hideOrigin = false,
   agents,
   canRunAgent,
   createFor,
@@ -267,7 +270,7 @@ export function TriggerSection({
           canRunAgent={canRunAgent}
           emptyMessage={words.none}
           hideAgent={agentTypeId !== undefined}
-          hideOrigin={only !== undefined}
+          hideOrigin={hideOrigin}
           window={statsWindow}
           toolbarActions={createButton}
         />

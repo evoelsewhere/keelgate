@@ -4078,6 +4078,31 @@ export interface RepositoryImport {
   created_at: string;
 }
 
+/** An agent or a trigger of a factory. Mirrors Go: agents.FactoryMember. */
+export interface FactoryMember {
+  id: string;
+  /** The slug of an agent and the name of a trigger, by which a flow calls them. */
+  name: string;
+  /** The trigger starts agents of other factories too. */
+  shared?: boolean;
+}
+
+/** A team of agents with the triggers that start them. Mirrors Go: agents.Factory. */
+export interface Factory {
+  id: string;
+  name: string;
+  description?: string;
+  /** Holds what is in no other factory. It cannot be renamed or deleted. */
+  general?: boolean;
+  /** Left out when nobody has said how the work goes. */
+  flow?: Flow;
+  agents: FactoryMember[];
+  triggers: FactoryMember[];
+  /** The repository that holds the factory. Left out for one of the console. */
+  import?: RepositoryImport;
+  created_at: string;
+}
+
 /** The figures of one step. Mirrors Go: agents.FactoryStep. */
 export interface FactoryStepFigures {
   /** The id of the step, or the agent's name in a factory without a flow. "" are the runs whose step is not known. */

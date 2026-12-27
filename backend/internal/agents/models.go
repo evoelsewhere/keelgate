@@ -253,8 +253,11 @@ type AgentType struct {
 	// ResourceGeneration is the resource generation the declared row last applied.
 	ResourceGeneration int64 `json:"-"`
 	// Repository is the repository that drives a declared row, if its resource names one.
-	Repository string         `json:"repository,omitempty"`
-	State      AgentTypeState `json:"state"`
+	Repository string `json:"repository,omitempty"`
+	// FactoryID is the factory the agent belongs to, by what its row says. Empty, or a factory that is gone, is
+	// GeneralFactory.
+	FactoryID string         `json:"factory_id,omitempty"`
+	State     AgentTypeState `json:"state"`
 	// ActivatedAt is when the type last became active; zero if it never has. The run start budget runs from it.
 	ActivatedAt time.Time `json:"activated_at"`
 	CreatedAt   time.Time `json:"created_at"`

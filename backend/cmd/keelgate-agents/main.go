@@ -426,9 +426,12 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	suggestionSvc := agents.NewSuggestionService(envSvc, suggestions, logger)
 	controller.SetSuggestions(suggestionSvc)
 
+	imported := agents.NewRepositoryImportStore(pool)
+	controller.SetFactories(agents.NewFactoryService(imported, authz, tenants))
+
 	// Agents and environments are this service's own. Triggers belong to keelgate-triggers.
 	if url := cfg.Platform.TriggersURL; url != "" {
-		imports := agents.NewRepositoryImportService(agents.NewRepositoryImportStore(pool), suggestionSvc, map[string]declarative.ImportApplier{
+		imports := agents.NewRepositoryImportService(imported, suggestionSvc, map[string]declarative.ImportApplier{
 			declarative.KindEnvironments: agents.NewEnvironmentApplier(repo, envSvc),
 			declarative.KindAgents:       agents.NewAgentApplier(repo, atSvc),
 			declarative.KindTriggers:     declaredclient.NewClient(url, selfToken, logger).Kind(declarative.KindTriggers),
@@ -669,6 +672,11 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/repository-imports", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/repository-imports", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/repository-imports", Method: "DELETE", RequiredScope: ""},
+		{PathPrefix: "/api/v1/factories", Method: "GET", RequiredScope: "agents:types:read"},
+		// Writes are authenticated-only here: the service asks for the right to write agents.
+		{PathPrefix: "/api/v1/factories", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/factories", Method: "PATCH", RequiredScope: ""},
+		{PathPrefix: "/api/v1/factories", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/environment-suggestions", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environment-suggestions/", Method: "GET", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "POST", RequiredScope: "platform:sandbox-images:write"},

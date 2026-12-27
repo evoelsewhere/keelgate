@@ -45,6 +45,7 @@ type Controller struct {
 	services          *TeamServices
 	suggestions       *SuggestionService
 	repositoryImports *RepositoryImportService
+	factories         *FactoryService
 	// defaults adds the routes of the tenant's agent defaults when set.
 	defaults *AgentDefaultsService
 }
@@ -169,6 +170,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootAgentConfigs(mux)
 	c.bootMemories(mux)
 	c.bootEvals(mux)
+	c.bootFactories(mux)
 	c.bootRepositoryImports(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/runtime-capacity", c.handleCapacity)

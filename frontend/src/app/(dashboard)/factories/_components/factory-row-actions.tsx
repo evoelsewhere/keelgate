@@ -14,32 +14,34 @@ import {
 } from '@keelgate/hades';
 import { PermissionHint } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { RepositoryImport } from '@keelgate/shared/api';
+import type { Factory } from '@keelgate/shared/api';
 
 export interface FactoryRowActionsProps {
-  factory: RepositoryImport;
+  factory: Factory;
   canWrite: boolean;
   /** The factory is being synced. */
   busy: boolean;
-  onSync: (factory: RepositoryImport) => void;
+  onSync: (factory: Factory) => void;
 }
 
 export function FactoryRowActions({ factory, canWrite, busy, onSync }: FactoryRowActionsProps) {
   return (
     // A press here, or in the menu it opens, must not also open the row.
-    <Stack direction="horizontal" gap="tight" onClick={(e) => e.stopPropagation()}>
-      <PermissionHint allowed={canWrite} action="sync factories">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={!canWrite || busy}
-          aria-label={`Sync ${factory.name} now`}
-          {...(canWrite && { title: busy ? 'Syncing' : 'Sync now' })}
-          onClick={() => onSync(factory)}
-        >
-          <Icon name="refresh-cw" size="2xs" label="" spin={busy} />
-        </Button>
-      </PermissionHint>
+    <Stack direction="horizontal" justify="end" gap="tight" onClick={(e) => e.stopPropagation()}>
+      {factory.import && (
+        <PermissionHint allowed={canWrite} action="sync factories">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={!canWrite || busy}
+            aria-label={`Sync ${factory.name} now`}
+            {...(canWrite && { title: busy ? 'Syncing' : 'Sync now' })}
+            onClick={() => onSync(factory)}
+          >
+            <Icon name="refresh-cw" size="2xs" label="" spin={busy} />
+          </Button>
+        </PermissionHint>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={`More actions for ${factory.name}`}>
@@ -59,11 +61,13 @@ export function FactoryRowActions({ factory, canWrite, busy, onSync }: FactoryRo
           <DropdownMenuItem asChild>
             <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=triggers`}>Triggers</Link>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=repository`}>
-              Repository
-            </Link>
-          </DropdownMenuItem>
+          {factory.import && (
+            <DropdownMenuItem asChild>
+              <Link href={`${APP_ROUTES.factories.detail(factory.id)}?tab=repository`}>
+                Repository
+              </Link>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </Stack>
