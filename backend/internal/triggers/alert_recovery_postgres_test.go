@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -383,5 +384,88 @@ func TestPostgres_AStaleClaimLeavesOneMessageOfItsAlert(t *testing.T) {
 	got := claimedDeliveries(t, r, tenant)
 	if !slices.Equal(got, []string{fire}) {
 		t.Fatalf("claimed %v, want the fire %s alone", got, fire)
+	}
+}
+
+// A fire the queue took the claim of back is refused when it tries to take in
+// what arrived of its alert, rather than answered with an empty message. An empty
+// one would be read as the recovery of the alert, and settled against a delivery
+// that has no id: the fire would start nothing and be recorded nowhere.
+func TestPostgres_TakingInAnAlertNeedsTheClaim(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	admitAlertNews(t, r, tr, "resolved", "a")
+	backdateClaim(t, r, claimed[i].ID, StaleClaimWindow+time.Minute)
+	if reclaimed, err := r.ReclaimStalePending(ctx, StaleClaimWindow); err != nil || len(reclaimed) != 1 {
+		t.Fatalf("reclaim = %v, %v, want the fire", reclaimed, err)
+	}
+	waiting, settled, err := r.TakeInAlertMessages(ctx, claimed[i])
+	if !errors.Is(err, ErrPendingNotClaimed) {
+		t.Fatalf("take in = %+v, %+v, %v, want ErrPendingNotClaimed", waiting, settled, err)
+	}
+	if len(settled) != 0 {
+		t.Errorf("settled = %+v, want nothing recorded for a fire this worker no longer holds", settled)
+	}
+	// Both messages of the alert still wait, and the fire is the one handed out.
+	if got := waitingFor(t, r, tr.ID, "a"); len(got) != 2 {
+		t.Fatalf("waiting = %+v, want the fire and the recovery that arrived", got)
+	}
+	if got := claimedDeliveries(t, r, tenant); !slices.Equal(got, []string{fire}) {
+		t.Errorf("claimed %v, want the fire %s alone", got, fire)
+	}
+}
+
+// A worker that puts back the copy of a fire it claimed before that fire took in
+// a newer message of its alert writes nothing of the older copy. The row still
+// carries the newer message's delivery and the news of both: writing the copy
+// back would lose the message that was taken in, and its outcome is already
+// recorded, so it cannot come back.
+//
+// It takes a message of the alert arriving after the take-in for that write to
+// happen at all, which is why a third message arrives below before the fire goes
+// back.
+func TestPostgres_PuttingBackAnOlderCopyKeepsWhatWasTakenIn(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(ctx, 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	repeat := admitAlertNews(t, r, tr, "firing", "a")
+	// The fire is about to start its run, and takes in the repeat that arrived meanwhile.
+	waiting, settled, err := r.TakeInAlertMessages(ctx, claimed[i])
+	if err != nil || waiting.DeliveryID != repeat || len(settled) != 1 || settled[0].DeliveryID != fire {
+		t.Fatalf("take in = %+v, %+v, %v, want the repeat %s in the fire's place", waiting, settled, err, repeat)
+	}
+	// Another message of the alert arrives, and then the start fails: the worker puts back the copy it claimed before all that.
+	admitAlertNews(t, r, tr, "resolved", "a")
+	if _, err := r.ReturnAlertPending(ctx, []PendingDelivery{claimed[i]}, 0); err != nil {
+		t.Fatalf("ReturnAlertPending: %v", err)
+	}
+	got := waitingFor(t, r, tr.ID, "a")
+	if len(got) != 1 || got[0].deliveryID != repeat {
+		t.Fatalf("waiting = %+v, want the repeat %s where it was", got, repeat)
+	}
+	again, err := r.ClaimPending(ctx, 100)
+	j := slices.IndexFunc(again, func(p PendingDelivery) bool { return p.DeliveryID == repeat })
+	if err != nil || j < 0 {
+		t.Fatalf("claim = %+v, %v, want the repeat %s", again, err, repeat)
+	}
+	news, ok := readAlertNews(again[j].Fields)
+	if !ok || len(news.Events) != 3 {
+		t.Fatalf("the fire carries %+v, want the news of all three messages", news)
+	}
+	if !news.over() {
+		t.Errorf("the fire carries %+v, want it over: the recovery that arrived is in it", news)
 	}
 }

@@ -678,3 +678,129 @@ func TestAlertOver_ARecoveryThatWaitsIsReplacedByANewerOne(t *testing.T) {
 		t.Errorf("the newer recovery has outcomes already: %+v", got)
 	}
 }
+
+// A claim can be lost while its fire is being dispatched: the worker held it for
+// longer than the stale-claim window, and the queue took it back. The fire is
+// then no longer that worker's to start, and it says so by starting nothing and
+// recording nothing. An outcome with no delivery at all would be written against
+// nothing, and the fire's own delivery would be left reading as in progress.
+func TestAlertOver_AFireWhoseClaimWasLostStartsNothingHere(t *testing.T) {
+	for _, mode := range []string{AlertOverTell, AlertOverCancel} {
+		t.Run(mode, func(t *testing.T) {
+			d := newAlertDesk(t, func(r *CreateTriggerRequest) { r.AlertOver = mode })
+			fire := d.send("firing", "")
+			claimed := d.claimFire()
+			// The worker is gone for longer than the stale-claim window, and the queue takes the fire back.
+			d.deps.repo.mu.Lock()
+			for _, row := range d.deps.repo.pending {
+				row.claimedAt = time.Now().Add(-StaleClaimWindow - time.Minute)
+			}
+			d.deps.repo.mu.Unlock()
+			if reclaimed, err := d.deps.repo.ReclaimStalePending(t.Context(), StaleClaimWindow); err != nil || len(reclaimed) != 1 {
+				t.Fatalf("reclaim = %v, %v, want the fire", reclaimed, err)
+			}
+
+			w := NewWorker(d.svc, d.deps.repo, silentLogger())
+			w.dispatch(t.Context(), claimed, []string{claimed.ID})
+			if d.runs() != 0 {
+				t.Errorf("the worker that lost the claim asked for %d run starts, want none", d.runs())
+			}
+			if got := d.deps.repo.deliveryRunsFor(""); len(got) != 0 {
+				t.Errorf("an outcome was written with no delivery: %+v", got)
+			}
+			if got := d.deps.repo.deliveryRunsFor(fire); len(got) != 0 {
+				t.Errorf("the fire has an outcome already: %+v", got)
+			}
+			if d.waiting() != 1 {
+				t.Fatalf("%d messages wait, want the fire where the queue put it back", d.waiting())
+			}
+
+			// The queue has it, and the next dispatch starts its run and records it.
+			d.dispatch()
+			if d.runs() != 1 {
+				t.Fatalf("%d run starts, want the fire to start its run after all", d.runs())
+			}
+			if status, _ := d.outcome(fire); status != RunStatusDispatched {
+				t.Errorf("outcome = %s, want dispatched", status)
+			}
+		})
+	}
+}
+
+// A fire that a worker puts back after a fault goes back as the queue holds it,
+// not as the worker still held it. The copy a worker claimed is older than the
+// row by then: a repeat of the alert took the fire's place while the start was
+// being tried, and writing the older copy back would lose the repeat, and the
+// news of both messages, for good.
+//
+// The copy that goes back only writes on the row when a message of the alert
+// arrived after the take-in, so a third message arrives below before it does.
+func TestAlertOver_PuttingBackAnOlderCopyOfAFireLosesNothing(t *testing.T) {
+	d := newAlertDesk(t, nil)
+	d.send("firing", "")
+	stale := d.claimFire() // the copy the worker holds from here on
+	repeat := d.send("firing", "")
+	// The start meets a fault of the platform, and the write that would put the fire back fails too.
+	d.deps.agents.statusOnce = http.StatusServiceUnavailable
+	d.deps.repo.holdErr = errors.New("the database is away")
+	w := NewWorker(d.svc, d.deps.repo, silentLogger())
+	w.dispatch(t.Context(), stale, []string{stale.ID})
+	d.deps.repo.holdErr = nil
+	w.giveBack(t.Context())
+
+	var held PendingDelivery
+	for _, row := range d.deps.repo.pending {
+		held = row.PendingDelivery
+	}
+	if held.DeliveryID != repeat {
+		t.Fatalf("the queue holds the delivery %s, want the repeat %s that took the fire's place", held.DeliveryID, repeat)
+	}
+	if news, ok := readAlertNews(held.Fields); !ok || len(news.Events) != 2 {
+		t.Errorf("the fire carries %+v, want the news of both messages", news)
+	}
+	// And the run starts with both, once the wait is over.
+	d.later()
+	call, _ := d.deps.agents.lastCall()
+	if !strings.Contains(call.initialMessage, "It fires now.") || historyOf(call.initialMessage) != "fired fired" {
+		t.Errorf("prompt = %s", call.initialMessage)
+	}
+	d.want(stale.DeliveryID, RunStatusSuperseded, reasonAlertRepeated)
+}
+
+// The queue hands out one message of an alert at a time: none while another of
+// the same alert is being dispatched, and of those that wait only the oldest,
+// even when a younger one is ready to go. A recovery handed out before the fire
+// of its alert would find no run of it and be settled for good.
+//
+// Both halves are rules of the statement (ClaimPending in postgres.go), and the
+// fake keeps them too, so that a test without a database sees what the queue
+// would do. TestPostgres_AStaleClaimLeavesOneMessageOfItsAlert holds the
+// statement to the same rule.
+func TestAlertOver_TheQueueHandsOutOneMessageOfAnAlert(t *testing.T) {
+	d := newAlertDesk(t, nil)
+	fire := d.send("firing", "")
+	claimed := d.claimFire() // a worker is starting the run of the fire
+	over := d.send("resolved", "")
+	if got, err := d.deps.repo.ClaimPending(t.Context(), 10); err != nil || len(got) != 0 {
+		t.Fatalf("claimed %+v, %v, want nothing beside a message of the same alert that is being dispatched", got, err)
+	}
+
+	// The worker died holding the fire, and the sweep took the claim back without putting the two
+	// together. Both messages wait now, and the fire, the older of them, waits for its next attempt.
+	d.deps.repo.mu.Lock()
+	for _, row := range d.deps.repo.pending {
+		if row.ID == claimed.ID {
+			row.claimed, row.claimedAt, row.dispatchAfter = false, time.Time{}, time.Now().Add(time.Minute)
+		}
+	}
+	d.deps.repo.mu.Unlock()
+	if got, err := d.deps.repo.ClaimPending(t.Context(), 10); err != nil || len(got) != 0 {
+		t.Fatalf("claimed %+v, %v, want nothing: the fire %s is older and waits for its next attempt, and the recovery %s must not go before it", got, err, fire, over)
+	}
+	// Once that wait is over, the fire is the one handed out.
+	d.deps.repo.passTime()
+	got, err := d.deps.repo.ClaimPending(t.Context(), 10)
+	if err != nil || len(got) != 1 || got[0].DeliveryID != fire {
+		t.Fatalf("claimed %+v, %v, want the fire %s alone and not the recovery %s", got, err, fire, over)
+	}
+}
