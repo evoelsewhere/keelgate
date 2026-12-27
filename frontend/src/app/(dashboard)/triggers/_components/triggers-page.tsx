@@ -154,9 +154,9 @@ export function TriggersPage({
   const showDeliveries =
     searchParams.get(TRIGGER_LINK.tab) === TRIGGER_LINK.deliveriesTab ||
     searchParams.has(TRIGGER_LINK.delivery);
-  const [linkedDelivery, setLinkedDelivery] = useState(() =>
-    searchParams.get(TRIGGER_LINK.delivery),
-  );
+  const askedTrigger = searchParams.get(TRIGGER_LINK.trigger);
+  const askedDelivery = searchParams.get(TRIGGER_LINK.delivery);
+  const [linkedDelivery, setLinkedDelivery] = useState(askedDelivery);
   const canWrite = useHasScope('triggers:write');
   // A locked tenant takes its triggers and sources from the configuration repository.
   const locked = useTenantLocked();
@@ -186,7 +186,7 @@ export function TriggersPage({
   // ── Modal + dialog state ─────────────────────────────────────────────────────
   const [wizardOpen, setWizardOpen] = useState(false);
   const [modalTrigger, setModalTrigger] = useState<TriggerRow | null>(
-    () => triggers.find((t) => t.id === searchParams.get(TRIGGER_LINK.trigger)) ?? null,
+    () => triggers.find((t) => t.id === askedTrigger) ?? null,
   );
   // The platform Deliveries tab is not scoped to one trigger, so a row opens
   // its own panel rather than the owning trigger's modal: the question being
@@ -280,6 +280,19 @@ export function TriggersPage({
 
   const [notice, setNotice] = useState<TriggerNotice | null>(null);
 
+  // The address can change under the open page: Jump to, back and forward.
+  const [followed, setFollowed] = useState({ trigger: askedTrigger, delivery: askedDelivery });
+  if (followed.trigger !== askedTrigger || followed.delivery !== askedDelivery) {
+    setFollowed({ trigger: askedTrigger, delivery: askedDelivery });
+    if (followed.trigger !== askedTrigger) {
+      setNotice(null);
+      setModalTrigger(triggers.find((t) => t.id === askedTrigger) ?? null);
+    }
+    // A link that failed leaves the address, and what it says stays.
+    if (askedDelivery !== null || linkedError === null) setLinkedDelivery(askedDelivery);
+    if (askedDelivery !== null) setDetailDelivery(null);
+  }
+
   // Every mutation this page can perform, shared with the agent page's
   // Triggers tab so the two surfaces drive the same modal identically.
   const { retry: reloadFeed } = feed;
@@ -337,6 +350,11 @@ export function TriggersPage({
   const openTrigger = (t: TriggerRow) => {
     setNotice(null);
     setModalTrigger(t);
+  };
+
+  const closeTrigger = () => {
+    setModalTrigger(null);
+    forgetLink();
   };
 
   // Read the open trigger back out of the live list rather than trusting the
@@ -590,13 +608,10 @@ export function TriggersPage({
         canRunAgent={modalRow !== null && canRunTrigger(modalRow)}
         sources={sources}
         ingestHost={ingestHost}
-        onClose={() => {
-          setModalTrigger(null);
-          forgetLink();
-        }}
+        onClose={closeTrigger}
         onToggleEnabled={toggleTrigger}
         onDelete={(t) => {
-          setModalTrigger(null);
+          closeTrigger();
           setDeleteCandidate(t);
         }}
         onEdit={saveTriggerEdit}
