@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -234,5 +235,24 @@ func TestPostgres_AlertRunsAreFoundByIndex(t *testing.T) {
 	}
 	if !strings.Contains(plan.String(), "idx_trigger_delivery_keys_key") {
 		t.Errorf("plan reads the keys without their index:\n%s", plan.String())
+	}
+}
+
+// The queue on Postgres hands out the recovery while the fire of its alert waits (issue #222).
+func TestPostgres_ARecoveryWaitsForItsFire(t *testing.T) {
+	r, tenant := testRepo(t)
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	claimed, err := r.ClaimPending(t.Context(), 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	over := admitAlertNews(t, r, tr, "resolved", "a")
+	if err := r.RetryPending(t.Context(), claimed[i].ID, fire, 10*time.Second, "waiting"); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimedDeliveries(t, r, tenant); slices.Contains(got, over) {
+		t.Error("the recovery is dispatched before the fire of its alert")
 	}
 }

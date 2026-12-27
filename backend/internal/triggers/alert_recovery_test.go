@@ -523,3 +523,26 @@ func TestAlertOver_ARoutedTriggerAsksItsRouterOnce(t *testing.T) {
 		t.Errorf("%d runs, %d questions, %d messages, want 1, 1 and 2", d.runs(), decisions.callCount(), len(deps.agents.messages))
 	}
 }
+
+// A start that meets a fault of the platform is tried again later. A recovery that arrives in the meantime must go
+// with the fire, as one that arrived while it waited does (issue #222).
+func TestAlertOver_ARecoveryDuringAFailingStart(t *testing.T) {
+	d := newAlertDesk(t, nil)
+	d.send("firing", "")
+	claimed, err := d.deps.repo.ClaimPending(t.Context(), 1)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	over := d.send("resolved", "") // keelgate-agents is being asked to start the run
+	d.deps.agents.statusOnce = http.StatusServiceUnavailable
+	if held, err := d.svc.DispatchPending(t.Context(), claimed[0]); !held || err != nil {
+		t.Fatalf("dispatch = %v, %v, want the fire to wait", held, err)
+	}
+	d.dispatch()
+	d.later() // keelgate-agents is back
+	call, _ := d.deps.agents.lastCall()
+	if !strings.Contains(call.initialMessage, "It is over now.") && len(d.deps.agents.messages) == 0 {
+		status, reason := d.outcome(over)
+		t.Errorf("the run started and was never told that the alert is over; the recovery is recorded as %s: %s", status, reason)
+	}
+}
