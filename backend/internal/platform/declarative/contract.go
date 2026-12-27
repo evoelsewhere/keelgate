@@ -148,6 +148,8 @@ type Exported struct {
 	Spec json.RawMessage `json:"spec,omitempty"`
 	// Unsaid says why a file cannot hold the item, "" when it can. Spec is then empty.
 	Unsaid string `json:"unsaid,omitempty"`
+	// State changes when a person changes the item, and not when it runs or a trigger is turned on or off.
+	State string `json:"state,omitempty"`
 	// Environments are the ids of the environments that an agent runs in.
 	Environments []string `json:"environments,omitempty"`
 }

@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -23,7 +25,9 @@ import (
 )
 
 type memExports struct {
-	rows      map[string]FactoryExport
+	rows map[string]FactoryExport
+	// opening are the factories whose pull request is being opened.
+	opening   map[string]bool
 	proposals []FactoryProposal
 }
 
@@ -45,10 +49,27 @@ func (m *memExports) ClaimDueFactoryProposals(context.Context, time.Duration, in
 	return slices.Clone(m.proposals), nil
 }
 
+func (m *memExports) ReserveFactoryExport(_ context.Context, _, id string, _ time.Duration) error {
+	if m.rows[id].State == exportOpen {
+		return errExportOpen
+	}
+	if m.opening[id] {
+		return errExportOpening
+	}
+	m.opening[id] = true
+	return nil
+}
+
+func (m *memExports) FreeFactoryExport(_ context.Context, _, id string) error {
+	delete(m.opening, id)
+	return nil
+}
+
 func (m *memExports) PutFactoryExport(_ context.Context, e FactoryExport) error {
 	if m.rows[e.FactoryID].State == exportOpen {
 		return errExportOpen
 	}
+	delete(m.opening, e.FactoryID)
 	m.rows[e.FactoryID] = e
 	return nil
 }
@@ -63,14 +84,8 @@ func (m *memExports) SetFactoryExportState(_ context.Context, e FactoryExport) e
 	return nil
 }
 
-func (m *memExports) ClaimDueFactoryExports(context.Context, time.Duration, int) ([]FactoryExport, error) {
-	var out []FactoryExport
-	for _, e := range m.rows {
-		if e.State == exportOpen {
-			out = append(out, e)
-		}
-	}
-	return out, nil
+func (m *memExports) ClaimDueFactoryExports(context.Context, int) ([]FactoryExport, error) {
+	return slices.Collect(maps.Values(m.rows)), nil
 }
 
 // pullHub holds one pull request.
@@ -78,11 +93,17 @@ type pullHub struct {
 	change ghclient.Change
 	pr     ghclient.PullRequest
 	err    error
+	// opened counts the pull requests, and meanwhile runs while one is being opened.
+	opened    int
+	meanwhile func()
 }
 
 func (p *pullHub) ProposeChange(_ context.Context, _, _, _ string, change ghclient.Change) (ghclient.PullRequest, error) {
 	if p.err != nil {
 		return ghclient.PullRequest{}, p.err
+	}
+	if p.opened++; p.meanwhile != nil {
+		p.meanwhile()
 	}
 	p.change, p.pr = change, ghclient.PullRequest{Number: 7, URL: "https://github.com/acme/shop/pull/7", State: exportOpen}
 	return p.pr, nil
@@ -100,7 +121,7 @@ func (readOnlyPolicy) Check(_ context.Context, in policy.CheckInput) (policy.Res
 }
 
 func (p *pullHub) DefaultBranch(context.Context, string, string, string) (string, error) {
-	return "main", p.err
+	return "main", nil
 }
 
 type exportHarness struct {
@@ -115,7 +136,7 @@ func spec(raw string) json.RawMessage { return json.RawMessage(raw) }
 // newExports is a tenant with the factory Support: its agents helper and writer, and triggers of every sort.
 func newExports(t *testing.T, held ...string) *exportHarness {
 	t.Helper()
-	h := &exportHarness{importHarness: newImports(t, held...), exports: &memExports{rows: map[string]FactoryExport{}}, pulls: &pullHub{}}
+	h := &exportHarness{importHarness: newImports(t, held...), exports: &memExports{rows: map[string]FactoryExport{}, opening: map[string]bool{}}, pulls: &pullHub{}}
 	h.hub.files = map[string]string{"main.go": "x"}
 	h.factories = &memFactories{
 		own:    []Factory{{ID: "f-1", TenantID: "t-1", Name: "Support", Description: "Answers", Flow: &repoimport.Flow{Steps: []repoimport.FlowStep{{ID: "help", Title: "Help", Kind: repoimport.StepWork, Agents: []string{"helper"}}}}}},
@@ -126,20 +147,20 @@ func newExports(t *testing.T, held ...string) *exportHarness {
 		},
 	}
 	const agent = `{"displayName":"X","framework":"claude-code","identityMode":"autonomous","model":{"family":"anthropic","name":"sonnet"},"environments":[{"name":"dev","default":true}]}`
-	h.kinds[declarative.KindEnvironments].exports = map[string]declarative.Exported{"e-1": {Name: "dev", Spec: spec(`{"displayName":"Dev"}`)}}
-	h.kinds[declarative.KindEnvironments].items["dev"] = &memItem{source: declarative.SourceAPI}
+	h.kinds[declarative.KindEnvironments].exports = map[string]declarative.Exported{"e-1": {Name: "dev", State: "dev-1", Spec: spec(`{"displayName":"Dev"}`)}}
+	h.kinds[declarative.KindEnvironments].items["dev"] = &memItem{source: declarative.SourceAPI, id: "e-1", state: "dev-1"}
 	h.kinds[declarative.KindAgents].exports = map[string]declarative.Exported{
-		"a-help": {Name: "helper", Spec: spec(agent), Environments: []string{"e-1"}}, "a-write": {Name: "writer", Unsaid: "It has no model of its own."},
+		"a-help": {Name: "helper", State: "helper-1", Spec: spec(agent), Environments: []string{"e-1"}}, "a-write": {Name: "writer", Unsaid: "It has no model of its own."},
 	}
-	h.kinds[declarative.KindAgents].items["helper"] = &memItem{source: declarative.SourceAPI}
+	h.kinds[declarative.KindAgents].items["helper"] = &memItem{source: declarative.SourceAPI, id: "a-help", state: "helper-1"}
 	trigger := func(agent string) json.RawMessage {
 		return spec(`{"kind":"webhook","integration":"github","eventType":"issues","agent":"` + agent + `","promptTemplate":"go","enabled":true}`)
 	}
 	h.kinds[declarative.KindTriggers].exports = map[string]declarative.Exported{
-		"t-ask": {Name: "ask", Spec: trigger("helper")}, "t-hook": {Name: "hook", Unsaid: "It sends a message to a web address."},
+		"t-ask": {Name: "ask", State: "ask-1", Spec: trigger("helper")}, "t-hook": {Name: "hook", Unsaid: "It sends a message to a web address."},
 		"t-long": {Name: "My trigger", Spec: trigger("helper")}, "t-write": {Name: "write", Spec: trigger("writer")},
 	}
-	h.kinds[declarative.KindTriggers].items["ask"] = &memItem{source: declarative.SourceAPI}
+	h.kinds[declarative.KindTriggers].items["ask"] = &memItem{source: declarative.SourceAPI, id: "t-ask", state: "ask-1"}
 	if held == nil {
 		held = []string{"agents:types:read", "agents:types:write"}
 	}
@@ -215,8 +236,8 @@ func TestExport_IsFollowedOnceItIsMerged(t *testing.T) {
 	if len(h.store.rows) != 0 || len(h.log) != 0 {
 		t.Fatalf("an open pull request changed %v", h.log)
 	}
-	if _, err = h.open(); !errors.Is(err, errExportOpen) {
-		t.Errorf("a second export = %v", err)
+	if _, err = h.open(); !errors.Is(err, errExportOpen) || h.pulls.opened != 1 {
+		t.Errorf("a second export = %v, %d pull requests", err, h.pulls.opened)
 	}
 
 	// GitHub is down, and then the reviewers merge it with an agent of their own that has a name of the console.
@@ -263,8 +284,124 @@ func TestExport_ClosedOrStopped(t *testing.T) {
 	if _, err := h.open(); err != nil {
 		t.Errorf("a new one after that = %v", err)
 	}
+	// Closed and opened again on GitHub, it is waited for as before.
+	h.pulls.pr.State = "closed"
+	h.checkExports(t.Context())
+	h.pulls.pr.State = "open"
+	h.checkExports(t.Context())
+	if h.exports.rows["f-1"].State != exportOpen {
+		t.Errorf("opened again = %+v", h.exports.rows)
+	}
 	if err := h.CancelExport(personContext(), "t-1", "f-1"); err != nil || len(h.exports.rows) != 0 {
 		t.Errorf("stopped = %v, %v", err, h.exports.rows)
+	}
+}
+
+// merge brings the files of the pull request into the branch.
+func (h *exportHarness) merge() {
+	files := map[string]string{}
+	for name, content := range h.pulls.change.Files {
+		files[name] = string(content)
+	}
+	h.push(files)
+	h.pulls.pr.State, h.pulls.pr.Merged = "closed", true
+}
+
+func (h *exportHarness) item(t *testing.T, key string) ImportItem {
+	t.Helper()
+	items := h.only(t).Items
+	i := slices.IndexFunc(items, func(i ImportItem) bool { return i.key() == key })
+	if i < 0 {
+		t.Fatalf("no item %s in %+v", key, items)
+	}
+	return items[i]
+}
+
+// A bot closes the pull request, and somebody opens it again and merges it.
+func TestExport_IsFollowedAfterItWasClosed(t *testing.T) {
+	h := newExports(t)
+	h.hub.branches = []string{"main"}
+	if _, err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	h.pulls.pr.State = "closed"
+	h.checkExports(t.Context())
+	h.merge()
+	h.checkExports(t.Context())
+	if imp := h.only(t); imp.ID != "f-1" || len(h.exports.rows) != 0 {
+		t.Errorf("import = %+v, exports %+v", imp, h.exports.rows)
+	}
+}
+
+// What was changed or deleted here while the pull request was open stays so, and says why. A person can still have it replaced.
+func TestExport_LeavesWhatChangedMeanwhile(t *testing.T) {
+	h := newExports(t)
+	h.hub.branches = []string{"main"}
+	if _, err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	h.kinds[declarative.KindAgents].items["helper"].state = "helper-2"
+	h.merge()
+	h.checkExports(t.Context())
+	helper, ask := h.item(t, "agents/helper"), h.item(t, "triggers/ask")
+	if helper.Outcome != declarative.OutcomeNameConflict || helper.Message != declarative.TakeOverChanged.Error() || !helper.Replaceable || h.kinds[declarative.KindAgents].items["helper"].source != declarative.SourceAPI {
+		t.Errorf("the agent that changed = %+v", helper)
+	}
+	if ask.Outcome != declarative.OutcomeInvalid || !strings.Contains(ask.Message, `needs "helper"`) {
+		t.Errorf("its trigger = %+v", ask)
+	}
+	// The next commit does not take it either.
+	h.push(map[string]string{"keelgate/agents/helper.yaml": strings.Replace(h.hub.files["keelgate/agents/helper.yaml"], "displayName: X", "displayName: Zed", 1)})
+	h.tick(t.Context())
+	if got := h.item(t, "agents/helper"); got.Message != declarative.TakeOverChanged.Error() {
+		t.Errorf("after the next commit = %+v", got)
+	}
+	if _, err := h.Apply(personContext(), "t-1", "f-1", ImportApprover{ID: "u-1"}, []string{"agents/helper"}); err != nil {
+		t.Fatal(err)
+	}
+	if helper, ask = h.item(t, "agents/helper"), h.item(t, "triggers/ask"); helper.ID != "a-help" || helper.TakeOver || ask.ID != "t-ask" {
+		t.Errorf("replaced = %+v, and its trigger %+v", helper, ask)
+	}
+}
+
+func TestExport_DoesNotBringBackWhatWasDeleted(t *testing.T) {
+	h := newExports(t)
+	h.hub.branches = []string{"main"}
+	if _, err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	delete(h.kinds[declarative.KindTriggers].items, "ask")
+	h.merge()
+	h.checkExports(t.Context())
+	if got := h.item(t, "triggers/ask"); got.Outcome != declarative.OutcomeInvalid || got.Message != declarative.TakeOverGone.Error() || got.Replaceable || h.kinds[declarative.KindTriggers].items["ask"] != nil {
+		t.Errorf("deleted here = %+v", got)
+	}
+	// Whoever syncs asks for what the repository holds.
+	if _, err := h.Apply(personContext(), "t-1", "f-1", ImportApprover{ID: "u-1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.item(t, "triggers/ask"); got.Outcome != declarative.OutcomeProjected {
+		t.Errorf("after a sync by a person = %+v", got)
+	}
+}
+
+// One request opens a pull request, and one that fails is not in the way of the next.
+func TestExport_OpensOnePullRequest(t *testing.T) {
+	h := newExports(t)
+	h.hub.branches = []string{"main"}
+	h.pulls.err = errors.New("down")
+	if _, err := h.open(); err == nil || len(h.exports.opening) != 0 {
+		t.Fatalf("a refused one = %v, reservations %v", err, h.exports.opening)
+	}
+	h.pulls.err = nil
+	h.pulls.meanwhile = func() {
+		h.pulls.meanwhile = nil
+		if _, err := h.open(); !errors.Is(err, errExportOpening) {
+			t.Errorf("at the same time = %v", err)
+		}
+	}
+	if _, err := h.open(); err != nil || h.pulls.opened != 1 || len(h.exports.opening) != 0 {
+		t.Errorf("export = %v, %d pull requests, reservations %v", err, h.pulls.opened, h.exports.opening)
 	}
 }
 
@@ -290,6 +427,15 @@ func TestExport_Refused(t *testing.T) {
 		"the App may not": {all, func(h *exportHarness) {
 			h.pulls.err = &ghclient.StatusError{Code: http.StatusForbidden, Err: ghclient.ErrUnauthorized}
 		}, FactoryExportRequest{}, errExportPermission, "Pull requests: read and write"},
+		"a rule of the repository": {all, func(h *exportHarness) {
+			h.pulls.err = &ghclient.StatusError{Code: http.StatusUnprocessableEntity, Message: "Repository rule violations found", Err: errors.New("status 422")}
+		}, FactoryExportRequest{}, nil, "GitHub refused the pull request: Repository rule violations found"},
+		"an archived repository": {all, func(h *exportHarness) {
+			h.pulls.err = &ghclient.StatusError{Code: http.StatusForbidden, Message: "Repository was archived so is read-only.", Err: ghclient.ErrUnauthorized}
+		}, FactoryExportRequest{}, nil, "archived"},
+		"GitHub is busy": {all, func(h *exportHarness) {
+			h.pulls.err = &ghclient.StatusError{Code: http.StatusForbidden, Err: fmt.Errorf("%w: %w", ghclient.ErrUnavailable, ghclient.ErrRateLimited)}
+		}, FactoryExportRequest{}, ghclient.ErrRateLimited, ""},
 		"nothing to write": {all, func(h *exportHarness) { h.factories.agents, h.factories.triggers = nil, nil }, FactoryExportRequest{}, errExportEmpty, ""},
 	} {
 		h := newExports(t, tc.held...)
@@ -305,7 +451,7 @@ func TestExport_Refused(t *testing.T) {
 		if err == nil || (tc.want != nil && !errors.Is(err, tc.want)) || !strings.Contains(err.Error(), tc.says) {
 			t.Errorf("%s: %v", name, err)
 		}
-		if len(h.exports.rows) != 0 {
+		if len(h.exports.rows)+len(h.exports.opening) != 0 {
 			t.Errorf("%s left an export", name)
 		}
 	}

@@ -3,6 +3,7 @@ package agents
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -41,7 +42,11 @@ type memApplier struct {
 type memItem struct {
 	source, uid string
 	generation  int64
+	// id is "id-" with the name when it is empty, and state what an export says of the item.
+	id, state string
 }
+
+func (i *memItem) idOf(name string) string { return cmp.Or(i.id, "id-"+name) }
 
 func (a *memApplier) Apply(_ context.Context, item declarative.Item) (declarative.Result, error) {
 	a.terms, a.refs = item.Import, item.Refs
@@ -49,14 +54,26 @@ func (a *memApplier) Apply(_ context.Context, item declarative.Item) (declarativ
 		return r, nil
 	}
 	held := a.items[item.Name]
-	if held != nil && held.source == declarative.SourceAPI && !item.Import.TakeOver || held != nil && held.uid != "" && held.uid != item.UID {
+	over := item.Import.TakeOver
+	switch {
+	case held == nil && over != nil && over.State != "":
+		return declarative.TakeOverGone.Refused(), nil
+	case held != nil && (held.source == declarative.SourceAPI && over == nil || held.uid != "" && held.uid != item.UID):
 		return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "held"}, nil
+	case held != nil && held.source == declarative.SourceAPI && over.ID != held.idOf(item.Name):
+		return declarative.TakeOverOther.Refused(), nil
+	case held != nil && held.source == declarative.SourceAPI && over.State != "" && over.State != held.state:
+		return declarative.TakeOverChanged.Refused(), nil
 	}
 	if held == nil || held.generation != item.Generation {
 		*a.log = append(*a.log, "apply "+a.kind+"/"+item.Name)
 	}
-	a.items[item.Name] = &memItem{source: declarative.SourceDeclared, uid: item.UID, generation: item.Generation}
-	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: "id-" + item.Name, Ready: true}, nil
+	id := ""
+	if held != nil {
+		id = held.id
+	}
+	a.items[item.Name] = &memItem{source: declarative.SourceDeclared, uid: item.UID, generation: item.Generation, id: id}
+	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: cmp.Or(id, "id-"+item.Name), Ready: true}, nil
 }
 
 func (a *memApplier) Delete(_ context.Context, _, name string) error {
@@ -72,7 +89,7 @@ func (a *memApplier) List(context.Context, string) ([]declarative.Declared, erro
 
 func (a *memApplier) Holder(_ context.Context, _, name string) (declarative.Holding, error) {
 	if h := a.items[name]; h != nil {
-		return declarative.Holding{Exists: true, Source: h.source, UID: h.uid}, nil
+		return declarative.Holding{Exists: true, ID: h.idOf(name), Source: h.source, UID: h.uid}, nil
 	}
 	return declarative.Holding{}, nil
 }
@@ -351,7 +368,7 @@ func TestImportAppliesInOrder(t *testing.T) {
 		t.Errorf("import = %+v", imp)
 	}
 	terms := h.kinds[declarative.KindTriggers].terms
-	if terms == nil || !terms.StartDisabled || terms.TakeOver || !slices.Contains(terms.Ceiling, "triggers:write") {
+	if terms == nil || !terms.StartDisabled || terms.TakeOver != nil || !slices.Contains(terms.Ceiling, "triggers:write") {
 		t.Errorf("terms = %+v, want new triggers off and the ceiling of the person", terms)
 	}
 	if _, err := h.Create(personContext(), "t-1", ImportApprover{}, h.request(false)); !errors.Is(err, errRepositoryImported) {
@@ -696,6 +713,29 @@ func TestImportConsentIsForTheItemsThatWereShown(t *testing.T) {
 	h.kinds[declarative.KindEnvironments].items["dev"] = &memItem{source: declarative.SourceAPI}
 	if _, err := h.Create(personContext(), "t-1", ImportApprover{}, h.request(true, "agents/po")); !errors.Is(err, errTakeOverNeeded) || len(h.log) != 0 {
 		t.Errorf("Create = %v, writes %v", err, h.log)
+	}
+}
+
+// The person agreed to replace one item. Another one that has its name by the time of the write stays.
+func TestImportConsentIsForOneRow(t *testing.T) {
+	h := newImports(t)
+	triggers := h.kinds[declarative.KindTriggers]
+	triggers.items["spec"] = &memItem{source: declarative.SourceAPI, id: "t-1"}
+	triggers.answers["spec"] = declarative.Result{Outcome: declarative.OutcomePending, Message: "wait"}
+	if _, err := h.Create(personContext(), "t-1", ImportApprover{ID: "u-1"}, h.request(true, "triggers/spec")); err != nil {
+		t.Fatal(err)
+	}
+	delete(triggers.answers, "spec")
+	triggers.items["spec"] = &memItem{source: declarative.SourceAPI, id: "t-2"}
+	h.tick(t.Context())
+	if got := h.only(t).Items[2]; got.Outcome != declarative.OutcomeNameConflict || got.Message != declarative.TakeOverOther.Error() || !got.Replaceable || triggers.items["spec"].source != declarative.SourceAPI {
+		t.Errorf("item = %+v, trigger %+v", got, triggers.items["spec"])
+	}
+	if _, err := h.Apply(personContext(), "t-1", h.only(t).ID, ImportApprover{ID: "u-1"}, []string{"triggers/spec"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.only(t).Items[2]; got.ID != "t-2" || got.TakeOver || got.TakeOverID != "" {
+		t.Errorf("after the person agreed again = %+v", got)
 	}
 }
 

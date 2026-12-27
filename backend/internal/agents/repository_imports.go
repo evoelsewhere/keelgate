@@ -91,6 +91,12 @@ type ImportItem struct {
 	// TakeOver says that the person agreed to let the item take the place of the one that has its name. It holds until the
 	// item is applied, which may take longer than the first try.
 	TakeOver bool `json:"take_over,omitempty"`
+	// TakeOverID is the one it may take the place of, and TakeOverState how that was when an export wrote it into the
+	// repository, as declarative.TakeOver has them.
+	TakeOverID    string `json:"take_over_id,omitempty"`
+	TakeOverState string `json:"take_over_state,omitempty"`
+	// Applied is the generation that holds here while a later one is refused or waits, 0 for none.
+	Applied int64 `json:"applied,string,omitempty"`
 	// Replaceable says that the item which has the name was built in the console, so a person may agree to replace it.
 	Replaceable bool `json:"replaceable,omitempty"`
 	// Tries counts how often keelgate removed the agent while it was set up.
@@ -101,6 +107,30 @@ type ImportItem struct {
 }
 
 func (i ImportItem) key() string { return repoimport.Key(i.Kind, i.Name) }
+
+// applied is the generation of the item as it is here, 0 for one that was never applied.
+func (i ImportItem) applied() int64 {
+	if i.Outcome == declarative.OutcomeProjected {
+		return i.Generation
+	}
+	return i.Applied
+}
+
+// mayReplace lets the item take the place of the one that over names, nil for none.
+func (i *ImportItem) mayReplace(over *declarative.TakeOver) {
+	i.TakeOver, i.TakeOverID, i.TakeOverState = over != nil, "", ""
+	if over != nil {
+		i.TakeOverID, i.TakeOverState = over.ID, over.State
+	}
+}
+
+// replaces is what mayReplace noted.
+func (i ImportItem) replaces() *declarative.TakeOver {
+	if !i.TakeOver {
+		return nil
+	}
+	return &declarative.TakeOver{ID: i.TakeOverID, State: i.TakeOverState}
+}
 
 func newImportItem(item repoimport.Item) ImportItem {
 	out := ImportItem{Kind: item.Kind, Name: item.Resource.Name, Generation: item.Resource.Generation()}
@@ -312,7 +342,10 @@ func (s *RepositoryImportService) Create(ctx context.Context, tenantID string, b
 		}
 		// The plan has the order of the bundle, which has nothing to delete yet.
 		item := newImportItem(b.Items[i])
-		item.Outcome, item.TakeOver = declarative.OutcomePending, true
+		item.Outcome = declarative.OutcomePending
+		if err = s.agree(ctx, tenantID, &item); err != nil {
+			return nil, err
+		}
 		items = append(items, item)
 	}
 	imp := &RepositoryImport{
@@ -336,11 +369,43 @@ func (s *RepositoryImportService) Apply(ctx context.Context, tenantID, id string
 	}
 	defer s.unlock(ctx, imp)
 	for i := range imp.Items {
-		if slices.Contains(takeOver, imp.Items[i].key()) {
-			imp.Items[i].TakeOver = true
+		if err = s.agreeAgain(ctx, tenantID, &imp.Items[i], takeOver); err != nil {
+			return nil, err
 		}
 	}
 	return imp, s.applyAs(ctx, imp, by)
+}
+
+// agree lets the item take the place of what the console holds under its name now, and of nothing that gets the name later.
+func (s *RepositoryImportService) agree(ctx context.Context, tenantID string, item *ImportItem) error {
+	held, err := s.appliers[item.Kind].Holder(ctx, tenantID, item.Name)
+	if err != nil {
+		return fmt.Errorf("look up %s %q: %w", item.Kind, item.Name, err)
+	}
+	item.mayReplace(nil)
+	if held.Exists && held.Source == declarative.SourceAPI {
+		item.mayReplace(&declarative.TakeOver{ID: held.ID})
+	}
+	return nil
+}
+
+// agreeAgain is agree for an item that takeOver names. For any other it forgets an earlier agreement that came to nothing: the
+// name is held by something that may not be replaced, or what an export wrote was deleted here, which is then made again.
+func (s *RepositoryImportService) agreeAgain(ctx context.Context, tenantID string, item *ImportItem, takeOver []string) error {
+	if slices.Contains(takeOver, item.key()) {
+		return s.agree(ctx, tenantID, item)
+	}
+	if !item.TakeOver {
+		return nil
+	}
+	held, err := s.appliers[item.Kind].Holder(ctx, tenantID, item.Name)
+	if err != nil {
+		return fmt.Errorf("look up %s %q: %w", item.Kind, item.Name, err)
+	}
+	if !held.Exists || item.Outcome == declarative.OutcomeNameConflict {
+		item.mayReplace(nil)
+	}
+	return nil
 }
 
 func (s *RepositoryImportService) applyAs(ctx context.Context, imp *RepositoryImport, by ImportApprover) error {
@@ -803,7 +868,8 @@ func (s *RepositoryImportService) applyRound(ctx context.Context, imp *Repositor
 
 // applyOne applies an item and notes in out what became of it. before is what became of it the last time.
 func (s *RepositoryImportService) applyOne(ctx context.Context, imp *RepositoryImport, item repoimport.Item, before ImportItem, refs map[string]string, refused map[string]bool, out *ImportItem) {
-	out.TakeOver = before.TakeOver
+	out.mayReplace(before.replaces())
+	out.Applied = before.applied()
 	for _, need := range item.Needs {
 		if refused[need] {
 			_, name, _ := strings.Cut(need, "/")
@@ -817,7 +883,7 @@ func (s *RepositoryImportService) applyOne(ctx context.Context, imp *RepositoryI
 	missing, err := s.missing(ctx, imp.TenantID, item)
 	res := declarative.Result{Outcome: declarative.OutcomePending, Message: missing}
 	if err == nil && missing == "" {
-		res, err = s.applyItem(ctx, imp, item, refs, out.TakeOver)
+		res, err = s.applyItem(ctx, imp, item, refs, out.replaces())
 	}
 	if err != nil {
 		s.logger.Error(ctx, "apply an imported item failed", logging.Field{Key: "import_id", Value: imp.ID},
@@ -827,7 +893,8 @@ func (s *RepositoryImportService) applyOne(ctx context.Context, imp *RepositoryI
 	out.ID, out.Outcome, out.Message, out.Ready = res.ID, res.Outcome, res.Message, res.Ready
 	switch res.Outcome {
 	case declarative.OutcomeProjected:
-		out.TakeOver = false
+		out.mayReplace(nil)
+		out.Applied = 0
 		if out.Ready {
 			out.Tries = 0
 		}
@@ -897,7 +964,7 @@ func (s *RepositoryImportService) wasRemoved(ctx context.Context, tenantID strin
 	return true
 }
 
-func (s *RepositoryImportService) applyItem(ctx context.Context, imp *RepositoryImport, item repoimport.Item, refs map[string]string, takeOver bool) (declarative.Result, error) {
+func (s *RepositoryImportService) applyItem(ctx context.Context, imp *RepositoryImport, item repoimport.Item, refs map[string]string, takeOver *declarative.TakeOver) (declarative.Result, error) {
 	spec, err := item.Resource.SpecJSON()
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("encode spec: %w", err)

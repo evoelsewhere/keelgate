@@ -178,7 +178,22 @@ func TestPostgres_TakeOverAndRelease(t *testing.T) {
 	uid := func(slug string) string {
 		return declarative.RepositoryUID("imp-1", declarative.KindEnvironments, slug)
 	}
-	if err := errors.Join(r.TakeOverRow(ctx, declarative.KindEnvironments, tenant, "dev-2", uid("dev-2")), r.ReleaseRows(ctx, declarative.KindEnvironments, tenant, uid("dev"))); err != nil {
+	held := func(kind, slug string) heldRow {
+		t.Helper()
+		if kind == declarative.KindAgents {
+			got, err := r.GetAgentTypeBySlug(ctx, tenant, slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return heldAgent(*got)
+		}
+		got, err := r.GetEnvironmentBySlug(ctx, tenant, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return heldEnvironment(*got)
+	}
+	if err := errors.Join(r.TakeOverRow(ctx, declarative.KindEnvironments, tenant, held(declarative.KindEnvironments, "dev-2"), uid("dev-2")), r.ReleaseRows(ctx, declarative.KindEnvironments, tenant, uid("dev"))); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := r.GetEnvironmentBySlug(ctx, tenant, "dev-2"); err != nil || got.Source != declarative.SourceDeclared {
@@ -186,13 +201,24 @@ func TestPostgres_TakeOverAndRelease(t *testing.T) {
 	}
 	for kind, slug := range map[string]string{declarative.KindAgents: at.Slug, declarative.KindEnvironments: "dev"} {
 		uid := declarative.RepositoryUID("imp-1", kind, slug)
-		if err := r.TakeOverRow(ctx, kind, tenant, slug, uid); err != nil {
+		row := held(kind, slug)
+		changed, moved, other := row, row, row
+		changed.updatedAt, moved.factoryID, other.id = row.updatedAt.Add(-time.Second), "f-9", uuid.NewString()
+		for name, stale := range map[string]heldRow{"changed": changed, "moved": moved, "another": other} {
+			if name == "moved" && kind != declarative.KindAgents {
+				continue
+			}
+			if err := r.TakeOverRow(ctx, kind, tenant, stale, uid); !errors.Is(err, ErrConflict) {
+				t.Errorf("%s that is %s since it was read = %v", kind, name, err)
+			}
+		}
+		if err := r.TakeOverRow(ctx, kind, tenant, row, uid); err != nil {
 			t.Fatal(err)
 		}
 		if source, got := read(kind); source != declarative.SourceDeclared || got != uid {
 			t.Errorf("%s taken over = %s %s", kind, source, got)
 		}
-		if err := r.TakeOverRow(ctx, kind, tenant, slug, "other"); !errors.Is(err, ErrConflict) {
+		if err := r.TakeOverRow(ctx, kind, tenant, held(kind, slug), "other"); !errors.Is(err, ErrConflict) {
 			t.Errorf("%s taken over twice = %v", kind, err)
 		}
 		if err := r.ReleaseRows(ctx, kind, tenant, declarative.RepositoryUIDs("imp-2")); err != nil {

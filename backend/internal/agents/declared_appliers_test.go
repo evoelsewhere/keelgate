@@ -462,21 +462,25 @@ func TestImportedItemsAndOtherWriters(t *testing.T) {
 	store.envs["e-api"] = Environment{ID: "e-api", TenantID: applierTenant, Slug: "dash", Name: "Old", Source: declarative.SourceAPI}
 	store.envs["e-file"] = Environment{ID: "e-file", TenantID: applierTenant, Slug: "file", Source: declarative.SourceDeclared, ResourceUID: "file-uid"}
 
-	apply := func(name string, takeOver bool) declarative.Result {
+	apply := func(name, takeOver string) declarative.Result {
 		t.Helper()
-		res, err := a.Apply(ctx, importedItem(t, declarative.KindEnvironments, name, 1, envSpec(), nil, declarative.ImportTerms{TakeOver: takeOver, Ceiling: []string{environmentsWrite}}))
+		terms := declarative.ImportTerms{Ceiling: []string{environmentsWrite}}
+		if takeOver != "" {
+			terms.TakeOver = &declarative.TakeOver{ID: takeOver}
+		}
+		res, err := a.Apply(ctx, importedItem(t, declarative.KindEnvironments, name, 1, envSpec(), nil, terms))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res
 	}
-	if res := apply("dash", false); res.Outcome != declarative.OutcomeNameConflict {
+	if res := apply("dash", ""); res.Outcome != declarative.OutcomeNameConflict {
 		t.Errorf("an item of the console without consent = %+v", res)
 	}
-	if res := apply("file", true); res.Outcome != declarative.OutcomeNameConflict || store.envs["e-file"].ResourceUID != "file-uid" {
+	if res := apply("file", "e-file"); res.Outcome != declarative.OutcomeNameConflict || store.envs["e-file"].ResourceUID != "file-uid" {
 		t.Errorf("an item of a file = %+v", res)
 	}
-	if res := apply("dash", true); res.ID != "e-api" || store.envs["e-api"].Name != "Go build" || store.envs["e-api"].Source != declarative.SourceDeclared {
+	if res := apply("dash", "e-api"); res.ID != "e-api" || store.envs["e-api"].Name != "Go build" || store.envs["e-api"].Source != declarative.SourceDeclared {
 		t.Errorf("taken over = %+v, row %+v; want the same id", res, store.envs["e-api"])
 	}
 	if res, _ := a.Apply(ctx, item(t, "dash", "file-uid-2", 1, envSpec(), nil)); res.Outcome != declarative.OutcomeNameConflict {
@@ -487,13 +491,104 @@ func TestImportedItemsAndOtherWriters(t *testing.T) {
 	}
 }
 
+// An agent of the console is taken over by its id: as it was when it went into the repository, and only by who may write it
+// where it is now.
+func TestImportedAgentTakesOver(t *testing.T) {
+	uses := []string{"inference:invoke", "inference:anthropic:sonnet:use", "mcp:invoke", "mcp:github:create_review:use", "mcp:github:list_prs:use"}
+	own := append([]string{"factories:imp-1:agents:autonomous:write"}, uses...)
+	for name, tc := range map[string]struct {
+		ceiling []string
+		factory string
+		// change is what happens after the export.
+		change func(*AgentType)
+		over   declarative.TakeOver
+		want   declarative.TakeOverRefused
+	}{
+		"who writes every agent":        {append([]string{"agents:types:write"}, uses...), "f-9", nil, declarative.TakeOver{ID: "a-1"}, ""},
+		"one of the factory":            {own, "imp-1", nil, declarative.TakeOver{ID: "a-1"}, ""},
+		"as it was exported":            {own, "imp-1", nil, declarative.TakeOver{ID: "a-1", State: "now"}, ""},
+		"changed after the export":      {own, "imp-1", func(at *AgentType) { at.MCPTools = nil }, declarative.TakeOver{ID: "a-1", State: "now"}, declarative.TakeOverChanged},
+		"moved after the export":        {append([]string{"agents:types:write"}, uses...), "imp-1", func(at *AgentType) { at.FactoryID = "f-9" }, declarative.TakeOver{ID: "a-1", State: "now"}, declarative.TakeOverMoved},
+		"made again after the export":   {own, "imp-1", func(at *AgentType) { at.ID = "a-2" }, declarative.TakeOver{ID: "a-1", State: "now"}, declarative.TakeOverOther},
+		"one of another factory":        {own, "f-9", nil, declarative.TakeOver{ID: "a-1"}, declarative.TakeOverForeign},
+		"one of no factory":             {own, "", nil, declarative.TakeOver{ID: "a-1"}, declarative.TakeOverForeign},
+		"a right of the other mode":     {append([]string{"factories:f-9:agents:delegated:write"}, own...), "f-9", nil, declarative.TakeOver{ID: "a-1"}, declarative.TakeOverForeign},
+		"one of two factories he holds": {append([]string{"factories:f-9:agents:autonomous:write"}, own...), "f-9", nil, declarative.TakeOver{ID: "a-1"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, repo, _ := newAgentApplier()
+			at := AgentType{ID: "a-1", TenantID: applierTenant, Slug: "code-reviewer", Name: "Old", Framework: "claude-code", IdentityMode: IdentityModeAutonomous, ModelID: new("anthropic/sonnet"),
+				MCPTools: []string{"mcp:github:list_prs:use"}, FactoryID: tc.factory, Source: declarative.SourceAPI}
+			seedAgentType(t, repo, at)
+			if tc.over.State != "" {
+				was, err := a.Export(t.Context(), applierTenant, at.ID)
+				if err != nil || was.State == "" {
+					t.Fatalf("export = %+v, %v", was, err)
+				}
+				tc.over.State = was.State
+			}
+			if tc.change != nil {
+				tc.change(&at)
+				delete(repo.agentTypes, "a-1")
+				seedAgentType(t, repo, at)
+			}
+			res, err := a.Apply(t.Context(), importedItem(t, declarative.KindAgents, "code-reviewer", 1, agentSpec(), agentRefs, declarative.ImportTerms{Ceiling: tc.ceiling, TakeOver: &tc.over}))
+			stored := repo.agentTypes[at.ID]
+			switch {
+			case err != nil:
+				t.Error(err)
+			case tc.want != "" && (res != tc.want.Refused() || stored.Source != declarative.SourceAPI || stored.Name != "Old" || len(repo.agentTypes) != 1):
+				t.Errorf("result = %+v, agent %+v, want %q", res, stored, tc.want)
+			case tc.want == "" && (res.Outcome != declarative.OutcomeProjected || res.ID != "a-1" || stored.Source != declarative.SourceDeclared || stored.Name != "Code reviewer"):
+				t.Errorf("result = %+v, agent %+v", res, stored)
+			}
+		})
+	}
+	// One that was deleted here meanwhile is not made again, unless a person asks for it.
+	a, repo, _ := newAgentApplier()
+	res, err := a.Apply(t.Context(), importedItem(t, declarative.KindAgents, "code-reviewer", 1, agentSpec(), agentRefs, declarative.ImportTerms{Ceiling: own, TakeOver: &declarative.TakeOver{ID: "a-1", State: "x"}}))
+	if err != nil || res != declarative.TakeOverGone.Refused() || len(repo.agentTypes) != 0 {
+		t.Errorf("deleted after the export = %+v, %v", res, err)
+	}
+}
+
+// An environment that changed after it went into a repository stays as it is.
+func TestImportedEnvironmentThatChanged(t *testing.T) {
+	a, store := newEnvironmentApplier()
+	store.envs["e-api"] = Environment{ID: "e-api", TenantID: applierTenant, Slug: "dash", Name: "Old", Source: declarative.SourceAPI}
+	was, err := a.Export(t.Context(), applierTenant, "e-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func() declarative.Result {
+		t.Helper()
+		terms := declarative.ImportTerms{TakeOver: &declarative.TakeOver{ID: "e-api", State: was.State}, Ceiling: []string{environmentsWrite}}
+		res, applyErr := a.Apply(t.Context(), importedItem(t, declarative.KindEnvironments, "dash", 1, envSpec(), nil, terms))
+		if applyErr != nil {
+			t.Fatal(applyErr)
+		}
+		return res
+	}
+	changed := store.envs["e-api"]
+	changed.SetupScript = "make"
+	store.envs["e-api"] = changed
+	if res := apply(); res != declarative.TakeOverChanged.Refused() || store.envs["e-api"].Name != "Old" {
+		t.Errorf("changed = %+v, %+v", res, store.envs["e-api"])
+	}
+	changed.SetupScript = ""
+	store.envs["e-api"] = changed
+	if res := apply(); res.Outcome != declarative.OutcomeProjected || res.ID != "e-api" {
+		t.Errorf("as it was = %+v", res)
+	}
+}
+
 // A take over that is refused leaves the item with the console, as it was.
 func TestRefusedTakeOverIsUndone(t *testing.T) {
 	a, store := newEnvironmentApplier()
 	store.envs["e-api"] = Environment{ID: "e-api", TenantID: applierTenant, Slug: "dash", Name: "Old", Source: declarative.SourceAPI}
 	spec := envSpec()
 	spec.Size.Memory = "64Gi"
-	res, err := a.Apply(context.Background(), importedItem(t, declarative.KindEnvironments, "dash", 1, spec, nil, declarative.ImportTerms{TakeOver: true, Ceiling: []string{environmentsWrite}}))
+	res, err := a.Apply(context.Background(), importedItem(t, declarative.KindEnvironments, "dash", 1, spec, nil, declarative.ImportTerms{TakeOver: &declarative.TakeOver{ID: "e-api"}, Ceiling: []string{environmentsWrite}}))
 	if row := store.envs["e-api"]; err != nil || res.Outcome != declarative.OutcomeInvalid || row.Source != declarative.SourceAPI || row.Name != "Old" {
 		t.Errorf("result = %+v, %v, row %+v", res, err, row)
 	}

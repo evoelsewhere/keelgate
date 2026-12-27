@@ -1887,15 +1887,14 @@ func seedRun(t *testing.T, repo *mockRepository, r Run) Run {
 	return r
 }
 
-func (m *mockRepository) TakeOverRow(_ context.Context, _, tenantID, slug, uid string) error {
+func (m *mockRepository) TakeOverRow(_ context.Context, _, tenantID string, row heldRow, uid string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	at, ok := m.slugIndex[tenantID+":"+slug]
-	if !ok {
+	at := m.agentTypes[row.id]
+	if at == nil || at.TenantID != tenantID || heldAgent(*at) != row {
 		return ErrConflict
 	}
-	row := m.agentTypes[at.ID]
-	row.Source, row.ResourceUID, row.ResourceGeneration = declarative.SourceDeclared, uid, 0
+	at.Source, at.ResourceUID, at.ResourceGeneration = declarative.SourceDeclared, uid, 0
 	return nil
 }
 

@@ -30,8 +30,8 @@ type declaredEnvironmentStore interface {
 // importedRowStore hands rows between the API and an import from a repository. The service's own writes never change
 // the source of a row.
 type importedRowStore interface {
-	// TakeOverRow makes the API-built row of the kind and slug a declared one with the UID.
-	TakeOverRow(ctx context.Context, kind, tenantID, slug, uid string) error
+	// TakeOverRow makes the API-built row a declared one with the UID, or is ErrConflict when it changed since it was read.
+	TakeOverRow(ctx context.Context, kind, tenantID string, row heldRow, uid string) error
 	// ReleaseRows makes the row with the UID API-built, or every row of an import when uids is its RepositoryUIDs.
 	ReleaseRows(ctx context.Context, kind, tenantID, uids string) error
 }
@@ -91,11 +91,9 @@ func (a *EnvironmentApplier) Apply(ctx context.Context, item declarative.Item) (
 	if item.Import != nil && len(policy.Uncovered(item.Import.Ceiling, []string{environmentsWrite})) > 0 {
 		return invalidResult(fmt.Errorf("the person who approved the import does not hold %s", environmentsWrite)), nil
 	}
-	takenOver := false
-	if row != nil {
-		if takenOver, err = takeOver(ctx, a.store, declarative.KindEnvironments, item, row.Source, row.ResourceUID); err != nil {
-			return environmentResult(item.Name, nil, err)
-		}
+	takenOver, err := a.takeOver(ctx, item, row)
+	if err != nil {
+		return environmentResult(item.Name, nil, err)
 	}
 	if row != nil && row.ResourceUID == item.UID && row.ResourceGeneration == item.Generation && row.Repository == item.Repository {
 		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: row.ID, Ready: true}, nil
@@ -116,9 +114,26 @@ func (a *EnvironmentApplier) Apply(ctx context.Context, item declarative.Item) (
 	return environmentResult(item.Name, env, err)
 }
 
+// takeOver makes the row the item's when its terms allow that. row is nil when nothing has the name.
+func (a *EnvironmentApplier) takeOver(ctx context.Context, item declarative.Item, row *Environment) (bool, error) {
+	if row == nil {
+		return false, missingRow(item)
+	}
+	held := heldEnvironment(*row)
+	return takeOver(ctx, a.store, declarative.KindEnvironments, item, held, func() error {
+		return checkTakeOver(item, held, nil, func() (bool, error) {
+			now, err := exported(row.Slug, environmentAsSpec(*row))
+			return now.State != item.Import.TakeOver.State, err
+		})
+	})
+}
+
 func environmentResult(name string, env *Environment, err error) (declarative.Result, error) {
+	if res, refused := refusedRow("environment", name, err); refused {
+		return res, nil
+	}
 	switch {
-	case errors.Is(err, ErrEnvironmentSlugTaken), errors.Is(err, errHeldByAnother):
+	case errors.Is(err, ErrEnvironmentSlugTaken):
 		return nameConflictResult("environment", name), nil
 	case errors.Is(err, ErrInvalidEnvironment), errors.Is(err, ErrScopeCeiling):
 		return invalidResult(err), nil
@@ -165,7 +180,7 @@ func (a *EnvironmentApplier) Holder(ctx context.Context, tenantID, name string) 
 	if err != nil {
 		return declarative.Holding{}, fmt.Errorf("get environment %q: %w", name, err)
 	}
-	return declarative.Holding{Exists: true, Source: row.Source, UID: row.ResourceUID}, nil
+	return declarative.Holding{Exists: true, ID: row.ID, Source: row.Source, UID: row.ResourceUID}, nil
 }
 
 // Release makes the import's environments API-built.
@@ -175,24 +190,6 @@ func (a *EnvironmentApplier) Release(ctx context.Context, tenantID, uids string)
 
 // errHeldByAnother reports a name that an item of another writer holds.
 var errHeldByAnother = errors.New("another item has this name")
-
-// takeOver checks that item may write the row that has its name. It makes the row the item's when the row was built
-// through the API and the item's terms allow that, and reports that it did.
-func takeOver(ctx context.Context, store importedRowStore, kind string, item declarative.Item, source, uid string) (bool, error) {
-	if source == declarative.SourceDeclared {
-		if declarative.SameWriter(uid, item.UID) {
-			return false, nil
-		}
-		return false, errHeldByAnother
-	}
-	if item.Import == nil || !item.Import.TakeOver {
-		return false, errHeldByAnother
-	}
-	if err := store.TakeOverRow(ctx, kind, item.TenantID, item.Name, item.UID); err != nil {
-		return false, fmt.Errorf("take over %s %q: %w", kind, item.Name, err)
-	}
-	return true, nil
-}
 
 func environmentRequest(name string, spec v1alpha1.EnvironmentSpec) EnvironmentRequest {
 	var selection []software.Selection
@@ -249,8 +246,8 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 	}
 	ctx = withDeclaredWrite(ctx, item)
 	row, takenOver, err := a.currentRow(ctx, item)
-	if errors.Is(err, errHeldByAnother) {
-		return nameConflictResult("agent", item.Name), nil
+	if res, refused := refusedRow("agent", item.Name, err); refused {
+		return res, nil
 	}
 	if err != nil {
 		return declarative.Result{}, err
@@ -289,17 +286,24 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 }
 
 // currentRow returns the item's declared row, or nil when it has none, and whether the item just took it over. An agent
-// of another writer with the slug is errHeldByAnother. The row of a deleted and recreated resource is deleted
-// first: a recreated agent is a new agent with a new id.
+// of another writer with the slug is errHeldByAnother, and one that may not be taken over a declarative.TakeOverRefused. The
+// row of a deleted and recreated resource is deleted first: a recreated agent is a new agent with a new id.
 func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (row *AgentType, takenOver bool, err error) {
 	row, err = a.store.GetAgentTypeBySlug(ctx, item.TenantID, item.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		return nil, false, nil
+		return nil, false, missingRow(item)
 	case err != nil:
 		return nil, false, fmt.Errorf("get agent type %q: %w", item.Name, err)
 	}
-	if takenOver, err = takeOver(ctx, a.store, declarative.KindAgents, item, row.Source, row.ResourceUID); err != nil {
+	held := heldAgent(*row)
+	takenOver, err = takeOver(ctx, a.store, declarative.KindAgents, item, held, func() error {
+		return checkTakeOver(item, held, row, func() (bool, error) {
+			now, exportErr := a.Export(ctx, item.TenantID, row.ID)
+			return now.State != item.Import.TakeOver.State, exportErr
+		})
+	})
+	if err != nil {
 		return nil, false, err
 	}
 	if !takenOver && row.ResourceUID != item.UID {
@@ -320,7 +324,7 @@ func (a *AgentApplier) Holder(ctx context.Context, tenantID, name string) (decla
 	if err != nil {
 		return declarative.Holding{}, fmt.Errorf("get agent type %q: %w", name, err)
 	}
-	return declarative.Holding{Exists: true, Source: row.Source, UID: row.ResourceUID}, nil
+	return declarative.Holding{Exists: true, ID: row.ID, Source: row.Source, UID: row.ResourceUID}, nil
 }
 
 // Release makes the import's agents API-built.

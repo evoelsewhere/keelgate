@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,11 +14,11 @@ import (
 
 var _ repositoryChanges = (*RepositoryImportStore)(nil)
 
-const factoryExportColumns = `factory_id::text, tenant_id, connection, repository, branch, number, url, state, error, items, ceiling, opened_by, opened_by_name, opened_at`
+const factoryExportColumns = `factory_id::text, tenant_id, connection, repository, branch, number, url, state, error, held, ceiling, opened_by, opened_by_name, opened_at`
 
 func scanFactoryExport(row pgx.CollectableRow) (FactoryExport, error) {
 	var e FactoryExport
-	err := row.Scan(&e.FactoryID, &e.TenantID, &e.Connection, &e.Repository, &e.Branch, &e.Number, &e.URL, &e.State, &e.Error, &e.items, &e.ceiling,
+	err := row.Scan(&e.FactoryID, &e.TenantID, &e.Connection, &e.Repository, &e.Branch, &e.Number, &e.URL, &e.State, &e.Error, &e.held, &e.ceiling,
 		&e.OpenedBy.ID, &e.OpenedBy.Name, &e.OpenedAt)
 	return e, err
 }
@@ -39,31 +40,70 @@ func (s *RepositoryImportStore) FactoryExportsOf(ctx context.Context, tenantID s
 	return out, nil
 }
 
-// PutFactoryExport adds the export of a factory that is still there, in the place of a closed one.
+// ReserveFactoryExport keeps others from opening a pull request of the factory for the lease.
+func (s *RepositoryImportStore) ReserveFactoryExport(ctx context.Context, tenantID, factoryID string, lease time.Duration) error {
+	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, tx pgx.Tx) error {
+		// The update comes first: two requests that held the row with holdFactory would wait for each other.
+		tag, err := tx.Exec(ctx, `UPDATE factories SET exporting_until = now() + $3::interval
+			WHERE tenant_id = $1 AND id::text = $2 AND (exporting_until IS NULL OR exporting_until <= now())`, tenantID, factoryID, lease)
+		if err != nil {
+			return fmt.Errorf("reserve a factory export: %w", err)
+		}
+		if err = holdFactory(ctx, tx, tenantID, factoryID); err != nil {
+			return err
+		}
+		var open bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM factory_exports WHERE tenant_id = $1 AND factory_id::text = $2 AND state = 'open')`,
+			tenantID, factoryID).Scan(&open); err != nil {
+			return fmt.Errorf("look for an open factory export: %w", err)
+		}
+		switch {
+		case open:
+			return errExportOpen
+		case tag.RowsAffected() == 0:
+			return errExportOpening
+		}
+		return nil
+	})
+}
+
+// FreeFactoryExport ends a reservation.
+func (s *RepositoryImportStore) FreeFactoryExport(ctx context.Context, tenantID, factoryID string) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE factories SET exporting_until = NULL WHERE tenant_id = $1 AND id::text = $2`, tenantID, factoryID); err != nil {
+		return fmt.Errorf("free a factory export: %w", err)
+	}
+	return nil
+}
+
+// PutFactoryExport adds the export of a factory that is still there, in the place of a closed one, and ends its reservation.
 func (s *RepositoryImportStore) PutFactoryExport(ctx context.Context, e FactoryExport) error {
 	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if err := holdFactory(ctx, tx, e.TenantID, e.FactoryID); err != nil {
+		var name string
+		err := tx.QueryRow(ctx, `UPDATE factories SET exporting_until = NULL WHERE tenant_id = $1 AND id::text = $2 RETURNING name`, e.TenantID, e.FactoryID).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnknownFactory
+		}
+		if err != nil {
+			return fmt.Errorf("end the reservation of a factory export: %w", err)
+		}
+		if err = holdFactory(ctx, tx, e.TenantID, e.FactoryID); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO factory_exports (factory_id, tenant_id, connection, repository, branch, number, url, state, items, ceiling, opened_by, opened_by_name,
+			INSERT INTO factory_exports (factory_id, tenant_id, connection, repository, branch, number, url, state, held, ceiling, opened_by, opened_by_name,
 				opened_at, next_check_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + $14::interval)
 			ON CONFLICT (factory_id) DO UPDATE SET connection = EXCLUDED.connection, repository = EXCLUDED.repository, branch = EXCLUDED.branch,
-				number = EXCLUDED.number, url = EXCLUDED.url, state = EXCLUDED.state, error = '', items = EXCLUDED.items, ceiling = EXCLUDED.ceiling,
+				number = EXCLUDED.number, url = EXCLUDED.url, state = EXCLUDED.state, error = '', held = EXCLUDED.held, ceiling = EXCLUDED.ceiling, closed_at = NULL,
 				opened_by = EXCLUDED.opened_by, opened_by_name = EXCLUDED.opened_by_name, opened_at = EXCLUDED.opened_at, next_check_at = EXCLUDED.next_check_at
 			WHERE factory_exports.state = 'closed'`,
-			e.FactoryID, e.TenantID, e.Connection, e.Repository, e.Branch, e.Number, e.URL, e.State, e.items, e.ceiling, e.OpenedBy.ID, e.OpenedBy.Name,
+			e.FactoryID, e.TenantID, e.Connection, e.Repository, e.Branch, e.Number, e.URL, e.State, e.held, e.ceiling, e.OpenedBy.ID, e.OpenedBy.Name,
 			e.OpenedAt, exportCheckEvery)
 		if err != nil {
 			return fmt.Errorf("insert factory export: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
 			return errExportOpen
-		}
-		var name string
-		if err = tx.QueryRow(ctx, `SELECT name FROM factories WHERE tenant_id = $1 AND id::text = $2`, e.TenantID, e.FactoryID).Scan(&name); err != nil {
-			return fmt.Errorf("read the name of a factory: %w", err)
 		}
 		return events.Publish(ctx, s.pool, factoryEvent(events.FactoryUpdated, e.TenantID, e.FactoryID, name, []string{"export"}))
 	})
@@ -79,22 +119,23 @@ func (s *RepositoryImportStore) DeleteFactoryExport(ctx context.Context, tenantI
 
 // SetFactoryExportState writes the state and the error of an export that is still the same.
 func (s *RepositoryImportStore) SetFactoryExportState(ctx context.Context, e FactoryExport) error {
-	if _, err := s.pool.Exec(ctx, `UPDATE factory_exports SET state = $4, error = $5 WHERE tenant_id = $1 AND factory_id::text = $2 AND url = $3`,
+	if _, err := s.pool.Exec(ctx, `UPDATE factory_exports SET state = $4, error = $5, closed_at = CASE WHEN $4 = 'closed' THEN COALESCE(closed_at, now()) END
+		WHERE tenant_id = $1 AND factory_id::text = $2 AND url = $3`,
 		e.TenantID, e.FactoryID, e.URL, e.State, e.Error); err != nil {
 		return fmt.Errorf("save factory export: %w", err)
 	}
 	return nil
 }
 
-// ClaimDueFactoryExports returns up to limit open exports that are due, and makes them due again after every. Two replicas never
-// claim one at the same time.
-func (s *RepositoryImportStore) ClaimDueFactoryExports(ctx context.Context, every time.Duration, limit int) ([]FactoryExport, error) {
+// ClaimDueFactoryExports returns up to limit exports that are due, and makes them due again: an open one after exportCheckEvery
+// and one that was closed not long ago after closedCheckEvery. Two replicas never claim one at the same time.
+func (s *RepositoryImportStore) ClaimDueFactoryExports(ctx context.Context, limit int) ([]FactoryExport, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH due AS MATERIALIZED (
-			SELECT factory_id AS due_id FROM factory_exports WHERE state = 'open' AND next_check_at <= now()
-			ORDER BY next_check_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-		UPDATE factory_exports SET next_check_at = now() + $1::interval FROM due WHERE factory_id = due_id
-		RETURNING `+factoryExportColumns, every, limit)
+			SELECT factory_id AS due_id FROM factory_exports WHERE next_check_at <= now() AND (state = 'open' OR closed_at > now() - $3::interval)
+			ORDER BY next_check_at LIMIT $4 FOR UPDATE SKIP LOCKED)
+		UPDATE factory_exports SET next_check_at = now() + CASE WHEN state = 'open' THEN $1::interval ELSE $2::interval END FROM due WHERE factory_id = due_id
+		RETURNING `+factoryExportColumns, exportCheckEvery, closedCheckEvery, closedCheckFor, limit)
 	if err != nil {
 		return nil, fmt.Errorf("claim factory exports: %w", err)
 	}

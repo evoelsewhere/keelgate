@@ -2266,19 +2266,26 @@ func (m *mockRepository) ClearDeliveryReason(_ context.Context, deliveryID strin
 	return nil
 }
 
-func (m *mockRepository) TakeOverTrigger(_ context.Context, tenantID, name, uid string) error {
+func (m *mockRepository) APITriggersNamed(_ context.Context, tenantID, name string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var found []*Trigger
-	for _, t := range m.triggers {
+	var ids []string
+	for id, t := range m.triggers {
 		if t.TenantID == tenantID && t.Name == name && cmp.Or(t.Source, declarative.SourceAPI) == declarative.SourceAPI {
-			found = append(found, t)
+			ids = append(ids, id)
 		}
 	}
-	if len(found) != 1 {
+	return ids, nil
+}
+
+func (m *mockRepository) TakeOverTrigger(_ context.Context, t *Trigger, uid string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row := m.triggers[t.ID]
+	if row == nil || cmp.Or(row.Source, declarative.SourceAPI) != declarative.SourceAPI || !row.UpdatedAt.Equal(t.UpdatedAt) {
 		return ErrTriggerConflict
 	}
-	found[0].Source, found[0].ResourceUID = declarative.SourceDeclared, uid
+	row.Source, row.ResourceUID = declarative.SourceDeclared, uid
 	return nil
 }
 

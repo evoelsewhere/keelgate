@@ -452,15 +452,14 @@ func TestDefaultEnvironment_SlugAndName(t *testing.T) {
 	}
 }
 
-func (f *fakeEnvStore) TakeOverRow(_ context.Context, _, tenantID, slug, uid string) error {
-	for id, e := range f.envs {
-		if e.TenantID == tenantID && e.Slug == slug && e.Source != declarative.SourceDeclared {
-			e.Source, e.ResourceUID, e.ResourceGeneration = declarative.SourceDeclared, uid, 0
-			f.envs[id] = e
-			return nil
-		}
+func (f *fakeEnvStore) TakeOverRow(_ context.Context, _, tenantID string, row heldRow, uid string) error {
+	e, ok := f.envs[row.id]
+	if !ok || e.TenantID != tenantID || heldEnvironment(e) != row {
+		return ErrConflict
 	}
-	return ErrConflict
+	e.Source, e.ResourceUID, e.ResourceGeneration = declarative.SourceDeclared, uid, 0
+	f.envs[row.id] = e
+	return nil
 }
 
 func (f *fakeEnvStore) ReleaseRows(_ context.Context, _, tenantID, uids string) error {

@@ -33,7 +33,7 @@ func exported(name string, spec any) (declarative.Exported, error) {
 	if err != nil {
 		return declarative.Exported{}, fmt.Errorf("encode the spec of %q: %w", name, err)
 	}
-	return declarative.Exported{Name: name, Spec: raw}, nil
+	return declarative.Exported{Name: name, Spec: raw, State: declarative.StateOf(name, raw)}, nil
 }
 
 // environmentAsSpec is the way back from environmentRequest.
