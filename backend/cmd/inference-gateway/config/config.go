@@ -40,6 +40,19 @@ type ProvidersConfig struct {
 	// MaxDecisionTimeoutSecs caps the per-attempt System One timeout a caller
 	// may ask for with X-Keelgate-Decision-Timeout. Callers that do not ask keep 15s.
 	MaxDecisionTimeoutSecs int `yaml:"maxDecisionTimeoutSecs"`
+	// MaxSilenceSecs is how long a provider may send nothing in a stream, its
+	// first byte included, before the call goes to the next route or fails.
+	// Raise it for a model that thinks longer without a sign of life. A
+	// negative number is no limit.
+	MaxSilenceSecs int `yaml:"maxSilenceSecs"`
+}
+
+// MaxSilence returns the longest silence of a stream, defaulting to 5 minutes.
+func (c *ProvidersConfig) MaxSilence() time.Duration {
+	if c.MaxSilenceSecs == 0 {
+		return 5 * time.Minute
+	}
+	return time.Duration(c.MaxSilenceSecs) * time.Second
 }
 
 // MaxDecisionTimeout returns the cap on a caller's System One timeout,

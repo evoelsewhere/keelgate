@@ -91,7 +91,8 @@ func NewHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Cli
 // long-running generations mid-flight. The caller's context.Context (derived from
 // the inbound HTTP request) already enforces the deadline — when the client
 // disconnects or the handler context is canceled the underlying transport tears
-// down the connection automatically.
+// down the connection automatically. A caller that must not wait for a silent
+// server puts [WithSilenceLimit] on the context.
 //
 // Always pair with [NewTracingTransport] to get OTel coverage per request:
 //
@@ -101,8 +102,11 @@ func NewHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Cli
 //
 // Pass nil for transport to use http.DefaultTransport.
 func NewStreamingHTTPClient(transport http.RoundTripper) *http.Client {
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
 	// Timeout=0 means no client-level timeout; context deadline governs instead.
-	return NewHTTPClient(0, transport)
+	return NewHTTPClient(0, silenceTransport{transport})
 }
 
 // NewTracingTransport wraps inner with an OTel client span per round-trip, for an *http.Client handed to a third-party SDK that cannot use [Base.Do].

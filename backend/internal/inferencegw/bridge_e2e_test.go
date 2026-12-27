@@ -3,6 +3,7 @@ package inferencegw_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -41,25 +42,36 @@ const (
 // that has one API and answers with handler, and the usage rows it writes.
 func gatewayTo(t *testing.T, address string, served ip.API, handler http.HandlerFunc) (http.Handler, *usageSink) {
 	t.Helper()
-	stub := httptest.NewServer(handler)
-	t.Cleanup(stub.Close)
-	target, err := url.Parse(stub.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return gatewayOver(t, address, served, inferencegw.DefaultMaxSilence, handler)
+}
+
+// gatewayOver is gatewayTo with one route for each handler, in this order.
+func gatewayOver(t *testing.T, address string, served ip.API, maxSilence time.Duration, handlers ...http.HandlerFunc) (http.Handler, *usageSink) {
+	t.Helper()
 	logger := logging.NewLoggerWithOutput(io.Discard)
-	const provider = "compatible:listed"
-	conn, err := compatible.New(compatible.Config{BaseURL: address, APIKey: "k-made-up", APIs: []ip.API{served}, Transport: &toStub{stub: target}}, provider, logger)
-	if err != nil {
-		t.Fatal(err)
+	connectors := map[inferencegw.ProviderName]inferencegw.ProviderConnector{}
+	var routes []inferencegw.VirtualModelRoute
+	for i, handler := range handlers {
+		stub := httptest.NewServer(handler)
+		t.Cleanup(stub.Close)
+		target, err := url.Parse(stub.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider := inferencegw.ProviderName(fmt.Sprintf("compatible:listed-%d", i+1))
+		conn, err := compatible.New(compatible.Config{BaseURL: address, APIKey: "k-made-up", APIs: []ip.API{served}, Transport: &toStub{stub: target}}, provider, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		connectors[provider] = conn
+		routes = append(routes, inferencegw.VirtualModelRoute{Provider: provider, ModelID: "m-1", Priority: i + 1, Enabled: true})
 	}
-	router := inferencegw.NewRoutingEngine(map[inferencegw.ProviderName]inferencegw.ProviderConnector{provider: conn}, nil, nil)
+	router := inferencegw.NewRoutingEngine(connectors, nil, nil)
 	inferencegw.LoadTestCatalog(router, []inferencegw.VirtualModel{{
-		Family: "listed", Name: "m", Enabled: true, Strategy: inferencegw.VirtualStrategyPriority,
-		Routes: []inferencegw.VirtualModelRoute{{Provider: provider, ModelID: "m-1", Priority: 1, Enabled: true}},
+		Family: "listed", Name: "m", Enabled: true, Strategy: inferencegw.VirtualStrategyPriority, Routes: routes,
 	}})
 	usage := &usageSink{}
-	svc := inferencegw.NewService(allowAll{}, router, inferencegw.NewStaticPricingCache(nil), usage, nil, logger)
+	svc := inferencegw.NewService(allowAll{}, router, inferencegw.NewStaticPricingCache(nil), usage, nil, logger).WithMaxSilence(maxSilence)
 	mux := api.NewMux(context.Background(), logger)
 	mux.SetBasePath("/v1")
 	inferencegw.NewController(context.Background(), svc, nil, nil, "/v1", tokentest.Blocklist{}, nil, logger).Boot(mux)
@@ -104,7 +116,7 @@ func post(t *testing.T, gateway http.Handler, path, body, leaveAt string) string
 	ctx, leave := context.WithTimeout(token.WithClaims(t.Context(), &token.PlatformClaims{
 		RegisteredClaims: jwt.RegisteredClaims{Subject: "user-1"},
 		Keelgate:         token.KeelgateClaims{TenantID: "tenant-1", PrincipalType: token.PrincipalTypeHuman},
-	}), 5*time.Second)
+	}), 20*time.Second)
 	defer leave()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)).WithContext(ctx)
 	req.Header.Set("Authorization", "Bearer platform-token")

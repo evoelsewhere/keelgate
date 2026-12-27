@@ -16,5 +16,7 @@ policy:
   policyServiceURL: http://policy-service:8083
 providers:
   maxDecisionTimeoutSecs: 60
+  # A stream in which the provider sends nothing for this long goes to the next route, or fails.
+  maxSilenceSecs: 300
 catalog:
   apiAuthoring: true

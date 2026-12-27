@@ -57,6 +57,8 @@ type Service struct {
 	budgetCounter SpendCounter
 	roleCache     *roleCache
 	logger        logging.Logger
+	// maxSilence is how long a provider may send nothing in a stream.
+	maxSilence time.Duration
 	// events records budget events. Nil records nothing.
 	events *storage.Pool
 	// metrics counts persisted usage. Nil records nothing.
@@ -84,7 +86,15 @@ func NewService(
 		budgetCounter: budgetCounter,
 		roleCache:     newRoleCache(roleCacheTTL),
 		logger:        logger,
+		maxSilence:    DefaultMaxSilence,
 	}
+}
+
+// WithMaxSilence changes how long a provider may send nothing in a stream. A
+// limit of 0 or less is none.
+func (s *Service) WithMaxSilence(limit time.Duration) *Service {
+	s.maxSilence = limit
+	return s
 }
 
 // ─── ListModels ───────────────────────────────────────────────────────────────
@@ -397,8 +407,11 @@ func (s *Service) ChatCompletionStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
 			q := streamParams
 			q.Model = target.ModelID
-			ch, err := c.ChatCompletionStream(s.withReasoning(ctx, target), q)
-			return awaitFirst(ctx, ch, err, func(r OpenAIStreamResult) error { return r.Err })
+			return openStream(ctx, s, target,
+				func(ctx context.Context) (<-chan OpenAIStreamResult, error) {
+					return c.ChatCompletionStream(s.withReasoning(ctx, target), q)
+				},
+				func(r OpenAIStreamResult) error { return r.Err }, func(err error) OpenAIStreamResult { return OpenAIStreamResult{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -2325,8 +2338,11 @@ func (s *Service) ResponsesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			ch, err := c.ResponsesStream(s.withReasoning(callCtx, target), q)
-			return awaitFirst(ctx, ch, err, func(r ResponsesStreamResult) error { return r.Err })
+			return openStream(callCtx, s, target,
+				func(ctx context.Context) (<-chan ResponsesStreamResult, error) {
+					return c.ResponsesStream(s.withReasoning(ctx, target), q)
+				},
+				func(r ResponsesStreamResult) error { return r.Err }, func(err error) ResponsesStreamResult { return ResponsesStreamResult{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -2698,8 +2714,11 @@ func (s *Service) AnthropicMessagesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan AnthropicStreamEvent, error) {
 			q := params
 			q.Model = target.ModelID
-			ch, err := c.AnthropicMessagesStream(ctx, q)
-			return awaitFirst(ctx, ch, err, func(e AnthropicStreamEvent) error { return e.Err })
+			return openStream(ctx, s, target,
+				func(ctx context.Context) (<-chan AnthropicStreamEvent, error) {
+					return c.AnthropicMessagesStream(ctx, q)
+				},
+				func(e AnthropicStreamEvent) error { return e.Err }, func(err error) AnthropicStreamEvent { return AnthropicStreamEvent{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
