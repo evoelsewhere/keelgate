@@ -96,6 +96,12 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 		if err := r.lockAttachments(ctx, at.TenantID, attached, before); err != nil {
 			return err
 		}
+		// An imported agent is in the factory of its import, whatever stands here.
+		if at.ResourceUID == "" {
+			if err := holdFactory(ctx, tx, at.TenantID, at.FactoryID); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO agent_types
 				(id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, source, resource_uid, resource_generation, repository, idle_timeout_secs, reasoning_effort, run_model_choice, repository_content, creation_budget, trial_of, factory_id)
@@ -271,13 +277,19 @@ func (r *PostgresRepository) UpdateAgentType(ctx context.Context, at AgentType) 
 		if err != nil {
 			return err
 		}
+		if before.ResourceUID == "" && at.FactoryID != before.FactoryID {
+			if err = holdFactory(ctx, tx, at.TenantID, at.FactoryID); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE agent_types
-			SET name=$1, slug=$2, description=$3, system_prompt=$4, framework=$5, grant_scopes=$6, max_concurrent_runs=$7, model_id=$8, updated_at=$9, connectivity=$10::jsonb, connectors=$11::jsonb, mcp_tools=$12, guardrails=$13::jsonb, resource_generation=$15, repository=NULLIF($16, ''), idle_timeout_secs=$17, reasoning_effort=$18, run_model_choice=$19, repository_content=$20
+			SET name=$1, slug=$2, description=$3, system_prompt=$4, framework=$5, grant_scopes=$6, max_concurrent_runs=$7, model_id=$8, updated_at=$9, connectivity=$10::jsonb, connectors=$11::jsonb, mcp_tools=$12, guardrails=$13::jsonb, resource_generation=$15, repository=NULLIF($16, ''), idle_timeout_secs=$17, reasoning_effort=$18, run_model_choice=$19, repository_content=$20,
+				factory_id = CASE WHEN resource_uid IS NULL THEN NULLIF($21, '') ELSE factory_id END
 			WHERE id=$14 AND deleted_at IS NULL`,
 			at.Name, at.Slug, at.Description, at.SystemPrompt, string(at.Framework), at.GrantScopes, at.MaxConcurrentRuns, at.ModelID, time.Now().UTC(), string(connectivityJSON), string(connectorsJSON), at.MCPTools,
 			guardrailsColumn(at.Guardrails), at.ID, at.ResourceGeneration, at.Repository, storage.NullIfZero(at.IdleTimeoutSecs),
-			string(at.ReasoningEffort), string(at.RunModelChoice.OrDefault()), at.RepositoryContent,
+			string(at.ReasoningEffort), string(at.RunModelChoice.OrDefault()), at.RepositoryContent, at.FactoryID,
 		)
 		if err != nil {
 			return fmt.Errorf("update agent_type: %w", err)

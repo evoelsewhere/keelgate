@@ -32,8 +32,12 @@ func TestPostgres_MessageTrigger(t *testing.T) {
 		t.Fatalf("stored = %+v, message %+v", got, got.Message)
 	}
 	got.Message = &MessageTarget{Channel: MessageSlack, Integration: "team-slack", SlackChannel: "C0123ABCD"}
+	got.FactoryID = "f-1"
 	if err := r.UpdateTrigger(ctx, got, false, false); err != nil {
 		t.Fatal(err)
+	}
+	if moved, err := r.GetTrigger(ctx, tenant, tr.ID); err != nil || moved.FactoryID != "f-1" {
+		t.Errorf("moved = %+v, %v", moved, err)
 	}
 	if got, err = r.GetTrigger(ctx, tenant, tr.ID); err != nil || got.Message.SlackChannel != "C0123ABCD" || got.Message.sealed != "" {
 		t.Errorf("updated = %+v, %v; want Slack and no address left", got.Message, err)

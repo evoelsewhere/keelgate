@@ -201,6 +201,9 @@ func validateTriggerCreate(req CreateTriggerRequest) error {
 	if req.AlertOver != "" && req.Kind != KindWebhook {
 		return errAlertOverWebhookOnly
 	}
+	if req.FactoryID != "" && req.TargetKind != TargetKindMessage {
+		return errFactoryOfAgents
+	}
 	switch req.Kind {
 	case KindWebhook:
 		return validateWebhookTriggerCreate(req)
@@ -400,7 +403,7 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 		}
 	}
 	if req.TargetKind == TargetKindMessage {
-		t.TargetKind = TargetKindMessage
+		t.TargetKind, t.FactoryID = TargetKindMessage, factoryColumn(req.FactoryID)
 		t.Message, err = s.messages.resolve(tenantID, *req.Message)
 		return t, principal, nil, err
 	}
@@ -414,6 +417,9 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 	}
 	t.TargetKind = TargetKindRouted
 	if t.Routing, err = resolveRouting(ctx, req.Routing, bind); err != nil {
+		return nil, "", nil, err
+	}
+	if err = t.Routing.oneFactory(nil); err != nil {
 		return nil, "", nil, err
 	}
 	t.Routing.Router = t.Routing.routerKind()
@@ -938,6 +944,9 @@ func (s *TriggerService) applyKindUpdate(ctx context.Context, t *Trigger, req Up
 	if req.IgnoreOwnRuns != nil && t.Kind != KindEvent {
 		return errIgnoreOwnRunsEventOnly
 	}
+	if err := applyFactory(t, req.FactoryID); err != nil {
+		return err
+	}
 	if err := applyAlertOver(t, req.AlertOver); err != nil {
 		return err
 	}
@@ -971,6 +980,36 @@ func (s *TriggerService) applyKindUpdate(ctx context.Context, t *Trigger, req Up
 	default:
 		return refuseWebhookOnly(req.SenderRestriction, req.MatchContains, req.Coalesce)
 	}
+}
+
+// errFactoryOfAgents refuses to name a factory for a trigger that starts agents, and errRoutingFactories a choice among agents
+// of several factories.
+var (
+	errFactoryOfAgents  = fmt.Errorf("%w: a trigger that starts agents is in the factory of its agents; factory_id is for one that sends a message", ErrValidation)
+	errRoutingFactories = fmt.Errorf("%w: the candidates are in different factories. A trigger chooses among the agents of one factory", ErrValidation)
+)
+
+// maxFactoryID bounds what a caller may name. An id that no factory has is General.
+const maxFactoryID = 64
+
+// factoryColumn is what a row stores for a factory: nothing for General.
+func factoryColumn(id string) string {
+	if id = strings.TrimSpace(id); id == "general" || len(id) > maxFactoryID {
+		return ""
+	}
+	return id
+}
+
+// applyFactory moves a trigger that starts no agent to another factory.
+func applyFactory(t *Trigger, id *string) error {
+	if id == nil {
+		return nil
+	}
+	if t.TargetKind != TargetKindMessage {
+		return errFactoryOfAgents
+	}
+	t.FactoryID = factoryColumn(*id)
+	return nil
 }
 
 // applyAlertOver replaces what the trigger does when an alert is over. The source's rules check it.

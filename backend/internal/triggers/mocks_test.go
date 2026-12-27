@@ -1139,7 +1139,9 @@ type agentsStub struct {
 
 	// atSlugs and atDelegated override the slug and identity of single agent
 	// types by id, so a routed trigger can name several distinct candidates.
-	atSlugs     map[string]string
+	atSlugs map[string]string
+	// atFactories are the factories of single agents.
+	atFactories map[string]string
 	atDelegated map[string]bool
 
 	// agentTypes is what GET /api/v1/agent-types lists.
@@ -1202,6 +1204,7 @@ func newAgentsStub() *agentsStub {
 		if s, ok := as.atSlugs[r.PathValue("id")]; ok {
 			slug = s
 		}
+		factory := as.atFactories[r.PathValue("id")]
 		if as.atDelegated[r.PathValue("id")] {
 			identityMode = agentsclient.IdentityModeDelegated
 		}
@@ -1218,7 +1221,7 @@ func newAgentsStub() *agentsStub {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status < 300 {
-			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t,"can_edit":%t}`, r.PathValue("id"), tenant, slug, identityMode, canRun, canEdit)
+			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t,"can_edit":%t,"factory_id":%q}`, r.PathValue("id"), tenant, slug, identityMode, canRun, canEdit, factory)
 		}
 	})
 	mux.HandleFunc("GET /api/v1/agent-types", func(w http.ResponseWriter, r *http.Request) {

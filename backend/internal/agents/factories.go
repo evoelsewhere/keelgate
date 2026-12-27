@@ -44,6 +44,8 @@ var (
 	errFactoriesFull      = fmt.Errorf("a tenant has at most %d factories without a repository", maxFactories)
 	errFactoryGeneral     = errors.New("the factory General holds what is in no other one. It cannot be changed or deleted")
 	errFactoryImported    = errors.New("this factory comes from a repository. Change it there, or disconnect the repository first")
+	// ErrUnknownFactory refuses to put an agent into a factory that is not there, or that a repository holds.
+	ErrUnknownFactory     = errors.New("there is no such factory to put an agent in. The agents of a factory from a repository are added there")
 	errFactoryHoldsAgents = errors.New("this factory still holds agents. Move them, or let them go to General")
 )
 
@@ -83,6 +85,14 @@ type FactoryWrite struct {
 type FactoryChange struct {
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
+}
+
+// factoryColumn is what the row of an agent stores for a factory: nothing for General.
+func factoryColumn(id string) string {
+	if id = strings.TrimSpace(id); id == GeneralFactory {
+		return ""
+	}
+	return id
 }
 
 // memberAgent is a live agent and the factory its row names, "" for none.

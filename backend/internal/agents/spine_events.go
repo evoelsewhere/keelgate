@@ -29,6 +29,7 @@ type agentFields struct {
 	ReasoningEffort   effort.Level   `json:"reasoning_effort"`
 	RunModelChoice    RunModelChoice `json:"run_model_choice"`
 	RepositoryContent *bool          `json:"repository_content"`
+	FactoryID         string         `json:"factory_id"`
 }
 
 // environmentFields are the environment's settings an update compares.
@@ -129,6 +130,7 @@ func newAgentFields(at AgentType) agentFields {
 		RunModelChoice:  at.RunModelChoice.OrDefault(),
 
 		RepositoryContent: at.RepositoryContent,
+		FactoryID:         at.FactoryID,
 	}
 }
 

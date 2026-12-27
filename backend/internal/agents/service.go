@@ -92,6 +92,9 @@ type CreateAgentTypeRequest struct {
 	Bundles []string `json:"bundles"`
 	// RepositoryContent is whether runs use what their repositories bring. nil takes the tenant's default.
 	RepositoryContent *bool `json:"repository_content"`
+	// FactoryID is the factory the agent is made in. Empty is GeneralFactory. The factory of a repository takes its agents
+	// from there alone.
+	FactoryID string `json:"factory_id"`
 }
 
 type UpdateAgentTypeRequest struct {
@@ -128,6 +131,8 @@ type UpdateAgentTypeRequest struct {
 	Bundles *[]string `json:"bundles"`
 	// RepositoryContent replaces the setting. Left out = unchanged; null is the tenant's default.
 	RepositoryContent OptionalBool `json:"repository_content"`
+	// FactoryID moves the agent to another factory. nil = unchanged. Its triggers go with it.
+	FactoryID *string `json:"factory_id"`
 	// IdentityMode is accepted only to be validated: the identity model is
 	// immutable after creation, so any value other than the current one is
 	// rejected with ErrIdentityModeImmutable. nil/empty = untouched.

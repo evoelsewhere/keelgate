@@ -122,3 +122,20 @@ func (s *RepositoryImportStore) DeleteFactory(ctx context.Context, tenantID, id 
 		return nil
 	})
 }
+
+// holdFactory keeps the factory from being deleted until the transaction ends, or is ErrUnknownFactory when it is not one that
+// an agent can be put in. General needs no row.
+func holdFactory(ctx context.Context, tx pgx.Tx, tenantID, id string) error {
+	if id == "" {
+		return nil
+	}
+	var found int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM factories f WHERE tenant_id = $1 AND id::text = $2
+		AND NOT EXISTS (SELECT 1 FROM repository_imports i WHERE i.id = f.id) FOR SHARE) held`, tenantID, id).Scan(&found); err != nil {
+		return fmt.Errorf("hold factory: %w", err)
+	}
+	if found == 0 {
+		return ErrUnknownFactory
+	}
+	return nil
+}
