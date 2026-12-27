@@ -306,8 +306,8 @@ func TestAnthropicStreaming_FunctionCallEmittedInTerminalEvent(t *testing.T) {
 	if argsDelta == nil {
 		t.Fatal("expected response.function_call_arguments.delta in stream")
 	}
-	if argsDelta.Arguments != `{"city":"Berlin"}` {
-		t.Errorf("arguments.delta = %q, want JSON fragment", argsDelta.Arguments)
+	if argsDelta.Delta != `{"city":"Berlin"}` {
+		t.Errorf("arguments.delta = %q, want JSON fragment", argsDelta.Delta)
 	}
 
 	// response.function_call_arguments.done must carry full accumulated args.

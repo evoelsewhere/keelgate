@@ -325,13 +325,7 @@ func marshalResponsesEventFields(ev responses.ResponseStreamEventUnion, m map[st
 		m["item_id"] = mustMarshal(ev.ItemID)
 		m["output_index"] = mustMarshal(ev.OutputIndex)
 		m["content_index"] = mustMarshal(ev.ContentIndex)
-		// The bridge stores the text fragment in ev.Text; wire-decoded events store it
-		// in ev.Delta. The wire key is always "delta".
-		deltaText := ev.Delta
-		if deltaText == "" {
-			deltaText = ev.Text
-		}
-		m["delta"] = mustMarshal(deltaText)
+		m["delta"] = mustMarshal(ev.Delta)
 
 	case "response.output_text.done":
 		m["item_id"] = mustMarshal(ev.ItemID)
@@ -339,7 +333,12 @@ func marshalResponsesEventFields(ev responses.ResponseStreamEventUnion, m map[st
 		m["content_index"] = mustMarshal(ev.ContentIndex)
 		m["text"] = mustMarshal(ev.Text)
 
-	case "response.function_call_arguments.delta", "response.function_call_arguments.done":
+	case "response.function_call_arguments.delta":
+		m["item_id"] = mustMarshal(ev.ItemID)
+		m["output_index"] = mustMarshal(ev.OutputIndex)
+		m["delta"] = mustMarshal(ev.Delta)
+
+	case "response.function_call_arguments.done":
 		m["item_id"] = mustMarshal(ev.ItemID)
 		m["output_index"] = mustMarshal(ev.OutputIndex)
 		m["arguments"] = mustMarshal(ev.Arguments)

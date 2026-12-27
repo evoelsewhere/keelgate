@@ -2,8 +2,6 @@ package bridge
 
 import (
 	"context"
-	"errors"
-	"io"
 
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
@@ -101,10 +99,7 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 			completed = true
 			ch <- inferencegw.ResponsesStreamResult{Event: *ev}
 		}
-		// Suppress trailing errors after a terminal response.completed event —
-		// the client has the final response and emitting an error here confuses
-		// SDKs that latch on the first terminal event.
-		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
+		if err := unfinished(b.provider, stream.Err(), completed); err != nil {
 			b.logger.Error(ctx, "bridge: chat completions responses stream error",
 				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)

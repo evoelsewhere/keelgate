@@ -764,7 +764,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 				ItemID:         s.MessageID,
 				OutputIndex:    0,
 				ContentIndex:   0,
-				Text:           event.Delta.Text,
+				Delta:          event.Delta.Text,
 			},
 		}
 	case "input_json_delta":
@@ -777,7 +777,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 					SequenceNumber: s.nextSeq(),
 					ItemID:         t.id,
 					OutputIndex:    outputIdx,
-					Arguments:      event.Delta.PartialJSON,
+					Delta:          event.Delta.PartialJSON,
 				},
 			}
 		}

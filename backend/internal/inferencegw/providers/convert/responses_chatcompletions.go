@@ -303,9 +303,12 @@ func responsesUsageOfChat(u openai.CompletionUsage) responses.ResponseUsage {
 
 // pendingChatToolCall accumulates a streaming tool_call across deltas.
 type pendingChatToolCall struct {
-	id      string
-	name    string
-	argsBuf strings.Builder
+	id          string
+	name        string
+	argsBuf     strings.Builder
+	outputIndex int64
+	announced   bool // whether response.output_item.added was emitted
+	sent        int  // how many bytes of argsBuf were emitted as deltas
 }
 
 // ChatCompletionsStreamState holds inter-event state for translating a
@@ -375,6 +378,50 @@ func (s *ChatCompletionsStreamState) FlushPendingCompletion() *responses.Respons
 	return &ev
 }
 
+// toolCallEvents reads one fragment of a tool call. The call becomes an output
+// item as soon as its id and name are known, and its arguments follow as deltas.
+func (s *ChatCompletionsStreamState) toolCallEvents(tc openai.ChatCompletionChunkChoiceDeltaToolCall) []responses.ResponseStreamEventUnion {
+	t, ok := s.toolCalls[tc.Index]
+	if !ok {
+		t = &pendingChatToolCall{outputIndex: int64(len(s.toolOrder) + 1)}
+		s.toolCalls[tc.Index] = t
+		s.toolOrder = append(s.toolOrder, tc.Index)
+	}
+	if tc.ID != "" {
+		t.id = tc.ID
+	}
+	if tc.Function.Name != "" {
+		t.name = tc.Function.Name
+	}
+	t.argsBuf.WriteString(tc.Function.Arguments)
+	if t.id == "" || t.name == "" {
+		return nil
+	}
+
+	var events []responses.ResponseStreamEventUnion
+	if !t.announced {
+		t.announced = true
+		namespace, name := s.names.split(t.name)
+		events = append(events, responses.ResponseStreamEventUnion{
+			Type:           "response.output_item.added",
+			SequenceNumber: s.nextSeq(),
+			OutputIndex:    t.outputIndex,
+			Item:           newInProgressFunctionCallItem(t.id, t.id, namespace, name),
+		})
+	}
+	if unsent := t.argsBuf.String()[t.sent:]; unsent != "" {
+		t.sent += len(unsent)
+		events = append(events, responses.ResponseStreamEventUnion{
+			Type:           "response.function_call_arguments.delta",
+			SequenceNumber: s.nextSeq(),
+			ItemID:         t.id,
+			OutputIndex:    t.outputIndex,
+			Delta:          unsent,
+		})
+	}
+	return events
+}
+
 // finishEvents builds the terminal pre-completion events on FinishReason and
 // stores the pending completed response for deferred emission by FlushPendingCompletion.
 // response.completed itself is NOT included — it is deferred until usage is available.
@@ -421,13 +468,16 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 			Item:           completedMsg,
 		},
 	}
-	// Each tool call is announced as its own output item. Clients such as Codex
-	// collect calls from output_item.done and ignore the output of response.completed.
+	// Clients such as Codex collect calls from output_item.done and ignore the
+	// output of response.completed.
 	for i, item := range toolItems {
-		idx := int64(i + 1)
+		t := s.toolCalls[s.toolOrder[i]]
+		idx := t.outputIndex
 		call := item.AsFunctionCall()
+		if !t.announced {
+			events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: idx, Item: item})
+		}
 		events = append(events,
-			responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: idx, Item: item},
 			responses.ResponseStreamEventUnion{Type: "response.function_call_arguments.done", SequenceNumber: s.nextSeq(), ItemID: call.ID, OutputIndex: idx, Arguments: call.Arguments},
 			responses.ResponseStreamEventUnion{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), OutputIndex: idx, Item: item},
 		)
@@ -439,9 +489,8 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 // into zero or more Responses API stream events. The caller must process chunks
 // in order; state carries context across chunks within the same stream.
 //
-// Tool-call deltas are accumulated. At the finish each call is emitted as its own
-// output item, and again in the terminal response.completed event, matching the
-// non-streaming bridge's output shape.
+// Each tool call is its own output item, and is in the terminal
+// response.completed event again, matching the non-streaming bridge's output shape.
 func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *ChatCompletionsStreamState) []responses.ResponseStreamEventUnion {
 	var events []responses.ResponseStreamEventUnion
 
@@ -480,29 +529,12 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 				ItemID:         s.CompletionID,
 				OutputIndex:    0,
 				ContentIndex:   0,
-				Text:           choice.Delta.Content,
+				Delta:          choice.Delta.Content,
 			})
 		}
 
-		// Accumulate tool-call deltas. They are emitted in the final
-		// response.completed event so the streaming and non-streaming bridge
-		// outputs agree on shape for tool calls.
 		for _, tc := range choice.Delta.ToolCalls {
-			pc, ok := s.toolCalls[tc.Index]
-			if !ok {
-				pc = &pendingChatToolCall{}
-				s.toolCalls[tc.Index] = pc
-				s.toolOrder = append(s.toolOrder, tc.Index)
-			}
-			if tc.ID != "" {
-				pc.id = tc.ID
-			}
-			if tc.Function.Name != "" {
-				pc.name = tc.Function.Name
-			}
-			if tc.Function.Arguments != "" {
-				pc.argsBuf.WriteString(tc.Function.Arguments)
-			}
+			events = append(events, s.toolCallEvents(tc)...)
 		}
 
 		if choice.FinishReason != "" {

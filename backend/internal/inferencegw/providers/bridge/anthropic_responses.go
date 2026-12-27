@@ -92,10 +92,7 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 				ch <- inferencegw.ResponsesStreamResult{Event: ev, CacheCreationTokens: state.CacheWriteTokens()}
 			}
 		}
-		// Suppress trailing errors after the upstream has already produced a
-		// terminal response.completed event. The client has the final response;
-		// reporting an error here just confuses SDKs that latch on completion.
-		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
+		if err := unfinished(b.provider, stream.Err(), completed); err != nil {
 			b.logger.Error(ctx, "bridge: anthropic responses stream error",
 				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)
@@ -104,4 +101,26 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 	}()
 
 	return ch, nil
+}
+
+// errUnfinished is a stream that ended cleanly before the end of its answer.
+var errUnfinished = errors.New("the stream ended before the end of the answer")
+
+// unfinished is why a stream that has been read to its end gave no
+// response.completed, nil when it did: SDKs latch on that event, and an error
+// after it only confuses them.
+func unfinished(provider inferencegw.ProviderName, streamErr error, completed bool) error {
+	if completed {
+		return nil
+	}
+	if streamErr != nil && !errors.Is(streamErr, io.EOF) {
+		return streamErr
+	}
+	return &inferencegw.ConnectorError{
+		Provider:        provider,
+		Code:            "PROVIDER_ERROR",
+		Retryable:       true,
+		Underlying:      errUnfinished,
+		ProviderMessage: "the provider ended its answer before it was complete",
+	}
 }
