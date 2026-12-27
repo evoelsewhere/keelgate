@@ -92,7 +92,8 @@ func newModelAsker(client askClient, selfToken ServiceTokenSource, decisionWindo
 }
 
 // Ask puts the questions to the model once and returns one answer for each. An answer that is
-// malformed, partial, cut or late is errChatAnswer. The reply of an error has only its StateCap.
+// malformed, partial, cut or late is errChatAnswer. The reply of an error has only its StateCap, and what the answer cost
+// when there was one.
 func (a *ModelAsker) Ask(ctx context.Context, req AskRequest) (AskReply, error) {
 	kind, err := a.kindOf(ctx, req.Model)
 	if err != nil {

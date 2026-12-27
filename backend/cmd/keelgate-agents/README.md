@@ -272,8 +272,8 @@ A trial knows no repository, so it gets no notes of one. What a trial gets and s
 In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a version that did not change in 1 to 6% of the
 comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
 
-A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost. It is looked at between
-two runs, and each run may cost that much by itself, so the last one can go over it. A run that reaches the agent's own limit
+A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost, also when a model
+charged for an answer of no use. It is looked at between two runs, and each run may cost that much by itself, so the last one can go over it. A run that reaches the agent's own limit
 for a run (`perRunLimitUSD`) failed. One that the limit of the comparison or another budget cut, such as that of the tenant,
 says nothing about its version: the comparison stops with the reason, and no later one uses that run. A model without a price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
 without a result.

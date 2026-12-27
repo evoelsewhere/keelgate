@@ -227,6 +227,8 @@ func TestGradeWorker_ChatAnswerCannotBeGraded(t *testing.T) {
 		f.process(gradeMaxChatAnswers)
 		if g := f.finished(t); g.Status != gradeStatusError || g.Verdict != nil || len(g.Answers) != 0 {
 			t.Errorf("%s: grade = %+v, want an error without a verdict", name, g)
+		} else if g.CostUSD == nil || *g.CostUSD != 0.004 || *g.UsageID != "usage-chat" {
+			t.Errorf("%s: cost %v, usage %v, want what the last answer cost", name, g.CostUSD, g.UsageID)
 		}
 		if len(s.asks) != gradeMaxChatAnswers {
 			t.Errorf("%s: asks = %d, want one an attempt", name, len(s.asks))
@@ -382,5 +384,24 @@ func TestModelAsker_Ask(t *testing.T) {
 	f, _ = newChatFixture(t, 0, chatReplyOf{delay: 5 * time.Second})
 	if _, err = f.asker.Ask(ctx, req); !errors.Is(err, errChatAnswer) {
 		t.Errorf("late answer: err = %v, want errChatAnswer", err)
+	}
+}
+
+type noRunEvents struct{}
+
+func (noRunEvents) ListRunEvents(context.Context, string, int64) ([]RunEvent, error) { return nil, nil }
+
+// The provider charges for an answer that cannot be read, so the comparison is told what it cost.
+func TestCaseAsker_CostOfAnAnswerOfNoUse(t *testing.T) {
+	for name, reply := range map[string]chatReplyOf{
+		"no JSON":          {content: "I think it did well."},
+		"cut at the limit": {content: `{"answers":{}}`, finish: inference.FinishReasonLength},
+	} {
+		f, _ := newChatFixture(t, 128_000, reply)
+		a := &CaseAsker{events: noRunEvents{}, tokens: fixedToken{}, asker: f.asker}
+		answers, cost, err := a.AskAbout(t.Context(), "t", chatModelID, "run-1", []CaseQuestion{{Question: "Did it?", Expect: true}})
+		if !errors.Is(err, errChatAnswer) || cost != 0.004 || answers != nil {
+			t.Errorf("%s: answers %v, cost %v, %v", name, answers, cost, err)
+		}
 	}
 }

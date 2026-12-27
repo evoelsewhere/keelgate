@@ -28,7 +28,7 @@ func NewCaseAsker(repo *PostgresRepository, tokens *GraderPrincipal, asker *Mode
 }
 
 // AskAbout asks the questions about a run and scores each answer with the default thresholds. It
-// also returns what the model cost, also with an error.
+// returns what the model cost with an error too.
 func (a *CaseAsker) AskAbout(ctx context.Context, tenantID, model, runID string, questions []CaseQuestion) ([]CaseAnswer, float64, error) {
 	recorded, err := a.events.ListRunEvents(ctx, runID, 0)
 	if err != nil {
@@ -48,12 +48,12 @@ func (a *CaseAsker) AskAbout(ctx context.Context, tenantID, model, runID string,
 	}
 	reply, err := a.asker.Ask(ctx, AskRequest{Model: model, Questions: version.Questions, State: snapshot.JSON,
 		Bearer: func(ctx context.Context) (string, error) { return a.tokens.Token(ctx, tenantID) }})
-	if err != nil {
-		return nil, 0, err
-	}
 	cost := 0.0
 	if reply.CostUSD != nil {
 		cost = *reply.CostUSD
+	}
+	if err != nil {
+		return nil, cost, err
 	}
 	if reply.TooLarge {
 		return nil, cost, errors.New("the run is too long for the model")

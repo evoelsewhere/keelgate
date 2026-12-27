@@ -379,6 +379,7 @@ type boardRuns struct {
 	cost    float64
 	ceiling *inference.RunBudget
 	began   int
+	asker   caseAsker
 }
 
 func (h *boardRuns) UnpreparedCases(context.Context) ([]EvalCase, error) { return nil, nil }
@@ -401,7 +402,7 @@ func (b *evalBoard) play(h *boardRuns, t EvalTrial) *EvalTrial {
 	b.t.Helper()
 	ctx := context.Background()
 	types, _ := newModeTestService(b.t)
-	w := &EvalWorker{store: h, runs: h, agents: h, logger: types.logger, now: time.Now}
+	w := &EvalWorker{store: h, runs: h, agents: h, asker: h.asker, logger: types.logger, now: time.Now}
 	for range 40 {
 		got, err := b.r.EvalTrial(ctx, b.tenant, t.ID)
 		if err != nil {
@@ -500,5 +501,35 @@ func TestPostgres_TrialMemories(t *testing.T) {
 	given, err := b.r.TrialMemories(ctx, results[0].RunID)
 	if err != nil || len(given) != 1 || given[0].Text != "Use --old." || given[0].Given != givenAtStart || !given[0].ChangedSince {
 		t.Errorf("a run of the first comparison got %+v, %v", given, err)
+	}
+}
+
+// uselessAsker is a model that charges for answers nobody can read.
+type uselessAsker struct{}
+
+func (uselessAsker) AskAbout(context.Context, string, string, string, []CaseQuestion) ([]CaseAnswer, float64, error) {
+	return nil, 0.75, errChatAnswer
+}
+
+// What the questions cost counts towards the limit of the comparison and the month of the factory, answered or not.
+func TestPostgres_CostOfQuestionsWithoutAnAnswer(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	b.prepared()
+	factory := uuid.NewString()
+	if _, err := b.r.pool.Exec(ctx, `UPDATE agent_types SET factory_id = $2 WHERE id = $1`, b.agent.ID, factory); err != nil {
+		t.Fatal(err)
+	}
+	trial := b.trial()
+	trial.GraderModel, trial.LimitUSD = "m/a", 1.5
+	if err := b.r.CreateEvalTrial(ctx, trial); err != nil {
+		t.Fatal(err)
+	}
+	h := &boardRuns{PostgresRepository: b.r, state: RunStateIdle, asker: uselessAsker{}}
+	got := b.play(h, trial)
+	if got.State != TrialStopped || got.SpentUSD != 1.5 || h.began != 2 {
+		t.Errorf("%s after %d runs, spent %v", got.State, h.began, got.SpentUSD)
+	}
+	if usd, err := NewRepositoryImportStore(b.r.pool).FactoryMonthCost(ctx, b.tenant, factory); err != nil || usd != 1.5 {
+		t.Errorf("the factory paid %v this month, %v, want 1.5", usd, err)
 	}
 }
