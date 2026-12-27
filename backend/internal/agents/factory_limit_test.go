@@ -13,6 +13,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 type fakeLimits struct {
@@ -88,6 +89,49 @@ func TestAgents_StayWithinTheLimitOfTheirFactory(t *testing.T) {
 	}
 	if !invalidAgentTypeField(policy.FactoryLimitError([]string{"x"})) {
 		t.Error("the refusal is no answer to the request")
+	}
+}
+
+// A scope that opens a host of a connection is bounded when a person typed it, and not when it follows a connection.
+func TestFactoryLimit_TypedConnectorHosts(t *testing.T) {
+	limit := &policy.FactoryLimit{Internet: policy.InternetHosts, Hosts: []string{"ok.example.com"}}
+	for scope, want := range map[string]string{
+		"egress:ok.example.com:connector": "", "egress:far.example.com:connector": "the host far.example.com", "egress:*:connector": "the host *",
+	} {
+		over, err := overLimit(t.Context(), limit, AgentType{GrantScopes: []string{scope}}, nil)
+		if err != nil || strings.Join(over, ", ") != want {
+			t.Errorf("%s: over %q, %v, want %q", scope, over, err, want)
+		}
+	}
+	if over := limit.Over([]string{"egress:github.com:connector"}); len(over) != 0 {
+		t.Errorf("a host that follows a connection is over: %q", over)
+	}
+}
+
+// keelgate-triggers holds triggers to a limit whoever may see the factory, and nobody else reads it that way.
+func TestFactoryLimitOf_ForTheTriggerService(t *testing.T) {
+	s, store := newFactories(t)
+	store.limits = map[string]*policy.FactoryLimit{"f-1": onlyModels("anthropic/haiku")}
+	c := &Controller{factories: s, logger: logging.NewLoggerWithOutput(nil)}
+	mux := api.NewMux(t.Context(), c.logger)
+	c.bootFactories(mux)
+	for _, tc := range []struct {
+		id, name string
+		kind     token.PrincipalType
+		status   int
+		says     string
+	}{
+		{"f-1", "keelgate-triggers", token.PrincipalTypeSystem, http.StatusOK, "anthropic/haiku"},
+		{"gone", "keelgate-triggers", token.PrincipalTypeSystem, http.StatusOK, `{"limit":null}`},
+		{"f-1", "egress-gateway", token.PrincipalTypeSystem, http.StatusForbidden, ""},
+		{"f-1", "keelgate-triggers", token.PrincipalTypeAgent, http.StatusForbidden, ""},
+	} {
+		w := httptest.NewRecorder()
+		ctx := token.WithClaims(t.Context(), principalClaims(tc.kind, tc.name))
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/internal/factories/"+tc.id+"/limit?tenant=t1", http.NoBody))
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.says) {
+			t.Errorf("%s as %s: %d %s", tc.id, tc.name, w.Code, w.Body)
+		}
 	}
 }
 

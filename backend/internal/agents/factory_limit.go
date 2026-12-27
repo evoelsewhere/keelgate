@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -72,6 +73,12 @@ func overLimit(ctx context.Context, limit *policy.FactoryLimit, at AgentType, r 
 	scopes, err := r.EffectiveScopes(ctx, at)
 	if err != nil {
 		return nil, fmt.Errorf("resolve agent scopes: %w", err)
+	}
+	for _, scope := range at.GrantScopes {
+		// A person typed it, so it follows no connection. The proxy opens the host all the same.
+		if isConnectorEgress(scope) {
+			more = append(more, strings.TrimSuffix(scope, "connector")+"connect")
+		}
 	}
 	return limit.Over(append(scopes, more...)), nil
 }
