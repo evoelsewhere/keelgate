@@ -23,14 +23,15 @@ import (
 
 // memFactories is the store of factories in memory.
 type memFactories struct {
-	imports  []RepositoryImport
-	own      []Factory
-	agents   []memberAgent
-	triggers []memberTrigger
-	err      error
-	limits   map[string]*policy.FactoryLimit
-	cost     float64
-	exports  map[string]*FactoryExport
+	imports   []RepositoryImport
+	own       []Factory
+	agents    []memberAgent
+	triggers  []memberTrigger
+	err       error
+	limits    map[string]*policy.FactoryLimit
+	cost      float64
+	exports   map[string]*FactoryExport
+	proposals map[string][]FactoryProposal
 }
 
 func (m *memFactories) ListRepositoryImports(_ context.Context, tenantID string) ([]RepositoryImport, error) {
@@ -74,6 +75,10 @@ func (m *memFactories) SetFactoryLimit(_ context.Context, f Factory, limit *poli
 
 func (m *memFactories) FactoryExportsOf(context.Context, string) (map[string]*FactoryExport, error) {
 	return m.exports, nil
+}
+
+func (m *memFactories) FactoryProposalsOf(context.Context, string) (map[string][]FactoryProposal, error) {
+	return m.proposals, nil
 }
 
 func (m *memFactories) FactoryMonthCost(context.Context, string, string) (float64, error) {

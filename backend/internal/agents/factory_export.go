@@ -16,7 +16,6 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
-	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
@@ -122,11 +121,18 @@ type exportStore interface {
 type repositoryWriter interface {
 	ProposeChange(ctx context.Context, token, owner, repo string, change ghclient.Change) (ghclient.PullRequest, error)
 	GetPullRequest(ctx context.Context, token, owner, repo string, number int) (ghclient.PullRequest, error)
+	DefaultBranch(ctx context.Context, token, owner, repo string) (string, error)
 }
 
-// SetExports lets factories go into repositories.
-func (s *RepositoryImportService) SetExports(factories *FactoryService, store exportStore, writer repositoryWriter) {
-	s.factories, s.exports, s.writer = factories, store, writer
+// repositoryChanges keeps the pull requests that are open.
+type repositoryChanges interface {
+	exportStore
+	proposalStore
+}
+
+// SetWriter lets factories go into repositories, and the console propose changes there.
+func (s *RepositoryImportService) SetWriter(factories *FactoryService, store repositoryChanges, writer repositoryWriter) {
+	s.factories, s.exports, s.proposals, s.writer = factories, store, store, writer
 }
 
 // Files returns the files of a factory for who manages it. With connect they are those of a pull request: what another
@@ -376,18 +382,9 @@ func (s *RepositoryImportService) OpenExport(ctx context.Context, tenantID, fact
 // emptyBase returns the head of the branch after the checks that the caller may write to the repository, and that nothing in it
 // stands in the way.
 func (s *RepositoryImportService) emptyBase(ctx context.Context, tenantID, owner, repo, folder string, req FactoryExportRequest) (string, error) {
-	token, err := s.repos.connectionToken(ctx, tenantID, req.Connection, owner, repo)
+	token, err := s.writeAccess(ctx, tenantID, req.Connection, owner, repo)
 	if err != nil {
 		return "", err
-	}
-	for _, action := range []string{platformconns.ActionGitHubContentsWrite, platformconns.ActionGitHubPullsWrite} {
-		allowed, checkErr := s.repos.mayUse(ctx, req.Connection, repo, action)
-		if checkErr != nil {
-			return "", checkErr
-		}
-		if !allowed {
-			return "", errExportWrite
-		}
 	}
 	refs, err := s.repos.src.Repositories.ListRefs(ctx, token, owner, repo)
 	if err != nil {
@@ -474,7 +471,7 @@ func (s *RepositoryImportService) checkExport(ctx context.Context, e FactoryExpo
 	readCtx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	was := e
-	pr, err := s.pullRequest(readCtx, e)
+	pr, err := s.pullRequest(readCtx, e.TenantID, e.Connection, e.Repository, e.Number)
 	switch {
 	case err == nil && pr.Merged:
 		if err = s.connect(ctx, e); err == nil {
@@ -496,13 +493,13 @@ func (s *RepositoryImportService) checkExport(ctx context.Context, e FactoryExpo
 	}
 }
 
-func (s *RepositoryImportService) pullRequest(ctx context.Context, e FactoryExport) (ghclient.PullRequest, error) {
-	owner, repo, _ := parseRepository(e.Repository)
-	minted, err := s.repos.src.Minter.MintNarrowedToken(ctx, e.TenantID, e.Connection, map[string]string{"pull_requests": "read"})
+func (s *RepositoryImportService) pullRequest(ctx context.Context, tenantID, connection, repository string, number int) (ghclient.PullRequest, error) {
+	owner, repo, _ := parseRepository(repository)
+	minted, err := s.repos.src.Minter.MintNarrowedToken(ctx, tenantID, connection, map[string]string{"pull_requests": "read"})
 	if err != nil {
 		return ghclient.PullRequest{}, fmt.Errorf("mint a token for the repository: %w", err)
 	}
-	return s.writer.GetPullRequest(ctx, minted.Token, owner, repo, e.Number)
+	return s.writer.GetPullRequest(ctx, minted.Token, owner, repo, number)
 }
 
 // connect makes the factory an import with its id. The import may take over what the pull request held, and nothing else that

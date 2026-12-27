@@ -48,6 +48,8 @@ func TestProposeChange(t *testing.T) {
 			}
 			answer = `{"number":7,"html_url":"https://github.com/acme/shop/pull/7","state":"open"}`
 			w.WriteHeader(pullStatus)
+		case "":
+			answer = `{"default_branch":"trunk"}`
 		case "/pulls/7":
 			answer = `{"number":7,"state":"closed","merged":true}`
 		}
@@ -68,6 +70,9 @@ func TestProposeChange(t *testing.T) {
 	}
 	if pr, err = c.GetPullRequest(t.Context(), "tok", "acme", "shop", 7); err != nil || !pr.Merged {
 		t.Errorf("read = %+v, %v", pr, err)
+	}
+	if branch, branchErr := c.DefaultBranch(t.Context(), "tok", "acme", "shop"); branchErr != nil || branch != "trunk" {
+		t.Errorf("default branch = %q, %v", branch, branchErr)
 	}
 	// A branch that nobody asked to merge does not stay.
 	calls, pullStatus = nil, http.StatusForbidden

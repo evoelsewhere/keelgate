@@ -4170,6 +4170,30 @@ export interface FactoryExportRequest {
   folder?: string;
 }
 
+/** An open pull request that changes an agent or a trigger of a factory. Mirrors Go: agents.FactoryProposal. */
+export interface FactoryProposal {
+  id: string;
+  kind: 'agents' | 'triggers';
+  /** The slug of the agent or the name of the trigger. */
+  name: string;
+  title: string;
+  number: number;
+  url: string;
+  opened_by: { id: string; name: string };
+  opened_at: string;
+}
+
+/** Mirrors Go: agents.FactoryProposalRequest. */
+export interface FactoryProposalRequest {
+  kind: FactoryProposal['kind'];
+  item_id: string;
+  /** What a PATCH of the agent or the trigger takes. */
+  change: object;
+  title?: string;
+  /** Agrees to a change of something that moved on in the branch. */
+  on_top?: boolean;
+}
+
 /** A team of agents with the triggers that start them. Mirrors Go: agents.Factory. */
 export interface Factory {
   id: string;
@@ -4186,6 +4210,8 @@ export interface Factory {
   created_at: string;
   /** The pull request that is to put it into a repository. */
   export?: FactoryExport;
+  /** Of a factory from a repository, the newest first. */
+  proposals?: FactoryProposal[];
   /** Left out when nothing is limited. */
   limit?: FactoryLimit;
   /** What the caller may do there. Set on reads. */

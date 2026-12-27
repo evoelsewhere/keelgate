@@ -74,6 +74,7 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"factories.activity", map[string]any{"id": "general"}, []string{"GET", "/api/v1/factories/general/activity", "null"}},
 		{"factories.files", map[string]any{"id": "f-1", "folder": "ops", "for_repository": true}, []string{"GET", "/api/v1/factories/f-1/export?folder=ops&for=repository", "null"}},
 		{"factories.export", map[string]any{"id": "f-1", "connection": "gh", "repository": "acme/shop", "branch": "main"}, []string{"POST", "/api/v1/factories/f-1/export", `{"branch":"main","connection":"gh","folder":"","repository":"acme/shop"}`}},
+		{"factories.propose_change", map[string]any{"id": "f-1", "kind": "agents", "item_id": "at-1", "change": map[string]any{"name": "X"}}, []string{"POST", "/api/v1/factories/f-1/proposals", `{"change":{"name":"X"},"item_id":"at-1","kind":"agents","on_top":false,"title":""}`}},
 		{"factories.cancel_export", map[string]any{"id": "f-1"}, []string{"DELETE", "/api/v1/factories/f-1/export", "null"}},
 		{"factories.limit", map[string]any{"id": "f-1"}, []string{"GET", "/api/v1/factories/f-1/limit", "null"}},
 		{"factories.set_limit", map[string]any{"id": "f-1", "models": []any{"a/*"}, "skills": []any{}}, []string{"PUT", "/api/v1/factories/f-1/limit", `{"limit":{"connections":null,"hosts":null,"internet":"","models":["a/*"],"monthly_usd":0,"skills":[],"tools":null},"stop_agents":false}`}},

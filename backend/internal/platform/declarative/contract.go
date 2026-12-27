@@ -119,6 +119,23 @@ type ImportApplier interface {
 	Release(ctx context.Context, tenantID, uids string) error
 	// Export returns the item with the id as its resource would be written in a repository, or ErrNoItem.
 	Export(ctx context.Context, tenantID, id string) (Exported, error)
+	// Change returns the item with the id as its resource is and as it would be after a change. It writes nothing.
+	Change(ctx context.Context, tenantID, id string, change Change) (Changed, error)
+}
+
+// Change is an update of an item as the API takes it.
+type Change struct {
+	Request json.RawMessage `json:"request"`
+	// Agents are the names of the agents that the request may name by their ids.
+	Agents map[string]string `json:"agents,omitempty"`
+}
+
+// Changed is an item before and after a change.
+type Changed struct {
+	Before Exported `json:"before"`
+	After  Exported `json:"after"`
+	// Problem says why a file cannot say the change, "" when it can.
+	Problem string `json:"problem,omitempty"`
 }
 
 // ErrNoItem is returned by an Export of an item that is not there.

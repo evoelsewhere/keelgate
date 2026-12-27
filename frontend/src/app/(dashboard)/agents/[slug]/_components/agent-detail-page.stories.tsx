@@ -11,6 +11,7 @@ import { graderFleet } from './agent-grades-mock-data';
 import { AgentDetailShell } from './agent-detail-shell';
 import AgentDetailLoading from '../loading';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
+import { DESK, PROPOSALS, applied } from '../../../factories/_components/factories-mock-data';
 import { ALL_NAV_SCOPES, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 
@@ -462,6 +463,71 @@ export const ConfigureManagedInGit: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   args: { initialAgent: { ...rowFor(CODE_REVIEWER), declared: true } },
   play: configureSection(),
+};
+
+/** The desk, as the factory from a repository that holds this agent. */
+const heldBy = (answer?: () => Response): MockRoutes => ({
+  'GET /api/agents/factories': {
+    factories: [
+      {
+        ...DESK,
+        agents: [{ id: CODE_REVIEWER.id, name: CODE_REVIEWER.slug }],
+        import: {
+          ...DESK.import!,
+          items: [applied('agents', CODE_REVIEWER.slug, { id: CODE_REVIEWER.id })],
+        },
+        proposals: [{ ...PROPOSALS[0]!, name: CODE_REVIEWER.slug }],
+      },
+    ],
+  },
+  ...(answer && { [`POST /api/agents/factories/${DESK.id}/proposals`]: answer }),
+});
+
+const ofRepository = (answer?: () => Response): Partial<Story> => ({
+  decorators: withRoutes(CODE_REVIEWER, undefined, undefined, undefined, heldBy(answer)),
+  args: { initialAgent: { ...rowFor(CODE_REVIEWER), declared: true } },
+});
+
+/** An agent of a repository, for who may propose changes to it: the usual form, and a pull request in place of a save. */
+const proposeName: NonNullable<Story['play']> = async (ctx) => {
+  await within(ctx.canvasElement).findByText('Issue desk');
+  await rename(ctx);
+  await userEvent.click(
+    within(ctx.canvasElement.ownerDocument.body).getByRole('button', { name: 'Propose change' }),
+  );
+};
+
+export const ConfigurePropose: Story = {
+  ...ofRepository(),
+  play: async (ctx) => {
+    await within(ctx.canvasElement).findByText('Issue desk');
+    await rename(ctx);
+  },
+};
+
+export const ConfigureProposeDialog: Story = { ...ofRepository(), play: proposeName };
+
+const json = (status: number, body: object) => () =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+/** Somebody changed the agent in the branch since the last sync. */
+export const ConfigureProposeMoved: Story = {
+  ...ofRepository(
+    json(409, {
+      message:
+        'agents/code-reviewer.yaml says something else about this in the branch than what is applied here',
+      details: { reason: 'file_moved', url: 'https://github.com/example-org/issue-desk/commits' },
+    }),
+  ),
+  play: async (ctx) => {
+    await proposeName(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Open pull request' }));
+    await body.findByText('See what changed');
+  },
 };
 
 /** Opens Configure and changes the name, so the footer shows what is unsaved. */

@@ -103,6 +103,12 @@ func TestExport(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/internal/declared/triggers/a/id-1/export", "/internal/declared/triggers/a/id-1/export":
 			_, _ = io.WriteString(w, `{"name":"nightly","spec":{"kind":"manual"}}`)
+		case "/api/v1/internal/declared/triggers/a/id-1/change", "/internal/declared/triggers/a/id-1/change":
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != `{"request":{"name":"x"},"agents":{"at-1":"po"}}`+"\n" && string(body) != `{"request":{"name":"x"},"agents":{"at-1":"po"}}` {
+				t.Errorf("sent %s", body)
+			}
+			_, _ = io.WriteString(w, `{"before":{"name":"nightly"},"after":{"name":"nightly"},"problem":"no"}`)
 		case "/api/v1/internal/declared/triggers/a/gone/export", "/internal/declared/triggers/a/gone/export":
 			w.WriteHeader(http.StatusNotFound)
 		default:
@@ -112,6 +118,10 @@ func TestExport(t *testing.T) {
 	out, err := c.Export(t.Context(), "a", "id-1")
 	if err != nil || out.Name != "nightly" || string(out.Spec) != `{"kind":"manual"}` {
 		t.Errorf("exported = %+v, %v", out, err)
+	}
+	changed, err := c.Change(t.Context(), "a", "id-1", declarative.Change{Request: json.RawMessage(`{"name":"x"}`), Agents: map[string]string{"at-1": "po"}})
+	if err != nil || changed.Problem != "no" || changed.After.Name != "nightly" {
+		t.Errorf("changed = %+v, %v", changed, err)
 	}
 	if _, err = c.Export(t.Context(), "a", "gone"); !errors.Is(err, declarative.ErrNoItem) {
 		t.Errorf("a trigger that is gone = %v", err)

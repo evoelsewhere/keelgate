@@ -31,6 +31,9 @@ type memApplier struct {
 	delErr  error
 	// exports are what an export returns, by id.
 	exports map[string]declarative.Exported
+	// changes are what a change makes of an item, by id, and asked the changes.
+	changes map[string]declarative.Changed
+	asked   []declarative.Change
 	terms   *declarative.ImportTerms
 	refs    map[string]string
 }
@@ -79,6 +82,14 @@ func (a *memApplier) Export(_ context.Context, _, id string) (declarative.Export
 		return e, nil
 	}
 	return declarative.Exported{}, declarative.ErrNoItem
+}
+
+func (a *memApplier) Change(_ context.Context, _, id string, change declarative.Change) (declarative.Changed, error) {
+	a.asked = append(a.asked, change)
+	if c, ok := a.changes[id]; ok {
+		return c, nil
+	}
+	return declarative.Changed{}, declarative.ErrNoItem
 }
 
 func (a *memApplier) Release(_ context.Context, _, uids string) error {

@@ -97,22 +97,13 @@ func invalid(format string, args ...any) error {
 // Open streams the archive of the commit to read. Each call starts a new one.
 type Open func(read func(io.Reader) error) error
 
-// Read reads the commit's resources for the tenant. The archive is read twice, since keelgate.yml may come after the
-// files it names.
+// Read reads the commit's resources for the tenant.
 func Read(open Open, tenant string) (*Bundle, error) {
-	raw, err := readFile(open)
+	s, err := ReadSource(open)
 	if err != nil {
 		return nil, err
 	}
-	file, err := parseFile(raw)
-	if err != nil {
-		return nil, err
-	}
-	files, err := readResources(open, file.Resources)
-	if err != nil {
-		return nil, err
-	}
-	return parse(raw, file, files, tenant)
+	return s.Bundle(tenant)
 }
 
 // parse checks the resources of files, which file names, and how they fit together.

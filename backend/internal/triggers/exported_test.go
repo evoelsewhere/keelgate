@@ -133,3 +133,55 @@ func TestExport_WhatAFileCannotSay(t *testing.T) {
 		}
 	}
 }
+
+func TestChange_OfATrigger(t *testing.T) {
+	_, deps, _ := messageDeps(t)
+	src := projectedSource(t, deps, "uid-1")
+	spec := webhookSpec("code-reviewer")
+	spec.Match = map[string][]string{"action": {"opened"}}
+	res := mustApply(t, deps.triggers, triggerItem(t, "uid-2", spec, agentRefs(src.ID)), declarative.OutcomeProjected)
+	agents := map[string]string{"at-1": "code-reviewer", "at-2": "fixer"}
+	for name, tc := range map[string]struct {
+		request, says string
+		change        func(*v1alpha1.TriggerSpec)
+	}{
+		"its text": {`{"prompt_template":"Look again"}`, "", func(s *v1alpha1.TriggerSpec) { s.PromptTemplate = "Look again" }},
+		"its filters": {`{"match_condition":{"action":["closed"]},"match_contains":{"title":["bug"]}}`, "", func(s *v1alpha1.TriggerSpec) {
+			s.Match, s.MatchContains = map[string][]string{"action": {"closed"}}, map[string][]string{"title": {"bug"}}
+		}},
+		"its agent": {`{"agent_type_id":"at-2"}`, "", func(s *v1alpha1.TriggerSpec) { s.Agent = "fixer" }},
+		"its limits": {`{"max_parallel":3,"idle_timeout_secs":60}`, "", func(s *v1alpha1.TriggerSpec) {
+			s.MaxParallel, s.IdleTimeoutSecs = new(int16(3)), new(60)
+		}},
+		"to a choice": {`{"target_kind":"routed","routing":{"candidates":["at-1","at-2"],"model":"liquid/d1","confidence":"balanced","fallback_agent_type_id":"at-2","join_runs":false}}`, "", func(s *v1alpha1.TriggerSpec) {
+			s.Agent, s.Routing = "", &v1alpha1.Routing{Candidates: []string{"code-reviewer", "fixer"}, Model: v1alpha1.ModelRef{Family: "liquid", Name: "d1"}, Router: "decision", Confidence: "balanced", Fallback: "fixer", JoinRuns: new(false)}
+		}},
+		"an agent of another factory": {`{"agent_type_id":"at-9"}`, "same repository", nil},
+		"its name":                    {`{"name":"other"}`, "Rename it there", nil},
+		"turned off":                  {`{"enabled":false}`, "turned on and off here", nil},
+		"a wrong limit":               {`{"max_parallel":99}`, "max_parallel", nil},
+		"to a web address":            {`{"target_kind":"message","message":{"channel":"webhook","url":"https://example.com/x"}}`, "", nil},
+		"no update":                   {`[]`, "not an update of a trigger", nil},
+	} {
+		out, err := deps.triggers.Change(t.Context(), testTenant, res.ID, declarative.Change{Request: json.RawMessage(tc.request), Agents: agents})
+		if err != nil || (tc.change == nil) != (out.Problem != "") || !strings.Contains(out.Problem, tc.says) {
+			t.Errorf("%s: %+v, %v", name, out, err)
+			continue
+		}
+		if tc.change == nil {
+			continue
+		}
+		want := spec
+		tc.change(&want)
+		var before, after v1alpha1.TriggerSpec
+		if err = errors.Join(json.Unmarshal(out.Before.Spec, &before), json.Unmarshal(out.After.Spec, &after)); err != nil || !reflect.DeepEqual(before, spec) || !reflect.DeepEqual(after, want) {
+			t.Errorf("%s: %s, %v", name, out.After.Spec, err)
+		}
+	}
+	if tr, err := deps.repo.GetTrigger(t.Context(), testTenant, res.ID); err != nil || tr.PromptTemplate != spec.PromptTemplate || tr.AgentTypeID != "at-1" {
+		t.Errorf("the trigger changed: %+v, %v", tr, err)
+	}
+	if _, err := deps.triggers.Change(t.Context(), testTenant, "gone", declarative.Change{Request: json.RawMessage(`{}`)}); !errors.Is(err, declarative.ErrNoItem) {
+		t.Errorf("a trigger that is gone = %v", err)
+	}
+}

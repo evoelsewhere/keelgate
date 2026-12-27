@@ -22,7 +22,28 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
-type memExports struct{ rows map[string]FactoryExport }
+type memExports struct {
+	rows      map[string]FactoryExport
+	proposals []FactoryProposal
+}
+
+func (m *memExports) CountFactoryProposals(context.Context, string, string) (int, error) {
+	return len(m.proposals), nil
+}
+
+func (m *memExports) InsertFactoryProposal(_ context.Context, p FactoryProposal) error {
+	m.proposals = append(m.proposals, p)
+	return nil
+}
+
+func (m *memExports) DeleteFactoryProposal(_ context.Context, _, id string) error {
+	m.proposals = slices.DeleteFunc(m.proposals, func(p FactoryProposal) bool { return p.ID == id })
+	return nil
+}
+
+func (m *memExports) ClaimDueFactoryProposals(context.Context, time.Duration, int) ([]FactoryProposal, error) {
+	return slices.Clone(m.proposals), nil
+}
 
 func (m *memExports) PutFactoryExport(_ context.Context, e FactoryExport) error {
 	if m.rows[e.FactoryID].State == exportOpen {
@@ -78,6 +99,10 @@ func (readOnlyPolicy) Check(_ context.Context, in policy.CheckInput) (policy.Res
 	return policy.Result{Allow: in.Action == "read"}, nil
 }
 
+func (p *pullHub) DefaultBranch(context.Context, string, string, string) (string, error) {
+	return "main", p.err
+}
+
 type exportHarness struct {
 	*importHarness
 	factories *memFactories
@@ -119,7 +144,7 @@ func newExports(t *testing.T, held ...string) *exportHarness {
 		held = []string{"agents:types:read", "agents:types:write"}
 	}
 	service := NewFactoryService(h.factories, NewAuthz(coversEvaluator{granted: held}), lockedTenants{"locked": true}, func() {})
-	h.SetExports(service, h.exports, h.pulls)
+	h.SetWriter(service, h.exports, h.pulls)
 	return h
 }
 

@@ -82,3 +82,12 @@ func (c *Client) GetPullRequest(ctx context.Context, token, owner, repo string, 
 	err := c.send(ctx, token, http.MethodGet, "/repos/{owner}/{repo}/pulls/{number}", []string{owner, repo, strconv.Itoa(number)}, nil, nil, &out)
 	return out, err
 }
+
+// DefaultBranch returns the name of the repository's default branch.
+func (c *Client) DefaultBranch(ctx context.Context, token, owner, repo string) (string, error) {
+	var out struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	err := c.send(ctx, token, http.MethodGet, "/repos/{owner}/{repo}", []string{owner, repo}, nil, nil, &out)
+	return out.DefaultBranch, err
+}

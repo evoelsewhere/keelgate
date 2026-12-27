@@ -47,8 +47,8 @@ import {
 } from '@keelgate/hades';
 import type { SectionNavSection } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { TriggerMessageRequest } from '@keelgate/shared/api';
-import { consoleKindOf, relativeTime, triggerToggleOpen } from '../_types';
+import type { TriggerMessageRequest, TriggerUpdateRequest } from '@keelgate/shared/api';
+import { consoleKindOf, relativeTime, toTriggerUpdateRequest, triggerToggleOpen } from '../_types';
 import type {
   Senders,
   SourceRow,
@@ -150,7 +150,7 @@ import {
   sameFilters,
 } from './trigger-edit';
 import { ManagedSectionNotice, managedFooterMessage } from './managed-section-notice';
-import { useEditableSection } from './use-editable-section';
+import { useEditableSection, type SaveResult } from './use-editable-section';
 import { useControlSize } from './use-control-size';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import {
@@ -164,6 +164,9 @@ import {
   useIntegrationSummaries,
 } from '@keelgate/components';
 import { managedInGit } from '@keelgate/lib/declarative';
+import { useProposalFactory } from '../../factories/_hooks/use-proposal-factory';
+import { ProposeDialog } from '../../factories/_components/propose-dialog';
+import { ProposeNotice } from '../../factories/_components/propose-notice';
 import { useBrand } from '@keelgate/theme/brand-provider';
 
 /**
@@ -463,6 +466,22 @@ function TriggerDetailModalBody({
   const source = trigger === null ? undefined : sources.find((s) => s.id === trigger.sourceId);
   // Secret rotation stays available on an API source, even in a locked tenant.
   const sourceDeclared = source?.declared ?? false;
+  // One of a repository is changed there, by a pull request. It takes the right to write it and not to run its agent.
+  const proposeIn = useProposalFactory(
+    'triggers',
+    trigger !== null && trigger.declared && !sourceMissing ? trigger.id : null,
+    'triggers:write',
+  );
+  const proposing = proposeIn !== null;
+  const [proposal, setProposal] = useState<{
+    change: TriggerUpdateRequest;
+    settle: (result: SaveResult) => void;
+  } | null>(null);
+  const settle = (result: SaveResult) => {
+    proposal?.settle(result);
+    setProposal(null);
+  };
+  const saveLabel = (label: string) => (proposing ? 'Propose change' : label);
   const onEdit = canWrite && !sourceMissing && !managed ? editAction : undefined;
   const onRotateSecret = canShapeSource && !sourceDeclared ? rotateSecretAction : undefined;
   const canFire = !!trigger?.canFire;
@@ -525,15 +544,21 @@ function TriggerDetailModalBody({
   // Every section keys its draft on the trigger's id, so opening a different
   // trigger cannot inherit half-typed edits from the last one.
   const editKey = trigger?.id ?? '';
-  const editable = onEdit !== undefined && trigger !== null;
-  const runEditable = editable && canRunAgent && !eventLocked;
+  const editable = (onEdit !== undefined || proposing) && trigger !== null;
+  const runEditable = editable && (proposing || (canRunAgent && !eventLocked));
 
+  const propose = useCallback(
+    (change: TriggerUpdateRequest) =>
+      new Promise<SaveResult>((done) => setProposal({ change, settle: done })),
+    [],
+  );
   const savePatch = useCallback(
-    async (patch: TriggerEditPatch): Promise<string | null> => {
+    async (patch: TriggerEditPatch): Promise<SaveResult> => {
+      if (proposing) return propose(toTriggerUpdateRequest(patch));
       if (trigger === null || onEdit === undefined) return 'Editing is not available here.';
       return onEdit(trigger, patch);
     },
-    [trigger, onEdit],
+    [trigger, onEdit, proposing, propose],
   );
 
   const savePrompt = useCallback(
@@ -702,14 +727,15 @@ function TriggerDetailModalBody({
   const storedHost = trigger?.message?.channel === 'webhook' ? trigger.message.urlHost : undefined;
   const [signingKey, setSigningKey] = useState<string | null>(null);
   const saveMessage = useCallback(
-    async (value: MessageDraft): Promise<string | null> => {
+    async (value: MessageDraft): Promise<SaveResult> => {
+      if (proposing) return propose({ message: messageRequestOf(value) });
       if (trigger === null || onEdit === undefined || onSaveMessage === undefined)
         return 'Editing is not available here.';
       const { error, signingKey: key } = await onSaveMessage(trigger, messageRequestOf(value));
       if (error === null) setSigningKey(key ?? null);
       return error;
     },
-    [trigger, onEdit, onSaveMessage],
+    [trigger, onEdit, onSaveMessage, proposing, propose],
   );
   const message = useEditableSection(storedMessage, editKey, saveMessage, {
     isEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -746,7 +772,7 @@ function TriggerDetailModalBody({
     [webhookSource?.config],
   );
   const saveAttribution = useCallback(
-    async (value: AttributionDraft): Promise<string | null> => {
+    async (value: AttributionDraft): Promise<SaveResult> => {
       if (trigger === null || saveAttributionAction === undefined)
         return 'Editing is not available here.';
       return saveAttributionAction(trigger, attributionFrom(value));
@@ -993,7 +1019,9 @@ function TriggerDetailModalBody({
 
   const managedMessage = managedFooterMessage(trigger.declared, trigger.repository);
   // One notice covers every disabled edit control in the modal.
-  const notice = managed ? (
+  const notice = proposeIn ? (
+    <ProposeNotice into={proposeIn}>You can turn it on or off here at once.</ProposeNotice>
+  ) : managed ? (
     <Stack gap="snug">
       {trigger.declared && (
         <Stack direction="horizontal">
@@ -1206,6 +1234,8 @@ function TriggerDetailModalBody({
                       <Alert variant="info">{permissionHintText("run this source's agents")}</Alert>
                     )
                   )
+                ) : proposeIn && activeSection.id !== 'danger' ? (
+                  <ProposeNotice into={proposeIn} />
                 ) : managed ? (
                   <ManagedSectionNotice
                     declared={trigger.declared}
@@ -1231,7 +1261,8 @@ function TriggerDetailModalBody({
                         onChange={name.setValue}
                         hint="Shown in the triggers list and on every run it starts."
                         placeholder=""
-                        disabled={!editable}
+                        // The repository knows it by its name.
+                        disabled={!editable || proposing}
                         invalid={name.value.trim() === ''}
                       />
                     </Stack>
@@ -1264,7 +1295,7 @@ function TriggerDetailModalBody({
                       pending={name.pending}
                       error={name.error}
                       blocker={name.blocker}
-                      saveLabel="Save name"
+                      saveLabel={saveLabel('Save name')}
                       onSave={name.save}
                       onDiscard={name.discard}
                     />
@@ -1286,7 +1317,7 @@ function TriggerDetailModalBody({
                           pending={schedule.pending}
                           error={schedule.error}
                           blocker={schedule.blocker}
-                          saveLabel="Save schedule"
+                          saveLabel={saveLabel('Save schedule')}
                           onSave={schedule.save}
                           onDiscard={schedule.discard}
                         />
@@ -1315,7 +1346,7 @@ function TriggerDetailModalBody({
                       pending={filters.pending}
                       error={filters.error}
                       blocker={filters.blocker}
-                      saveLabel="Save filters"
+                      saveLabel={saveLabel('Save filters')}
                       onSave={filters.save}
                       onDiscard={filters.discard}
                     />
@@ -1340,7 +1371,7 @@ function TriggerDetailModalBody({
                       pending={filters.pending}
                       error={filters.error}
                       blocker={filtersBlocker}
-                      saveLabel="Save filters"
+                      saveLabel={saveLabel('Save filters')}
                       onSave={filters.save}
                       onDiscard={filters.discard}
                     />
@@ -1363,7 +1394,7 @@ function TriggerDetailModalBody({
                             dirty={senders.dirty}
                             pending={senders.pending}
                             error={senders.error}
-                            saveLabel="Save senders"
+                            saveLabel={saveLabel('Save senders')}
                             onSave={senders.save}
                             onDiscard={senders.discard}
                           />
@@ -1404,7 +1435,7 @@ function TriggerDetailModalBody({
                         dirty={prompt.dirty}
                         pending={prompt.pending}
                         error={prompt.error}
-                        saveLabel={trigger.message ? 'Save text' : 'Save prompt'}
+                        saveLabel={saveLabel(trigger.message ? 'Save text' : 'Save prompt')}
                         onSave={prompt.save}
                         onDiscard={prompt.discard}
                       />
@@ -1429,7 +1460,7 @@ function TriggerDetailModalBody({
                       error={message.error}
                       blocker={message.blocker}
                       notice="Applies to the next delivery, and to those still waiting."
-                      saveLabel="Save target"
+                      saveLabel={saveLabel('Save target')}
                       onSave={message.save}
                       onDiscard={message.discard}
                     />
@@ -1469,7 +1500,7 @@ function TriggerDetailModalBody({
                       error={target.error}
                       blocker={targetBlocker}
                       notice="Applies to the next delivery, and to those still waiting."
-                      saveLabel="Save target"
+                      saveLabel={saveLabel('Save target')}
                       onSave={target.save}
                       onDiscard={target.discard}
                     />
@@ -1495,13 +1526,13 @@ function TriggerDetailModalBody({
                         alwaysShow
                         readOnly={!editable}
                         notice={
-                          managed
+                          managed && !proposing
                             ? managedMessage
-                            : canWrite
+                            : canWrite || proposing
                               ? undefined
                               : "You don't have permission to change delivery settings."
                         }
-                        saveLabel="Save delivery"
+                        saveLabel={saveLabel('Save delivery')}
                         onSave={delivery.save}
                         onDiscard={delivery.discard}
                       />
@@ -1857,6 +1888,17 @@ function TriggerDetailModalBody({
           setRotateFailed(false);
         }}
       />
+      {proposal && proposeIn && (
+        <ProposeDialog
+          into={proposeIn}
+          kind="triggers"
+          itemId={trigger.id}
+          name={trigger.name}
+          change={proposal.change}
+          onCancel={() => settle({ draft: 'keep' })}
+          onDone={() => settle({ draft: 'drop' })}
+        />
+      )}
     </Modal>
   );
 }

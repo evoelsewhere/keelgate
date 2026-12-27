@@ -14,6 +14,12 @@
 
 import { useCallback, useState } from 'react';
 
+/**
+ * What became of a save: null for saved, the error, or that nothing was stored here. The draft then stays, as after a cancel, or
+ * goes, since it went somewhere else.
+ */
+export type SaveResult = string | null | { draft: 'keep' | 'drop' };
+
 export interface EditableSection<T> {
   /** The draft while editing, otherwise the stored value. */
   value: T;
@@ -64,7 +70,7 @@ export function useEditableSection<T>(
   stored: T,
   /** Resets the draft when it changes, e.g. the trigger's id. */
   resetKey: string,
-  onSave: (value: T) => Promise<string | null>,
+  onSave: (value: T) => Promise<SaveResult>,
   { isEqual = Object.is, validate, normalize }: EditableSectionOptions<T> = {},
 ): EditableSection<T> {
   const [state, setState] = useState<DraftState<T>>({
@@ -105,6 +111,14 @@ export function useEditableSection<T>(
       setState((prev) => {
         // Another trigger is open now; its state is not this save's to touch.
         if (prev.key !== resetKey) return prev;
+        if (error !== null && typeof error === 'object') {
+          return {
+            ...prev,
+            error: null,
+            awaiting: null,
+            ...(error.draft === 'drop' && { draft: null }),
+          };
+        }
         // On failure the draft is kept, along with the reason.
         if (error !== null) return { ...prev, error, awaiting: null };
         // An edit made while the save was in flight is the person's latest

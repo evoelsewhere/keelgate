@@ -58,6 +58,7 @@ type agentWriter interface {
 	UpdateAgentType(ctx context.Context, req UpdateAgentTypeRequest) (*AgentType, error)
 	DeleteAgentType(ctx context.Context, id string) error
 	AgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error)
+	ApplyForFile(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error
 }
 
 // ── Environment ─────────────────────────────────────────────────────────────

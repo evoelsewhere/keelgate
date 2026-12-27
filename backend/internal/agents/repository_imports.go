@@ -216,6 +216,7 @@ type RepositoryImportService struct {
 	// factories, exports and writer let a factory go into a repository. They are nil when nothing may be written there.
 	factories *FactoryService
 	exports   exportStore
+	proposals proposalStore
 	writer    repositoryWriter
 	// repos reads repositories, with the checks of what the person may read.
 	repos     *SuggestionService
@@ -958,6 +959,7 @@ func (s *RepositoryImportService) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 		s.checkExports(ctx)
+		s.checkProposals(ctx)
 		s.tick(ctx)
 		timer.Reset(importTick)
 	}

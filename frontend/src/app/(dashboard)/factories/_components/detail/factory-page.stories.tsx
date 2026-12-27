@@ -19,6 +19,7 @@ import {
   OFFERS,
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
+  PROPOSALS,
   RELEASE_NOTES,
   agentOf,
   applied,
@@ -434,6 +435,11 @@ export const LimitStopsAgents: Story = {
     await within(document.body).findByRole('dialog');
   },
 };
+
+/** Changes that people proposed from the console and nobody merged yet. */
+export const Proposals: Story = story({ ...DESK, proposals: PROPOSALS }, DESK_ACTIVITY(), {
+  query: { tab: 'repository' },
+});
 
 const REPOSITORIES: MockRoutes = {
   [`GET /api/agents/factories/${SUPPORT.id}/export`]: FILES,

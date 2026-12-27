@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   listDeliveryPage: vi.fn(),
 }));
 vi.mock('../_services/triggers-api', () => api);
+const factories = vi.hoisted(() => ({ listFactories: vi.fn(), proposeChange: vi.fn() }));
+vi.mock('../../factories/_services/factories-api', () => factories);
 
 const GITHUB = {
   declared: ['push', 'issue_comment'],
@@ -29,6 +31,7 @@ const GITHUB = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockViewport(true);
+  factories.listFactories.mockResolvedValue({ ok: true, data: { factories: [] } });
   api.listDeliveryPage.mockResolvedValue({ deliveries: [], nextCursor: null, error: null });
   api.fetchProviderEventTypes.mockResolvedValue({
     eventTypes: GITHUB,
@@ -48,6 +51,7 @@ import { TriggerDetailModal } from './trigger-detail-modal';
 import { mockViewport } from './viewport-test-support';
 import type { SourceRow, TriggerRow } from '../_types';
 import { makeTrigger } from '../_types/fixtures';
+import { DESK, PROPOSALS, applied } from '../../factories/_components/factories-mock-data';
 
 /** The modal tests want a stored condition and a template worth displaying. */
 function trigger(overrides: Partial<TriggerRow> = {}): TriggerRow {
@@ -1763,5 +1767,67 @@ describe('a schedule with a command first', () => {
     expect(screen.queryByLabelText('Time limit in seconds')).toBeNull();
     fireEvent.change(screen.getByLabelText('Run this command first'), { target: { value: 'ls' } });
     expect(screen.getByLabelText<HTMLInputElement>('Time limit in seconds').value).toBe('60');
+  });
+});
+
+describe('a trigger of a repository', () => {
+  const held = () =>
+    trigger({ id: 'tr-1', name: 'on-issue', declared: true, imported: true, canEdit: false });
+  const FACTORY = {
+    ...DESK,
+    import: { ...DESK.import!, items: [applied('triggers', 'on-issue', { id: 'tr-1' })] },
+    rights: ['read', 'triggers:write'],
+  };
+
+  /** Changes the event filters' type, the section every webhook trigger has, and proposes it. */
+  async function propose() {
+    factories.listFactories.mockResolvedValue({ ok: true, data: { factories: [FACTORY] } });
+    renderDetailModal(held());
+    openConfiguration();
+    await screen.findAllByText('Changes become a pull request');
+    fireEvent.click(await screen.findByRole('button', { name: /^Delivery/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fewer parallel runs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+    await screen.findByRole('textbox', { name: 'Title of the pull request' });
+  }
+
+  it('is changed by a pull request, and shows what is applied until then', async () => {
+    factories.proposeChange.mockResolvedValue({ ok: true, data: PROPOSALS[1] });
+    await propose();
+    fireEvent.click(screen.getByRole('button', { name: 'Open pull request' }));
+    await screen.findByText('Pull request opened');
+    expect(factories.proposeChange).toHaveBeenCalledWith(
+      DESK.id,
+      expect.objectContaining({
+        kind: 'triggers',
+        item_id: 'tr-1',
+        change: expect.objectContaining({ max_parallel: held().maxParallel - 1 }),
+        title: 'Change on-issue',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // What is applied shows again, since nothing changed here.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled());
+  });
+
+  it('keeps what was typed when the dialog is cancelled', async () => {
+    await propose();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Title of the pull request' })).toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled();
+    expect(factories.proposeChange).not.toHaveBeenCalled();
+  });
+
+  it('stays read only for who may not write it there', async () => {
+    factories.listFactories.mockResolvedValue({
+      ok: true,
+      data: { factories: [{ ...FACTORY, rights: ['read', 'triggers:switch'] }] },
+    });
+    renderDetailModal(held());
+    await openSection('Prompt');
+    expect(screen.queryByText('Changes become a pull request')).toBeNull();
+    expect(screen.getByLabelText('Prompt template').getAttribute('aria-disabled')).toBe('true');
   });
 });

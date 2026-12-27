@@ -444,7 +444,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 			declarative.KindTriggers:     declaredclient.NewClient(url, selfToken, logger).Kind(declarative.KindTriggers),
 		}, pc, tenants, logger)
 		imports.OnScopesChanged(atSvc.ScopesChanged)
-		imports.SetExports(factories, imported, ghclient.NewClient(ghclient.DefaultBaseURL, logger))
+		imports.SetWriter(factories, imported, ghclient.NewClient(ghclient.DefaultBaseURL, logger))
 		controller.SetRepositoryImports(imports)
 		go imports.Run(ctx)
 	}
