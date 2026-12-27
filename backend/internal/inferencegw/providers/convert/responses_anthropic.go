@@ -439,6 +439,8 @@ func extractContentBlocks(parts responses.ResponseInputMessageContentListParam) 
 		switch {
 		case part.OfInputText != nil:
 			blocks = append(blocks, anthropic.NewTextBlock(part.OfInputText.Text))
+		case outputText(part) != "":
+			blocks = append(blocks, anthropic.NewTextBlock(outputText(part)))
 		case part.OfInputImage != nil:
 			if b := responseImageToAnthropicBlock(part.OfInputImage); b != nil {
 				blocks = append(blocks, *b)
@@ -492,7 +494,23 @@ func extractEasyMessageText(m *responses.EasyInputMessageParam) string {
 	return extractContentListText(m.Content.OfInputItemContentList)
 }
 
-// extractContentListText concatenates only the input_text parts of a content
+// outputText is the text of an output_text part, "" for any other. A client gives
+// earlier answers back with such parts, and the SDK keeps them only as JSON.
+func outputText(part responses.ResponseInputContentUnionParam) string {
+	if part.OfInputText != nil || part.OfInputImage != nil || part.OfInputFile != nil {
+		return ""
+	}
+	var wire struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if raw, err := json.Marshal(part); err != nil || json.Unmarshal(raw, &wire) != nil || wire.Type != "output_text" {
+		return ""
+	}
+	return wire.Text
+}
+
+// extractContentListText concatenates only the text parts of a content
 // list. Used for system/developer role extraction where only text is valid,
 // and by the Chat Completions bridge.
 func extractContentListText(parts responses.ResponseInputMessageContentListParam) string {
@@ -501,6 +519,7 @@ func extractContentListText(parts responses.ResponseInputMessageContentListParam
 		if part.OfInputText != nil {
 			sb.WriteString(part.OfInputText.Text)
 		}
+		sb.WriteString(outputText(part))
 	}
 	return sb.String()
 }
