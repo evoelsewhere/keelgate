@@ -46,9 +46,9 @@ export const isSuggested = (memory: Memory): boolean => memory.author === DREAM;
 export const repositoryLabel = (repository: string): string =>
   repository.replace(/^github\.com\//, '');
 
-/** The memories in use that retire when a person accepts `memory`. */
+/** The memories that `memory` was written in place of. Those in use retire when it comes into use. */
 export const replacedBy = (memory: Memory, all: Memory[]): Memory[] =>
-  all.filter((m) => m.state === 'active' && memory.replaces?.includes(m.id));
+  all.filter((m) => memory.replaces?.includes(m.id));
 
 /** What the list says beside "In use": its limit, and what a run starts with once not every memory may fit. */
 export function inUseWords(list: MemoryListResponse, inUse: Memory[], ofAgent: boolean): string {

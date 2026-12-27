@@ -82,6 +82,13 @@ export const WrongReports: Story = showing([WRONG]);
 /** The nightly tidying suggests one text for two memories, and to retire a third. */
 export const Suggested: Story = showing([MERGED, IN_USE[0]!, DISTANCE, ADVISED]);
 
+/** A person retired one of the two memories that the suggestion was written from. */
+export const SuggestedOverARetiredOne: Story = showing([
+  MERGED,
+  IN_USE[0]!,
+  { ...DISTANCE, state: 'retired', decided_by: 'Dana Whitfield' },
+]);
+
 /** Its time is up: no run gets it until somebody says that it is still true. */
 export const Ended: Story = showing([ENDED]);
 

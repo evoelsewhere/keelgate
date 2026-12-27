@@ -287,11 +287,12 @@ func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memor
 		if err != nil {
 			return err
 		}
-		if old.State != MemoryActive || old.owner() != m.owner() {
+		if old.owner() != m.owner() {
 			continue
 		}
-		// A person corrected it since, and the proposal was written from what it said before.
-		if version, known := m.replacesVersions[id]; known && version != old.Version {
+		// The proposal was written from a note in use in this version. A person corrected it since, or took it out of use, and
+		// its text would come back with the proposal.
+		if version, known := m.replacesVersions[id]; old.State != MemoryActive || known && version != old.Version {
 			return ErrMemoryOutdated
 		}
 		if _, err = r.pool.Exec(ctx, `

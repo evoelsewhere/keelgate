@@ -81,8 +81,8 @@ var (
 	ErrMemoryNeedsPerson = errors.New("only a person may write, accept or retire a memory; a run proposes one with its remember tool")
 	// ErrMemoryChanged is returned when the note is not in the version or state the caller saw.
 	ErrMemoryChanged = errors.New("the memory changed since it was read; reload it and try again")
-	// ErrMemoryOutdated is returned for a proposal in place of a note that somebody changed after it was written.
-	ErrMemoryOutdated = errors.New("a memory that this proposal replaces was changed after the proposal was written; reject the proposal, or edit that memory yourself")
+	// ErrMemoryOutdated is returned for a proposal in place of a note that somebody changed or retired after it was written.
+	ErrMemoryOutdated = errors.New("a memory that this proposal replaces was changed or retired after the proposal was written; reject the proposal, and write what is still true yourself")
 )
 
 // MemoryOwner is an agent or a repository, host/owner/name in lower case.

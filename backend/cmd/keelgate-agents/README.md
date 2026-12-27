@@ -235,7 +235,7 @@ through, because the answer was of no use or suggested more than the night may p
 they wait until something about them is new.
 
 It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
-notes in use, which retire when a person accepts it and are not retired when somebody changed one of them meanwhile, `retire` leaves an
+notes in use, which retire when a person accepts it. It is refused when somebody changed or retired one of them meanwhile. `retire` leaves an
 advice on a note that a run called wrong, unless somebody changed it meanwhile, and `add` is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
 and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's grading principal,
 whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else. What it proposes has the

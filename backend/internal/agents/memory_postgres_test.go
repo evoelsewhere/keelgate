@@ -257,3 +257,51 @@ func TestPostgres_DeclinedWords(t *testing.T) {
 		t.Errorf("a proposal of what is in use: created %t, %+v, %v", created, same, err)
 	}
 }
+
+// joined adds two notes in use and a proposal of the tidying in place of both.
+func (b *memoryBoard) joined(o MemoryOwner) (one, two, proposal *Memory) {
+	b.t.Helper()
+	one, two = b.add(b.memory(o, MemoryActive, "Port is 80.", "")), b.add(b.memory(o, MemoryActive, "Use TLS.", ""))
+	p := b.memory(o, MemoryProposed, "Port is 80, use TLS.", "")
+	p.Trust, p.DreamID, p.Author = TrustAgent, "dream-1", dreamAuthor
+	p.Replaces, p.replacesVersions = []string{one.ID, two.ID}, map[string]int{one.ID: 1, two.ID: 1}
+	return one, two, b.add(p)
+}
+
+func (b *memoryBoard) decide(id, decision string) error {
+	_, err := b.r.ChangeMemory(context.Background(), b.tenant, id, 1, "user-1", func(m *Memory) error {
+		return MemoryChange{Decision: decision}.apply(m, time.Now())
+	})
+	return err
+}
+
+func (b *memoryBoard) inUse() []string {
+	b.t.Helper()
+	notes, err := b.r.UsableMemories(context.Background(), b.tenant, b.agent.ID, nil)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return ids(notes)
+}
+
+// A joined note holds the words of the notes it was written from. One that a person retired since must not come back with it.
+func TestPostgres_JoinedNoteOfARetiredOne(t *testing.T) {
+	b := newMemoryBoard(t)
+	one, two, joined := b.joined(MemoryOwner{AgentTypeID: b.agent.ID})
+	if err := b.decide(one.ID, "retire"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.decide(joined.ID, "accept"); !errors.Is(err, ErrMemoryOutdated) {
+		t.Errorf("accepted over a retired note: %v", err)
+	}
+	if got := b.inUse(); !slices.Equal(got, []string{two.ID}) {
+		t.Errorf("in use: %v, want the other one alone", got)
+	}
+	// Whoever brings the note back means it again.
+	if err := b.decide(one.ID, "restore"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.decide(joined.ID, "accept"); err != nil {
+		t.Errorf("after the restore: %v", err)
+	}
+}

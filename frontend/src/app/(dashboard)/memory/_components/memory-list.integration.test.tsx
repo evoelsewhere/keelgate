@@ -350,6 +350,15 @@ describe('MemoryList', () => {
     expect(proposals.queryByText(IN_USE[1]!.text)).toBeNull();
   });
 
+  it('says that a memory it was written from is retired since', async () => {
+    serve(() => [MERGED, IN_USE[0]!, { ...DISTANCE, state: 'retired' }]);
+    render();
+    const proposals = within(await screen.findByRole('region', { name: 'Proposals' }));
+    expect(proposals.getByText('Written in place of')).toBeInTheDocument();
+    expect(proposals.getByText('Retired since')).toBeInTheDocument();
+    expect(proposals.getByText(/^It cannot be accepted/)).toBeInTheDocument();
+  });
+
   it.each([
     [/^Keep:/, { version: 1, expires_in_days: 90 }],
     [/^Retire:/, { version: 1, decision: 'retire' }],
