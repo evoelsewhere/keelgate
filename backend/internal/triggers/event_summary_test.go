@@ -296,3 +296,14 @@ func TestPlatformEventSummary_NamesAPauseByItsReason(t *testing.T) {
 		t.Errorf("summary = %+v", got)
 	}
 }
+
+func TestCapitalized(t *testing.T) {
+	for title, want := range map[string]string{
+		"": "", "disk full": "Disk full", "đĩa đầy trên db-1": "Đĩa đầy trên db-1", "Ổ đĩa đầy": "Ổ đĩa đầy",
+		"диск заполнен": "Диск заполнен", "磁盘已满": "磁盘已满", "\xffbroken": "\xffbroken",
+	} {
+		if got := capitalized(title); got != want {
+			t.Errorf("capitalized(%q) = %q, want %q", title, got, want)
+		}
+	}
+}

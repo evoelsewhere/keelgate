@@ -12,9 +12,11 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // fillTemplate writes the address and the secret of a source into a text of a template.
@@ -64,9 +66,16 @@ func templateHeaders(t *testing.T, tmpl sourceTemplateFile, secret, body string)
 	case genericBasic:
 		return http.Header{authorizationHeader: {"Basic " + base64.StdEncoding.EncodeToString([]byte(text("username", "")+":"+secret))}}
 	case genericHMACSHA256:
+		headers, signed := http.Header{}, body
+		if ts, ok := verification["timestamp"].(map[string]any); ok {
+			now := strconv.FormatInt(time.Now().Unix(), 10)
+			headers.Set(ts["header"].(string), now)
+			signed = strings.NewReplacer(timestampSlot, now, bodySlot, body).Replace(ts["signed_text"].(string))
+		}
 		mac := hmac.New(sha256.New, []byte(secret))
-		mac.Write([]byte(body))
-		return http.Header{http.CanonicalHeaderKey(text("header", "")): {text("prefix", "") + hex.EncodeToString(mac.Sum(nil))}}
+		mac.Write([]byte(signed))
+		headers.Set(text("header", ""), text("prefix", "")+hex.EncodeToString(mac.Sum(nil)))
+		return headers
 	default:
 		t.Fatalf("no headers for a source with %s", method)
 		return nil
@@ -283,5 +292,60 @@ func TestSourceTemplates_TheConsoleTestsWithTheseTemplates(t *testing.T) {
 	var copied, want any
 	if json.Unmarshal(raw, &copied) != nil || json.Unmarshal(served, &want) != nil || !reflect.DeepEqual(copied, want) {
 		t.Error("the console's templates are out of step: run this test with UPDATE_CONSOLE_TEMPLATES=1")
+	}
+}
+
+// Grafana repeats an alert that still fires, often with the same text. That is a
+// new event, and Grafana trying one message again is not, though it signs a new time.
+func TestSourceTemplates_GrafanaRepeatsAnAlert(t *testing.T) {
+	templates, err := readSourceTemplates(sourceTemplateFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := templates[slices.IndexFunc(templates, func(f sourceTemplateFile) bool { return f.ID == "grafana" })]
+	svc, deps := newTestService(t)
+	src, err := deps.sources.CreateSource(t.Context(), testTenant, CreateSourceRequest{Name: "g", Provider: tmpl.Source.Provider, Config: tmpl.Source.Config})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = deps.triggers.CreateTrigger(t.Context(), testTenant, nil, CreateTriggerRequest{
+		Name: "a", SourceID: src.ID, AgentTypeID: "at-1", EventType: eventAlertFiring, AlertOver: AlertOverTell, PromptTemplate: tmpl.Triggers[0].Prompt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := tmpl.Examples[0].Body
+	send := func(want IngestOutcome) {
+		t.Helper()
+		out, err := svc.Ingest(t.Context(), src.ID, templateHeaders(t, tmpl, src.Secret, body), []byte(body))
+		if err != nil || out.Outcome != want {
+			t.Fatalf("Ingest = %v, %v, want %v", out.Outcome, err, want)
+		}
+		drainPending(t, svc, deps.repo)
+	}
+	pass := func(d time.Duration) {
+		deps.repo.mu.Lock()
+		defer deps.repo.mu.Unlock()
+		for k, row := range deps.repo.replayKeys {
+			row.seenAt = row.seenAt.Add(-d)
+			deps.repo.replayKeys[k] = row
+		}
+	}
+	send(IngestAccepted)
+	// As long as a captured request would pass, its text starts nothing.
+	pass(2 * signedTimestampWindow)
+	send(IngestDuplicate)
+	if n := deps.agents.callCount(); n != 1 {
+		t.Fatalf("%d runs, want one", n)
+	}
+	pass(4 * time.Hour)
+	send(IngestAccepted)
+	if n := len(deps.agents.messages); n != 1 {
+		t.Errorf("%d messages to the open run, want one", n)
+	}
+	deps.repo.closedRuns = map[string]bool{"run-1": true}
+	pass(4 * time.Hour)
+	send(IngestAccepted)
+	if n := deps.agents.callCount(); n != 2 {
+		t.Errorf("%d runs, want a second one after the first has ended", n)
 	}
 }

@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
@@ -514,5 +516,89 @@ func TestDeclaredMessage(t *testing.T) {
 	item.Import.Ceiling = append(item.Import.Ceiling, "mcp:team-slack:conversations_add_message:use")
 	if res, err = deps.triggers.Apply(context.Background(), item); err != nil || res.Outcome != declarative.OutcomeProjected {
 		t.Errorf("with it: %+v, %v", res, err)
+	}
+}
+
+// hostDown is a message of Alertmanager about hosts that are down, each since a time.
+func hostDown(group, status string, hosts ...string) string {
+	var alerts []string
+	for _, host := range hosts {
+		name, since, _ := strings.Cut(host, " since ")
+		alerts = append(alerts, `{"status":"`+status+`","labels":{"alertname":"HostDown","instance":"`+name+`"},"startsAt":"2026-12-27T`+cmp.Or(since, "05:00")+`:00Z",`+
+			`"generatorURL":"https://prometheus.example.com/graph?g0.expr=up+%3D%3D+0"}`)
+	}
+	common := `"alertname":"HostDown"`
+	if len(hosts) == 1 {
+		name, _, _ := strings.Cut(hosts[0], " since ")
+		common += `,"instance":"` + name + `"`
+	}
+	return `{"receiver":"agents","status":"` + status + `","groupKey":"` + group + `","commonLabels":{` + common + `},"alerts":[` + strings.Join(alerts, ",") + `]}`
+}
+
+// The link of an alert is often the page of its rule, so two alerts share it.
+// Each of them is said, and so is one that fires again. A repeat is not.
+func TestMessage_AlertsOfOneRule(t *testing.T) {
+	const link = "\nhttps://prometheus.example.com/graph?g0.expr=up+%3D%3D+0"
+	for name, c := range map[string]struct{ bodies, want []string }{
+		"a group for each host": {
+			[]string{hostDown("db-1", "firing", "db-1"), hostDown("db-2", "firing", "db-2")},
+			[]string{"Firing: HostDown (db-1)", "Firing: HostDown (db-2)"},
+		},
+		"one group for the rule": {
+			[]string{hostDown("rule", "firing", "db-1"), hostDown("rule", "firing", "db-1", "db-2")},
+			[]string{"Firing: HostDown (db-1)", "Firing: HostDown (2 alerts)"},
+		},
+		"it fires again": {
+			[]string{hostDown("db-1", "firing", "db-1"), hostDown("db-1", "firing", "db-1 since 05:20")},
+			[]string{"Firing: HostDown (db-1)", "Firing: HostDown (db-1)"},
+		},
+		"a repeat with other words": {
+			[]string{hostDown("rule", "firing", "db-1", "db-2"), strings.Replace(hostDown("rule", "firing", "db-2", "db-1"), `"receiver"`, `"version":"4","receiver"`, 1)},
+			[]string{"Firing: HostDown (2 alerts)"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, deps, out := messageDeps(t)
+			src := alertSource(t, deps, ProviderAlertmanager)
+			mustMessage(t, deps, CreateTriggerRequest{
+				Kind: KindWebhook, SourceID: src.ID, Name: "tell", EventType: eventAlertFiring, TargetKind: TargetKindMessage, Message: &toSlack,
+			})
+			for _, body := range c.bodies {
+				if _, err := svc.Ingest(t.Context(), src.ID, http.Header{"Authorization": {"Bearer " + src.Secret}}, []byte(body)); err != nil {
+					t.Fatal(err)
+				}
+				drainPending(t, svc, deps.repo)
+			}
+			var got []string
+			for _, p := range out.posts {
+				got = append(got, strings.TrimSuffix(p.Text, link))
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("sent %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSayAlert(t *testing.T) {
+	alert := integrations.Alert{Status: integrations.AlertFiring, Key: "k", Title: "Disk full on db-1", Resource: "db-1", StartedAt: "2026-12-27T05:00:00Z"}
+	first := sayAlert(alert, nil)
+	if first.Text != "Firing: Disk full on db-1" {
+		t.Errorf("text = %q", first.Text)
+	}
+	for name, change := range map[string]func(*integrations.Alert){
+		"another alert":  func(a *integrations.Alert) { a.Key = "k2" },
+		"it fires again": func(a *integrations.Alert) { a.StartedAt = "2026-12-27T05:20:00Z" },
+		"it is over":     func(a *integrations.Alert) { a.Status = integrations.AlertResolved },
+	} {
+		other := alert
+		if change(&other); sayAlert(other, nil).About == first.About {
+			t.Errorf("%s: is taken for the same", name)
+		}
+	}
+	repeat := alert
+	repeat.Text, repeat.Severity = "p95 is 1.4 s", "high"
+	if sayAlert(repeat, nil).About != first.About {
+		t.Error("a repeat with another value is taken for something new")
 	}
 }

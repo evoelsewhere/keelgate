@@ -116,9 +116,13 @@ describe('the event id setting', () => {
   });
 
   it('says what an id buys, and what its absence costs under each method', () => {
-    expect(eventIdNote('bearer')).toMatch(/a repeat of the first, not a second event/);
-    expect(eventIdNote('bearer')).toMatch(/thirty seconds/);
-    expect(eventIdNote('hmac_sha256')).toMatch(/word for word starts nothing/);
+    const note = (method: 'bearer' | 'hmac_sha256', signsTimestamp = false) =>
+      eventIdNote({ method, signsTimestamp });
+    expect(note('bearer')).toMatch(/a repeat of the first, not a second event/);
+    expect(note('bearer')).toMatch(/thirty seconds/);
+    expect(note('hmac_sha256')).toMatch(/word for word starts nothing/);
+    // A signed time ends the replay of a request by itself.
+    expect(note('hmac_sha256', true)).toMatch(/eleven minutes.*is a new event/);
   });
 
   it('suggests a field of the body over a header where the body is signed', () => {

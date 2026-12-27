@@ -1806,8 +1806,9 @@ func (r *postgresRepository) EnqueuePending(ctx context.Context, p *PendingDeliv
 // write is what makes a double claim impossible rather than merely unlikely.
 //
 // A message for the open run of an alert starts nothing, so it needs no slot:
-// the run it is for may hold the last one. Two messages of one alert are not
-// dispatched at once, or both could find no run and start one.
+// the run it is for may hold the last one. The messages of one alert are
+// dispatched one at a time and in their order, also when an earlier one is back
+// in the queue: a recovery that overtook its fire would find no run to tell.
 func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]PendingDelivery, error) {
 	// in_flight counts the started runs that hold a slot plus already-claimed
 	// pendings. This runs every second, so it starts from the live runs and from
@@ -1857,14 +1858,14 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		    FROM   trigger_pending_deliveries p
 		    JOIN   triggers t ON t.id = p.trigger_id
 		    LEFT   JOIN in_flight f ON f.trigger_id = p.trigger_id
-		    CROSS  JOIN LATERAL (SELECT COALESCE(NOT p.alert_starts OR EXISTS (`+openAlertRunsSQL+`), false) AS tells) a
+		    CROSS  JOIN LATERAL (SELECT `+tellsSQL+` AS tells) a
 		    WHERE  p.claimed_at IS NULL
 		      AND  t.enabled
 		      AND  (p.dispatch_after IS NULL OR p.dispatch_after <= now())
 		      AND  (p.alert_starts IS NULL OR NOT EXISTS (
 		               SELECT 1 FROM trigger_pending_deliveries c
 		               WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL
-		                 AND  c.claimed_at > now() - make_interval(secs => $2)))
+		                 AND  (c.claimed_at > now() - make_interval(secs => $2) OR (c.enqueued_at, c.id) < (p.enqueued_at, p.id))))
 		),
 		claimable AS (
 		    SELECT p.id
@@ -2000,9 +2001,10 @@ const occupancySQL = inFlightSQL + `
 // take: the worker claims them on its next poll, so they are not a backlog and an
 // overflow behavior leaves them alone. Same parameters as inFlightSQL.
 const startingNextSQL = `
-	SELECT id FROM trigger_pending_deliveries
-	WHERE  trigger_id = $1 AND claimed_at IS NULL AND (dispatch_after IS NULL OR dispatch_after <= now())
-	ORDER  BY enqueued_at
+	SELECT p.id FROM trigger_pending_deliveries p
+	WHERE  p.trigger_id = $1 AND p.claimed_at IS NULL AND (p.dispatch_after IS NULL OR p.dispatch_after <= now())
+	  AND  NOT ` + tellsSQL + `
+	ORDER  BY p.enqueued_at
 	LIMIT  GREATEST(0, ((SELECT max_parallel FROM triggers WHERE id = $1) - (` + inFlightSQL + `)) / ` + fireWidthSQL + `)`
 
 // SupersedeAndEnqueue replaces a replace-overflow trigger's waiting backlog
@@ -2128,8 +2130,9 @@ func (r *postgresRepository) EnqueueCoalescing(ctx context.Context, p *PendingDe
 // one row the caller is about to enqueue.
 //
 // Oldest rather than newest: when a trigger is behind, the freshest events are
-// the ones still worth acting on. A fire that a free slot takes is no backlog and
-// is never evicted.
+// the ones still worth acting on. An alert that repeats is as fresh as its last
+// message. A fire that a free slot takes is no backlog and is never evicted, and
+// neither is what an open run is told.
 //
 // depth is the ceiling INCLUDING the fire about to be added, so the offset is
 // depth-1. Trimming to depth and then inserting left the backlog one over its
@@ -2160,9 +2163,9 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		    SELECT p.id FROM trigger_pending_deliveries p
 		    WHERE  p.claimed_at IS NULL
 		      AND  p.id IN (
-		        SELECT id FROM trigger_pending_deliveries
-		        WHERE  trigger_id = $1 AND claimed_at IS NULL
-		        ORDER  BY enqueued_at DESC
+		        SELECT p.id FROM trigger_pending_deliveries p
+		        WHERE  p.trigger_id = $1 AND p.claimed_at IS NULL AND NOT `+tellsSQL+`
+		        ORDER  BY COALESCE(p.repeated_at, p.enqueued_at) DESC
 		        OFFSET $3
 		      )
 		      AND  p.id NOT IN (`+startingNextSQL+`)

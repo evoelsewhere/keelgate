@@ -27,6 +27,9 @@ const (
 	tokenMargin = time.Minute
 	// maxTokens bounds the access tokens held at once.
 	maxTokens = 1000
+	// maxRecord bounds the answer with a record. The work notes of one that is worked on for months take
+	// more than the 1 MiB of other answers.
+	maxRecord = 8 << 20
 )
 
 var (
@@ -34,6 +37,8 @@ var (
 	ErrUnexpectedStatus = errors.New("unexpected status from servicenow")
 	// ErrNotFound is returned for a record that is not there, or that the user may not see.
 	ErrNotFound = errors.New("servicenow record not found")
+	// ErrAnswerUnread is returned when ServiceNow took a change and its answer cannot be read.
+	ErrAnswerUnread = errors.New("servicenow took the change, and its answer cannot be read")
 	// ErrSignIn is returned when ServiceNow refuses the OAuth client.
 	ErrSignIn = errors.New("servicenow refused the oauth client")
 )
@@ -166,7 +171,7 @@ func (c *Client) FindRecord(ctx context.Context, login Login, table, field, valu
 		Result []Record `json:"result"`
 	}
 	if _, err := c.call(ctx, login, httpclient.Request{
-		Method: http.MethodGet, Path: "/api/now/table/{table}", Params: []string{table}, Query: query,
+		Method: http.MethodGet, Path: "/api/now/table/{table}", Params: []string{table}, Query: query, MaxAnswer: maxRecord,
 	}, nil, &out); err != nil {
 		return nil, err
 	}
@@ -189,9 +194,12 @@ func (c *Client) UpdateRecord(ctx context.Context, login Login, table, sysID str
 	var out struct {
 		Result Record `json:"result"`
 	}
-	_, err = c.call(ctx, login, httpclient.Request{
-		Method: http.MethodPatch, Path: "/api/now/table/{table}/{id}", Params: []string{table, sysID}, Query: query,
+	status, err := c.call(ctx, login, httpclient.Request{
+		Method: http.MethodPatch, Path: "/api/now/table/{table}/{id}", Params: []string{table, sysID}, Query: query, MaxAnswer: maxRecord,
 	}, body, &out)
+	if err != nil && status == http.StatusOK {
+		return nil, fmt.Errorf("%w: %w", ErrAnswerUnread, err)
+	}
 	return out.Result, err
 }
 

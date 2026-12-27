@@ -20,6 +20,10 @@ export const PROVIDER_GUIDES: Record<FormProvider, ProviderGuide> = {
 export const isFormProvider = (provider: IntegrationProvider): provider is FormProvider =>
   provider !== 'github';
 
+/** Whether the provider has tools alone, and its events come through a webhook trigger. */
+export const withoutEvents = (provider: IntegrationProvider) =>
+  isFormProvider(provider) && PROVIDER_GUIDES[provider].secret === undefined;
+
 /** The words for a value the provider check refused. No text of the provider is in them. */
 export function refusalWords(
   guide: ProviderGuide,

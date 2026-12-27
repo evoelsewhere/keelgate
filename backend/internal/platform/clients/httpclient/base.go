@@ -305,6 +305,8 @@ type Request struct {
 	Query   url.Values
 	Header  http.Header
 	Body    io.Reader
+	// MaxAnswer is the most bytes CallJSON reads of the answer, maxProviderBody when 0.
+	MaxAnswer int64
 }
 
 // Do builds and sends r. Under a parent span it opens a "{METHOD} {url.template}" client span and injects traceparent; with no parent it records none.

@@ -114,6 +114,16 @@ export const MissingScopes: Story = at(WARNED_GITLAB.integration.name, {
 const SERVICENOW = fromForm('servicenow');
 export const ServiceNow: Story = at(SERVICENOW.integration.name, detailRoutes(SERVICENOW));
 
+/** The triggers on its events are no part of it, and stay. */
+export const ServiceNowDisconnect: Story = {
+  ...at(SERVICENOW.integration.name, {
+    ...detailRoutes(SERVICENOW),
+    'GET /api/triggers': { data: { triggers: [], stats: null } },
+    'GET /api/agents/types': { data: [] },
+  }),
+  play: press('Disconnect'),
+};
+
 const ATLASSIAN = fromForm('atlassian');
 
 export const DeliveryRefused: Story = at(ATLASSIAN.integration.name, {

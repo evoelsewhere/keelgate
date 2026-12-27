@@ -4,8 +4,6 @@ icon: grafana
 description: Grafana Alerting, through a webhook contact point.
 docs: https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/
 checked: "2026-12-27"
-tried: "2026-12-27"
-tried_with: Grafana 13.1.13
 mcp_docs: https://github.com/grafana/mcp-grafana
 
 source:
@@ -15,8 +13,12 @@ source:
       method: hmac_sha256
       header: X-Grafana-Alerting-Signature
       encoding: hex
-    # Grafana sends no id for a message. It repeats an alert that still fires every four hours: that is a
-    # message to the run of the alert, or a new run when the last one has ended.
+      timestamp:
+        header: X-Grafana-Timestamp
+        signed_text: "{timestamp}:{body}"
+    # Grafana sends no id for a message. It repeats an alert that still fires every four hours, often word for
+    # word: that is a message to the run of the alert, or a new run when the last one has ended. Without the
+    # signed time, the same text would be the same message for a day.
     alert_fields:
       status: "{{ status }}"
       key: "{{ groupKey }}"
@@ -48,12 +50,14 @@ steps:
     copy:
       - label: URL
         text: "[[address]]"
-  - text: Open its optional settings. Under HMAC Signature, fill in the secret and the header. Leave Timestamp header empty.
+  - text: Open its optional settings. Under HMAC Signature, fill in the secret and both headers.
     copy:
       - label: Secret
         text: "[[secret]]"
       - label: Header
         text: X-Grafana-Alerting-Signature
+      - label: Timestamp header
+        text: X-Grafana-Timestamp
   - text: Leave Custom Payload empty and Disable resolved message off, so that the agent hears when an alert is over. Then press Test and save the contact point.
   - text: Under Alerting, Notification policies, route the alerts that should start the agent to this contact point.
 

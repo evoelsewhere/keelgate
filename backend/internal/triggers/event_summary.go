@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
@@ -116,10 +117,11 @@ func words(s string) string { return strings.ReplaceAll(s, "_", " ") }
 
 // capitalized is s with its first letter upper-cased.
 func capitalized(s string) string {
-	if s == "" {
+	first, size := utf8.DecodeRuneInString(s)
+	if first == utf8.RuneError {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(first)) + s[size:]
 }
 
 // ─── Alertmanager ────────────────────────────────────────────────────────────

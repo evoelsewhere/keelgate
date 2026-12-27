@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 )
 
@@ -502,6 +503,122 @@ func TestAlertKey_LongKeysStayApart(t *testing.T) {
 	}
 }
 
+// An alert that ends while a start of its run fails ends after it fired: the run
+// starts and hears of it, or does not start at all when the trigger says so.
+func TestAlertOver_ARecoveryDuringAFailingStart(t *testing.T) {
+	for _, mode := range []string{AlertOverTell, AlertOverCancel} {
+		for _, failures := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s, attempt %d", mode, failures), func(t *testing.T) {
+				d := newAlertDesk(t, func(r *CreateTriggerRequest) { r.AlertOver = mode })
+				fire, over := d.send("firing", ""), ""
+				for i := range failures {
+					d.deps.repo.passTime()
+					claimed, err := d.deps.repo.ClaimPending(t.Context(), 1)
+					if err != nil || len(claimed) != 1 {
+						t.Fatalf("claim = %v, %v", claimed, err)
+					}
+					d.deps.agents.statusOnce = http.StatusServiceUnavailable
+					if i == failures-1 {
+						d.deps.agents.onStart = func() { over = d.send("resolved", "") }
+					}
+					if held, err := d.svc.DispatchPending(t.Context(), claimed[0]); !held || err != nil {
+						t.Fatalf("dispatch = %v, %v, want the fire to wait", held, err)
+					}
+				}
+				d.deps.agents.onStart = nil
+				d.dispatch()
+				if n := len(d.deps.repo.deliveryRunsFor(over)); n != 0 {
+					t.Fatalf("the recovery is settled before its fire")
+				}
+				failed := d.runs()
+				d.later() // keelgate-agents is back
+				d.dispatch()
+				started := d.runs() - failed
+				if d.waiting() != 0 {
+					t.Errorf("%d messages still wait", d.waiting())
+				}
+				if mode == AlertOverCancel {
+					if started != 0 {
+						t.Errorf("%d runs started for an alert that is over", started)
+					}
+					d.want(fire, RunStatusSuperseded, reasonAlertRecovered)
+					d.want(over, RunStatusAlertOver, reasonAlertNoRun)
+					return
+				}
+				if started != 1 || len(d.deps.agents.messages) != 1 || !strings.Contains(d.deps.agents.messages[0].content, "is over") {
+					t.Errorf("%d runs, messages %+v, want one run that is told that the alert is over", started, d.deps.agents.messages)
+				}
+			})
+		}
+	}
+}
+
+// The other order: a worker holds the recovery when the fire it overtook arrives.
+func TestAlertOver_AFireBehindItsRecoveryAtAWorker(t *testing.T) {
+	const start = `,"started_at":"2026-12-27T10:02:00Z"`
+	for _, mode := range []string{AlertOverTell, AlertOverCancel} {
+		for name, returned := range map[string]bool{"while it is dispatched": false, "while it goes back to the queue": true} {
+			t.Run(mode+", "+name, func(t *testing.T) {
+				d := newAlertDesk(t, func(r *CreateTriggerRequest) { r.AlertOver = mode })
+				over := d.send("resolved", start)
+				d.deps.repo.passTime() // no fire came within the time that a recovery waits for one
+				claimed, err := d.deps.repo.ClaimPending(t.Context(), 1)
+				if err != nil || len(claimed) != 1 {
+					t.Fatalf("claim = %v, %v", claimed, err)
+				}
+				fire := d.send("firing", start)
+				if returned {
+					if err = d.deps.repo.ReturnPending(t.Context(), []string{claimed[0].ID}, 0); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if held, err := d.svc.DispatchPending(t.Context(), claimed[0]); held || err != nil {
+						t.Fatalf("dispatch = %v, %v", held, err)
+					}
+					if err = d.deps.repo.ReleasePending(t.Context(), claimed[0].ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for range 3 {
+					d.later()
+				}
+				if d.waiting() != 0 || len(d.deps.agents.messages) != 0 {
+					t.Errorf("%d messages wait and %d were sent, want none", d.waiting(), len(d.deps.agents.messages))
+				}
+				if mode == AlertOverCancel {
+					if d.runs() != 0 {
+						t.Errorf("%d runs started for an alert that is over", d.runs())
+					}
+					d.want(fire, RunStatusSuperseded, reasonAlertRecovered)
+					d.want(over, RunStatusAlertOver, reasonAlertNoRun)
+					return
+				}
+				call, _ := d.deps.agents.lastCall()
+				if d.runs() != 1 || call.deliveryID != fire || historyOf(call.initialMessage) != "fired recovered" || !strings.Contains(call.initialMessage, "It is over now.") {
+					t.Errorf("%d runs, prompt = %s", d.runs(), call.initialMessage)
+				}
+				d.want(over, RunStatusAlertOver, reasonAlertToldLater)
+			})
+		}
+	}
+	t.Run("a fire of its own starts", func(t *testing.T) {
+		d := newAlertDesk(t, func(r *CreateTriggerRequest) { r.AlertOver = AlertOverCancel })
+		over := d.send("resolved", start)
+		d.deps.repo.passTime()
+		claimed, _ := d.deps.repo.ClaimPending(t.Context(), 1)
+		d.send("firing", `,"started_at":"2026-12-27T10:09:00Z"`)
+		if err := d.deps.repo.ReturnPending(t.Context(), []string{claimed[0].ID}, 0); err != nil {
+			t.Fatal(err)
+		}
+		d.later()
+		d.later()
+		if d.runs() != 1 {
+			t.Errorf("%d runs, want the new alert to start one", d.runs())
+		}
+		d.want(over, RunStatusAlertOver, reasonAlertNoRun)
+	})
+}
+
 // A trigger that chooses between agents asks its router once for an alert.
 func TestAlertOver_ARoutedTriggerAsksItsRouterOnce(t *testing.T) {
 	svc, deps, decisions, _ := routedHarness(t)
@@ -521,5 +638,37 @@ func TestAlertOver_ARoutedTriggerAsksItsRouterOnce(t *testing.T) {
 	}
 	if d.runs() != 1 || decisions.callCount() != 1 || len(deps.agents.messages) != 2 {
 		t.Errorf("%d runs, %d questions, %d messages, want 1, 1 and 2", d.runs(), decisions.callCount(), len(deps.agents.messages))
+	}
+}
+
+// The router may send an alert to a run that something else started. That run
+// hears of the alert's end as well, and not that its own task is over.
+func TestAlertOver_ARunThatTheAlertJoined(t *testing.T) {
+	svc, deps, decisions, _ := routedHarness(t)
+	src := alertSource(t, deps, ProviderAlert)
+	tr, err := deps.triggers.CreateTrigger(t.Context(), testTenant, routingClaims, routedReq(src.ID, func(r *CreateTriggerRequest) {
+		r.EventType, r.PromptTemplate, r.AlertOver, r.Routing.JoinKey = eventAlertFiring, alertPrompt, AlertOverTell, ""
+	}))
+	if err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	deps.agents.runs = []agentsclient.Run{{ID: "run-9", AgentTypeID: "at-a", State: "active", StartedBy: &agentsclient.StartedByTrigger{TriggerID: tr.ID}}}
+	decisions.resp = decisionAnswers(0.9, "r1", 0.95)
+	d := &alertDesk{t: t, svc: svc, deps: deps, src: src, trigger: tr}
+	fire := d.send("firing", "")
+	d.dispatch()
+	if status, _ := d.outcome(fire); status != RunStatusJoined {
+		t.Fatalf("the alert %s, want it to join run-9", status)
+	}
+	for _, status := range []string{"firing", "resolved"} {
+		d.send(status, "")
+		d.dispatch()
+	}
+	if len(deps.agents.messages) != 3 || decisions.callCount() != 1 || d.runs() != 0 {
+		t.Fatalf("%d messages, %d questions, %d runs, want 3, 1 and 0", len(deps.agents.messages), decisions.callCount(), d.runs())
+	}
+	over := deps.agents.messages[2]
+	if over.runID != "run-9" || !strings.HasPrefix(over.content, "An alert given to this run is over") || !strings.Contains(over.content, "other work of this run") {
+		t.Errorf("message to %s = %s", over.runID, over.content)
 	}
 }

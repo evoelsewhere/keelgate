@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/messagehook"
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
@@ -330,10 +332,60 @@ func describeDelivery(m *outgoingMessage, fields map[string]string, provider str
 	if !agentsclient.ValidEventLink(m.Link) {
 		m.Link = ""
 	}
+	var alert alertSaid
+	if json.Unmarshal([]byte(fields[alertSaidField]), &alert) == nil {
+		said, about = cmp.Or(alert.Text, said), cmp.Or(alert.About, about)
+	}
 	if about != "" {
 		about = verb + "\n" + about
 	}
 	return cmp.Or(said, capitalized(m.Object), "An event arrived: "+m.Event), about
+}
+
+// alertSaid is an alert as a message names it. Its link is often the page of the
+// rule, which many alerts share, so the link does not say which one it is.
+type alertSaid struct {
+	Text  string `json:"text"`
+	About string `json:"about"`
+}
+
+func (s alertSaid) encode() string {
+	raw, _ := json.Marshal(s)
+	return string(raw)
+}
+
+// sayAlert describes the alert of a payload. A message about several alerts, in
+// the format of Alertmanager and Grafana, is about those that are in its state:
+// another one that joins them, or one that fires again, is something new to say.
+func sayAlert(a integrations.Alert, doc any) alertSaid {
+	var about []string
+	alerts, _ := resolveNode(doc, "alerts").([]any)
+	for _, one := range alerts {
+		if labels := resolveNode(one, "labels"); labels != nil && resolvePath(one, "status") == a.Status {
+			about = append(about, encodeJSON([]any{labels, resolvePath(one, "startsAt")}))
+		}
+	}
+	slices.Sort(about)
+	count := len(about)
+	if count == 0 {
+		about, count = []string{a.StartedAt}, a.Count
+	}
+	left, _ := strconv.Atoi(resolvePath(doc, "truncatedAlerts"))
+	about = append(about, a.Status, a.Key, strconv.Itoa(left))
+
+	var facts []string
+	if !strings.Contains(a.Title, a.Resource) {
+		facts = append(facts, a.Resource)
+	}
+	if count > 1 {
+		facts = append(facts, strconv.Itoa(count)+" alerts")
+	}
+	text := capitalized(a.Status) + ": " + a.Title
+	if len(facts) > 0 {
+		text += " (" + strings.Join(facts, ", ") + ")"
+	}
+	sum := sha256.Sum256([]byte(strings.Join(about, "\n")))
+	return alertSaid{Text: text, About: hex.EncodeToString(sum[:])}
 }
 
 // describeEvent describes a platform event: what happened, to what, and its page in the console.

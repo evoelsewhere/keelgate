@@ -38,7 +38,7 @@ import type { Integration } from '@keelgate/shared/api';
 import { fmtDate } from '@keelgate/utils';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { useIntegration } from '../_hooks/use-integration';
-import { isFormProvider, PROVIDER_GUIDES } from '../_providers';
+import { isFormProvider, PROVIDER_GUIDES, withoutEvents } from '../_providers';
 import { faultVariant } from '../_types';
 import { DisconnectDialog } from './disconnect-dialog';
 import { EditIntegrationDialog } from './edit-integration-dialog';
@@ -135,10 +135,6 @@ function checkOf({ check, provider }: Integration): PageFact[] {
   return [{ label: 'Check', icon: answered ? 'refresh-cw' : 'triangle-alert', value }];
 }
 
-/** Whether the provider has tools alone, and its events come another way. */
-const withoutEvents = ({ provider }: Integration) =>
-  isFormProvider(provider) && PROVIDER_GUIDES[provider].secret === undefined;
-
 /** What the integration feeds, each a link to it. */
 function factsOf(integration: Integration): PageFact[] {
   const { connection, mcp_server: server, trigger_source: source } = integration;
@@ -163,7 +159,7 @@ function factsOf(integration: Integration): PageFact[] {
           ),
         ]
       : []),
-    ...(withoutEvents(integration)
+    ...(withoutEvents(integration.provider)
       ? []
       : [
           factLink(
@@ -401,7 +397,7 @@ export function IntegrationDetailPage({ name }: { name: string }) {
         <FirstEvent integration={integration} />
       )}
 
-      {withoutEvents(integration) && (
+      {withoutEvents(integration.provider) && (
         <Text size="supporting" color="muted">
           Events from {PROVIDER_LABEL[integration.provider]} come through a webhook trigger. Create
           one with the {PROVIDER_LABEL[integration.provider]} template under{' '}

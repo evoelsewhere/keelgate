@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Anchor, ConfirmDialog, Stack, Text } from '@keelgate/hades';
 import { PROVIDER_LABEL } from '@keelgate/components';
 import type { Integration } from '@keelgate/shared/api';
-import { isFormProvider, PROVIDER_GUIDES } from '../_providers';
+import { isFormProvider, PROVIDER_GUIDES, withoutEvents } from '../_providers';
 import { fetchIntegrationUsage, type IntegrationUsage } from '../_services/integration-usage-api';
 import { disconnectIntegration } from '../_services/integrations-api';
 
@@ -64,6 +64,10 @@ export function DisconnectDialog({
     ? PROVIDER_GUIDES[integration.provider]
     : undefined;
 
+  const lost = withoutEvents(integration.provider)
+    ? `Agents lose this connection and its tools. Triggers on ${provider} events stay, and go on starting agents.`
+    : `${provider} events stop starting agents, and agents lose this connection and its tools.`;
+
   async function disconnect() {
     setBusy(true);
     setError(null);
@@ -77,7 +81,7 @@ export function DisconnectDialog({
     <ConfirmDialog
       open
       title={`Disconnect ${integration.display_name}`}
-      description={`Its saved credentials are removed. ${provider} events stop starting agents, and agents lose this connection and its tools.`}
+      description={`Its saved credentials are removed. ${lost}`}
       confirmLabel="Disconnect"
       confirming={busy}
       error={error}
