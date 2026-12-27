@@ -430,6 +430,15 @@ export function AnalyticsPrincipalsTable({
   const [sortColumn, setSortColumn] = useState<string>(INITIAL_SORT.column);
 
   const rows = data?.data ?? [];
+  const paged = totalPages > 1;
+  // The gateway knows no names, so a search reads the callers on screen.
+  const search = {
+    searchPlaceholder: paged ? 'Search this page…' : 'Search callers…',
+    searchFn: matchesQuery,
+    filteredEmptyMessage: paged
+      ? 'No caller on this page matches your search.'
+      : 'No callers match your search.',
+  };
 
   return (
     <Stack gap="comfortable">
@@ -442,13 +451,11 @@ export function AnalyticsPrincipalsTable({
           columns={columns}
           getRowKey={(row) => row.principal_id}
           noun="callers"
-          searchPlaceholder="Search callers…"
-          searchFn={matchesQuery}
+          {...search}
           defaultSortId="cost"
           defaultSortDir="desc"
           onSortChange={handleSortChange}
           emptyMessage={loading ? 'Loading…' : 'No inference activity in this period.'}
-          filteredEmptyMessage="No callers match your search."
           onRowClick={(row) => router.push(principalUsageHref(row))}
           rowLabel={() => 'View full usage'}
         />
@@ -457,10 +464,8 @@ export function AnalyticsPrincipalsTable({
           data={rows}
           getRowKey={(row) => row.principal_id}
           noun="callers"
-          searchPlaceholder="Search callers…"
-          searchFn={matchesQuery}
+          {...search}
           emptyMessage="No inference activity in this period."
-          filteredEmptyMessage="No callers match your search."
           bodyState={loading && rows.length === 0 ? <CardsSkeleton /> : undefined}
           toolbar={
             <Stack direction="horizontal" align="center" gap="snug">
@@ -495,7 +500,7 @@ export function AnalyticsPrincipalsTable({
         />
       )}
 
-      {totalPages > 1 && (
+      {paged && (
         <Stack direction="horizontal" wrap gap="snug" justify="end" align="center">
           <Text size="caption" color="subtle">
             Page {page} of {totalPages}

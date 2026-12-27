@@ -292,3 +292,38 @@ describe('AnalyticsPrincipalsTable: a person without a request in the period', (
     expect(screen.queryByText('Invalid Date')).not.toBeInTheDocument();
   });
 });
+
+describe('AnalyticsPrincipalsTable: a search over more than one page', () => {
+  it.each([
+    ['the table', true],
+    ['cards', false],
+  ])('says on %s that it reads this page alone', async (_, wide) => {
+    stubViewport(wide);
+    vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as unknown as ReturnType<
+      typeof useRouter
+    >);
+    server.use(
+      http.get('/api/analytics/principals', () =>
+        HttpResponse.json({ ...pageResponse([principalRow({ display_name: 'Ada' })]), total: 40 }),
+      ),
+    );
+    renderTable();
+    await screen.findByText('Ada');
+    await userEvent.type(screen.getByPlaceholderText('Search this page…'), 'Grace');
+    expect(
+      await screen.findByText('No caller on this page matches your search.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+  });
+
+  it('covers every caller when one page holds them', async () => {
+    stubViewport(true);
+    vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as unknown as ReturnType<
+      typeof useRouter
+    >);
+    mockPrincipalsList([principalRow({ display_name: 'Ada' })]);
+    renderTable();
+    await screen.findByText('Ada');
+    expect(screen.getByPlaceholderText('Search callers…')).toBeInTheDocument();
+  });
+});

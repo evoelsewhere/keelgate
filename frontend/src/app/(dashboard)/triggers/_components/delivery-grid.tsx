@@ -366,6 +366,9 @@ export function DeliveryGrid({
 
   const columns = useMemo(() => makeColumns(runHref), [runHref]);
   const isWide = useIsWide();
+  // The search reads the rows that are loaded, which with older pages left are not all there are.
+  const searchPlaceholder =
+    paging?.hasMore === true ? 'Search loaded deliveries…' : 'Search deliveries…';
   const nothing =
     rows.length === 0 ? (
       <NoDeliveries
@@ -389,7 +392,10 @@ export function DeliveryGrid({
           onRowClick={onOpen}
           rowLabel={(row) => `View payload and outcome for delivery ${shortId(row.id)}`}
           searchFn={deliveryMatchesSearch}
-          searchPlaceholder="Search deliveries…"
+          searchPlaceholder={searchPlaceholder}
+          {...(paging?.hasMore === true && {
+            filteredEmptyMessage: 'No loaded delivery matches your search.',
+          })}
           quickFilters={quickFilters}
           pagination={{
             pageSizeOptions: PAGE_SIZES,
@@ -408,7 +414,7 @@ export function DeliveryGrid({
           getKey={(row) => row.id}
           noun="deliveries"
           searchFn={deliveryMatchesSearch}
-          searchPlaceholder="Search deliveries…"
+          searchPlaceholder={searchPlaceholder}
           emptyMessage={emptyMessage}
           emptyIcon="activity"
           quickFilters={quickFilters}

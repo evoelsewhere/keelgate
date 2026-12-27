@@ -234,7 +234,8 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
           hideHeader
           columnToggle={false}
           searchFn={runRowMatches}
-          searchPlaceholder="Search runs…"
+          // The search reads the rows that are loaded, which with more to load are not all.
+          searchPlaceholder={runs.nextCursor ? 'Search loaded runs…' : 'Search runs…'}
           quickFilters={
             <>
               {statusFilter}
@@ -245,7 +246,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
           onClearFilters={clearFilters}
           bodyState={bodyState}
           emptyMessage="No runs yet."
-          filteredEmptyMessage="No runs match."
+          filteredEmptyMessage={runs.nextCursor ? 'No loaded run matches.' : 'No runs match.'}
           rowLabel={(row) => `Open run ${row.id.slice(0, 8)}`}
           onRowClick={(row) => {
             if (agent) {

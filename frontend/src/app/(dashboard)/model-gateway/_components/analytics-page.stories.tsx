@@ -87,6 +87,17 @@ export const PeopleWithoutRequests: Story = {
   args: { ...populated, initialTab: 'principals' },
 };
 
+/** More callers than a page holds: the search says that it reads this page alone. */
+export const PrincipalsOverPages: Story = {
+  decorators: [
+    dashboardPage({
+      ...routes(false),
+      'GET /api/analytics/principals': { ...PRINCIPALS_PAGE, total: 45 },
+    }),
+  ],
+  args: { ...populated, initialTab: 'principals' },
+};
+
 /** The runs integrations started, by the person their sender was matched to. */
 export const StartedByPeople: Story = {
   decorators: [page],
