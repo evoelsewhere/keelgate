@@ -13,6 +13,7 @@ import {
   parallelWord,
   previewBody,
   resolvedFields,
+  validateFields,
   senderRestrictionFrom,
   splitIds,
   splitFilterValues,
@@ -122,6 +123,35 @@ describe('resolvedFields', () => {
       { name: 'question', label: 'Question', type: 'text', required: true },
       { name: 'row_limit', label: 'Row limit', type: 'number', required: false },
     ]);
+  });
+});
+
+describe('validateFields', () => {
+  it('asks a choice for its choices, and sends them once each', () => {
+    const choice = field({ label: 'Env', type: 'choice', choices: ' \n' });
+    expect(validateFields([choice])).toEqual({
+      valid: false,
+      hint: 'Enter the choices of Env.',
+    });
+    const filled = { ...choice, choices: ' staging\n\nproduction \nstaging' };
+    expect(validateFields([filled]).valid).toBe(true);
+    expect(resolvedFields([filled])[0]?.choices).toEqual(['staging', 'production']);
+    expect(previewBody([filled])).toContain('"env": "staging"');
+    // Choices that another type hides are not sent.
+    expect(resolvedFields([{ ...filled, type: 'text' }])[0]).not.toHaveProperty('choices');
+  });
+
+  it('refuses two fields with one key', () => {
+    const fields = [field({ id: 'a', label: 'Row limit' }), field({ id: 'b', label: 'row-limit' })];
+    expect(validateFields(fields)).toEqual({
+      valid: false,
+      hint: 'Two fields have the key row_limit. Change one label.',
+    });
+  });
+
+  it('sends the key that the step shows when a row above has no label', () => {
+    const fields = [field({ id: 'a', label: '' }), field({ id: 'b', label: '環境' })];
+    expect(resolvedFields(fields)[0]?.name).toBe(deriveFieldKey('環境', 1));
   });
 });
 

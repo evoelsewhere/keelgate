@@ -1220,6 +1220,45 @@ describe('let keelgate choose', () => {
   });
 });
 
+describe('manual kind', () => {
+  it('asks a choice for its choices and creates the trigger with them', async () => {
+    const onCreate = vi.fn().mockResolvedValue({ ok: true, triggerId: 'trg-1' });
+    renderWizard('manual', [], onCreate);
+    fireEvent.change(screen.getByLabelText(/Trigger name/), { target: { value: 'deploy' } });
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Deploy to {{ var.env }}';
+    fireEvent.input(prompt);
+    fireEvent.change(screen.getByLabelText('Field 1 label'), { target: { value: 'Env' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Choice' }));
+
+    const next = () => screen.getByRole('button', { name: /Continue/ });
+    expect(screen.getByText('Enter the choices of Env.')).toBeTruthy();
+    expect(next()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Choices/), {
+      target: { value: 'staging\nproduction' },
+    });
+    fireEvent.click(next());
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(next());
+    fireEvent.click(next());
+    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        manualInputs: [
+          {
+            name: 'env',
+            label: 'Env',
+            type: 'choice',
+            required: false,
+            choices: ['staging', 'production'],
+          },
+        ],
+      }),
+    );
+    expect(await screen.findByText('Trigger created')).toBeTruthy();
+  });
+});
+
 describe('closing the wizard', () => {
   it.each(Object.keys(TRIGGER_KINDS) as ConsoleKind[])(
     'asks about nothing on a %s trigger nobody typed in',

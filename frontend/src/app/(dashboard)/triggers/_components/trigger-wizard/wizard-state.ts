@@ -613,18 +613,41 @@ export function stepsFor(def: TriggerKindDefinition, shared: KindStep[]): KindSt
   return [...def.steps, ...shared];
 }
 
-/** The fields that carry a label, keyed for the API. */
-export function resolvedFields(
-  fields: WizardField[],
-): { name: string; label: string; type: WizardField['type']; required: boolean }[] {
+/** The choices typed one per line, without blanks and repeats. */
+export function splitChoices(raw = ''): string[] {
+  return [
+    ...new Set(
+      raw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** The fields that carry a label, keyed for the API as the step shows them. */
+export function resolvedFields(fields: WizardField[]): NonNullable<TriggerDraft['manualInputs']> {
   return fields
-    .filter((f) => f.label.trim())
     .map((f, i) => ({
       name: deriveFieldKey(f.label, i),
       label: f.label.trim(),
       type: f.type,
       required: f.required,
-    }));
+      ...(f.type === 'choice' && { choices: splitChoices(f.choices) }),
+    }))
+    .filter((f) => f.label !== '');
+}
+
+/** The API refuses a choice with nothing to choose, and two fields with one key. */
+export function validateFields(fields: WizardField[]): StepValidation {
+  const resolved = resolvedFields(fields);
+  if (resolved.length === 0) return { valid: false, hint: 'Add at least one field with a label.' };
+  const bare = resolved.find((f) => f.choices?.length === 0);
+  if (bare) return { valid: false, hint: `Enter the choices of ${bare.label}.` };
+  const twice = resolved.find((f, i) => resolved.findIndex((o) => o.name === f.name) !== i);
+  if (twice)
+    return { valid: false, hint: `Two fields have the key ${twice.name}. Change one label.` };
+  return VALID;
 }
 
 /** Example request body for the manual trigger's API preview. */
@@ -637,7 +660,7 @@ export function previewBody(fields: WizardField[]): string {
         : f.type === 'boolean'
           ? 'true'
           : f.type === 'choice'
-            ? 'option'
+            ? (f.choices?.[0] ?? 'option')
             : '…';
   }
   return JSON.stringify({ variables }, null, 2);

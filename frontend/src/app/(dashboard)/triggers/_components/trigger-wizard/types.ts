@@ -269,6 +269,8 @@ export interface WizardField {
   label: string;
   type: WizardFieldType;
   required: boolean;
+  /** What a choice offers, one per line as typed. Used only while the type is `choice`. */
+  choices?: string;
 }
 
 /** Everything the wizard collects, in one object so steps stay stateless. */
