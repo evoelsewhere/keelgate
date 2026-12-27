@@ -29,19 +29,16 @@ import type { Memory, MemoryChange, MemoryListResponse, MemoryOwner } from '@kee
 import { fmtDate } from '@keelgate/utils';
 import { TabSection } from '../../agents/_components/tab-section';
 import { useRead } from '../../agents/_hooks/use-read';
-import { DEFAULT_DAYS, groupsOf, inUseWords, replacedBy } from '../_lib/memory-words';
+import { daysToConfirm, groupsOf, inUseWords, replacedBy } from '../_lib/memory-words';
 import { changeMemory, isStale, memoryFailure } from '../_services/memories-api';
 import { MemoryEditor } from './memory-editor';
 import { MemoryRow, type MemoryAction } from './memory-row';
 
-/** The request of each action that needs no form. */
-const CHANGE: Record<Exclude<MemoryAction, 'edit'>, Omit<MemoryChange, 'version'>> = {
-  accept: { decision: 'accept' },
-  reject: { decision: 'reject' },
-  retire: { decision: 'retire' },
-  restore: { decision: 'restore' },
-  confirm: { expires_in_days: DEFAULT_DAYS },
-};
+/** The request of an action that needs no form. */
+const changeFor = (m: Memory, action: Exclude<MemoryAction, 'edit'>): MemoryChange => ({
+  version: m.version,
+  ...(action === 'confirm' ? { expires_in_days: daysToConfirm(m) } : { decision: action }),
+});
 
 function Loading() {
   return (
@@ -123,7 +120,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
     setProblem(null);
     if (action === 'edit') return setEditing(m);
     setBusy(true);
-    const res = await changeMemory(m.id, { version: m.version, ...CHANGE[action] });
+    const res = await changeMemory(m.id, changeFor(m, action));
     if (res.ok) {
       setDone(outcome(res.data, await reload()));
     } else {

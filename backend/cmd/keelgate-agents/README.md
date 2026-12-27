@@ -210,7 +210,7 @@ A run whose notes cannot be read starts without them. A start tried again gives 
 | `state` | Reaches runs |
 | --- | --- |
 | `proposed` | no. It waits for a person, 30 days at most |
-| `active` | yes, until `expires_at`: 90 days after a person last vouched for it, 180 at most |
+| `active` | yes, until `expires_at`: 90 days after a person last vouched for it, or as long as it had left when that is more, 180 at most |
 | `retired`, `rejected` | no |
 
 Each run has the tools `recall`, `remember` and `memory_feedback`. `remember` proposes one note for each run, and never for a

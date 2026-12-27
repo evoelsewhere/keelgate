@@ -20,6 +20,13 @@ export const STATE_WORDS: Record<MemoryState, string> = {
 /** The days a memory can be given, and those it gets when nobody chooses. */
 export const DAYS = [30, 90, 180];
 export const DEFAULT_DAYS = 90;
+const MAX_DAYS = Math.max(...DAYS);
+
+/** The days that a person who says "still true" gives a memory: never fewer than it has left. */
+export function daysToConfirm(memory: Memory, now = Date.now()): number {
+  const left = Math.ceil((Date.parse(memory.expires_at) - now) / 86_400_000);
+  return Math.min(Math.max(DEFAULT_DAYS, left), MAX_DAYS);
+}
 
 /** The limits of keelgate-agents. The list names the first with each answer. */
 export const MAX_TEXT = 500;

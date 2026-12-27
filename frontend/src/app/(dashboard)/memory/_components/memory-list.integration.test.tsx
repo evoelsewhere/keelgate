@@ -138,6 +138,12 @@ describe('MemoryList', () => {
     [/^Accept:/, PROPOSED, { version: 1, decision: 'accept' }],
     [/^Reject:/, PROPOSED, { version: 1, decision: 'reject' }],
     [/^Still true:/, memory({ version: 4 }), { version: 4, expires_in_days: 90 }],
+    // It was given 180 days, and a confirmation takes none of them away.
+    [
+      /^Still true:/,
+      memory({ expires_at: new Date(Date.now() + 177.5 * 86_400_000).toISOString() }),
+      { version: 1, expires_in_days: 178 },
+    ],
     [/^Retire:/, memory({ version: 4 }), { version: 4, decision: 'retire' }],
   ])('%s sends the version it saw and nothing else', async (name, m, body) => {
     serve(() => [m]);
