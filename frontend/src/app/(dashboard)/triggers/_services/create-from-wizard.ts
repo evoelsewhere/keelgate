@@ -110,7 +110,7 @@ export async function createFromWizardDraft(
     }),
     max_parallel: draft.maxParallel,
     overflow: draft.overflow,
-    max_queue_depth: draft.maxQueueDepth,
+    ...(draft.maxQueueDepth !== undefined && { max_queue_depth: draft.maxQueueDepth }),
     timeout_seconds: draft.timeoutSeconds,
     dedupe_enabled: draft.dedupeEnabled,
     autopause_enabled: draft.autopauseEnabled,

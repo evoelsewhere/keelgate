@@ -96,6 +96,18 @@ export function newField(index: number): WizardField {
 /** How many runs a new trigger may have at once. */
 export const DEFAULT_MAX_PARALLEL = 4;
 
+/** How long a delivery has to start. Mirrors Go: triggers.defaultTimeoutSeconds. */
+const DEFAULT_TIMEOUT_SECONDS = 30;
+
+/** The two timeouts of a run. A message starts none, so what was typed for one does not count. */
+export function runTimeouts(
+  state: WizardState,
+): Pick<WizardState, 'timeoutSeconds' | 'idleTimeoutSecs'> {
+  return state.sendsMessage
+    ? { timeoutSeconds: DEFAULT_TIMEOUT_SECONDS, idleTimeoutSecs: null }
+    : { timeoutSeconds: state.timeoutSeconds, idleTimeoutSecs: state.idleTimeoutSecs };
+}
+
 /** State shared by every kind, before the kind's own defaults are merged in. */
 export function baseState(sources: readonly { id: string }[]): WizardState {
   const browserZone = resolveBrowserZone();
@@ -140,7 +152,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     overflow: 'wait',
     maxQueueDepth: 32,
 
-    timeoutSeconds: 30,
+    timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
     dedupeEnabled: true,
     idleTimeoutSecs: null,
     autopauseEnabled: true,
@@ -589,12 +601,13 @@ export function validateDelivery(
       valid: false,
       hint: `Max queued deliveries must be between ${LIMITS.queueDepth.min} and ${LIMITS.queueDepth.max}.`,
     };
-  if (!(state.timeoutSeconds >= LIMITS.timeout.min && state.timeoutSeconds <= LIMITS.timeout.max))
+  const { timeoutSeconds, idleTimeoutSecs } = runTimeouts(state);
+  if (!(timeoutSeconds >= LIMITS.timeout.min && timeoutSeconds <= LIMITS.timeout.max))
     return {
       valid: false,
       hint: `Timeout must be between ${LIMITS.timeout.min} and ${LIMITS.timeout.max} seconds.`,
     };
-  const idle = triggerIdleTimeoutError(state.idleTimeoutSecs);
+  const idle = triggerIdleTimeoutError(idleTimeoutSecs);
   if (idle !== undefined) return { valid: false, hint: idle };
   // Coalescing needs `wait`; under any other overflow the section is hidden and ignored.
   const draft = { coalesce: coalesceDraftOf(state), alertOver: alertOverOf(state, sources) };
@@ -687,6 +700,8 @@ export function toDraft(
           routing: routingRowOf(state.routing, joinable(def)),
         }
       : { targetKind: 'agent' as const, agentTypeId: state.agentTypeId };
+  const { timeoutSeconds, idleTimeoutSecs } = runTimeouts(state);
+  const idle = idleTimeoutOf(idleTimeoutSecs);
   return {
     kind: def.apiKind,
     name: state.name.trim(),
@@ -694,11 +709,9 @@ export function toDraft(
     ...target,
     maxParallel: state.maxParallel,
     overflow: state.overflow,
-    maxQueueDepth: state.maxQueueDepth,
-    timeoutSeconds: state.timeoutSeconds,
-    ...(idleTimeoutOf(state.idleTimeoutSecs) !== undefined && {
-      idleTimeoutSecs: idleTimeoutOf(state.idleTimeoutSecs),
-    }),
+    ...(state.overflow === 'wait' && { maxQueueDepth: state.maxQueueDepth }),
+    timeoutSeconds,
+    ...(idle !== undefined && { idleTimeoutSecs: idle }),
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
     runAgainOnLoss: state.runAgainOnLoss && !state.sendsMessage,

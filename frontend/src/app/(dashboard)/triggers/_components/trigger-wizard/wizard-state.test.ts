@@ -205,6 +205,30 @@ describe('shared step validation', () => {
 });
 
 describe('toDraft', () => {
+  it('sends a queue size only with Wait, which is where it is shown', () => {
+    const typed = { maxQueueDepth: 900 };
+    expect(validateDelivery(state({ ...typed, overflow: 'wait' })).valid).toBe(false);
+    for (const overflow of ['refuse', 'replace'] as const) {
+      expect(validateDelivery(state({ ...typed, overflow })).valid).toBe(true);
+      expect(toDraft(TRIGGER_KINDS.webhook, state({ ...typed, overflow }))).not.toHaveProperty(
+        'maxQueueDepth',
+      );
+    }
+    expect(
+      toDraft(TRIGGER_KINDS.webhook, state({ overflow: 'wait', maxQueueDepth: 64 })).maxQueueDepth,
+    ).toBe(64);
+  });
+
+  it('takes no timeout typed for a run into a message, whose step does not show it', () => {
+    const typed = state({ timeoutSeconds: 9999, idleTimeoutSecs: 1 });
+    expect(validateDelivery(typed).valid).toBe(false);
+    const message = { ...typed, sendsMessage: true };
+    expect(validateDelivery(message).valid).toBe(true);
+    const draft = toDraft(TRIGGER_KINDS.webhook, message);
+    expect(draft.timeoutSeconds).toBe(30);
+    expect(draft).not.toHaveProperty('idleTimeoutSecs');
+  });
+
   it('carries the existing source and event type for a webhook', () => {
     const draft = toDraft(
       TRIGGER_KINDS.webhook,

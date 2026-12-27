@@ -201,7 +201,8 @@ export interface TriggerDraft {
   routing?: TriggerRoutingRow;
   maxParallel: number;
   overflow: TriggerOverflow;
-  maxQueueDepth: number;
+  /** Set only when overflow is `wait`: nothing else has a queue. */
+  maxQueueDepth?: number;
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
