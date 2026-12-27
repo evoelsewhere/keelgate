@@ -10,6 +10,8 @@ import (
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared/constant"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 )
 
 const blockTypeToolUse = "tool_use"
@@ -140,6 +142,26 @@ func newMessageItem(id, status string, content []responses.ResponseOutputMessage
 	var item responses.ResponseOutputItemUnion
 	if err := json.Unmarshal(cleaned, &item); err != nil {
 		panic(fmt.Sprintf("newMessageItem: unmarshal into ResponseOutputItemUnion: %v", err))
+	}
+	return item
+}
+
+func reasoningItemID(completionID string) string { return "rs_" + completionID }
+
+// newReasoningItem is a reasoning item that a client gives back with its next
+// request, as Codex does unread. Text is empty while the item is in progress.
+func newReasoningItem(completionID, text string) responses.ResponseOutputItemUnion {
+	fields := map[string]any{"type": "reasoning", "id": reasoningItemID(completionID), "summary": []any{}}
+	if text != "" {
+		fields["encrypted_content"] = inferencegw.BridgedReasoning(text)
+	}
+	b, err := json.Marshal(fields)
+	if err != nil {
+		panic(fmt.Sprintf("newReasoningItem: marshal: %v", err))
+	}
+	var item responses.ResponseOutputItemUnion
+	if err := json.Unmarshal(b, &item); err != nil {
+		panic(fmt.Sprintf("newReasoningItem: unmarshal into ResponseOutputItemUnion: %v", err))
 	}
 	return item
 }

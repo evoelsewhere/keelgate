@@ -375,7 +375,7 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 		}
 		return &inferencegw.ResponsesResult{Response: resp}, nil
 	case c.serves[ip.APIChatCompletions]:
-		return bridge.NewChatCompletionsResponsesBridge(c.openai, c.name, c.logger).Execute(ctx, params)
+		return bridge.NewChatCompletionsResponsesBridge(c.openai, c.name, c.logger).GivingBackReasoning(c.wantsReasoning).Execute(ctx, params)
 	case c.serves[ip.APIMessages]:
 		return bridge.NewAnthropicResponsesBridge(c.anthropic, c.name, c.logger).Execute(ctx, params)
 	}
@@ -394,7 +394,7 @@ func (c *Connector) ResponsesStream(ctx context.Context, params responses.Respon
 				return inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(c.name, err)}
 			}), nil
 	case c.serves[ip.APIChatCompletions]:
-		return bridge.NewChatCompletionsResponsesBridge(c.openai, c.name, c.logger).ExecuteStream(ctx, params)
+		return bridge.NewChatCompletionsResponsesBridge(c.openai, c.name, c.logger).GivingBackReasoning(c.wantsReasoning).ExecuteStream(ctx, params)
 	case c.serves[ip.APIMessages]:
 		return bridge.NewAnthropicResponsesBridge(c.anthropic, c.name, c.logger).ExecuteStream(ctx, params)
 	}

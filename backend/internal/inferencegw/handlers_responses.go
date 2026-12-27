@@ -321,7 +321,7 @@ func marshalResponsesEventFields(ev responses.ResponseStreamEventUnion, m map[st
 		m["output_index"] = mustMarshal(ev.OutputIndex)
 		m["content_index"] = mustMarshal(ev.ContentIndex)
 
-	case "response.output_text.delta":
+	case "response.output_text.delta", "response.reasoning_text.delta":
 		m["item_id"] = mustMarshal(ev.ItemID)
 		m["output_index"] = mustMarshal(ev.OutputIndex)
 		m["content_index"] = mustMarshal(ev.ContentIndex)

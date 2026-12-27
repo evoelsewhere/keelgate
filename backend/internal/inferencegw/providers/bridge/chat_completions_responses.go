@@ -19,6 +19,8 @@ type ChatCompletionsResponsesBridge struct {
 	client   *openai.Client
 	provider inferencegw.ProviderName
 	logger   logging.Logger
+	// givesBackReasoning is set for an endpoint that takes reasoning_content.
+	givesBackReasoning bool
 }
 
 // NewChatCompletionsResponsesBridge constructs a bridge for the given OpenAI-compatible client.
@@ -34,6 +36,24 @@ func NewChatCompletionsResponsesBridge(
 	}
 }
 
+// GivingBackReasoning makes the bridge send the reasoning of earlier turns that
+// a request gives back, when the endpoint takes it.
+func (b *ChatCompletionsResponsesBridge) GivingBackReasoning(takesIt bool) *ChatCompletionsResponsesBridge {
+	b.givesBackReasoning = takesIt
+	return b
+}
+
+func (b *ChatCompletionsResponsesBridge) chatParams(ctx context.Context, params responses.ResponseNewParams) (openai.ChatCompletionNewParams, error) {
+	if !b.givesBackReasoning {
+		ctx = inferencegw.WithoutBridgedReasoning(ctx)
+	}
+	out, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
+	if err != nil {
+		return out, convert.WrapTranslationError(b.provider, err)
+	}
+	return out, nil
+}
+
 // Execute translates a Responses API request to Chat Completions, executes it,
 // and translates the result back to a Responses API response.
 func (b *ChatCompletionsResponsesBridge) Execute(ctx context.Context, params responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
@@ -41,9 +61,9 @@ func (b *ChatCompletionsResponsesBridge) Execute(ctx context.Context, params res
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
+	ccParams, err := b.chatParams(ctx, params)
 	if err != nil {
-		return nil, convert.WrapTranslationError(b.provider, err)
+		return nil, err
 	}
 
 	completion, err := b.client.Chat.Completions.New(ctx, ccParams)
@@ -66,9 +86,9 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
+	ccParams, err := b.chatParams(ctx, params)
 	if err != nil {
-		return nil, convert.WrapTranslationError(b.provider, err)
+		return nil, err
 	}
 
 	// Request usage in the trailing chunk so token counts are available for billing.

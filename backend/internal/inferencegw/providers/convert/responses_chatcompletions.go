@@ -29,7 +29,9 @@ import (
 //     Responses tools (file_search, web_search, code_interpreter, mcp, …) are
 //     dropped — Chat Completions does not host them in the same shape.
 //   - Input items of types other than easy_input_message / message /
-//     function_call / function_call_output are skipped.
+//     function_call / function_call_output are skipped. The reasoning items this
+//     bridge made reach it in ctx and become the reasoning_content of the
+//     assistant message they came before.
 func ResponsesParamsToChatCompletionParams(ctx context.Context, params responses.ResponseNewParams) (openai.ChatCompletionNewParams, error) {
 	if params.PreviousResponseID.Valid() {
 		return openai.ChatCompletionNewParams{}, &TranslationError{
@@ -42,7 +44,7 @@ func ResponsesParamsToChatCompletionParams(ctx context.Context, params responses
 	if params.Instructions.Valid() {
 		msgs = append(msgs, openai.SystemMessage(params.Instructions.Value))
 	}
-	msgs = append(msgs, responsesInputToChatMessages(params.Input)...)
+	msgs = append(msgs, responsesInputToChatMessages(params.Input, inferencegw.BridgedReasoningFromContext(ctx))...)
 
 	// MaxOutputTokens, Temperature, TopP, and ParallelToolCalls are all
 	// param.Opt[T] from the same openai-go/packages/param package, so they
@@ -109,53 +111,76 @@ func chatCompletionResponseFormat(f responses.ResponseFormatTextConfigUnionParam
 	return openai.ChatCompletionNewParamsResponseFormatUnion{}
 }
 
-func responsesInputToChatMessages(input responses.ResponseNewParamsInputUnion) []openai.ChatCompletionMessageParamUnion {
+func responsesInputToChatMessages(input responses.ResponseNewParamsInputUnion, reasoning map[int]string) []openai.ChatCompletionMessageParamUnion {
 	if input.OfString.Valid() {
 		return []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage(input.OfString.Value),
 		}
 	}
 	if len(input.OfInputItemList) > 0 {
-		return convertResponsesItemsToChatMessages(input.OfInputItemList)
+		return convertResponsesItemsToChatMessages(input.OfInputItemList, reasoning)
 	}
 	return nil
 }
 
-// convertResponsesItemsToChatMessages walks the Responses input item list and
-// produces a Chat Completions message sequence. Adjacent function_call items
-// are coalesced into a single assistant message carrying multiple tool_calls,
-// matching the canonical Chat Completions tool-use shape.
-func convertResponsesItemsToChatMessages(items []responses.ResponseInputItemUnionParam) []openai.ChatCompletionMessageParamUnion {
-	var (
-		msgs        []openai.ChatCompletionMessageParamUnion
-		pendingTool []openai.ChatCompletionMessageToolCallUnionParam
-	)
-	flushPendingTool := func() {
-		if len(pendingTool) == 0 {
-			return
-		}
-		assistant := openai.ChatCompletionAssistantMessageParam{ToolCalls: pendingTool}
-		msgs = append(msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &assistant})
-		pendingTool = nil
-	}
+// chatHistory builds the messages of a chat request. Adjacent function_call
+// items become one assistant message with several tool_calls, the canonical Chat
+// Completions shape. An answer with reasoning joins the calls that follow it,
+// since the reasoning is of the message that holds both.
+type chatHistory struct {
+	msgs      []openai.ChatCompletionMessageParamUnion
+	calls     []openai.ChatCompletionMessageToolCallUnionParam
+	reasoning string
+	answer    *openai.ChatCompletionAssistantMessageParam
+}
 
-	for _, item := range items {
+func (h *chatHistory) add(msg *openai.ChatCompletionMessageParamUnion) {
+	if msg != nil && msg.OfAssistant != nil && h.reasoning != "" && h.answer == nil && len(h.calls) == 0 {
+		h.answer = msg.OfAssistant
+		return
+	}
+	h.flush()
+	if msg != nil {
+		h.msgs = append(h.msgs, *msg)
+	}
+}
+
+// flush ends the assistant message in the making.
+func (h *chatHistory) flush() {
+	if h.answer != nil || len(h.calls) > 0 {
+		assistant := openai.ChatCompletionAssistantMessageParam{}
+		if h.answer != nil {
+			assistant = *h.answer
+		}
+		assistant.ToolCalls = h.calls
+		if h.reasoning != "" {
+			assistant.SetExtraFields(map[string]any{"reasoning_content": h.reasoning})
+		}
+		h.msgs = append(h.msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &assistant})
+	}
+	h.calls, h.reasoning, h.answer = nil, "", nil
+}
+
+// convertResponsesItemsToChatMessages walks the Responses input item list and
+// produces a Chat Completions message sequence. reasoning holds the text that
+// came before an item, by the item's index.
+func convertResponsesItemsToChatMessages(items []responses.ResponseInputItemUnionParam, reasoning map[int]string) []openai.ChatCompletionMessageParamUnion {
+	var h chatHistory
+	for i, item := range items {
+		if text := reasoning[i]; text != "" {
+			h.flush()
+			h.reasoning = text
+		}
 		switch {
 		case item.OfMessage != nil:
-			flushPendingTool()
-			if msg := convertEasyMessageToChat(item.OfMessage); msg != nil {
-				msgs = append(msgs, *msg)
-			}
+			h.add(convertEasyMessageToChat(item.OfMessage))
 
 		case item.OfInputMessage != nil:
-			flushPendingTool()
-			if msg := convertInputMessageParamToChat(item.OfInputMessage); msg != nil {
-				msgs = append(msgs, *msg)
-			}
+			h.add(convertInputMessageParamToChat(item.OfInputMessage))
 
 		case item.OfFunctionCall != nil:
 			fc := item.OfFunctionCall
-			pendingTool = append(pendingTool, openai.ChatCompletionMessageToolCallUnionParam{
+			h.calls = append(h.calls, openai.ChatCompletionMessageToolCallUnionParam{
 				OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
 					ID: fc.CallID,
 					Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
@@ -166,18 +191,18 @@ func convertResponsesItemsToChatMessages(items []responses.ResponseInputItemUnio
 			})
 
 		case item.OfFunctionCallOutput != nil:
-			flushPendingTool()
+			h.flush()
 			fco := item.OfFunctionCallOutput
 			// A list with no text part is skipped rather than sent as an empty result.
 			text, ok := functionCallOutputText(fco.Output)
 			if !ok {
 				continue
 			}
-			msgs = append(msgs, openai.ToolMessage(text, fco.CallID.Value))
+			h.msgs = append(h.msgs, openai.ToolMessage(text, fco.CallID.Value))
 		}
 	}
-	flushPendingTool()
-	return msgs
+	h.flush()
+	return h.msgs
 }
 
 func convertEasyMessageToChat(m *responses.EasyInputMessageParam) *openai.ChatCompletionMessageParamUnion {
@@ -255,6 +280,9 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 		choice := completion.Choices[0]
 		msg := choice.Message
 
+		if text := inferencegw.ChatReasoning(msg.JSON.ExtraFields); text != "" {
+			outputItems = append(outputItems, newReasoningItem(completion.ID, text))
+		}
 		var content []responses.ResponseOutputMessageContentUnion
 		if msg.Content != "" {
 			content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(msg.Content)}
@@ -322,10 +350,22 @@ type ChatCompletionsStreamState struct {
 	toolOrder            []int64
 	seqNum               int64
 	started              bool
+	reasoningBuf         strings.Builder
+	reasoning            itemStage
+	message              itemStage
 	pendingCompletedResp *responses.Response // deferred until the usage chunk arrives
 	usage                openai.CompletionUsage
 	names                ToolNames
 }
+
+// itemStage is how far an output item of a stream is.
+type itemStage int
+
+const (
+	itemAbsent itemStage = iota
+	itemOpen
+	itemDone
+)
 
 // NewChatCompletionsStreamState initializes state for a new stream.
 func NewChatCompletionsStreamState(names ToolNames) *ChatCompletionsStreamState {
@@ -378,12 +418,57 @@ func (s *ChatCompletionsStreamState) FlushPendingCompletion() *responses.Respons
 	return &ev
 }
 
+// reasoningEvents streams reasoning text as an item of its own, which the first
+// text or tool call ends. Reasoning after that has no item to go to.
+func (s *ChatCompletionsStreamState) reasoningEvents(text string) []responses.ResponseStreamEventUnion {
+	if text == "" || s.message != itemAbsent || s.reasoning == itemDone {
+		return nil
+	}
+	var events []responses.ResponseStreamEventUnion
+	if s.reasoning == itemAbsent {
+		s.reasoning = itemOpen
+		events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), Item: newReasoningItem(s.CompletionID, "")})
+	}
+	s.reasoningBuf.WriteString(text)
+	return append(events, responses.ResponseStreamEventUnion{
+		Type:           "response.reasoning_text.delta",
+		SequenceNumber: s.nextSeq(),
+		ItemID:         reasoningItemID(s.CompletionID),
+		Delta:          text,
+	})
+}
+
+// messageIndex is the output index of the message, which follows the reasoning.
+func (s *ChatCompletionsStreamState) messageIndex() int64 {
+	if s.reasoning == itemAbsent {
+		return 0
+	}
+	return 1
+}
+
+// openMessage ends the reasoning and starts the message, once.
+func (s *ChatCompletionsStreamState) openMessage() []responses.ResponseStreamEventUnion {
+	if s.message != itemAbsent {
+		return nil
+	}
+	s.message = itemOpen
+	var events []responses.ResponseStreamEventUnion
+	if s.reasoning == itemOpen {
+		s.reasoning = itemDone
+		events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), Item: newReasoningItem(s.CompletionID, s.reasoningBuf.String())})
+	}
+	return append(events,
+		responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: s.messageIndex(), Item: newMessageItem(s.CompletionID, "in_progress", nil)},
+		responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, OutputIndex: s.messageIndex()},
+	)
+}
+
 // toolCallEvents reads one fragment of a tool call. The call becomes an output
 // item as soon as its id and name are known, and its arguments follow as deltas.
 func (s *ChatCompletionsStreamState) toolCallEvents(tc openai.ChatCompletionChunkChoiceDeltaToolCall) []responses.ResponseStreamEventUnion {
 	t, ok := s.toolCalls[tc.Index]
 	if !ok {
-		t = &pendingChatToolCall{outputIndex: int64(len(s.toolOrder) + 1)}
+		t = &pendingChatToolCall{outputIndex: s.messageIndex() + int64(len(s.toolOrder)) + 1}
 		s.toolCalls[tc.Index] = t
 		s.toolOrder = append(s.toolOrder, tc.Index)
 	}
@@ -426,6 +511,8 @@ func (s *ChatCompletionsStreamState) toolCallEvents(tc openai.ChatCompletionChun
 // stores the pending completed response for deferred emission by FlushPendingCompletion.
 // response.completed itself is NOT included — it is deferred until usage is available.
 func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []responses.ResponseStreamEventUnion {
+	events := s.openMessage()
+	s.message = itemDone
 	fullText := s.textBuf.String()
 	toolItems := s.completedToolItems()
 	status := responses.ResponseStatus("completed")
@@ -437,7 +524,11 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 		content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(fullText)}
 	}
 	completedMsg := newMessageItem(s.CompletionID, "completed", content)
-	output := append([]responses.ResponseOutputItemUnion{completedMsg}, toolItems...)
+	var output []responses.ResponseOutputItemUnion
+	if s.reasoning != itemAbsent {
+		output = append(output, newReasoningItem(s.CompletionID, s.reasoningBuf.String()))
+	}
+	output = append(append(output, completedMsg), toolItems...)
 	s.pendingCompletedResp = &responses.Response{
 		ID:     s.CompletionID,
 		Object: constant.Response("response"),
@@ -445,12 +536,12 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 		Status: status,
 		Output: output,
 	}
-	events := []responses.ResponseStreamEventUnion{
+	events = append(events, []responses.ResponseStreamEventUnion{
 		{
 			Type:           "response.output_text.done",
 			SequenceNumber: s.nextSeq(),
 			ItemID:         s.CompletionID,
-			OutputIndex:    0,
+			OutputIndex:    s.messageIndex(),
 			ContentIndex:   0,
 			Text:           fullText,
 		},
@@ -458,16 +549,16 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 			Type:           "response.content_part.done",
 			SequenceNumber: s.nextSeq(),
 			ItemID:         s.CompletionID,
-			OutputIndex:    0,
+			OutputIndex:    s.messageIndex(),
 			ContentIndex:   0,
 		},
 		{
 			Type:           "response.output_item.done",
 			SequenceNumber: s.nextSeq(),
-			OutputIndex:    0,
+			OutputIndex:    s.messageIndex(),
 			Item:           completedMsg,
 		},
-	}
+	}...)
 	// Clients such as Codex collect calls from output_item.done and ignore the
 	// output of response.completed.
 	for i, item := range toolItems {
@@ -499,27 +590,18 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 		s.Model = chunk.Model
 		s.started = true
 		r := s.partialResponse()
-		msgItem := newMessageItem(s.CompletionID, "in_progress", nil)
 		events = append(events,
 			responses.ResponseStreamEventUnion{Type: "response.created", SequenceNumber: s.nextSeq(), Response: r},
 			responses.ResponseStreamEventUnion{Type: "response.in_progress", SequenceNumber: s.nextSeq(), Response: r},
-			responses.ResponseStreamEventUnion{
-				Type:           "response.output_item.added",
-				SequenceNumber: s.nextSeq(),
-				OutputIndex:    0,
-				Item:           msgItem,
-			},
-			responses.ResponseStreamEventUnion{
-				Type:           "response.content_part.added",
-				SequenceNumber: s.nextSeq(),
-				ItemID:         s.CompletionID,
-				OutputIndex:    0,
-				ContentIndex:   0,
-			},
 		)
 	}
 
 	for _, choice := range chunk.Choices {
+		events = append(events, s.reasoningEvents(inferencegw.ChatReasoning(choice.Delta.JSON.ExtraFields))...)
+		if choice.Delta.Content != "" || len(choice.Delta.ToolCalls) > 0 {
+			events = append(events, s.openMessage()...)
+		}
+
 		// Accumulate text deltas and stream them through.
 		if choice.Delta.Content != "" {
 			s.textBuf.WriteString(choice.Delta.Content)
@@ -527,7 +609,7 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 				Type:           "response.output_text.delta",
 				SequenceNumber: s.nextSeq(),
 				ItemID:         s.CompletionID,
-				OutputIndex:    0,
+				OutputIndex:    s.messageIndex(),
 				ContentIndex:   0,
 				Delta:          choice.Delta.Content,
 			})
@@ -537,7 +619,7 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 			events = append(events, s.toolCallEvents(tc)...)
 		}
 
-		if choice.FinishReason != "" {
+		if choice.FinishReason != "" && s.message != itemDone {
 			events = append(events, s.finishEvents(choice.FinishReason)...)
 		}
 	}

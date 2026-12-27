@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -36,15 +37,19 @@ const (
 		"event: content_block_delta\n" + `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"cat a long name"}}` + "\n\n"
 )
 
-// gatewayTo is a gateway whose one model listed/m goes to an endpoint that has
-// one API and answers with handler, and the usage rows it writes.
-func gatewayTo(t *testing.T, served ip.API, handler http.HandlerFunc) (http.Handler, *usageSink) {
+// gatewayTo is a gateway whose one model listed/m goes to an endpoint at address
+// that has one API and answers with handler, and the usage rows it writes.
+func gatewayTo(t *testing.T, address string, served ip.API, handler http.HandlerFunc) (http.Handler, *usageSink) {
 	t.Helper()
 	stub := httptest.NewServer(handler)
 	t.Cleanup(stub.Close)
+	target, err := url.Parse(stub.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	const provider = "compatible:listed"
-	conn, err := compatible.New(compatible.Config{BaseURL: stub.URL + "/v1", APIKey: "k-made-up", APIs: []ip.API{served}}, provider, logger)
+	conn, err := compatible.New(compatible.Config{BaseURL: address, APIKey: "k-made-up", APIs: []ip.API{served}, Transport: &toStub{stub: target}}, provider, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +171,7 @@ func TestAnUnfinishedCallIsCharged(t *testing.T) {
 			"the provider ends it": {"", func(*http.Request) {}, inferencegw.UsageStatusProviderError},
 		} {
 			t.Run(name+"/"+ending, func(t *testing.T) {
-				gateway, usage := gatewayTo(t, tc.served, func(w http.ResponseWriter, r *http.Request) {
+				gateway, usage := gatewayTo(t, "https://api.example.com/v1", tc.served, func(w http.ResponseWriter, r *http.Request) {
 					_, _ = io.ReadAll(r.Body)
 					w.Header().Set("Content-Type", "text/event-stream")
 					_, _ = io.WriteString(w, tc.half)
@@ -193,5 +198,98 @@ func TestAnUnfinishedCallIsCharged(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A turn as a client of the Responses API makes it: it keeps the items that are
+// done and gives them back with the result of the call.
+func TestResponsesOverChat_GivesReasoningBack(t *testing.T) {
+	const reasoned = `data: {"id":"c1","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":null,"reasoning_content":"I should "}}]}` + "\n\n" +
+		`data: {"id":"c1","model":"m","choices":[{"index":0,"delta":{"reasoning_content":"list the files."}}]}` + "\n\n" +
+		`data: {"id":"c1","model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"t1","type":"function","function":{"name":"sh","arguments":"{}"}}]}}]}` + "\n\n" +
+		`data: {"id":"c1","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n" +
+		`data: {"id":"c1","model":"m","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}` + "\n\ndata: [DONE]\n\n"
+	first, _ := gatewayTo(t, "https://api.deepseek.com", ip.APIChatCompletions, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, reasoned)
+	})
+	answer := post(t, first, "/v1/responses", `{"model":"listed/m","stream":true,"input":"what is here?"}`, "")
+
+	if got := deltas(t, answer, "response.reasoning_text.delta"); got != "I should list the files." {
+		t.Errorf("the client read the reasoning %q", got)
+	}
+	history := []json.RawMessage{json.RawMessage(`{"type":"message","role":"user","content":"what is here?"}`)}
+	for line := range strings.Lines(answer) {
+		var ev struct {
+			Type string
+			Item json.RawMessage
+		}
+		if data, ok := strings.CutPrefix(line, "data: {"); ok && json.Unmarshal([]byte("{"+data), &ev) == nil && ev.Type == "response.output_item.done" {
+			history = append(history, ev.Item)
+		}
+	}
+	if len(history) != 4 {
+		t.Fatalf("the client has %d items, want the question, the reasoning, the empty message and the call: %s", len(history), answer)
+	}
+	history = append(history, json.RawMessage(`{"type":"function_call_output","call_id":"t1","output":"a.txt"}`))
+	next, err := json.Marshal(map[string]any{"model": "listed/m", "stream": true, "input": history})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type message struct {
+		Role      string            `json:"role"`
+		Content   any               `json:"content"`
+		Reasoning string            `json:"reasoning_content"`
+		ToolCalls []json.RawMessage `json:"tool_calls"`
+	}
+	for name, tc := range map[string]struct {
+		address string
+		served  ip.API
+		stream  string
+		want    []message
+	}{
+		"an endpoint that wants it": {"https://api.deepseek.com", ip.APIChatCompletions, stubChat, []message{
+			{Role: "user", Content: "what is here?"},
+			{Role: "assistant", Content: "", Reasoning: "I should list the files.", ToolCalls: make([]json.RawMessage, 1)},
+			{Role: "tool", Content: "a.txt"},
+		}},
+		"an endpoint that refuses it": {"https://api.example.com/v1", ip.APIChatCompletions, stubChat, []message{
+			{Role: "user", Content: "what is here?"}, {Role: "assistant", Content: ""},
+			{Role: "assistant", ToolCalls: make([]json.RawMessage, 1)}, {Role: "tool", Content: "a.txt"},
+		}},
+		"an endpoint with a Responses API": {"https://api.example.com/v1", ip.APIResponses, stubResponses, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var sent string
+			gateway, _ := gatewayTo(t, tc.address, tc.served, func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				sent = string(body)
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, tc.stream)
+			})
+			if got := post(t, gateway, "/v1/responses", string(next), ""); !strings.Contains(got, "response.completed") {
+				t.Fatalf("the second request of the turn failed: %s", got)
+			}
+			if tc.want == nil {
+				if strings.Contains(sent, `"reasoning"`) || !strings.Contains(sent, `"function_call_output"`) {
+					t.Errorf("sent %s, want the history without the reasoning item", sent)
+				}
+				return
+			}
+			var req struct{ Messages []message }
+			if err := json.Unmarshal([]byte(sent), &req); err != nil {
+				t.Fatal(err)
+			}
+			if len(req.Messages) != len(tc.want) {
+				t.Fatalf("sent %s", sent)
+			}
+			for i, want := range tc.want {
+				got := req.Messages[i]
+				if got.Role != want.Role || got.Content != want.Content || got.Reasoning != want.Reasoning || len(got.ToolCalls) != len(want.ToolCalls) {
+					t.Errorf("message %d = %+v, want %+v", i, got, want)
+				}
+			}
+		})
 	}
 }

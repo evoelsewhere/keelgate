@@ -2189,12 +2189,13 @@ func (s *Service) Responses(
 		return nil, fmt.Errorf("%w: %w", ErrRoutingFailed, err)
 	}
 	nameModelSpan(span, "chat", params.Model)
+	callCtx, params := takeBridgedReasoning(ctx, params)
 
 	result, usedTarget, retryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
 		func(c ProviderConnector, target RouteTarget) (*ResponsesResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.Responses(s.withReasoning(ctx, target), q)
+			return c.Responses(s.withReasoning(callCtx, target), q)
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -2316,12 +2317,13 @@ func (s *Service) ResponsesStream(
 		return nil, fmt.Errorf("%w: %w", ErrRoutingFailed, err)
 	}
 	nameModelSpan(span, "chat", params.Model)
+	callCtx, params := takeBridgedReasoning(ctx, params)
 
 	upstream, usedTarget, streamRetryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
 		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			ch, err := c.ResponsesStream(s.withReasoning(ctx, target), q)
+			ch, err := c.ResponsesStream(s.withReasoning(callCtx, target), q)
 			return awaitFirst(ctx, ch, err, func(r ResponsesStreamResult) error { return r.Err })
 		})
 
