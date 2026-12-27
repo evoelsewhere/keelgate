@@ -2,12 +2,15 @@ package triggers
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
 
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // coveringEvaluator allows what a held scope covers.
@@ -34,6 +37,10 @@ func (e coveringEvaluator) Query(_ context.Context, in policy.QueryInput) ([]str
 		}
 	}
 	return out, nil
+}
+
+func (e coveringEvaluator) Scopes(context.Context, policy.ScopesInput) ([]string, error) {
+	return slices.Collect(maps.Keys(e.held)), nil
 }
 
 // Below triggers:read a caller sees the triggers of the agents and factories that the scopes name, with their sources and
@@ -78,7 +85,7 @@ func TestTriggers_ShowWhatTheCallerMaySee(t *testing.T) {
 		"one agent":       {[]string{"triggers:agents:coder:read"}, []*Trigger{coder, both}, []string{mine.ID}, false},
 		"one it may pick": {[]string{"triggers:agents:reviewer:read"}, []*Trigger{both}, []string{mine.ID}, false},
 		"a factory":       {[]string{"triggers:factories:f-1:read"}, []*Trigger{tell}, nil, false},
-		"the agent only":  {[]string{"agents:types:coder:read", "triggers:write"}, nil, nil, false},
+		"the agent only":  {[]string{"agents:types:coder:read", "triggers:agents:coder:switch"}, nil, nil, false},
 	} {
 		held := map[string]bool{}
 		for _, scope := range tc.held {
@@ -155,5 +162,129 @@ func TestTriggers_WithoutAnEvaluatorShowNothing(t *testing.T) {
 	mustTrigger(t, deps.triggers, mustSource(t, deps.sources).ID, nil, "p")
 	if w := call(t, c.handleListTriggers, http.MethodGet, "/triggers", nil, nil); w.Code < 400 {
 		t.Errorf("status = %d %s", w.Code, w.Body)
+	}
+}
+
+// Below triggers:write a caller writes the triggers of the agents and factories that the scopes name. What reaches several
+// agents takes the right for all of them, and to turn a trigger on or off takes less than to edit it.
+func TestTriggers_WriteWhatTheScopesReach(t *testing.T) {
+	const coderWrites, reviewerWrites, coderSwitches = "triggers:agents:coder:write", "triggers:agents:reviewer:write", "triggers:agents:coder:switch"
+	one := func(agent string) map[string]any {
+		return map[string]any{"name": "new " + agent, "kind": KindManual, "manual_config": map[string]any{"inputs": []any{}}, "prompt_template": "x", "agent_type_id": agent}
+	}
+	tell := func(factory string) map[string]any {
+		return map[string]any{"name": "tell " + factory, "kind": KindEvent, "event_type": "agents.run.failed.v1", "target_kind": TargetKindMessage, "message": toSlack, "factory_id": factory}
+	}
+	rename, off, retarget := map[string]any{"name": "renamed"}, map[string]any{"enabled": false}, map[string]any{"agent_type_id": "at-b"}
+	for name, tc := range map[string]struct {
+		held []string
+		// on is the trigger to write: "coder", "both", "tell", or "" to make one.
+		on, method string
+		body       map[string]any
+		want       bool
+	}{
+		"makes one for its agent":              {[]string{coderWrites}, "", http.MethodPost, one("at-a"), true},
+		"makes none for another agent":         {[]string{coderWrites}, "", http.MethodPost, one("at-b"), false},
+		"makes none with the right to switch":  {[]string{coderSwitches}, "", http.MethodPost, one("at-a"), false},
+		"makes a message in its factory":       {[]string{"triggers:factories:f-1:write"}, "", http.MethodPost, tell("f-1"), true},
+		"makes none in another factory":        {[]string{"triggers:factories:f-1:write"}, "", http.MethodPost, tell("f-2"), false},
+		"makes none in General":                {[]string{"triggers:factories:f-1:write", coderWrites}, "", http.MethodPost, tell("general"), false},
+		"edits its own":                        {[]string{coderWrites}, "coder", http.MethodPatch, rename, true},
+		"does not edit with the switch":        {[]string{coderSwitches}, "coder", http.MethodPatch, rename, false},
+		"turns off with the switch":            {[]string{coderSwitches}, "coder", http.MethodPatch, off, true},
+		"does not edit while it turns off":     {[]string{coderSwitches}, "coder", http.MethodPatch, map[string]any{"enabled": false, "name": "x"}, false},
+		"edits what reaches both with both":    {[]string{coderWrites, reviewerWrites}, "both", http.MethodPatch, rename, true},
+		"does not edit both with one":          {[]string{coderWrites}, "both", http.MethodPatch, rename, false},
+		"does not turn off both with one":      {[]string{coderSwitches}, "both", http.MethodPatch, off, false},
+		"does not hand it to another agent":    {[]string{coderWrites}, "coder", http.MethodPatch, retarget, false},
+		"hands it over with both":              {[]string{coderWrites, reviewerWrites}, "coder", http.MethodPatch, retarget, true},
+		"moves a message to its other factory": {[]string{"triggers:factories:f-1:write", "triggers:factories:f-2:write"}, "tell", http.MethodPatch, map[string]any{"factory_id": "f-2"}, true},
+		"moves it to no other factory":         {[]string{"triggers:factories:f-1:write"}, "tell", http.MethodPatch, map[string]any{"factory_id": "f-2"}, false},
+		"deletes its own":                      {[]string{coderWrites}, "coder", http.MethodDelete, nil, true},
+		"does not delete both with one":        {[]string{coderWrites}, "both", http.MethodDelete, nil, false},
+		"everything with the scope over all":   {[]string{"triggers:write"}, "both", http.MethodDelete, nil, true},
+	} {
+		svc, deps, _ := messageDeps(t)
+		deps.agents.atSlugs = map[string]string{"at-a": "coder", "at-b": "reviewer"}
+		src := mustSource(t, deps.sources)
+		inFactory := messageReq("tell", toSlack)
+		inFactory.FactoryID = "f-1"
+		coder, err := deps.triggers.CreateTrigger(t.Context(), testTenant, routingClaims, CreateTriggerRequest{Name: "coder", SourceID: src.ID, EventType: "issues", PromptTemplate: "x", AgentTypeID: "at-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored := map[string]*Trigger{"coder": coder, "tell": mustMessage(t, deps, inFactory), "both": mustRouted(t, deps, src.ID, func(r *CreateTriggerRequest) {
+			r.Name = "both"
+			r.Routing.Candidates, r.Routing.FallbackAgentTypeID = []string{"at-a", "at-b"}, nil
+		})}
+		// What the message and the model of the router take is not what this is about.
+		held := map[string]bool{"events:read": true, "inference:invoke": true, "inference:liquid:d1:use": true, "mcp:use": true}
+		for _, scope := range tc.held {
+			held[scope] = true
+		}
+		eval := coveringEvaluator{scopeSetEvaluator{held: held}}
+		c := NewController(svc, deps.sources, deps.triggers, mw.NewMiddleware(nil), eval, nil, "", silentLogger())
+		var body any
+		if tc.body != nil {
+			raw, err := json.Marshal(tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = raw
+		}
+		handler, path := c.handleCreateTrigger, map[string]string(nil)
+		if tc.on != "" {
+			path = map[string]string{"id": stored[tc.on].ID}
+			handler = c.handleUpdateTrigger
+			if tc.method == http.MethodDelete {
+				handler = c.handleDeleteTrigger
+			}
+		}
+		req := newRequest(t, tc.method, "/triggers", path, body)
+		w := invoke(handler, req.WithContext(token.WithClaims(req.Context(), personClaims())))
+		if tc.want != (w.Code < 300) || (!tc.want && w.Code != http.StatusForbidden) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
+func TestTriggers_SayWhatTheCallerMayDo(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	mustTrigger(t, deps.triggers, mustSource(t, deps.sources).ID, nil, "p")
+	for scope, want := range map[string][2]bool{
+		"triggers:write":                       {true, true},
+		"triggers:agents:code-reviewer:write":  {true, true},
+		"triggers:agents:code-reviewer:switch": {false, true},
+		"triggers:agents:other:write":          {false, false},
+	} {
+		c.eval = coveringEvaluator{scopeSetEvaluator{held: map[string]bool{"triggers:read": true, scope: true}}}
+		list := decode[struct {
+			Triggers []Trigger `json:"triggers"`
+		}](t, call(t, c.handleListTriggers, http.MethodGet, "/triggers", nil, nil)).Triggers
+		if got := [2]bool{list[0].CanEdit, list[0].CanSwitch}; got != want {
+			t.Errorf("%s: may edit and switch = %v, want %v", scope, got, want)
+		}
+	}
+}
+
+// What is about triggers in general needs a right on one of them.
+func TestTriggers_SomewhereNeedsARight(t *testing.T) {
+	c, _, _ := newTestController(t)
+	for scope, want := range map[string][2]int{
+		"triggers:read":                 {http.StatusOK, http.StatusForbidden},
+		"triggers:write":                {http.StatusForbidden, http.StatusOK},
+		"triggers:agents:coder:read":    {http.StatusOK, http.StatusForbidden},
+		"triggers:factories:f-1:write":  {http.StatusForbidden, http.StatusOK},
+		"triggers:agents:coder:switch":  {http.StatusForbidden, http.StatusForbidden},
+		"agents:types:triggers:x:write": {http.StatusForbidden, http.StatusForbidden},
+	} {
+		c.eval = coveringEvaluator{scopeSetEvaluator{held: map[string]bool{scope: true}}}
+		var got [2]int
+		for i, action := range []string{"read", "write"} {
+			got[i] = call(t, c.somewhere(action, func(http.ResponseWriter, *http.Request) {}), http.MethodGet, "/", nil, nil).Code
+		}
+		if got != want {
+			t.Errorf("%s = %v, want %v", scope, got, want)
+		}
 	}
 }

@@ -647,8 +647,23 @@ func (s *TriggerService) GetTrigger(ctx context.Context, tenantID, id string) (*
 // schedule, event filters, sender restriction or enablement need run authority
 // on the bound agent.
 func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (*Trigger, error) {
+	return s.updateTriggerIf(ctx, tenantID, id, claims, req, nil)
+}
+
+// mayWriteTrigger refuses a write of the stored trigger that its caller may not make. nil refuses none.
+type mayWriteTrigger func(ctx context.Context, stored *Trigger) error
+
+func (f mayWriteTrigger) check(ctx context.Context, stored *Trigger) error {
+	if f == nil {
+		return nil
+	}
+	return f(ctx, stored)
+}
+
+// updateTriggerIf edits the trigger unless may refuses it, which it is asked for the row that each attempt read.
+func (s *TriggerService) updateTriggerIf(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest, may mayWriteTrigger) (*Trigger, error) {
 	for attempt := 1; ; attempt++ {
-		t, replacedGrant, err := s.updateTrigger(ctx, tenantID, id, claims, req)
+		t, replacedGrant, err := s.updateTrigger(ctx, tenantID, id, claims, req, may)
 		// A replaced grant has its own guard, which answers at the first conflict.
 		if !errors.Is(err, ErrTriggerConflict) || replacedGrant || attempt == editAttempts {
 			return t, err
@@ -658,9 +673,12 @@ func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string,
 
 // updateTrigger is one attempt at an edit. replaced reports that it made a new
 // grant for the trigger's target.
-func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (updated *Trigger, replaced bool, err error) {
+func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest, may mayWriteTrigger) (updated *Trigger, replaced bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
+		return nil, false, err
+	}
+	if err = may.check(ctx, t); err != nil {
 		return nil, false, err
 	}
 	wasEnabled := t.Enabled
@@ -1176,8 +1194,16 @@ func roleValues(roles []SenderRole) string {
 
 // DeleteTrigger removes a trigger and all its policy grants.
 func (s *TriggerService) DeleteTrigger(ctx context.Context, tenantID, id string) error {
+	return s.deleteTriggerIf(ctx, tenantID, id, nil)
+}
+
+// deleteTriggerIf deletes the trigger unless may refuses it.
+func (s *TriggerService) deleteTriggerIf(ctx context.Context, tenantID, id string, may mayWriteTrigger) error {
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
+		return err
+	}
+	if err := may.check(ctx, t); err != nil {
 		return err
 	}
 	if err := s.refuseAPIWrite(t, nil); err != nil {

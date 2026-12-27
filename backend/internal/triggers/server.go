@@ -135,9 +135,9 @@ func (c *Controller) Boot(mux *api.Mux) {
 	// the /trigger-sources prefix and takes triggers:read from the route table.
 	mux.HandleWithMiddleware("GET /trigger-sources/{id}/event-types", auth, c.handleSourceEventTypes)
 	// Provider catalogs serve the console before a source exists.
-	mux.HandleWithMiddleware("GET /trigger-providers/templates", auth, c.handleSourceTemplates)
-	mux.HandleWithMiddleware("GET /trigger-providers/{provider}/event-types", auth, c.handleProviderEventTypes)
-	mux.HandleWithMiddleware("GET /trigger-providers/{provider}/fields", auth, c.handleProviderFields)
+	mux.HandleWithMiddleware("GET /trigger-providers/templates", auth, c.somewhere("read", c.handleSourceTemplates))
+	mux.HandleWithMiddleware("GET /trigger-providers/{provider}/event-types", auth, c.somewhere("read", c.handleProviderEventTypes))
+	mux.HandleWithMiddleware("GET /trigger-providers/{provider}/fields", auth, c.somewhere("read", c.handleProviderFields))
 
 	mux.HandleWithMiddleware("POST /triggers", auth, c.handleCreateTrigger)
 	mux.HandleWithMiddleware("GET /triggers", auth, c.handleListTriggers)
@@ -158,17 +158,17 @@ func (c *Controller) Boot(mux *api.Mux) {
 	// edit surfaces, which hold triggers:write already, and a GET variant would
 	// be a second route to keep in step for no one who cannot already reach
 	// this one.
-	mux.HandleWithMiddleware("POST /triggers/schedule-preview", auth, c.handleSchedulePreview)
+	mux.HandleWithMiddleware("POST /triggers/schedule-preview", auth, c.somewhere("write", c.handleSchedulePreview))
 
 	// The routing step of the trigger wizard lists agent types with whether the
 	// caller may make each a candidate (trigger routing ADR, Console).
-	mux.HandleWithMiddleware("GET /triggers/routing/candidates", auth, c.handleRoutingCandidates)
+	mux.HandleWithMiddleware("GET /triggers/routing/candidates", auth, c.somewhere("read", c.handleRoutingCandidates))
 	// Try it costs a model call under the caller's token. The route table gives
 	// this POST triggers:write.
-	mux.HandleWithMiddleware("POST /triggers/routing/preview", auth, c.handlePreviewRouting)
+	mux.HandleWithMiddleware("POST /triggers/routing/preview", auth, c.somewhere("write", c.handlePreviewRouting))
 
 	// The platform event types an event trigger can listen for.
-	mux.HandleWithMiddleware("GET /triggers/event-types", auth, c.handleEventTypes)
+	mux.HandleWithMiddleware("GET /triggers/event-types", auth, c.somewhere("read", c.handleEventTypes))
 
 	mux.HandleWithMiddleware("GET /trigger-deliveries", auth, c.handleListDeliveries)
 	mux.HandleWithMiddleware("GET /trigger-deliveries/{id}", auth, c.handleGetDelivery)
@@ -316,6 +316,10 @@ func (c *Controller) handleCreateTrigger(w http.ResponseWriter, r *http.Request)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
+	if err := c.checkCreate(ctx, req); err != nil {
+		c.writeServiceError(w, r, err)
+		return
+	}
 	t, err := c.triggers.CreateTrigger(ctx, tenantFromCtx(ctx), claimsFromCtx(ctx), req)
 	if err != nil {
 		c.writeServiceError(w, r, err)
@@ -344,7 +348,7 @@ func (c *Controller) handleListTriggers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	for i := range triggers {
-		c.setCanFire(ctx, &triggers[i])
+		c.setAccess(ctx, &triggers[i])
 	}
 	body := map[string]any{"triggers": triggers, "stats": stats}
 	// The figures of the tenant count what the caller may not see.
@@ -370,7 +374,7 @@ func (c *Controller) handleGetTrigger(w http.ResponseWriter, r *http.Request) {
 		c.writeServiceError(w, r, err)
 		return
 	}
-	c.setCanFire(ctx, t)
+	c.setAccess(ctx, t)
 	api.JSON(ctx, w, c.logger, http.StatusOK, t)
 }
 
@@ -381,7 +385,7 @@ func (c *Controller) handleUpdateTrigger(w http.ResponseWriter, r *http.Request)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
-	t, err := c.triggers.UpdateTrigger(ctx, tenantFromCtx(ctx), r.PathValue("id"), claimsFromCtx(ctx), req)
+	t, err := c.triggers.updateTriggerIf(ctx, tenantFromCtx(ctx), r.PathValue("id"), claimsFromCtx(ctx), req, c.allowEdit(req))
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -391,7 +395,9 @@ func (c *Controller) handleUpdateTrigger(w http.ResponseWriter, r *http.Request)
 
 func (c *Controller) handleDeleteTrigger(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if err := c.triggers.DeleteTrigger(ctx, tenantFromCtx(ctx), r.PathValue("id")); err != nil {
+	if err := c.triggers.deleteTriggerIf(ctx, tenantFromCtx(ctx), r.PathValue("id"), func(ctx context.Context, t *Trigger) error {
+		return c.checkPaths(ctx, t.scopePaths(), "write")
+	}); err != nil {
 		c.writeServiceError(w, r, err)
 		return
 	}
@@ -707,6 +713,10 @@ func (c *Controller) handleRedeliver(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 && !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
+	if err := c.checkRedeliver(ctx, req.TriggerID); err != nil {
+		c.writeServiceError(w, r, err)
+		return
+	}
 	resp, err := c.svc.Redeliver(ctx, tenantFromCtx(ctx), r.PathValue("id"), req, principalFromCtx(ctx), c.canReadEvents(ctx))
 	if err != nil {
 		c.writeServiceError(w, r, err)
@@ -761,6 +771,10 @@ func (c *Controller) handlePreviewRouting(w http.ResponseWriter, r *http.Request
 	var req PreviewRoutingRequest
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
+	}
+	if req.DeliveryID != "" {
+		d, err := c.svc.GetDelivery(ctx, tenantFromCtx(ctx), req.DeliveryID)
+		req.seesDelivery = err == nil && c.checkDelivery(ctx, d) == nil
 	}
 	resp, err := c.svc.PreviewRouting(ctx, c.triggers, tenantFromCtx(ctx), claimsFromCtx(ctx), req, c.canReadEvents(ctx))
 	if err != nil {

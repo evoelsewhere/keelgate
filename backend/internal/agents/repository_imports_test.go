@@ -396,7 +396,7 @@ func TestImportRefusals(t *testing.T) {
 		})
 	}
 	t.Run("a locked tenant", func(t *testing.T) {
-		if _, err := newImports(t).approve(person, "locked", nil, nil); !errors.Is(err, declarative.ErrAPIAuthoringDisabled) {
+		if _, err := newImports(t).approve(person, "locked", "", nil, nil); !errors.Is(err, declarative.ErrAPIAuthoringDisabled) {
 			t.Errorf("approve = %v", err)
 		}
 	})

@@ -734,7 +734,7 @@ func TestHandleRedeliver_EventNeedsEventsRead(t *testing.T) {
 	redeliver := func() *httptest.ResponseRecorder {
 		return call(t, c.handleRedeliver, http.MethodPost, "/trigger-deliveries/"+id+"/redeliver", map[string]string{"id": id}, nil)
 	}
-	c.eval = &mockEvaluator{allow: false}
+	c.eval = &mockEvaluator{allow: true, deny: map[string]bool{"events:read": true}}
 	if w := redeliver(); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "events:read") {
 		t.Fatalf("without events:read: status = %d (%s), want 403 naming events:read", w.Code, w.Body.String())
 	}

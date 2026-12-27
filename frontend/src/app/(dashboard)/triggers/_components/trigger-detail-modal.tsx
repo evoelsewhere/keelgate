@@ -440,12 +440,15 @@ function TriggerDetailModalBody({
   agents = [],
   window: range,
 }: TriggerDetailModalProps) {
-  // Without triggers:write every write handler is dropped, which disables its
+  // Without triggers:write, or the right to write this one, every write handler is dropped, which disables its
   // control. Run-shaping edits also need run authority on the bound agent.
   // Firing has its own per-trigger answer from the API.
   const { productName } = useBrand();
   const actionSize = useControlSize('sm');
-  const canWrite = useHasScope('triggers:write');
+  const writesAll = useHasScope('triggers:write');
+  const canWrite = writesAll || (trigger?.canEdit ?? false);
+  // A source can serve triggers of other factories.
+  const canShapeSource = writesAll && canRunAgent;
   const integrations = useIntegrationSummaries();
   // Without events:read, keelgate-triggers refuses every edit of an event trigger but its name, enablement and admission.
   const canReadEvents = useHasScope('events:read');
@@ -461,7 +464,7 @@ function TriggerDetailModalBody({
   // Secret rotation stays available on an API source, even in a locked tenant.
   const sourceDeclared = source?.declared ?? false;
   const onEdit = canWrite && !sourceMissing && !managed ? editAction : undefined;
-  const onRotateSecret = canShapeRuns && !sourceDeclared ? rotateSecretAction : undefined;
+  const onRotateSecret = canShapeSource && !sourceDeclared ? rotateSecretAction : undefined;
   const canFire = !!trigger?.canFire;
   const [expanded, setExpanded] = useState<string | null>(null);
   // This trigger's history, fetched in the background when the modal opens and
@@ -1196,8 +1199,8 @@ function TriggerDetailModalBody({
                   // Attribution belongs to the source, so the source decides who may change it.
                   sourceLocked && source !== undefined ? (
                     <ManagedInGitNotice declared={source.declared} repository={source.repository} />
-                  ) : !canWrite ? (
-                    <Alert variant="info">{permissionHintText('edit triggers')}</Alert>
+                  ) : !writesAll ? (
+                    <Alert variant="info">{permissionHintText('edit trigger sources')}</Alert>
                   ) : (
                     !canRunAgent && (
                       <Alert variant="info">{permissionHintText("run this source's agents")}</Alert>

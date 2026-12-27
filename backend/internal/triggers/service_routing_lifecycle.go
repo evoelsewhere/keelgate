@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,10 +23,12 @@ var ErrCallerLacksScopes = errors.New("caller does not hold the scopes this rout
 // ErrCallerLacksScopes under errors.Is.
 type MissingScopesError struct {
 	Scopes []string
+	// Says is what the scopes are for, where that is not the grant of a trigger.
+	Says string
 }
 
 func (e *MissingScopesError) Error() string {
-	return ErrCallerLacksScopes.Error() + ": " + strings.Join(e.Scopes, ", ")
+	return cmp.Or(e.Says, ErrCallerLacksScopes.Error()) + ": " + strings.Join(e.Scopes, ", ")
 }
 
 func (e *MissingScopesError) Is(target error) bool { return target == ErrCallerLacksScopes }

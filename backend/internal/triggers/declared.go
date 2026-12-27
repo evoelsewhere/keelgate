@@ -341,7 +341,11 @@ func (s *TriggerService) importCeiling(item declarative.Item, req CreateTriggerR
 		// An approval lists rights, and a command is not one of them.
 		return "an import from a repository cannot set spec.schedule.command"
 	}
-	wanted := []string{"triggers:write"}
+	var wanted []string
+	// Who manages the factory of the import may write its triggers, which start the agents of the same factory.
+	if id := declarative.ImportOf(item.UID); id == "" || !policy.AnyScopeCovers(terms.Ceiling, policy.FactoryScope(id, policy.FactoryTriggersWrite)) {
+		wanted = append(wanted, "triggers:write")
+	}
 	for _, slug := range slices.Sorted(maps.Values(slugs)) {
 		wanted = append(wanted, "agents:runs:"+slug+":write")
 	}

@@ -15,32 +15,9 @@ import (
 
 // The people of a factory.
 //
-// Access to a factory is an ordinary grant of its scopes, factories:<id>:<action>. What a person is given here is a grant of
+// Access to a factory is an ordinary grant of its scopes, factories:<id>:<right>. What a person is given here is a grant of
 // those alone, so it can be changed and taken away without a look at what else they hold. keelgate-agents declares the scopes,
 // and what they carry.
-
-// factoryRole is what a person can be in a factory.
-type factoryRole struct {
-	name string
-	// actions are the scopes of the factory that make the role.
-	actions []string
-	// wide are scopes over all factories that make somebody as much without a scope of the factory.
-	wide []string
-}
-
-// factoryRoles are the roles from the least to the most.
-var factoryRoles = []factoryRole{
-	{name: "viewer", actions: []string{"read"}, wide: []string{"agents:types:read"}},
-	{name: "runner", actions: []string{"run"}, wide: []string{"agents:types:read", "agents:runs:write"}},
-}
-
-func (r factoryRole) scopes(factoryID string) []string {
-	out := make([]string, len(r.actions))
-	for i, action := range r.actions {
-		out[i] = "factories:" + factoryID + ":" + action
-	}
-	return out
-}
 
 // factoryPerson is somebody with access to a factory.
 type factoryPerson struct {
@@ -68,8 +45,8 @@ type factoryPeople struct {
 // roleIn is the most that the scopes make somebody in the factory, -1 for nothing.
 func roleIn(factoryID string, scopes []string, vocab []*vocabulary.ScopeEntry) int {
 	held := bundle.ExpandRequires(scopes, vocab)
-	for i, r := range slices.Backward(factoryRoles) {
-		if len(policy.Uncovered(held, r.scopes(factoryID))) == 0 || len(policy.Uncovered(held, r.wide)) == 0 {
+	for i, r := range slices.Backward(policy.FactoryRoles) {
+		if len(policy.Uncovered(held, r.Scopes(factoryID))) == 0 || len(policy.Uncovered(held, r.Wide)) == 0 {
 			return i
 		}
 	}
@@ -104,11 +81,11 @@ func (s *Service) FactoryPeople(ctx context.Context, tenantID, factoryID string)
 		given := -1
 		if len(here[id]) > 0 {
 			if given = roleIn(factoryID, here[id], vocab); given >= 0 {
-				out.People = append(out.People, factoryPerson{PrincipalID: id, Role: factoryRoles[given].name})
+				out.People = append(out.People, factoryPerson{PrincipalID: id, Role: policy.FactoryRoles[given].Name})
 			}
 		}
 		if most := roleIn(factoryID, scopes, vocab); most > given {
-			out.Wider = append(out.Wider, factoryPerson{PrincipalID: id, Role: factoryRoles[most].name})
+			out.Wider = append(out.Wider, factoryPerson{PrincipalID: id, Role: policy.FactoryRoles[most].Name})
 		}
 	}
 	entries, err := s.ListRoles(ctx, tenantID, 0, 0)
@@ -117,7 +94,7 @@ func (s *Service) FactoryPeople(ctx context.Context, tenantID, factoryID string)
 	}
 	for _, e := range entries {
 		if role := roleIn(factoryID, e.Scopes, vocab); role >= 0 {
-			out.Groups = append(out.Groups, factoryGroup{Name: e.Role, Role: factoryRoles[role].name, Reserved: e.Reserved})
+			out.Groups = append(out.Groups, factoryGroup{Name: e.Role, Role: policy.FactoryRoles[role].Name, Reserved: e.Reserved})
 		}
 	}
 	byID := func(a, b factoryPerson) int { return cmp.Compare(a.PrincipalID, b.PrincipalID) }
@@ -128,7 +105,7 @@ func (s *Service) FactoryPeople(ctx context.Context, tenantID, factoryID string)
 
 // SetFactoryRole gives the person exactly this role in the factory, nil for none. Their other grants stay. It is one
 // transaction, so nobody is without access between the old role and the new one.
-func (s *Service) SetFactoryRole(ctx context.Context, tenantID, factoryID, principalID string, role *factoryRole) error {
+func (s *Service) SetFactoryRole(ctx context.Context, tenantID, factoryID, principalID string, role *policy.FactoryRole) error {
 	held, _, err := s.grantRepo.List(ctx, tenantID, grants.PrincipalTypeHuman, principalID, 0, 0)
 	if err != nil {
 		return fmt.Errorf("list grants: %w", err)
@@ -155,8 +132,8 @@ func (s *Service) SetFactoryRole(ctx context.Context, tenantID, factoryID, princ
 	return nil
 }
 
-func (s *Service) giveFactoryRole(ctx context.Context, tenantID, factoryID, principalID string, role factoryRole) error {
-	scopes := role.scopes(factoryID)
+func (s *Service) giveFactoryRole(ctx context.Context, tenantID, factoryID, principalID string, role policy.FactoryRole) error {
+	scopes := role.Scopes(factoryID)
 	if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, true); err != nil {
 		return err
 	}

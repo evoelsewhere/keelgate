@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -21,6 +21,7 @@ vi.mock('next/navigation', async () => {
   };
 });
 
+import type { FactoryRight } from '@keelgate/shared/api';
 import { AgentsShell } from '../agents-shell';
 import {
   AGENT_TYPES,
@@ -141,6 +142,36 @@ describe('the factory of a new agent', () => {
     const select = await choice();
     await waitFor(() => expect(select).toBeEnabled());
     expect(select.value).toBe('general');
+  });
+});
+
+describe('the builder of a person with a right in one factory', () => {
+  const open = (rights: FactoryRight[]) => {
+    server.use(
+      http.get('/api/agents/factories', () =>
+        HttpResponse.json({
+          factories: [
+            { ...SUPPORT, id: 'f-other', name: 'Other', rights: ['read'] },
+            { ...SUPPORT, rights },
+          ],
+        }),
+      ),
+    );
+    cleanup();
+    window.history.replaceState(null, '', '/agents?agent=new');
+    renderWithProviders(<AgentBuilderRoot />, {
+      scopes: rights.map((right) => `factories:${SUPPORT.id}:${right}`),
+    });
+  };
+
+  it('starts in that factory, with the identity it allows', async () => {
+    open(['read', 'agents:delegated:write']);
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Factory' });
+    await waitFor(() => expect(select.value).toBe(SUPPORT.id));
+    expect(within(select).getByRole('option', { name: /^General/ })).toBeDisabled();
+    expect(within(select).getByRole('option', { name: /^Other/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /^Delegated/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Autonomous/ })).toBeDisabled();
   });
 });
 

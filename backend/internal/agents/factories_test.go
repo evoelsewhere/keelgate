@@ -11,10 +11,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // memFactories is the store of factories in memory.
@@ -294,5 +298,143 @@ func TestFactories_PublishTheirScopes(t *testing.T) {
 	}
 	if err := s.Delete(t.Context(), "t1", f.ID, true); err != nil || published != 2 {
 		t.Errorf("published %d times by a delete, %v", published, err)
+	}
+}
+
+// Who may make, change and delete a factory: who manages it, and who may write agents everywhere.
+func TestFactories_WhoMayWriteThem(t *testing.T) {
+	makes := func(s *FactoryService) error {
+		_, err := s.Create(t.Context(), "t1", "u", FactoryWrite{Name: "Docs"})
+		return err
+	}
+	renames := func(s *FactoryService) error {
+		_, err := s.Update(t.Context(), "t1", "f-1", FactoryChange{Name: new("Help")})
+		return err
+	}
+	deletes := func(s *FactoryService) error { return s.Delete(t.Context(), "t1", "f-1", true) }
+	for scope, want := range map[string][3]bool{
+		"agents:types:write":                {true, true, true},
+		"agents:types:delegated:write":      {true, true, true},
+		"factories:create":                  {true, false, false},
+		"factories:f-1:manage":              {false, true, true},
+		"factories:imp-1:manage":            {false, false, false},
+		"factories:f-1:agents:write":        {false, false, false},
+		"factories:f-1:triggers:write":      {false, false, false},
+		"factories:general:manage":          {false, false, false},
+		"factories:f-1:run":                 {false, false, false},
+		"agents:types:helper:read":          {false, false, false},
+		"factories:f-1:agents:manage:write": {false, false, false},
+	} {
+		var got [3]bool
+		for i, write := range []func(*FactoryService) error{makes, renames, deletes} {
+			s, _ := newFactories(t, scope)
+			err := write(s)
+			if err != nil && !errors.Is(err, ErrIdentityModeWriteForbidden) {
+				t.Errorf("%s: %v", scope, err)
+			}
+			got[i] = err == nil
+		}
+		if got != want {
+			t.Errorf("%s: makes, renames, deletes = %v, want %v", scope, got, want)
+		}
+	}
+}
+
+func TestFactories_SayWhatTheCallerMayDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		held []string
+		want map[string][]string
+	}{
+		"a viewer of everything": {nil, map[string][]string{"f-1": {"read"}, "general": {"read"}}},
+		"the builder of one": {policy.FactoryRoles[2].Scopes("f-1"), map[string][]string{
+			"f-1": {"read", "run", "triggers:switch", "agents:delegated:write"}, "imp-1": {"read"}, "general": {"read"},
+		}},
+		"who writes delegated agents": {[]string{"agents:types:delegated:write"}, map[string][]string{
+			"f-1": {"read", "agents:delegated:write", "manage"}, "general": {"read", "agents:delegated:write", "manage"},
+		}},
+	} {
+		s, _ := newFactories(t, tc.held...)
+		list, err := s.List(patCtx("t1"), "t1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range list {
+			if want, ok := tc.want[f.ID]; ok && !slices.Equal(f.Rights, want) {
+				t.Errorf("%s: rights in %s = %q, want %q", name, f.ID, f.Rights, want)
+			}
+		}
+	}
+}
+
+type fakeManagers struct {
+	made []string
+	err  error
+}
+
+func (m *fakeManagers) MakeManager(_ context.Context, tenantID, factoryID, userID string) error {
+	m.made = append(m.made, tenantID+" "+factoryID+" "+userID)
+	return m.err
+}
+
+func TestFactories_WhoeverMakesOneManagesIt(t *testing.T) {
+	s, store := newFactories(t, "factories:create")
+	managers := &fakeManagers{}
+	s.SetManagers(managers)
+	f, err := s.Create(patCtx("t1"), "t1", "ann", FactoryWrite{Name: "Docs"})
+	if err != nil || !slices.Equal(managers.made, []string{"t1 " + f.ID + " ann"}) {
+		t.Fatalf("made %q, %v", managers.made, err)
+	}
+	before := len(store.own)
+	managers.err = errors.New("policy service down")
+	if _, err := s.Create(patCtx("t1"), "t1", "ann", FactoryWrite{Name: "Guides"}); !errors.Is(err, errFactoryManager) || len(store.own) != before {
+		t.Errorf("a factory without a manager = %v, %d factories left, want %d", err, len(store.own), before)
+	}
+}
+
+type fakeManagerGrants struct {
+	log    *[]string
+	scopes []string
+}
+
+func (g *fakeManagerGrants) CreateGrant(_ context.Context, tenantID, principalType, principalID string, scopes []string, _ *policyclient.BudgetAssignment, _ bool) (string, error) {
+	*g.log = append(*g.log, "grant "+tenantID+" "+principalType+" "+principalID)
+	g.scopes = scopes
+	return "g-1", nil
+}
+
+// lateScopes knows the new grant from the third read on.
+type lateScopes struct {
+	allowAllEvaluator
+	reads int
+	grant *fakeManagerGrants
+}
+
+func (e *lateScopes) Scopes(_ context.Context, in policy.ScopesInput) ([]string, error) {
+	if e.reads++; e.reads < 3 || !in.Current {
+		return nil, nil
+	}
+	return e.grant.scopes, nil
+}
+
+func TestFactoryManagers_PublishThenGrantThenWait(t *testing.T) {
+	var log []string
+	grants := &fakeManagerGrants{log: &log}
+	eval := &lateScopes{grant: grants}
+	m := &FactoryManagers{publish: func(context.Context) error { log = append(log, "publish"); return nil }, grants: grants, eval: eval, wait: 5 * time.Second}
+	ctx := token.WithClaims(t.Context(), &token.PlatformClaims{Keelgate: token.KeelgateClaims{TenantID: "t1", PrincipalType: token.PrincipalTypeHuman}})
+	if err := m.MakeManager(ctx, "t1", "f-9", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(log, []string{"publish", "grant t1 HUMAN ann"}) || eval.reads != 3 || !slices.Contains(grants.scopes, "factories:f-9:manage") {
+		t.Errorf("log %q after %d reads, scopes %q", log, eval.reads, grants.scopes)
+	}
+	m.publish = func(context.Context) error { return errors.New("down") }
+	if err := m.MakeManager(ctx, "t1", "f-9", "ann"); err == nil || len(log) != 2 {
+		t.Errorf("a grant of scopes that nobody knows: %v, %q", err, log)
+	}
+	// A grant that takes long to arrive stands all the same.
+	m.publish, m.wait, eval.reads = func(context.Context) error { return nil }, 10*time.Millisecond, -1000
+	if err := m.MakeManager(ctx, "t1", "f-9", "ann"); err != nil {
+		t.Errorf("a slow grant = %v", err)
 	}
 }

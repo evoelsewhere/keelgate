@@ -2,11 +2,13 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -61,11 +63,13 @@ func (s *RepositoryImportStore) FactoryMembers(ctx context.Context, tenantID str
 
 // InsertFactory adds a factory that no repository holds.
 func (s *RepositoryImportStore) InsertFactory(ctx context.Context, f Factory, createdBy string) error {
-	if _, err := s.pool.Exec(ctx, `INSERT INTO factories (id, tenant_id, name, description, flow, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		f.ID, f.TenantID, f.Name, f.Description, f.Flow, createdBy, f.CreatedAt); err != nil {
-		return fmt.Errorf("insert factory: %w", err)
-	}
-	return nil
+	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO factories (id, tenant_id, name, description, flow, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			f.ID, f.TenantID, f.Name, f.Description, f.Flow, createdBy, f.CreatedAt); err != nil {
+			return fmt.Errorf("insert factory: %w", err)
+		}
+		return events.Publish(ctx, s.pool, factoryEvent(events.FactoryCreated, f.TenantID, f.ID, f.Name, nil))
+	})
 }
 
 // KeepFactory stores the factory of an import that is about to go, so that its agents and triggers stay together. A
@@ -82,15 +86,31 @@ func (s *RepositoryImportStore) KeepFactory(ctx context.Context, i *RepositoryIm
 
 // UpdateFactory writes the name and the description.
 func (s *RepositoryImportStore) UpdateFactory(ctx context.Context, f Factory) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE factories SET name = $3, description = $4, updated_at = now() WHERE tenant_id = $1 AND id::text = $2`,
-		f.TenantID, f.ID, f.Name, f.Description)
-	if err != nil {
-		return fmt.Errorf("update factory: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, tx pgx.Tx) error {
+		var name, description string
+		err := tx.QueryRow(ctx, `SELECT name, description FROM factories WHERE tenant_id = $1 AND id::text = $2 FOR UPDATE`, f.TenantID, f.ID).Scan(&name, &description)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read factory: %w", err)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE factories SET name = $3, description = $4, updated_at = now() WHERE tenant_id = $1 AND id::text = $2`,
+			f.TenantID, f.ID, f.Name, f.Description); err != nil {
+			return fmt.Errorf("update factory: %w", err)
+		}
+		var changed []string
+		if f.Description != description {
+			changed = append(changed, "description")
+		}
+		if f.Name != name {
+			changed = append(changed, "name")
+		}
+		if changed == nil {
+			return nil
+		}
+		return events.Publish(ctx, s.pool, factoryEvent(events.FactoryUpdated, f.TenantID, f.ID, f.Name, changed))
+	})
 }
 
 // DeleteFactory deletes the factory and lets its agents go to General, or is errFactoryHoldsAgents when it has some and
@@ -98,12 +118,13 @@ func (s *RepositoryImportStore) UpdateFactory(ctx context.Context, f Factory) er
 func (s *RepositoryImportStore) DeleteFactory(ctx context.Context, tenantID, id string, release bool) error {
 	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, tx pgx.Tx) error {
 		// An agent that joins at the same moment locks the row too, so it is seen here or finds the factory gone.
-		var found int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM factories WHERE tenant_id = $1 AND id::text = $2 FOR UPDATE) f`, tenantID, id).Scan(&found); err != nil {
-			return fmt.Errorf("lock factory: %w", err)
-		}
-		if found == 0 {
+		var name string
+		err := tx.QueryRow(ctx, `SELECT name FROM factories WHERE tenant_id = $1 AND id::text = $2 FOR UPDATE`, tenantID, id).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock factory: %w", err)
 		}
 		var held int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_types WHERE tenant_id = $1 AND factory_id = $2 AND deleted_at IS NULL AND trial_of IS NULL
@@ -119,7 +140,7 @@ func (s *RepositoryImportStore) DeleteFactory(ctx context.Context, tenantID, id 
 		if _, err := tx.Exec(ctx, `DELETE FROM factories WHERE tenant_id = $1 AND id::text = $2`, tenantID, id); err != nil {
 			return fmt.Errorf("delete factory: %w", err)
 		}
-		return nil
+		return events.Publish(ctx, s.pool, factoryEvent(events.FactoryDeleted, tenantID, id, name, nil))
 	})
 }
 

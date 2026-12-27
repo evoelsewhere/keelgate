@@ -2363,6 +2363,9 @@ export interface Trigger {
   updated_at: string;
   /** Whether the caller may fire this trigger. Set on reads. */
   can_fire?: boolean;
+  /** Whether the caller may edit and delete it, and turn it on and off. Set on reads. */
+  can_edit?: boolean;
+  can_switch?: boolean;
 
   /** Admission control: concurrency ceiling and what happens beyond it. */
   max_parallel?: number;
@@ -4120,10 +4123,22 @@ export interface Factory {
   /** The repository that holds the factory. Left out for one of the console. */
   import?: RepositoryImport;
   created_at: string;
+  /** What the caller may do there. Set on reads. */
+  rights?: FactoryRight[];
 }
 
 /** What a person can be in a factory. Mirrors Go: api.factoryRoles in policyservice. */
-export type FactoryRole = 'viewer' | 'runner';
+export type FactoryRole = 'viewer' | 'runner' | 'builder' | 'manager';
+
+/** What somebody may do in a factory. Mirrors Go: policy.Factory*. */
+export type FactoryRight =
+  | 'read'
+  | 'run'
+  | 'triggers:switch'
+  | 'triggers:write'
+  | 'agents:delegated:write'
+  | 'agents:autonomous:write'
+  | 'manage';
 
 export interface FactoryPerson {
   principal_id: string;

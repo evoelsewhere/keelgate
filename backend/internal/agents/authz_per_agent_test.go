@@ -42,6 +42,10 @@ func (e coversEvaluator) Query(_ context.Context, in policy.QueryInput) ([]strin
 	return out, nil
 }
 
+func (e coversEvaluator) Scopes(context.Context, policy.ScopesInput) ([]string, error) {
+	return e.granted, nil
+}
+
 func TestCheckRun_PerAgentDelegatedAndOwner(t *testing.T) {
 	coder := AgentType{ID: "at-coder", Slug: "coder"}
 	reviewer := AgentType{ID: "at-rev", Slug: "reviewer", IdentityMode: IdentityModeDelegated}

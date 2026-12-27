@@ -18,22 +18,24 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { GENERAL_FACTORY, type Factory } from '@keelgate/shared/api';
-import { useHasScopeWithin } from '../../_components/permissions-provider';
+import { GENERAL_FACTORY, type AgentIdentityMode, type Factory } from '@keelgate/shared/api';
+import { useHasScope, useHasScopeWithin } from '../../_components/permissions-provider';
 import { FactorySelect } from '../../factories/_components/factory-select';
+import { takesAgents } from '../../factories/_lib/factory-words';
 import { listFactories } from '../../factories/_services/factories-api';
 import { listTriggers } from '../../triggers/_services/triggers-api';
 import { runTargets, toTriggerRow, type TriggerRow } from '../../triggers/_types';
 import { updateAgentType } from '../[slug]/_services/agent-detail-api';
 
 export interface MoveAgentDialogProps {
-  agent: { id: string; name: string };
+  agent: { id: string; name: string; identityMode: AgentIdentityMode };
   onClose: () => void;
   onMoved: () => void;
 }
 
 export function MoveAgentDialog({ agent, onClose, onMoved }: MoveAgentDialogProps) {
   const id = useId();
+  const mayGeneral = useHasScope(`agents:types:${agent.identityMode}:write`);
   const seesTriggers = useHasScopeWithin('triggers:read');
   const [factories, setFactories] = useState<Factory[] | null>(null);
   const [triggers, setTriggers] = useState<TriggerRow[] | null>(null);
@@ -74,7 +76,7 @@ export function MoveAgentDialog({ agent, onClose, onMoved }: MoveAgentDialogProp
   const nowhere =
     factories !== null &&
     from === GENERAL_FACTORY &&
-    !factories.some((f) => !f.general && !f.import);
+    !factories.some((f) => !f.general && takesAgents(f, agent.identityMode));
 
   async function move() {
     if (busy || chosen === '') return;
@@ -97,7 +99,7 @@ export function MoveAgentDialog({ agent, onClose, onMoved }: MoveAgentDialogProp
           <Stack gap="comfortable">
             {nowhere ? (
               <Text size="supporting" color="muted">
-                There is no other factory yet. Make one under Factories first.
+                There is no other factory that you may add agents to.
               </Text>
             ) : (
               <FormField
@@ -110,6 +112,8 @@ export function MoveAgentDialog({ agent, onClose, onMoved }: MoveAgentDialogProp
                   factories={factories ?? []}
                   value={chosen}
                   except={from}
+                  allows={(f) => takesAgents(f, agent.identityMode)}
+                  general={mayGeneral}
                   placeholder={
                     factories === null && !problem ? 'Loading factories…' : 'Choose a factory'
                   }

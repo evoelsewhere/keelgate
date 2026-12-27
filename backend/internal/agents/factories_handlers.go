@@ -116,11 +116,13 @@ func (c *Controller) factoryRefused(ctx context.Context, w http.ResponseWriter, 
 	case errors.Is(err, ErrNotFound):
 		refusal = api.NotFoundError(api.ErrCodeResourceNotFound, "factory not found", nil)
 	case errors.Is(err, ErrIdentityModeWriteForbidden):
-		refusal = api.ForbiddenError(api.ErrCodeForbidden, "you may not change factories: it needs the right to write agents", nil)
+		refusal = api.ForbiddenError(api.ErrCodeForbidden, "you may not do this with the factory: only who manages it may, or who may write every agent", nil)
 	case errors.Is(err, errFactoryName), errors.Is(err, errFactoryDescription), errors.Is(err, errFactoriesFull):
 		refusal = api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 	case errors.Is(err, errFactoryNameTaken), errors.Is(err, errFactoryGeneral), errors.Is(err, errFactoryImported), errors.Is(err, errFactoryHoldsAgents):
 		refusal = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
+	case errors.Is(err, errFactoryManager):
+		refusal = api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, errFactoryManager.Error(), nil)
 	default:
 		refusal = api.InternalError(api.ErrCodeInternalError, "factories are not available", nil)
 	}

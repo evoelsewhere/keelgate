@@ -193,6 +193,10 @@ func agentEvent(t events.Type, at AgentType, changed []string) events.Event {
 	return events.Event{Type: t, Tenant: at.TenantID, Subject: "agents/" + at.Slug, Agent: at.Slug, Entity: newAgentEntity(at), Changed: changed}
 }
 
+func factoryEvent(t events.Type, tenantID, id, name string, changed []string) events.Event {
+	return events.Event{Type: t, Tenant: tenantID, Subject: "factories/" + id, Entity: events.FactoryPayload{ID: id, Name: name}, Changed: changed}
+}
+
 func environmentEvent(t events.Type, env Environment, changed []string) events.Event {
 	return events.Event{Type: t, Tenant: env.TenantID, Subject: "environments/" + env.Slug, Entity: newEnvironmentEntity(env), Changed: changed}
 }

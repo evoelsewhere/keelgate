@@ -16,13 +16,16 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
-// Fire has its own authenticated-only entry, so the triggers:write entry for creation never applies to it.
+// A fire and a write are checked in the handler, which knows the trigger.
 func TestRouteScopes_Fire(t *testing.T) {
 	tests := []struct {
 		method, path, want string
 	}{
 		{"POST", "/api/v1/trigger-fires/3f1c2a9e-8d4b-4c1a-9f2e-6b7a1d0c5e43", ""},
-		{"POST", "/api/v1/triggers", "triggers:write"},
+		{"POST", "/api/v1/triggers", ""},
+		{"PATCH", "/api/v1/triggers/3f1c2a9e-8d4b-4c1a-9f2e-6b7a1d0c5e43", ""},
+		{"POST", "/api/v1/trigger-sources", "triggers:write"},
+		{"PUT", "/api/v1/trigger-retention", "triggers:write"},
 	}
 	for _, tc := range tests {
 		got, ok := mw.ResolveRequiredScope(routeScopes(), tc.method, tc.path)

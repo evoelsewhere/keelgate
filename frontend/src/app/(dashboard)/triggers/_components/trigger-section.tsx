@@ -71,6 +71,8 @@ export interface TriggerSectionProps {
   canRunAgent: (agentTypeId: string) => boolean;
   /** The agents a new trigger may start. Without it none can be made here. */
   createFor?: TriggerWizardAgent[];
+  /** The caller may make triggers here, though not everywhere. */
+  mayCreate?: boolean;
   /** The factory a new trigger is made in, where a model may choose among its agents. */
   factoryId?: string;
   words: TriggerSectionWords;
@@ -87,6 +89,7 @@ export function TriggerSection({
   agents,
   canRunAgent,
   createFor,
+  mayCreate = false,
   factoryId,
   words,
   leaves,
@@ -101,7 +104,8 @@ export function TriggerSection({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [wizardOpen, setWizardOpen] = useState(false);
-  const canWrite = useHasScope('triggers:write');
+  const writesAll = useHasScope('triggers:write');
+  const canWrite = writesAll || mayCreate;
   const locked = useTenantLocked();
   const [notice, setNotice] = useState<TriggerNotice | null>(null);
   const [modalTrigger, setModalTrigger] = useState<TriggerRow | null>(null);
@@ -345,6 +349,7 @@ export function TriggerSection({
       {wizardOpen && createFor && (
         <TriggerWizard
           agents={createFor}
+          allowNewSource={writesAll}
           {...(factoryId && { factoryId, allowRouting: true })}
           sources={sources}
           ingestHost={ingestHost}

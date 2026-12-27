@@ -20,6 +20,8 @@ import {
   type SourceRemoval,
   type TriggerDraft,
   type TriggerWizardProps,
+  type TriggerWizardSource,
+  NEW_SOURCE,
   type WizardContext,
   type WizardState,
 } from './types';
@@ -36,6 +38,18 @@ interface Created {
 const entered = (state: WizardState) =>
   JSON.stringify({ ...state, eventFields: null, eventFieldsFailed: false });
 
+/** How the steps of a kind start. Without a source, a person who may add none has chosen nothing. */
+function startOf(
+  kind: ConsoleKind,
+  sources: readonly TriggerWizardSource[],
+  allowNewSource: boolean,
+): WizardState {
+  const state = initialState(TRIGGER_KINDS[kind], sources);
+  return allowNewSource || state.sourceChoice !== NEW_SOURCE
+    ? state
+    : { ...state, sourceChoice: '' };
+}
+
 export function TriggerWizard({
   initialKind,
   agents,
@@ -44,6 +58,7 @@ export function TriggerWizard({
   ingestHost,
   allowRouting = false,
   factoryId,
+  allowNewSource = true,
   onCreate,
   sourceRemoval,
   onClose,
@@ -51,7 +66,7 @@ export function TriggerWizard({
   const { productName } = useBrand();
   const [kind, setKind] = useState<ConsoleKind | null>(initialKind ?? null);
   const [state, setState] = useState<WizardState | null>(() =>
-    initialKind ? initialState(TRIGGER_KINDS[initialKind], sources) : null,
+    initialKind ? startOf(initialKind, sources, allowNewSource) : null,
   );
   // The state the chosen kind started from. Its blank field has a random id, so it is kept, not remade.
   const [started, setStarted] = useState(state);
@@ -82,10 +97,11 @@ export function TriggerWizard({
       agentsError,
       sources,
       ingestHost,
+      allowNewSource,
       ...(routing !== undefined && { routing }),
       ...(removal !== undefined && { sourceRemoval: removal }),
     }),
-    [agents, agentsError, sources, ingestHost, routing, removal],
+    [agents, agentsError, sources, ingestHost, allowNewSource, routing, removal],
   );
 
   const definition = kind ? TRIGGER_KINDS[kind] : null;
@@ -101,7 +117,7 @@ export function TriggerWizard({
   const chooseKind = useCallback(
     (next: ConsoleKind) => {
       setKind(next);
-      const start = initialState(TRIGGER_KINDS[next], sources);
+      const start = startOf(next, sources, allowNewSource);
       setState(start);
       setStarted(start);
       setStep(0);
@@ -109,7 +125,7 @@ export function TriggerWizard({
       setError(null);
       setCreated(null);
     },
-    [sources],
+    [sources, allowNewSource],
   );
 
   const backToPicker = useCallback(() => {

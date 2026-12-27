@@ -29,17 +29,25 @@ import {
 import { PageHeader, TimeAgo } from '@keelgate/components';
 import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import type { FactoryRight } from '@keelgate/shared/api';
 import { fmtUsd, plural } from '@keelgate/utils';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { useFactory } from '../../_hooks/use-factory';
 import { useFactoryActions } from '../../_hooks/use-factory-actions';
 import { flowModel } from '../../_lib/flow-model';
-import { factoryState, factoryTriggers, inWork, isOff, orMore } from '../../_lib/factory-words';
+import {
+  factoryState,
+  factoryTriggers,
+  inWork,
+  isOff,
+  mayIn,
+  mayWriteAgents,
+  orMore,
+} from '../../_lib/factory-words';
 import { errorLines, refusedItems } from '../../_lib/repository-import';
 import { openBuilder } from '../../../agents/_lib/builder-url';
 import { DeleteFactoryDialog } from '../delete-factory-dialog';
 import { FactoryDialog } from '../factory-dialog';
-import { useCanImport } from '../use-can-import';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
 import { FlowTab, TicketsMissing } from './flow-tab';
@@ -108,9 +116,10 @@ export function FactoryPage({ id }: { id: string }) {
     read.refresh();
     activity.refresh();
   });
-  const canWrite = useCanImport();
-  const mayTrigger = useHasScope('triggers:write');
   const locked = useTenantLocked();
+  const may = (right: FactoryRight) => !locked && !!factory && mayIn(factory, right);
+  const canManage = may('manage');
+  const readsGrants = useHasScope('platform:grants:read');
   const [power, setPower] = useState<'on' | 'off' | null>(null);
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
 
@@ -118,7 +127,7 @@ export function FactoryPage({ id }: { id: string }) {
   const named = tabOf(params.get('tab'));
   // Without a repository there is no tab for it.
   // General has no people of its own: whoever may see every agent sees it.
-  const people = useHasScope('platform:grants:read') && !factory?.general;
+  const people = !!factory && !factory.general && (readsGrants || mayIn(factory, 'manage'));
   const missing =
     (named === 'repository' && factory && !repository) || (named === 'people' && !people);
   const tab = missing ? 'flow' : named;
@@ -177,7 +186,7 @@ export function FactoryPage({ id }: { id: string }) {
 
   // What comes from a repository is added there.
   const newAgent =
-    canWrite && !repository ? (
+    !locked && !repository && mayWriteAgents(factory) ? (
       <Button variant="outline" size="sm" onClick={() => openBuilder('new', factory.id)}>
         <Icon name="plus" size="xs" />
         New agent
@@ -229,7 +238,7 @@ export function FactoryPage({ id }: { id: string }) {
         ]}
         actions={
           <>
-            {canWrite && repository && (
+            {canManage && repository && (
               <Button
                 variant="outline"
                 disabled={actions.busy !== null}
@@ -238,12 +247,12 @@ export function FactoryPage({ id }: { id: string }) {
                 {actions.busy === 'sync' ? 'Syncing…' : 'Sync now'}
               </Button>
             )}
-            {mayTrigger && !locked && mine.length > 0 && (
+            {(may('triggers:switch') || may('triggers:write')) && mine.length > 0 && (
               <Button variant="outline" onClick={() => setPower(isOff(mine) ? 'on' : 'off')}>
                 {isOff(mine) ? 'Turn on' : 'Pause'}
               </Button>
             )}
-            {canWrite && !repository && !factory.general && (
+            {canManage && !repository && !factory.general && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -375,7 +384,7 @@ export function FactoryPage({ id }: { id: string }) {
               factory={repository}
               parts={parts}
               actions={actions}
-              canWrite={canWrite}
+              canWrite={canManage}
               onDisconnected={() => {
                 // The factory stays, and has no repository to show.
                 setTab('flow');

@@ -304,23 +304,21 @@ func initController(
 func routeScopes() []routescopes.RouteScope {
 	return []routescopes.RouteScope{
 		{PathPrefix: "/api/v1/trigger-sources", Method: "POST", RequiredScope: "triggers:write"},
-		// Handler-owned: a caller without triggers:read sees the triggers that the scopes below it name, with their sources
-		// and deliveries (visibility.go).
+		// Handler-owned: a caller without triggers:read or triggers:write may see or write the triggers that the scopes below
+		// them name, and see their sources and deliveries (visibility.go).
 		{PathPrefix: "/api/v1/trigger-sources", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/trigger-sources", Method: "PATCH", RequiredScope: "triggers:write"},
 		{PathPrefix: "/api/v1/trigger-sources", Method: "DELETE", RequiredScope: "triggers:write"},
-		{PathPrefix: "/api/v1/trigger-providers", Method: "GET", RequiredScope: "triggers:read"},
-		{PathPrefix: "/api/v1/triggers", Method: "POST", RequiredScope: "triggers:write"},
+		{PathPrefix: "/api/v1/trigger-providers", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/triggers", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/triggers", Method: "GET", RequiredScope: ""},
-		{PathPrefix: "/api/v1/triggers/event-types", Method: "GET", RequiredScope: "triggers:read"},
-		{PathPrefix: "/api/v1/triggers/routing/candidates", Method: "GET", RequiredScope: "triggers:read"},
-		{PathPrefix: "/api/v1/triggers", Method: "PATCH", RequiredScope: "triggers:write"},
-		{PathPrefix: "/api/v1/triggers", Method: "DELETE", RequiredScope: "triggers:write"},
+		{PathPrefix: "/api/v1/triggers", Method: "PATCH", RequiredScope: ""},
+		{PathPrefix: "/api/v1/triggers", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/trigger-fires", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/trigger-deliveries", Method: "GET", RequiredScope: ""},
-		// Replaying a delivery starts real work, so it sits with the write
-		// scope rather than with reading history.
-		{PathPrefix: "/api/v1/trigger-deliveries", Method: "POST", RequiredScope: "triggers:write"},
+		// Replaying a delivery starts real work, so the handler asks for the write
+		// scope rather than for that of reading history.
+		{PathPrefix: "/api/v1/trigger-deliveries", Method: "POST", RequiredScope: ""},
 		// Payload retention: reading the window is reading configuration,
 		// shortening it changes what the platform stores.
 		{PathPrefix: "/api/v1/trigger-retention", Method: "GET", RequiredScope: "triggers:read"},

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/grants"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/roles"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/vocabulary"
@@ -34,6 +35,11 @@ func TestPostgres_FactoryPeople(t *testing.T) {
 	for _, f := range []string{id, other} {
 		declare("factories:"+f+":read", []string{f}, "factories", "read", seesAgent)
 		declare("factories:"+f+":run", []string{f}, "factories", "run", "factories:"+f+":read")
+		declare("factories:"+f+":triggers:switch", []string{f, "triggers"}, "factories", "switch")
+		declare("factories:"+f+":triggers:write", []string{f, "triggers"}, "factories", "write")
+		declare("factories:"+f+":agents:delegated:write", []string{f, "agents", "delegated"}, "factories", "write")
+		declare("factories:"+f+":agents:autonomous:write", []string{f, "agents", "autonomous"}, "factories", "write")
+		declare("factories:"+f+":manage", []string{f}, "factories", "manage")
 	}
 	if _, err := r.svc.CreateGrant(ctx, r.tenant, grants.PrincipalTypeHuman, "ann", []string{"factories:" + other + ":run"}, nil, false); err != nil {
 		t.Fatal(err)
@@ -59,10 +65,8 @@ func TestPostgres_FactoryPeople(t *testing.T) {
 	}
 	set := func(who, role string) error {
 		t.Helper()
-		for i := range factoryRoles {
-			if factoryRoles[i].name == role {
-				return r.svc.SetFactoryRole(ctx, r.tenant, id, who, &factoryRoles[i])
-			}
+		if given, ok := policy.FactoryRoleNamed(role); ok {
+			return r.svc.SetFactoryRole(ctx, r.tenant, id, who, &given)
 		}
 		return r.svc.SetFactoryRole(ctx, r.tenant, id, who, nil)
 	}
@@ -74,6 +78,8 @@ func TestPostgres_FactoryPeople(t *testing.T) {
 	}{
 		{"nobody", "", factoryPeople{[]factoryPerson{}, bob, desk}},
 		{"ann", "viewer", factoryPeople{[]factoryPerson{{"ann", "viewer"}}, bob, desk}},
+		{"ann", "manager", factoryPeople{[]factoryPerson{{"ann", "manager"}}, bob, desk}},
+		{"ann", "builder", factoryPeople{[]factoryPerson{{"ann", "builder"}}, bob, desk}},
 		{"ann", "runner", factoryPeople{[]factoryPerson{{"ann", "runner"}}, bob, desk}},
 		// What bob holds elsewhere stays, and is more.
 		{"bob", "viewer", factoryPeople{[]factoryPerson{{"ann", "runner"}, {"bob", "viewer"}}, bob, desk}},
@@ -111,7 +117,7 @@ func TestPostgres_FactoryPeople(t *testing.T) {
 	}
 	// A factory that is gone, or General, has no scope to give.
 	var unknown *ScopeVocabularyError
-	if err := r.svc.SetFactoryRole(ctx, r.tenant, "general", "ann", &factoryRoles[0]); !errors.As(err, &unknown) {
+	if err := r.svc.SetFactoryRole(ctx, r.tenant, "general", "ann", &policy.FactoryRoles[0]); !errors.As(err, &unknown) {
 		t.Errorf("a role in General = %v", err)
 	}
 }

@@ -37,6 +37,10 @@ func TestSelfRegisteredRoutesDeclareTheirScopes(t *testing.T) {
 		t.Fatal("the policy service registers no routes for itself")
 	}
 	for _, r := range routeScopes {
+		// Who manages a factory gives access to it. The table cannot name the factory, so the handler checks (managesPeople).
+		if r.PathPrefix == "/api/v1/policy/factories" && r.RequiredScope == "" {
+			continue
+		}
 		if r.RequiredScope == "" {
 			t.Errorf("route %s %s has no required scope", r.Method, r.PathPrefix)
 			continue
