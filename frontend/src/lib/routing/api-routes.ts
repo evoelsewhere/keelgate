@@ -553,6 +553,9 @@ export const ApiRoute = {
 
   /** Per-provider schema catalogue: event types, category, fields and sender roles. */
   triggerProviders: {
+    /** How to connect the tools that have a template. */
+    templates: (): `${typeof API_BASE}/trigger-providers/templates` =>
+      `${API_BASE}/trigger-providers/templates`,
     eventTypes: (provider: string): `${typeof API_BASE}/trigger-providers/${string}/event-types` =>
       `${API_BASE}/trigger-providers/${encodeURIComponent(provider)}/event-types`,
     fields: (
@@ -598,13 +601,15 @@ export const ApiRoute = {
 
   triggerDeliveries: {
     /**
-     * A page of deliveries, newest first. `triggerId` matches every delivery that reached the
+     * A page of deliveries, newest first. `sourceId` matches what arrived on
+     * a source, and does not combine with the next two. `triggerId` matches every delivery that reached the
      * trigger, and `status` its own outcome there; `agentTypeId` every delivery that reached one
      * of the agent's triggers. `senderUser` is `me` or a person's id, and keeps the deliveries
      * whose sender was matched to that person. `receivedAfter` bounds every page to the same
      * range. `cursor` is the previous page's `next_cursor`.
      */
     page: (opts: {
+      sourceId?: string;
       triggerId?: string;
       agentTypeId?: string;
       status?: string;
@@ -614,6 +619,7 @@ export const ApiRoute = {
       cursor?: string;
     }): string => {
       const qs = new URLSearchParams({ limit: String(opts.limit) });
+      if (opts.sourceId !== undefined) qs.set('source_id', opts.sourceId);
       if (opts.triggerId !== undefined) qs.set('trigger_id', opts.triggerId);
       if (opts.agentTypeId !== undefined) qs.set('agent_type_id', opts.agentTypeId);
       if (opts.status !== undefined) qs.set('status', opts.status);

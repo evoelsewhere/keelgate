@@ -55,6 +55,7 @@ describe('webhook drafts', () => {
     expect(result).toEqual({
       ok: true,
       triggerId: 't1',
+      sourceId: 'src-1',
       endpoint: 'https://api.example.com/api/v1/webhooks/src-1',
     });
   });
@@ -142,6 +143,7 @@ describe('webhook drafts', () => {
     expect(result).toEqual({
       ok: true,
       triggerId: 't1',
+      sourceId: 'src-new',
       endpoint: 'https://api.example.com/api/v1/webhooks/src-new',
       secret: 'whsec_abc',
     });
@@ -157,6 +159,7 @@ describe('webhook drafts', () => {
     expect(result).toEqual({
       ok: true,
       triggerId: 't1',
+      sourceId: 'src-slack',
       endpoint: 'https://api.example.com/api/v1/webhooks/src-slack',
     });
   });

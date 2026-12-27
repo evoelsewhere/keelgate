@@ -101,6 +101,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler { return nil }
 //	GET    /api/v1/trigger-deliveries/{id}    Get a delivery.
 //	POST   /api/v1/trigger-deliveries/{id}/redeliver  Replay a delivery.
 //	GET    /api/v1/trigger-sources/{id}/event-types   Event catalog for a source.
+//	GET    /api/v1/trigger-providers/templates               How to connect each known tool.
 //	GET    /api/v1/trigger-providers/{provider}/event-types  Event catalog for a provider.
 //	GET    /api/v1/trigger-providers/{provider}/fields       Fields for one event type (?event_type=).
 //	GET    /api/v1/trigger-retention          Read this tenant's payload retention window.
@@ -134,6 +135,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	// the /trigger-sources prefix and takes triggers:read from the route table.
 	mux.HandleWithMiddleware("GET /trigger-sources/{id}/event-types", auth, c.handleSourceEventTypes)
 	// Provider catalogs serve the console before a source exists.
+	mux.HandleWithMiddleware("GET /trigger-providers/templates", auth, c.handleSourceTemplates)
 	mux.HandleWithMiddleware("GET /trigger-providers/{provider}/event-types", auth, c.handleProviderEventTypes)
 	mux.HandleWithMiddleware("GET /trigger-providers/{provider}/fields", auth, c.handleProviderFields)
 
@@ -671,6 +673,10 @@ func (c *Controller) handleSourceEventTypes(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, resp)
+}
+
+func (c *Controller) handleSourceTemplates(w http.ResponseWriter, r *http.Request) {
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.sources.SourceTemplates())
 }
 
 func (c *Controller) handleProviderEventTypes(w http.ResponseWriter, r *http.Request) {

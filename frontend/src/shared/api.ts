@@ -2220,6 +2220,30 @@ export interface TriggerSenders {
   roles: SenderRole[];
 }
 
+/** A text to paste into a tool. `[[address]]` and `[[secret]]` stand for those of the new source. */
+export interface SourceTemplateCopy {
+  label: string;
+  text: string;
+  /** The text that the tool fills in and sends. */
+  payload?: boolean;
+}
+
+/** GET /trigger-providers/templates: how to connect one tool, from the source to a trigger to start from. */
+export interface SourceTemplate {
+  id: string;
+  name: string;
+  icon: string;
+  description: string;
+  docs: string;
+  /** The day the template was last compared with the tool's documentation. */
+  checked: string;
+  /** The day it last ran against a real account. Absent, it never did. */
+  tried?: string;
+  source: { provider: string; config?: Record<string, unknown> };
+  steps: { text: string; copy?: SourceTemplateCopy[] }[];
+  trigger: { event_type: string; alert_over?: TriggerAlertOver; prompt: string };
+}
+
 /**
  * GET /trigger-sources/:id/event-types and GET /trigger-providers/:provider/event-types.
  * Declared types come from the provider's schema, observed ones from what a

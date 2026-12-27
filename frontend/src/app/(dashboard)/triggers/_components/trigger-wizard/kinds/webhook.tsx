@@ -68,9 +68,13 @@ import {
   VERIFICATION_METHODS,
 } from '../../../_lib/generic-source';
 import { ALERT_PROVIDER, alertDraftOf, takesVerification } from '../../../_lib/alert-source';
+import { refill, templateIcon, templateValue } from '../../../_lib/source-template';
 import { listeningCategoryOf } from '../../../_types';
 import { GenericSourceSetup } from './generic-source-setup';
 import { DeleteSource } from './delete-source';
+import { FirstDelivery } from '../first-delivery';
+import { TemplateSetup } from '../template-setup';
+import { useSourceTemplates } from '../use-source-templates';
 import { NEW_SOURCE } from '../types';
 import { MessageSwitch } from '../../message-target';
 import type {
@@ -160,6 +164,11 @@ function groupByCategory<T extends { category?: SourceCategory }>(
   return groups.length > 1 ? groups : items.length > 0 ? [{ items: [...items] }] : [];
 }
 
+/** Whether a new source's verification is set up by hand, on this step. */
+function setUpByHand(state: WizardState): boolean {
+  return state.newSourceTemplate === null && takesVerification(state.newSourceProvider);
+}
+
 /** The settings a new source is created from, without those its provider does not take. */
 function setupDraftOf(state: WizardState) {
   return state.newSourceProvider === ALERT_PROVIDER
@@ -226,13 +235,33 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
       ...RESET_EVENT,
       eventType: startingEventType(state, sources, sourceChoice, state.newSourceProvider),
     });
-  const chooseProvider = (provider: string) =>
+  const { templates, failed: templatesFailed } = useSourceTemplates(createsSources);
+  const providerCards = [
+    ...templates.map((t) => ({
+      value: templateValue(t.id),
+      icon: templateIcon(t),
+      name: t.name,
+      description: t.description,
+      category: PROVIDERS.find((p) => p.id === t.source.provider)?.category,
+    })),
+    ...NEW_SOURCE_PROVIDERS.map((p) => ({ ...p, value: p.id })),
+  ];
+  const chooseProvider = (value: string) => {
+    const template = templates.find((t) => templateValue(t.id) === value) ?? null;
+    const provider = template?.source.provider ?? value;
     patch({
       newSourceProvider: provider,
+      newSourceTemplate: template,
       newSourceSecret: '',
       ...RESET_EVENT,
-      eventType: startingEventType(state, sources, NEW_SOURCE, provider),
+      ...refill(state, state.newSourceTemplate, template),
+      eventType:
+        template?.trigger.event_type ?? startingEventType(state, sources, NEW_SOURCE, provider),
+      ...(template?.trigger.alert_over !== undefined && {
+        alertOver: template.trigger.alert_over,
+      }),
     });
+  };
   const loadedPaths = catalog.fieldsReady ? catalog.fields.map((f) => f.path).join('\n') : null;
 
   // A chat trigger's fields are checked before create, since the backend
@@ -359,12 +388,16 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
           <Stack gap="snug">
             <SectionLabel>Provider</SectionLabel>
             <RadioGroup
-              value={state.newSourceProvider}
+              value={
+                state.newSourceTemplate === null
+                  ? state.newSourceProvider
+                  : templateValue(state.newSourceTemplate.id)
+              }
               onValueChange={chooseProvider}
               aria-label="Provider"
             >
               <Stack gap="cozy">
-                {groupByCategory(NEW_SOURCE_PROVIDERS).map(({ title, items }) => (
+                {groupByCategory(providerCards).map(({ title, items }) => (
                   <Stack key={title ?? 'all'} gap="snug">
                     {title !== undefined && (
                       <Text size="caption" color="subtle">
@@ -374,9 +407,13 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                     <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
                       {items.map((p) => (
                         <RadioCard
-                          key={p.id}
-                          value={p.id}
-                          selected={state.newSourceProvider === p.id}
+                          key={p.value}
+                          value={p.value}
+                          selected={
+                            state.newSourceTemplate === null
+                              ? state.newSourceProvider === p.value
+                              : templateValue(state.newSourceTemplate.id) === p.value
+                          }
                           onSelect={chooseProvider}
                           icon={p.icon}
                           title={p.name}
@@ -388,8 +425,20 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 ))}
               </Stack>
             </RadioGroup>
+            {templatesFailed && (
+              <Text size="caption" color="subtle">
+                The tools with a setup of their own could not be loaded. Any tool can still be
+                connected by hand.
+              </Text>
+            )}
+            {state.newSourceTemplate !== null && (
+              <Text size="caption" color="subtle">
+                Once the trigger is created, you see what to paste into{' '}
+                {state.newSourceTemplate.name}, with the address and the secret filled in.
+              </Text>
+            )}
           </Stack>
-          {takesVerification(state.newSourceProvider) && (
+          {setUpByHand(state) && (
             <GenericSourceSetup
               alert={state.newSourceProvider === ALERT_PROVIDER}
               draft={state.newSourceGeneric}
@@ -485,7 +534,7 @@ function validateSource(category: ListeningCategory) {
         if (!s.newSourceName.trim())
           return { valid: false, hint: 'Name the source you are creating.' };
         if (!s.newSourceProvider) return { valid: false, hint: 'Choose a provider.' };
-        if (takesVerification(s.newSourceProvider)) {
+        if (setUpByHand(s)) {
           const hint = genericDraftHint(setupDraftOf(s), s.newSourceSecret);
           if (hint !== undefined) return { valid: false, hint };
         }
@@ -593,14 +642,24 @@ function ChatDoneContent({ state, context, endpoint }: DoneContentProps) {
   );
 }
 
-function WebhookDoneContent({ state, context, endpoint, secret }: DoneContentProps) {
+function WebhookDoneContent({ state, context, sourceId, endpoint, secret }: DoneContentProps) {
   const owner = owningIntegration(state, context);
   if (owner) return <IntegrationDone name={owner.name} provider={owner.provider} chat={false} />;
   if (!endpoint) return null;
-  const pasted =
-    state.sourceChoice === NEW_SOURCE &&
-    takesVerification(state.newSourceProvider) &&
-    pastesSecret(state.newSourceGeneric);
+  const created = state.sourceChoice === NEW_SOURCE;
+  const template = created ? state.newSourceTemplate : null;
+  if (template !== null && secret && sourceId)
+    return (
+      <Stack
+        gap="comfortable"
+        minWidth={{ base: 'full', md: 'document' }}
+        maxWidth={{ base: 'full', md: 'document' }}
+      >
+        <TemplateSetup template={template} address={endpoint} secret={secret} />
+        <FirstDelivery sourceId={sourceId} sender={template.name} />
+      </Stack>
+    );
+  const pasted = created && setUpByHand(state) && pastesSecret(state.newSourceGeneric);
   return (
     <Stack
       gap="snug"
@@ -653,6 +712,9 @@ function WebhookDoneContent({ state, context, endpoint, secret }: DoneContentPro
             : `Add this URL and content type to your provider’s webhook settings on ${context.ingestHost}. The signing secret was shown when the source was created.`}
         </Text>
       )}
+      {created && sourceId && (
+        <FirstDelivery sourceId={sourceId} sender={state.newSourceName.trim()} />
+      )}
     </Stack>
   );
 }
@@ -686,14 +748,14 @@ function sourceKind(
           key: 'Source',
           value:
             state.sourceChoice === NEW_SOURCE
-              ? `${state.newSourceName || '—'} (new, ${providerName(state.newSourceProvider)})`
+              ? `${state.newSourceName || '—'} (new, ${state.newSourceTemplate?.name ?? providerName(state.newSourceProvider)})`
               : (source?.name ?? '—'),
         },
         category === 'chat'
           ? { key: 'Event', value: chatEventLabel(state.eventType) }
           : { key: 'Event', value: state.eventType, mono: true },
       ];
-      if (state.sourceChoice === NEW_SOURCE && takesVerification(state.newSourceProvider)) {
+      if (state.sourceChoice === NEW_SOURCE && setUpByHand(state)) {
         const generic = state.newSourceGeneric;
         const method = VERIFICATION_METHODS.find((m) => m.value === generic.method);
         rows.push({
@@ -734,7 +796,10 @@ function sourceKind(
             : {
                 newName: state.newSourceName.trim(),
                 provider: state.newSourceProvider,
-                ...(takesVerification(state.newSourceProvider) && {
+                ...(state.newSourceTemplate?.source.config !== undefined && {
+                  config: state.newSourceTemplate.source.config,
+                }),
+                ...(setUpByHand(state) && {
                   config: genericConfigFrom(setupDraftOf(state)),
                   ...(pastesSecret(state.newSourceGeneric) && {
                     signingSecret: state.newSourceSecret.trim(),
