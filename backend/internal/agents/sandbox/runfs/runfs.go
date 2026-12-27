@@ -58,6 +58,11 @@ func SkillsDir(workspace string) string {
 	return filepath.Join(ConfigDir(workspace), "skills")
 }
 
+// Dirs are the folders of a run on the workspace volume: its workspace and those beside it.
+func Dirs(workspace string) []string {
+	return []string{workspace, TmpDir(workspace), LocalDir(workspace), ConfigDir(workspace)}
+}
+
 // toolDirs are the sandbox image's toolchains that a non-login shell misses.
 var toolDirs = []string{"/usr/local/go/bin", "/usr/local/cargo/bin"}
 

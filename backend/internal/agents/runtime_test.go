@@ -96,6 +96,7 @@ func (f *fakeDriver) SandboxEnvironment(context.Context, string, string) (string
 	return "env-1", true, nil
 }
 func (f *fakeDriver) DeleteSandbox(context.Context, string, string) (bool, error) { return true, nil }
+func (f *fakeDriver) RunsWithContainer(context.Context) (map[string]bool, error)  { return nil, nil }
 func (f *fakeDriver) PrefetchImage(context.Context, string, []string)             {}
 func (f *fakeDriver) ImageOnHost(context.Context, string) (bool, error)           { return true, nil }
 func (f *fakeDriver) MemoryInUse(context.Context) (int64, int64, error)           { return 0, 0, nil }

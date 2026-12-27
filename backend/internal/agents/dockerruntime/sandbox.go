@@ -558,3 +558,21 @@ func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (boo
 	defer d.lockRun(runID)()
 	return false, d.removeServices(ctx, tenantID, runID)
 }
+
+// RunsWithContainer returns the runs that a container of the runtime belongs to: a sandbox, one of its services, or the
+// throwaway container that prepares its folders. A stopped container counts.
+func (d *Driver) RunsWithContainer(ctx context.Context) (map[string]bool, error) {
+	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true"})
+	if err != nil {
+		return nil, fmt.Errorf("list the containers of runs: %w", err)
+	}
+	out := map[string]bool{}
+	for _, c := range infos {
+		for _, label := range []string{LabelRun, LabelSandboxRun} {
+			if id := c.Labels[label]; id != "" {
+				out[id] = true
+			}
+		}
+	}
+	return out, nil
+}

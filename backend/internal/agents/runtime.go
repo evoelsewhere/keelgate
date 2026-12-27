@@ -135,6 +135,7 @@ type runtimeDriver interface {
 	LookupSandbox(ctx context.Context, tenantID, runID, tokenEnv string, port int) (dockerruntime.SandboxResult, bool, error)
 	SandboxEnvironment(ctx context.Context, tenantID, runID string) (envID string, live bool, err error)
 	DeleteSandbox(ctx context.Context, tenantID, runID string) (bool, error)
+	RunsWithContainer(ctx context.Context) (map[string]bool, error)
 	Wait()
 	PrefetchImage(ctx context.Context, ref string, auths []string)
 	PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error))
@@ -519,6 +520,11 @@ func (p *RuntimeProvisioner) SandboxEnvironment(ctx context.Context, runID, tena
 // whether there was one.
 func (p *RuntimeProvisioner) DeleteSandbox(ctx context.Context, runID, tenantID string) (bool, error) {
 	return p.driver.DeleteSandbox(ctx, tenantID, runID)
+}
+
+// RunsWithContainer returns the runs that a container on the host belongs to, a stopped one included.
+func (p *RuntimeProvisioner) RunsWithContainer(ctx context.Context) (map[string]bool, error) {
+	return p.driver.RunsWithContainer(ctx)
 }
 
 // Wait blocks until the runtime's background pool fills and removals have finished. keelgate-agents calls it at

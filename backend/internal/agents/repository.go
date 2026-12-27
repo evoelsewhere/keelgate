@@ -130,6 +130,10 @@ type RunRepository interface {
 	// EndedRunsWithSandbox returns the runs, of every tenant, that ended or were deleted and still have a sandbox
 	// instance the registry has not marked lost.
 	EndedRunsWithSandbox(ctx context.Context) ([]Run, error)
+	// HostInstances returns the instances, of every tenant, that are bound to an agent, draining ones included.
+	HostInstances(ctx context.Context) ([]string, error)
+	// EndedRuns returns those of the runs that ended. One without a row is not among them.
+	EndedRuns(ctx context.Context, ids []string) ([]string, error)
 	// EndRunsWithoutInstance ends the active, idle and completing runs whose instance is in gone, has no
 	// registry row or is lost: active → failed, idle and completing → completed. It returns them in their new state.
 	EndRunsWithoutInstance(ctx context.Context, gone ...string) ([]Run, error)

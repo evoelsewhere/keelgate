@@ -69,6 +69,13 @@ func TestClient_SendsBearerOnEverySessionCall(t *testing.T) {
 				return c.CloseSession(context.Background(), target, "run-1")
 			},
 		},
+		{
+			name:   "DeleteRunFolders",
+			status: http.StatusAccepted,
+			call: func(c *Client, target Target) error {
+				return c.DeleteRunFolders(context.Background(), target, "run-1")
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -224,5 +231,26 @@ func TestSessions(t *testing.T) {
 				t.Errorf("Sessions = %v, %v, want %v", got, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestRunFolders(t *testing.T) {
+	status, body := http.StatusOK, `{"run_ids":["run-1"]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/run-folders" || r.Header.Get("Authorization") != "Bearer tok-123" {
+			t.Errorf("request %s with %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := NewClient(logging.NewLoggerWithOutput(io.Discard), staticToken("tok-123"))
+	if got, err := c.RunFolders(context.Background(), Target{URL: srv.URL}); err != nil || !slices.Equal(got, []string{"run-1"}) {
+		t.Errorf("RunFolders = %v, %v", got, err)
+	}
+	// An instance of a release without the route.
+	status, body = http.StatusNotFound, `404 page not found`
+	if got, err := c.RunFolders(context.Background(), Target{URL: srv.URL}); err == nil {
+		t.Errorf("RunFolders = %v from an instance without the route", got)
 	}
 }

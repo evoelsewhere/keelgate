@@ -493,6 +493,58 @@ func (c *Client) Sessions(ctx context.Context, target Target) ([]string, error) 
 	return list.RunIDs, nil
 }
 
+// RunFolders is the answer of GET /run-folders.
+type RunFolders struct {
+	RunIDs []string `json:"run_ids"`
+}
+
+// RunFolders returns the runs that left folders on the target instance, which has no session for them.
+func (c *Client) RunFolders(ctx context.Context, target Target) ([]string, error) {
+	header, err := c.authorize(ctx, http.Header{})
+	if err != nil {
+		return nil, err
+	}
+
+	_, span, resp, err := c.Do(ctx, httpclient.Request{Method: http.MethodGet, BaseURL: target.URL, Path: "/run-folders", Header: header})
+	defer span.End()
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+	var list RunFolders
+	if err := c.DecodeJSON(span, resp, &list); err != nil {
+		return nil, err
+	}
+	return list.RunIDs, nil
+}
+
+// DeleteRunFolders has the target instance delete the folders of a run that ended and that no container mounts. The
+// instance refuses while it has a session for the run.
+func (c *Client) DeleteRunFolders(ctx context.Context, target Target, runID string) error {
+	header, err := c.authorize(ctx, http.Header{})
+	if err != nil {
+		return err
+	}
+
+	_, span, resp, err := c.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodDelete, BaseURL: target.URL, Path: "/run-folders/{runID}", Params: []string{runID}, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusAccepted {
+		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+	return nil
+}
+
 // Bound reports whether the target instance serves its agent: GET /health/bound
 // returns 200 once the instance serves its agent, and 503
 // before.

@@ -1833,8 +1833,8 @@ func isRetryableSessionError(err error) bool {
 }
 
 // StartReaper periodically ends the runs nothing else will end: stuck in starting or active, never queued, idle past
-// any idle timeout, or without their agent container. It also removes the sandboxes ended runs left behind. It returns
-// when ctx is canceled.
+// any idle timeout, or without their agent container. It also removes the sandboxes and the folders ended runs left behind.
+// It returns when ctx is canceled.
 func (s *RunService) StartReaper(ctx context.Context) {
 	staleDuration := s.cfg.StaleRunTimeout
 	if staleDuration <= 0 {
@@ -1868,6 +1868,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			s.sweepSetups(ctx)
 			s.reapStale(ctx, staleDuration, silence, idleLimit)
 			s.endRunsWithoutSession(ctx)
+			s.sweepRunFolders(ctx)
 		}
 	}
 }
