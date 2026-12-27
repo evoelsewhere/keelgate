@@ -64,9 +64,11 @@ var (
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
 	// ErrTicketLimit is returned when keelgate-agents refuses a start because the
-	// ticket's runs have reached the tenant's ticket limit, or the agent or the runs of its
-	// factory are over the limit of the factory. The error carries its own words for it.
+	// ticket's runs have reached the tenant's ticket limit. The error carries its own words for it.
 	ErrTicketLimit = errors.New("ticket limit reached")
+	// ErrFactoryLimit is returned when keelgate-agents refuses a start or a message because the agent uses more than
+	// its factory allows, or the factory spent its month. The error of a start carries its own words for it.
+	ErrFactoryLimit = errors.New("factory limit reached")
 	// ErrRerunRefused is returned when keelgate-agents does not run a lost run again. The error carries its own words for it.
 	ErrRerunRefused = errors.New("no second run")
 )
@@ -721,8 +723,11 @@ func (c *Client) RecordRunObjects(ctx context.Context, bearer, runID string, req
 // conflictReason reads the reason detail of a 409 from POST
 // /api/v1/runs/{id}/messages, leaving the body for the error that wraps it.
 func conflictReason(resp *http.Response) error {
-	if readConflict(resp).Details.Reason == "run_starting" {
+	switch readConflict(resp).Details.Reason {
+	case "run_starting":
 		return ErrRunStarting
+	case "factory_limit":
+		return ErrFactoryLimit
 	}
 	return ErrRunNotAcceptingMessages
 }
@@ -736,11 +741,14 @@ type conflictBody struct {
 }
 
 // startConflicts are the refusals of a start that a 409 names by its reason.
-var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit, "factory_limit": ErrTicketLimit}
+var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit, "factory_limit": ErrFactoryLimit}
+
+// maxConflictBytes bounds a 409. One that is cut is no JSON, and its reason would be lost.
+const maxConflictBytes = 64 << 10
 
 // readConflict reads a 409 and leaves its body to be read again.
 func readConflict(resp *http.Response) conflictBody {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxConflictBytes))
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	var out conflictBody
 	if json.Unmarshal(body, &out) != nil {

@@ -53,7 +53,7 @@ const (
 	PickStarted = "started"
 	PickJoined  = "joined"
 	PickFailed  = "failed"
-	// PickOverLimit is a candidate whose run the ticket limit held back.
+	// PickOverLimit is a candidate whose run the limit of the ticket or the factory held back.
 	PickOverLimit = "over_limit"
 )
 

@@ -77,7 +77,7 @@ const (
 	RunStatusSuperseded = "superseded" // replaced by a newer fire under 'replace' overflow
 	RunStatusDropped    = "dropped"    // refused at the ceiling, or evicted from the backlog
 	RunStatusPaused     = "paused"     // the trigger was auto-paused when this fire arrived
-	RunStatusOverLimit  = "over_limit" // the ticket reached the tenant's ticket limit; the limit working, not the trigger breaking
+	RunStatusOverLimit  = "over_limit" // the ticket or the factory is at its limit; the limit working, not the trigger breaking
 	RunStatusCancelled  = "cancelled"  // the trigger was deleted while this fire waited; an admin act, not a failure
 	RunStatusSent       = "sent"       // a message trigger sent its message
 	RunStatusNoWork     = "no_work"    // the command of a schedule found no work; run_id is the run that was checked

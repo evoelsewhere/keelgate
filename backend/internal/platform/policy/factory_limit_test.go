@@ -55,6 +55,19 @@ func TestFactoryLimit_NamesWhatIsOver(t *testing.T) {
 	}
 }
 
+func TestFactoryLimitError_NamesTheFirst(t *testing.T) {
+	var over []string
+	for i := range 12 {
+		over = append(over, "host-"+string(rune('a'+i)))
+	}
+	if got := FactoryLimitError(over[:10]).Error(); !strings.HasSuffix(got, "host-i, host-j") {
+		t.Errorf("ten = %q", got)
+	}
+	if got := FactoryLimitError(over).Error(); !strings.HasSuffix(got, "host-i, host-j and 2 more") {
+		t.Errorf("twelve = %q", got)
+	}
+}
+
 func TestFactoryLimit_Triggers(t *testing.T) {
 	l := FactoryLimit{Connections: []string{"gh-prod", "team-slack"}, Models: []string{"openai/mini"}, Internet: InternetAny}
 	for _, tc := range []struct{ integration, connection, model, want string }{

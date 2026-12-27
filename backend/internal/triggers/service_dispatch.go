@@ -9,7 +9,6 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
@@ -188,8 +187,8 @@ func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryI
 	fields := []logging.Field{
 		{Key: "trigger_id", Value: t.ID}, {Key: "delivery_id", Value: deliveryID}, {Key: "error", Value: err.Error()},
 	}
-	if errors.Is(err, agentsclient.ErrTicketLimit) {
-		s.logger.Info(ctx, "a ticket limit held a delivery back", fields...)
+	if overLimit(err) {
+		s.logger.Info(ctx, "a limit held a delivery back", fields...)
 	} else {
 		observability.RecordFailure(trace.SpanFromContext(ctx), err, errDispatchFailed)
 		s.logger.Error(ctx, "pending dispatch failed", fields...)

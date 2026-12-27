@@ -297,7 +297,7 @@ func registerTriggerDeliveryTools(srv *sdk.Server, base string, jc *keelgatejson
 			"different event under an id its sender used twice. The status of each run says what one trigger made of the "+
 			"delivery. dispatched, joined and sent did their work: a new run, a message to an open run, a message to people. "+
 			"failed, denied and dropped did not, and error says why. The others started nothing and are no failure: filtered, "+
-			"unrouted, superseded, paused, cancelled, over_limit (the ticket's cost), repeated, no_work, and alert_over (the "+
+			"unrouted, superseded, paused, cancelled, over_limit (of the ticket or the factory), repeated, no_work, and alert_over (the "+
 			"alert ended and no run had to be told). "+
 			"sender_user keeps deliveries from that user id, or from the caller for me. trigger_id, agent_type_id, kind and "+
 			"status narrow the list too.",

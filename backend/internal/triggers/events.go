@@ -97,6 +97,8 @@ func dispatchFailureReason(err error) string {
 		return "run_loop"
 	case errors.Is(err, agentsclient.ErrTicketLimit):
 		return "ticket_limit"
+	case errors.Is(err, agentsclient.ErrFactoryLimit):
+		return "factory_limit"
 	case errors.Is(err, agentsclient.ErrUpstreamUnavailable):
 		return "agents_unavailable"
 	case errors.Is(err, context.DeadlineExceeded):

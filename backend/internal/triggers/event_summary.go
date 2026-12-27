@@ -288,7 +288,7 @@ var platformEventVerbs = map[string]string{
 	"source.deleted":            "deleted source",
 	"delivery.failed":           "failed a delivery for",
 	"delivery.denied":           "denied a delivery for",
-	"delivery.over_limit":       "held back at the ticket limit a delivery for",
+	"delivery.over_limit":       "held back at a limit a delivery for",
 	"feedback.write":            "wrote feedback for",
 	"grant.created":             "created grant",
 	"grant.updated":             "updated grant",
