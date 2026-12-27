@@ -8,8 +8,9 @@
  * - The default auth handler (from test-utils) returns { user, expiresAt }
  *   without permissions; tests that need scopes override with `server.use(...)`.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '@keelgate/test-utils';
 import { createSessionUser } from '@keelgate/test-utils/factories/session';
@@ -19,19 +20,26 @@ import { PermissionsProvider, useSession, useTenantLocked } from './permissions-
 // ── Test consumer ─────────────────────────────────────────────────────────────
 
 function Consumer() {
-  const { scopes, user, loaded, tenants, tenantId, refresh } = useSession();
+  const { scopes, user, loaded, unread, retry, refresh, tenants, tenantId } = useSession();
   const locked = useTenantLocked();
   return (
     <>
       <Button onClick={refresh}>Read again</Button>
       <Text data-testid="locked">{String(locked)}</Text>
       <Text data-testid="loaded">{String(loaded)}</Text>
+      <Text data-testid="unread">{String(unread)}</Text>
+      <Button onClick={retry}>Try again</Button>
       <Text data-testid="scopes">{scopes.join(',')}</Text>
       <Text data-testid="user-email">{user?.email ?? 'null'}</Text>
       <Text data-testid="tenants">{JSON.stringify(tenants ?? null)}</Text>
       <Text data-testid="tenant-id">{tenantId ?? 'none'}</Text>
     </>
   );
+}
+
+function Scopes({ onScopes }: { onScopes: (scopes: string[]) => void }) {
+  onScopes(useSession().scopes);
+  return null;
 }
 
 function renderProvider() {
@@ -211,6 +219,73 @@ describe('PermissionsProvider', () => {
     );
 
     expect(callCount).toBe(1);
+  });
+
+  describe('permissions that cannot be read', () => {
+    const user = createSessionUser();
+    const expiresAt = Math.floor(Date.now() / 1000) + 10 * 60;
+    const answers = (...list: (object | number)[]) =>
+      server.use(
+        http.get('/api/auth/session', () => {
+          const next = list.length > 1 ? list.shift()! : list[0]!;
+          return typeof next === 'number'
+            ? new HttpResponse(null, { status: next })
+            : HttpResponse.json({ user, expiresAt, ...next });
+        }),
+      );
+    const READ = { permissions: { scopes: ['agents:read'] } };
+    const UNREAD = { permissions: { scopes: [], unread: true } };
+    const shows = (id: string, text: string) =>
+      waitFor(() => expect(screen.getByTestId(id).textContent).toBe(text));
+
+    // A short wait stands for the long ones.
+    const hurry = () => {
+      const real = globalThis.setTimeout;
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: () => void, ms?: number) =>
+        real(cb, ms !== undefined && ms >= 5000 ? 100 : ms)) as typeof setTimeout);
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it('says so, allows nothing and reads them again on request', async () => {
+      answers(UNREAD, READ);
+      renderProvider();
+      await shows('unread', 'true');
+      expect(screen.getByTestId('scopes').textContent).toBe('');
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await shows('scopes', 'agents:read');
+      expect(screen.getByTestId('unread').textContent).toBe('false');
+    });
+
+    it('tries again by itself, also when the console itself did not answer', async () => {
+      hurry();
+      answers(502, UNREAD, READ);
+      renderProvider();
+      await shows('unread', 'true');
+      await shows('scopes', 'agents:read');
+    });
+
+    it('keeps what is known when a later read fails, and takes what the next one says', async () => {
+      hurry();
+      answers(READ, UNREAD, 502, { permissions: { scopes: ['events:read'] } });
+      const seen = new Set<string>();
+      render(
+        <PermissionsProvider>
+          <Scopes onScopes={(scopes) => seen.add(scopes.join(','))} />
+        </PermissionsProvider>,
+      );
+      await waitFor(() => expect(seen).toContain('events:read'));
+      // Empty once, before the first answer.
+      expect([...seen]).toEqual(['', 'agents:read', 'events:read']);
+    });
+
+    it('forgets them when another person answers', async () => {
+      hurry();
+      answers(READ, { ...UNREAD, user: { ...user, sub: 'somebody-else' } });
+      renderProvider();
+      await shows('scopes', 'agents:read');
+      await shows('unread', 'true');
+      expect(screen.getByTestId('scopes').textContent).toBe('');
+    });
   });
 
   describe('timer scheduling', () => {
