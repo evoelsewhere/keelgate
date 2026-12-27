@@ -1858,7 +1858,7 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		    FROM   trigger_pending_deliveries p
 		    JOIN   triggers t ON t.id = p.trigger_id
 		    LEFT   JOIN in_flight f ON f.trigger_id = p.trigger_id
-		    CROSS  JOIN LATERAL (SELECT COALESCE(NOT p.alert_starts OR EXISTS (`+openAlertRunsSQL+`), false) AS tells) a
+		    CROSS  JOIN LATERAL (SELECT `+tellsSQL+` AS tells) a
 		    WHERE  p.claimed_at IS NULL
 		      AND  t.enabled
 		      AND  (p.dispatch_after IS NULL OR p.dispatch_after <= now())
@@ -2001,9 +2001,10 @@ const occupancySQL = inFlightSQL + `
 // take: the worker claims them on its next poll, so they are not a backlog and an
 // overflow behavior leaves them alone. Same parameters as inFlightSQL.
 const startingNextSQL = `
-	SELECT id FROM trigger_pending_deliveries
-	WHERE  trigger_id = $1 AND claimed_at IS NULL AND (dispatch_after IS NULL OR dispatch_after <= now())
-	ORDER  BY enqueued_at
+	SELECT p.id FROM trigger_pending_deliveries p
+	WHERE  p.trigger_id = $1 AND p.claimed_at IS NULL AND (p.dispatch_after IS NULL OR p.dispatch_after <= now())
+	  AND  NOT ` + tellsSQL + `
+	ORDER  BY p.enqueued_at
 	LIMIT  GREATEST(0, ((SELECT max_parallel FROM triggers WHERE id = $1) - (` + inFlightSQL + `)) / ` + fireWidthSQL + `)`
 
 // SupersedeAndEnqueue replaces a replace-overflow trigger's waiting backlog
@@ -2130,7 +2131,8 @@ func (r *postgresRepository) EnqueueCoalescing(ctx context.Context, p *PendingDe
 //
 // Oldest rather than newest: when a trigger is behind, the freshest events are
 // the ones still worth acting on. An alert that repeats is as fresh as its last
-// message. A fire that a free slot takes is no backlog and is never evicted.
+// message. A fire that a free slot takes is no backlog and is never evicted, and
+// neither is what an open run is told.
 //
 // depth is the ceiling INCLUDING the fire about to be added, so the offset is
 // depth-1. Trimming to depth and then inserting left the backlog one over its
@@ -2161,9 +2163,9 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		    SELECT p.id FROM trigger_pending_deliveries p
 		    WHERE  p.claimed_at IS NULL
 		      AND  p.id IN (
-		        SELECT id FROM trigger_pending_deliveries
-		        WHERE  trigger_id = $1 AND claimed_at IS NULL
-		        ORDER  BY COALESCE(repeated_at, enqueued_at) DESC
+		        SELECT p.id FROM trigger_pending_deliveries p
+		        WHERE  p.trigger_id = $1 AND p.claimed_at IS NULL AND NOT `+tellsSQL+`
+		        ORDER  BY COALESCE(p.repeated_at, p.enqueued_at) DESC
 		        OFFSET $3
 		      )
 		      AND  p.id NOT IN (`+startingNextSQL+`)

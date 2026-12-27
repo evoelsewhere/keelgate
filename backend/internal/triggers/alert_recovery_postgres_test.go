@@ -353,3 +353,39 @@ func TestPostgres_ARecoveryJoinsTheFireBehindIt(t *testing.T) {
 		t.Errorf("%d messages wait, want 1", waiting)
 	}
 }
+
+// What a run is told while it starts is no backlog: more alerts neither evict it,
+// nor does it take a place from them.
+func TestPostgres_AFullBacklogKeepsWhatAnOpenRunIsTold(t *testing.T) {
+	for _, status := range []string{"resolved", "firing"} {
+		t.Run(status, func(t *testing.T) {
+			r, tenant := testRepo(t)
+			tr := seedAlertTrigger(t, r, tenant, 1)
+			tr.MaxQueueDepth = 5
+			run := seedAlertRun(t, r, tr, "a", "starting")
+			news := admitAlertNews(t, r, tr, status, "a")
+			claimed, err := r.ClaimPending(t.Context(), 100)
+			i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == news })
+			if err != nil || i < 0 {
+				t.Fatalf("claim = %v, %v", claimed, err)
+			}
+			// The run takes no message yet, so the message waits, as holdForAlertRun does it.
+			if err := r.HoldPending(t.Context(), claimed[i].ID, news, 10*time.Second, "waiting for run "+run); err != nil {
+				t.Fatal(err)
+			}
+			var fires []string
+			for n := range 7 {
+				fires = append(fires, admitAlertNews(t, r, tr, "firing", fmt.Sprintf("other-%d", n)))
+			}
+			runs, err := r.ListDeliveryRunsForDeliveries(t.Context(), tenant, append(fires, news))
+			if err != nil || len(runs[news]) != 0 {
+				t.Errorf("the message for the run has the outcome %+v, %v, want it to wait", runs[news], err)
+			}
+			for n, id := range fires {
+				if evicted := len(runs[id]) != 0; evicted != (n < 2) {
+					t.Errorf("fire %d evicted = %v, want only the two oldest of 7 at a depth of 5", n, evicted)
+				}
+			}
+		})
+	}
+}

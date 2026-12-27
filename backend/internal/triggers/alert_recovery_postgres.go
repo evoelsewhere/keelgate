@@ -21,6 +21,10 @@ const openAlertRunsSQL = `
 	JOIN   runs ru ON ru.id = dr.run_id AND ru.state IN ('pending', 'starting', 'active', 'idle')
 	WHERE  k.trigger_id = p.trigger_id AND k.coalesce_key = p.coalesce_key AND k.delivery_id <> p.delivery_id`
 
+// tellsSQL is whether the queued row p is a message for an open run or that an
+// alert is over. It starts nothing, so it needs no slot and is no backlog.
+const tellsSQL = `(p.alert_starts IS NOT NULL AND (NOT p.alert_starts OR EXISTS (` + openAlertRunsSQL + `)))`
+
 func (r *postgresRepository) OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT o.id FROM (VALUES ($1::text, $2::text, $3::text)) AS p (trigger_id, coalesce_key, delivery_id)
