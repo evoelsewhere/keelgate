@@ -355,7 +355,10 @@ func (s *EvalService) prepareTrial(ctx context.Context, at AgentType, t *EvalTri
 	if err = s.runs.checkFactoryBudget(ctx, at); err != nil {
 		return err
 	}
-	t.Cases, err = s.readyCases(ctx, at)
+	if t.Cases, err = s.readyCases(ctx, at); err != nil {
+		return err
+	}
+	t.Memories, err = s.runs.memoriesToTry(ctx, at)
 	return err
 }
 

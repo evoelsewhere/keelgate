@@ -420,6 +420,12 @@ export function EvalTrialView({
             },
             { label: 'Runs', value: String(trial.runs) },
             { label: 'Began', value: <LocalTime at={trial.created_at} format={fmtDateTime} /> },
+            {
+              label: 'Memories',
+              value: trial.memories.length
+                ? `${trial.memories.length} in use when it began, the same for both versions`
+                : 'None',
+            },
             ...(trial.grader_model
               ? [{ label: 'Questions asked of', value: trial.grader_model, mono: true }]
               : []),

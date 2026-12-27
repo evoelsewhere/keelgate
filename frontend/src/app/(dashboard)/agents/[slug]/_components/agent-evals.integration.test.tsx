@@ -211,6 +211,9 @@ describe('a new comparison', () => {
     expect(
       dialog.getByText('3 cases are ready, so it takes at least 3 and at most 36 runs.'),
     ).toBeInTheDocument();
+    expect(
+      dialog.getByText(/Both versions work with the memories that the agent has in use now/),
+    ).toBeInTheDocument();
     expect(dialog.getByLabelText('Instructions')).toHaveValue(NOW.instructions);
     await userEvent.click(dialog.getByRole('button', { name: 'Compare' }));
     expect(await dialog.findByText(/Change something first/)).toBeInTheDocument();
@@ -282,6 +285,9 @@ describe('one comparison', () => {
     expect(screen.getByText('2 of 2 passed, 3 results reused')).toBeInTheDocument();
     expect(screen.getByText('0 of 4 passed')).toBeInTheDocument();
     expect(screen.getByText('$1.89 of $20.00')).toBeInTheDocument();
+    expect(
+      screen.getByText('2 in use when it began, the same for both versions'),
+    ).toBeInTheDocument();
     await press(/^Show the runs of Finds the caller/);
     expect(screen.getAllByText(/The change looks right/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/names no caller of Distance/).length).toBeGreaterThan(0);

@@ -44,10 +44,14 @@ func newEvalBoard(t *testing.T) *evalBoard {
 	return b
 }
 
+func (b *evalBoard) trial() EvalTrial {
+	return EvalTrial{ID: newEvalID("trial"), TenantID: b.tenant, AgentTypeID: b.agent.ID, BeforeKey: "old", AfterKey: "new", LimitUSD: 2.5, CreatedBy: "user-1",
+		Before: AgentVersion{Instructions: "Old."}, After: AgentVersion{Instructions: "New.", Model: "m/two"}, Cases: []TrialCase{{ID: b.c.ID, Name: "n", Revision: 1}}}
+}
+
 func (b *evalBoard) begin() EvalTrial {
 	b.t.Helper()
-	t := EvalTrial{ID: newEvalID("trial"), TenantID: b.tenant, AgentTypeID: b.agent.ID, BeforeKey: "old", AfterKey: "new", LimitUSD: 2.5, CreatedBy: "user-1",
-		Before: AgentVersion{Instructions: "Old."}, After: AgentVersion{Instructions: "New.", Model: "m/two"}, Cases: []TrialCase{{ID: b.c.ID, Name: "n", Revision: 1}}}
+	t := b.trial()
 	if err := b.r.CreateEvalTrial(context.Background(), t); err != nil {
 		b.t.Fatal(err)
 	}
@@ -442,5 +446,59 @@ func TestPostgres_ACutRunIsNotUsedAgain(t *testing.T) {
 				t.Errorf("the second comparison: %q after %d runs, want %q after 4", got.Verdict, h.began, TrialNoDifference)
 			}
 		})
+	}
+}
+
+// Both versions get the notes as they were when the comparison began, and results made with other notes are not used again.
+func TestPostgres_TrialMemories(t *testing.T) {
+	b, ctx := newEvalBoard(t), context.Background()
+	b.prepared()
+	notes := &memoryBoard{t: t, r: b.r, tenant: b.tenant, agent: b.agent}
+	t.Cleanup(func() { _, _ = b.r.pool.Exec(ctx, `DELETE FROM memories WHERE tenant_id=$1`, b.tenant) })
+	m := notes.add(notes.memory(MemoryOwner{AgentTypeID: b.agent.ID}, MemoryActive, "Use --old.", ""))
+	f, _, _, _ := newTestService(t)
+	f.run.SetMemories(b.r)
+	begin := func() EvalTrial {
+		t.Helper()
+		memories, err := f.run.memoriesToTry(ctx, b.agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trial := b.trial()
+		trial.Memories = memories
+		if err = b.r.CreateEvalTrial(ctx, trial); err != nil {
+			t.Fatal(err)
+		}
+		return trial
+	}
+	first := begin()
+	edit := func(version int, change MemoryChange) {
+		t.Helper()
+		if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, version, "user-1", func(m *Memory) error { return change.apply(m, time.Now()) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := &boardRuns{PostgresRepository: b.r, state: RunStateIdle}
+	if got := b.play(h, first); got.Verdict != TrialNoDifference || h.began != 4 || len(got.Memories) != 1 {
+		t.Fatalf("the first comparison: %+v after %d runs", got, h.began)
+	}
+	// To vouch for a note changes nothing that a run sees.
+	edit(1, MemoryChange{ExpiresInDays: 30})
+	h.began = 0
+	if b.play(h, begin()); h.began != 1 {
+		t.Errorf("with the same notes %d runs were needed, want the one of the new version", h.began)
+	}
+	edit(1, MemoryChange{Text: new("Use --new.")})
+	h.began = 0
+	if b.play(h, begin()); h.began != 4 {
+		t.Errorf("with other notes %d runs were needed, want all 4", h.began)
+	}
+	results, err := b.r.EvalResults(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	given, err := b.r.TrialMemories(ctx, results[0].RunID)
+	if err != nil || len(given) != 1 || given[0].Text != "Use --old." || given[0].Given != givenAtStart || !given[0].ChangedSince {
+		t.Errorf("a run of the first comparison got %+v, %v", given, err)
 	}
 }

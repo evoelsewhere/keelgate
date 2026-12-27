@@ -180,7 +180,8 @@ function RunCount({ evals }: { evals: EvalsResponse }) {
       </Text>
       <Text size="caption" color="muted">
         That is up to 4 times 3 runs for each case. They go one at a time, and only while no other
-        run waits.
+        run waits. Both versions work with the memories that the agent has in use now, and not with
+        those of repositories.
         {others > 0 && ` ${plural(others, 'case is', 'cases are')} left out: not prepared.`}
       </Text>
     </Stack>

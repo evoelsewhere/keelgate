@@ -1826,6 +1826,8 @@ export interface EvalTrial {
   after: AgentVersion;
   changes: ConfigChange[];
   cases: { id: string; name: string; revision: number }[];
+  /** The agent's memories in use when it began. Both versions work with them. */
+  memories: { id: string; version: number; start: boolean }[];
   grader_model?: string;
   limit_usd: number;
   state: 'queued' | 'running' | 'done' | 'stopped';

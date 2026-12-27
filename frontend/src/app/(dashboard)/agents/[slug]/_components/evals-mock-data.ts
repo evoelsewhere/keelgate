@@ -145,6 +145,10 @@ export function trial(over: Partial<EvalTrial> = {}): EvalTrial {
       { field: 'model', before: NOW.model, after: HAIKU },
     ],
     cases: CASES.slice(0, 3).map(({ id, name, revision }) => ({ id, name, revision })),
+    memories: [
+      { id: 'mem-1', version: 1, start: true },
+      { id: 'mem-2', version: 3, start: true },
+    ],
     grader_model: 'openai/system-one',
     limit_usd: 20,
     state: 'done',

@@ -163,6 +163,14 @@ type TrialCase struct {
 	Revision int    `json:"revision"`
 }
 
+// TrialMemory is a note that both versions of a comparison work with, as it was when the comparison began.
+type TrialMemory struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	// Start is true for one that each run starts with. The others are there for recall.
+	Start bool `json:"start"`
+}
+
 // EvalTrial is a comparison of two versions.
 type EvalTrial struct {
 	ID          string                 `json:"id"`
@@ -171,6 +179,7 @@ type EvalTrial struct {
 	After       AgentVersion           `json:"after"`
 	Changes     []ConfigChange         `json:"changes"`
 	Cases       []TrialCase            `json:"cases"`
+	Memories    []TrialMemory          `json:"memories"`
 	GraderModel string                 `json:"grader_model,omitempty"`
 	LimitUSD    float64                `json:"limit_usd"`
 	State       TrialState             `json:"state"`

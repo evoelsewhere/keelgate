@@ -204,6 +204,8 @@ func (s *memNotes) OwnerMemories(context.Context, string, MemoryOwner) ([]Memory
 	return s.listed, nil
 }
 
+func (s *memNotes) ProposalOf(context.Context, string) (*Memory, error) { return nil, nil }
+
 func (s *memNotes) Memory(_ context.Context, _, id string) (*Memory, error) {
 	i := slices.IndexFunc(s.listed, func(m Memory) bool { return m.ID == id })
 	if i < 0 {

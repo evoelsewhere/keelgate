@@ -646,3 +646,70 @@ func TestCheckFirst_VouchesWhileTheFolderIsKept(t *testing.T) {
 		t.Errorf("state %s, vouched for %d, kept %v: %v", state, beats, c.box.volumes, c.runErrors())
 	}
 }
+
+// trialNotes is what the comparison of a run holds.
+type trialNotes struct {
+	evalRuns
+	notes []GivenMemory
+}
+
+func (n trialNotes) TrialMemories(context.Context, string) ([]GivenMemory, error) {
+	return slices.Clone(n.notes), nil
+}
+
+// The runs of a comparison work with the notes of the agent as they were when it began. Nothing they do counts for a note.
+func TestTrial_WorksWithTheMemoriesOfItsAgent(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	parent := seedModeAgentType(t, repo, IdentityModeAutonomous)
+	trial := AgentType{ID: "trial-1", TenantID: "t-1", Slug: "trial-x", TrialOf: parent.ID, State: AgentTypeStateActive, IdentityMode: IdentityModeAutonomous}
+	if err := repo.CreateAgentType(t.Context(), trial); err != nil {
+		t.Fatal(err)
+	}
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: trial.ID, State: RunStateActive, CreatedBy: evalRunCreator})
+	owner := MemoryOwner{AgentTypeID: parent.ID}
+	store := &memNotes{usable: []Memory{note("newer", owner, TrustPerson, 9, "Written since.")}}
+	f.run.SetMemories(store)
+	f.run.SetEvals(trialNotes{notes: []GivenMemory{
+		{ID: "mem-a", MemoryOwner: owner, MemoryBody: MemoryBody{Text: "Run the tests with -p 1."}, Version: 1, Given: givenAtStart, State: MemoryActive},
+		{ID: "mem-b", MemoryOwner: owner, MemoryBody: MemoryBody{Text: "The database needs Docker."}, Version: 1, State: MemoryActive}}})
+
+	block, err := f.run.pickMemories(t.Context(), trial, Run{ID: "run-1"}, nil)
+	if err != nil || !strings.Contains(block, "[mem-a] Run the tests") || strings.Contains(block, "mem-b") || !strings.Contains(block, "1 more did not fit") {
+		t.Errorf("it starts with %q, %v", block, err)
+	}
+	for query, want := range map[string]string{"": "mem-a", "docker": "mem-b", "since": ""} {
+		found, err := f.run.Recall(t.Context(), "run-1", query)
+		got := ""
+		for _, m := range found {
+			got += m.ID
+		}
+		if err != nil || got != want {
+			t.Errorf("a search for %q found %q, %v, want %q", query, got, err, want)
+		}
+	}
+	if err = f.run.MemoryFeedback(t.Context(), "run-1", MemoryFeedbackBody{Memory: "mem-a", Feedback: FeedbackHelped}); !errors.Is(err, errTrialMemories) {
+		t.Errorf("feedback: %v", err)
+	}
+	if len(store.given) != 0 || len(store.feedback) != 0 {
+		t.Errorf("recorded %+v and %+v", store.given, store.feedback)
+	}
+	// The page of the run shows what it started with to who may read the agent.
+	list, err := f.run.RunMemories(withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1"), "run-1")
+	if err != nil || len(list.Memories) != 1 || list.Memories[0].ID != "mem-a" {
+		t.Errorf("the page shows %+v, %v", list, err)
+	}
+}
+
+func TestMemoriesToTry(t *testing.T) {
+	f, _, _, _ := newTestService(t)
+	store := &memNotes{}
+	f.run.SetMemories(store)
+	for i := range maxRunMemories + 1 {
+		store.usable = append(store.usable, note(fmt.Sprintf("m%02d", i), ofAgent, TrustPerson, 1+i, "x"))
+	}
+	store.usable = append(store.usable, note("shop", ofShop, TrustPerson, 1, "x"))
+	got, err := f.run.memoriesToTry(t.Context(), AgentType{ID: ofAgent.AgentTypeID})
+	if err != nil || len(got) != maxRunMemories+1 || got[0] != (TrialMemory{ID: "m10", Version: 1, Start: true}) || got[maxRunMemories] != (TrialMemory{ID: "m00", Version: 1}) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}

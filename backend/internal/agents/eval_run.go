@@ -66,6 +66,8 @@ type evalRuns interface {
 	SealKept(ctx context.Context, runID string) error
 	// WorksSince is when the run of a trial got its first message, nil before.
 	WorksSince(ctx context.Context, runID string) (*time.Time, error)
+	// TrialMemories are the notes that both versions of the run's comparison work with.
+	TrialMemories(ctx context.Context, runID string) ([]GivenMemory, error)
 }
 
 // SetEvals lets comparisons run.
@@ -95,6 +97,29 @@ func (s *RunService) triedVersion(ctx context.Context, at AgentType, run Run) (A
 	v := tried.Version
 	at.SystemPrompt, at.ModelID, at.ReasoningEffort, at.Framework = v.Instructions+trialInstructions, &v.Model, v.ReasoningEffort, v.Framework
 	return at, nil
+}
+
+// memoriesToTry are the notes in use of an agent, which the runs of a comparison that begins now work with. They are chosen
+// once, so that both versions get the same. A trial knows no repository, so it has none of the notes of one.
+func (s *RunService) memoriesToTry(ctx context.Context, at AgentType) ([]TrialMemory, error) {
+	if s.memories == nil {
+		return nil, nil
+	}
+	usable, err := s.memories.UsableMemories(ctx, at.TenantID, at.ID, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read the memories of the agent: %w", err)
+	}
+	var out []TrialMemory
+	chosen, _ := chooseMemories(usable)
+	for _, m := range chosen {
+		out = append(out, TrialMemory{ID: m.ID, Version: m.Version, Start: true})
+	}
+	for _, m := range usable {
+		if !slices.ContainsFunc(chosen, func(c Memory) bool { return c.ID == m.ID }) {
+			out = append(out, TrialMemory{ID: m.ID, Version: m.Version})
+		}
+	}
+	return out, nil
 }
 
 var errSealGone = errors.New("the prepared folder of the case is gone; prepare it again")

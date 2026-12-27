@@ -157,7 +157,7 @@ func (r *PostgresRepository) SealOutcome(ctx context.Context, runID string) (sta
 	return state, message, nil
 }
 
-const trialColumns = `t.id, t.tenant_id, t.agent_type_id, t.before, t.after, t.before_key, t.after_key, t.cases, t.grader_model, t.limit_usd::float8, t.state, t.verdict,
+const trialColumns = `t.id, t.tenant_id, t.agent_type_id, t.before, t.after, t.before_key, t.after_key, t.cases, t.memories, t.grader_model, t.limit_usd::float8, t.state, t.verdict,
 	t.case_verdicts, t.stop_reason, t.created_by, t.created_at, t.ended_at,
 	COALESCE((SELECT SUM(e.cost_usd) FROM eval_results e WHERE e.trial_id = t.id), 0)::float8, (SELECT COUNT(*) FROM eval_results e WHERE e.trial_id = t.id)`
 
@@ -168,7 +168,7 @@ func (r *PostgresRepository) queryTrials(ctx context.Context, rest string, args 
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (EvalTrial, error) {
 		var t EvalTrial
-		err := row.Scan(&t.ID, &t.TenantID, &t.AgentTypeID, &t.Before, &t.After, &t.BeforeKey, &t.AfterKey, &t.Cases, &t.GraderModel, &t.LimitUSD, &t.State,
+		err := row.Scan(&t.ID, &t.TenantID, &t.AgentTypeID, &t.Before, &t.After, &t.BeforeKey, &t.AfterKey, &t.Cases, &t.Memories, &t.GraderModel, &t.LimitUSD, &t.State,
 			&t.Verdict, &t.Verdicts, &t.StopReason, &t.CreatedBy, &t.CreatedAt, &t.EndedAt, &t.SpentUSD, &t.Runs)
 		return t, err
 	})
@@ -199,9 +199,9 @@ func (r *PostgresRepository) OpenEvalTrials(ctx context.Context) ([]EvalTrial, e
 
 func (r *PostgresRepository) CreateEvalTrial(ctx context.Context, t EvalTrial) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO eval_trials (id, tenant_id, agent_type_id, before, after, before_key, after_key, cases, grader_model, limit_usd, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		t.ID, t.TenantID, t.AgentTypeID, t.Before, t.After, t.BeforeKey, t.AfterKey, t.Cases, t.GraderModel, t.LimitUSD, t.CreatedBy)
+		INSERT INTO eval_trials (id, tenant_id, agent_type_id, before, after, before_key, after_key, cases, memories, grader_model, limit_usd, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		t.ID, t.TenantID, t.AgentTypeID, t.Before, t.After, t.BeforeKey, t.AfterKey, t.Cases, append([]TrialMemory{}, t.Memories...), t.GraderModel, t.LimitUSD, t.CreatedBy)
 	if isUniqueViolation(err) {
 		return fmt.Errorf("%w: a comparison of this agent runs already", ErrEvalConflict)
 	}
@@ -243,12 +243,13 @@ func (r *PostgresRepository) EvalResults(ctx context.Context, trialID string) ([
 }
 
 // EarlierResults are the latest results of a version on a revision of a case from other comparisons since a time, three
-// at most.
+// at most. Only comparisons with the same notes as exceptTrial count: a run may pass a case because of one.
 func (r *PostgresRepository) EarlierResults(ctx context.Context, caseID string, revision int, versionKey, exceptTrial string, since time.Time) ([]bool, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT passed FROM eval_results
-		WHERE  case_id = $1 AND revision = $2 AND version_key = $3 AND trial_id <> $4 AND state = 'done' AND ended_at > $5
-		ORDER  BY ended_at DESC LIMIT $6`, caseID, revision, versionKey, exceptTrial, since, evalTries)
+		SELECT e.passed FROM eval_results e JOIN eval_trials t ON t.id = e.trial_id JOIN eval_trials this ON this.id = $4
+		WHERE  e.case_id = $1 AND e.revision = $2 AND e.version_key = $3 AND e.trial_id <> $4 AND e.state = 'done' AND e.ended_at > $5
+		AND    t.memories @> this.memories AND t.memories <@ this.memories
+		ORDER  BY e.ended_at DESC LIMIT $6`, caseID, revision, versionKey, exceptTrial, since, evalTries)
 	if err != nil {
 		return nil, fmt.Errorf("query earlier eval results: %w", err)
 	}
@@ -304,6 +305,27 @@ func (r *PostgresRepository) EndEvalResult(ctx context.Context, e EvalResult) er
 		return fmt.Errorf("end eval result: %w", err)
 	}
 	return nil
+}
+
+// TrialMemories are the notes that a run of a comparison works with, in the versions of the comparison: those it starts with,
+// and with no Given those that it can search for.
+func (r *PostgresRepository) TrialMemories(ctx context.Context, runID string) ([]GivenMemory, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT m.id, COALESCE(m.agent_type_id, ''), COALESCE(m.repository, ''), v.version, v.version <> m.version, m.state, m.trust, v.text, v.reason, v.sources,
+		       CASE WHEN (n.note->>'start')::boolean THEN 'start' ELSE '' END, e.started_at
+		FROM   eval_results e JOIN eval_trials t ON t.id = e.trial_id
+		CROSS  JOIN LATERAL jsonb_array_elements(t.memories) WITH ORDINALITY AS n(note, place)
+		JOIN   memories m ON m.id = n.note->>'id'
+		JOIN   memory_versions v ON v.memory_id = m.id AND v.version = (n.note->>'version')::int
+		WHERE  e.run_id = $1 ORDER BY n.place`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("query the memories of a comparison: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (GivenMemory, error) {
+		var g GivenMemory
+		err := row.Scan(&g.ID, &g.AgentTypeID, &g.Repository, &g.Version, &g.ChangedSince, &g.State, &g.Trust, &g.Text, &g.Reason, &g.Sources, &g.Given, &g.GivenAt)
+		return g, err
+	})
 }
 
 func (r *PostgresRepository) TriedRun(ctx context.Context, runID string) (triedRun, error) {

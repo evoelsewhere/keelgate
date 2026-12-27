@@ -257,10 +257,14 @@ no connector, no MCP tool, no host, also when its environment names some. It sta
 causes starts no trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its sandbox and the
 session closes. One trial runs at a time on the install, and only while no other run waits.
 
+Both versions work with the notes that the agent had in use when the comparison began (`eval_trials.memories`), in the
+versions of that time: each run starts with those that a run at work would start with and finds the others with `recall`.
+A trial knows no repository, so it gets no notes of one. What a trial gets and says counts for no note.
+
 **The rule** (`eval_rule.go`) looks for a version that broke something:
 
 1. A case counts when the present version passes it three times of three. Results of the last seven days are used again for
-   the same version, revision of the case, skills and environments.
+   the same version, revision of the case, skills, environments and notes in use.
 2. The new version runs once, and up to two times more when it fails.
 3. When it passes at most once of three, both versions run three times more, in turn.
 4. It is `worse` when it passes at most one of those and the present one at least two.
