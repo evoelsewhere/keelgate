@@ -21,9 +21,10 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { Composer as MessageComposer } from '../../../../../_components/composer';
 import { sendBlocker, trimmed } from '../../../../../_lib/tags';
 import { useTagSearch } from '../../../../../_lib/use-tag-search';
+import { carryDraft } from '../../../../../chat/_lib/hand-over';
 import { useRunContext } from '../_context/run-context';
 import { useRunLayout } from '../_lib/run-layout';
-import type { RunView } from '../_lib/run-view';
+import { ENDED, type RunView } from '../_lib/run-view';
 import { COMPOSER_MOVE_MS, EDGE, NOWRAP, READING_WIDTH, RING } from '../_lib/run-styles';
 
 /** The composer's frame, which a new chat's composer shares. */
@@ -100,7 +101,16 @@ function Pending({ run }: { run: RunView }) {
  * The composer offers only what the API does: one message, read at the agent's next step while it
  * works, and Stop, which ends the turn. A strip on top says what the agent is doing now.
  */
-export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect }) {
+export function Composer({
+  run,
+  enterFrom,
+  onWriting,
+}: {
+  run: RunView;
+  enterFrom?: DOMRect;
+  /** Told whether the field holds a message that was not sent. */
+  onWriting?: (writing: boolean) => void;
+}) {
   const {
     addHumanMessage,
     interruptRun,
@@ -131,6 +141,8 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
   // The list of things to tag is for those who may start runs of this agent.
   const search = useTagSearch(agentType?.can_run ? agentType.id : undefined, run.id);
   const text = draft.text;
+  const writing = !!text.trim();
+  useEffect(() => onWriting?.(writing), [onWriting, writing]);
 
   // A composer handed over by the chat page moves here from where that page's composer stood.
   const frameRef = useRef<HTMLDivElement>(null);
@@ -146,9 +158,9 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
     return () => move.cancel();
   }, [enterFrom]);
 
-  const closed = refusedAsEnded;
+  const closed = refusedAsEnded || (run.state !== undefined && ENDED.has(run.state));
   const allowed = canSteer !== false;
-  const ready = !!text.trim() && allowed && !isStarting && !closed;
+  const ready = writing && allowed && !isStarting && !closed;
   const working = run.state === 'active';
   const waiting = run.state === 'idle';
   const name = run.agent.name;
@@ -174,7 +186,7 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
     }
   }, [run.state, allowed, phone]);
 
-  const stop = working && !text.trim() && !closed;
+  const stop = working && !writing && !closed;
   const action = stop ? (
     <PermissionHint allowed={allowed} action="stop this run">
       <Button
@@ -213,12 +225,14 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
     onBlur: () => setFocused(false),
     placeholder: !allowed
       ? 'You cannot message this run'
-      : // A phone's one line holds the name and no more.
-        isStarting || (working && phone)
-        ? `Message ${name}`
-        : working
-          ? `Message ${name}. It reads this at its next step.`
-          : `Reply to ${name}`,
+      : closed
+        ? 'This run has ended'
+        : // A phone's one line holds the name and no more.
+          isStarting || (working && phone)
+          ? `Message ${name}`
+          : working
+            ? `Message ${name}. It reads this at its next step.`
+            : `Reply to ${name}`,
   };
 
   return (
@@ -227,6 +241,7 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
         <Stack ref={frameRef} overflow="hidden" style={BOX}>
           <Strip
             run={run}
+            draft={draft}
             closed={closed}
             allowed={allowed}
             isStarting={isStarting}
@@ -280,6 +295,7 @@ function after(returned: MentionFieldValue, typed: MentionFieldValue): MentionFi
 /** The line over the field: what the agent is doing, or why a message would not reach it. */
 function Strip({
   run,
+  draft,
   closed,
   allowed,
   isStarting,
@@ -287,6 +303,7 @@ function Strip({
   waiting,
 }: {
   run: RunView;
+  draft: MentionFieldValue;
   closed: boolean;
   allowed: boolean;
   isStarting: boolean;
@@ -349,7 +366,9 @@ function Strip({
       </Text>
       {closed && (
         <Button size="sm" variant="outline" asChild>
-          <Link href={APP_ROUTES.chatWith(run.agent.slug)}>New run</Link>
+          <Link href={APP_ROUTES.chatWith(run.agent.slug)} onNavigate={() => carryDraft(draft)}>
+            New run
+          </Link>
         </Button>
       )}
     </Stack>

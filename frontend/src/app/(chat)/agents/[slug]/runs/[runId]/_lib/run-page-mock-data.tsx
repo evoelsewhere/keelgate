@@ -51,6 +51,8 @@ export interface MockRun {
   pause?: RunPause;
   /** A move to the front finds only runs that were passed often. */
   stays?: boolean;
+  /** The run has ended before the page heard of it, so a reply is refused. */
+  refusesReplies?: boolean;
 }
 
 /** Wraps a payload in the stream's envelope, `seconds` after `start`. */
@@ -736,7 +738,17 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
         byId(url.pathname)?.memories ?? { memories: [], proposal: null },
       'GET /api/agents/types/:id/graders': { graders: RUN_GRADERS },
       'GET /api/agents/types/:slug/runs': { data: earlier, next_cursor: null },
-      'POST /api/agents/runs/:id/messages': {},
+      'POST /api/agents/runs/:id/messages': ({ url }: MockRequest) =>
+        byId(url.pathname)?.refusesReplies
+          ? Response.json(
+              {
+                code: 'conflict',
+                message: 'run is not accepting messages',
+                details: { reason: 'run_closed' },
+              },
+              { status: 409 },
+            )
+          : {},
       'POST /api/agents/runs/:id/interrupt': {},
       'POST /api/agents/runs/:id/run-again': () =>
         Response.json({ message: 'the agent of this run no longer exists' }, { status: 409 }),

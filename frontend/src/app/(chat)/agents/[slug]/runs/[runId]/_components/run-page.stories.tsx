@@ -167,6 +167,16 @@ export const WaitingWithoutPermission: Story = {
   decorators: runStory([waitingRun(false)]),
 };
 
+/** The run ended before the reply reached it: the reply is back in the field, for a new run. */
+export const EndedWhileReplying: Story = {
+  args: args(waitingRun()),
+  decorators: runStory([{ ...waitingRun(), refusesReplies: true }]),
+  play: async ({ canvasElement }) => {
+    const field = await within(canvasElement).findByRole('textbox', { name: /^Message/ });
+    await userEvent.type(field, 'Keep the old name, and add a note to the changelog.{Enter}');
+  },
+};
+
 /** Stopped by an error: the result says which and what to do, and the header runs it again. */
 export const Failed: Story = { args: args(failedRun()), decorators: runStory([failedRun()]) };
 

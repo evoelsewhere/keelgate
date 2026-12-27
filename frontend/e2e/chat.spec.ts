@@ -59,4 +59,36 @@ test.describe('/chat: Chat', () => {
     await expect(page.getByRole('button', { name: 'Agent: Reviewer' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Describe the task' })).toBeEnabled();
   });
+
+  test('takes a reply that an ended run refused to a new run', async ({ page }) => {
+    await page.route('**/api/agents/runs/run-1', (route) =>
+      json(route, {
+        data: { id: 'run-1', state: 'idle', created_at: '2026-10-14T08:00:00Z', sources: [] },
+        agent_type: agent('coder', 'Coder'),
+        can_steer: true,
+      }),
+    );
+    await page.route('**/api/agents/runs/run-1/messages', (route) =>
+      route.fulfill({
+        status: 409,
+        json: {
+          code: 'conflict',
+          message: 'run is not accepting messages',
+          details: { reason: 'run_closed' },
+        },
+      }),
+    );
+    await page.goto('/agents/coder/runs/run-1');
+    const reply = page.getByRole('textbox', { name: 'Message Coder' });
+    await reply.pressSequentially('Take the second option');
+    await reply.press('Enter');
+    await expect(page.getByText('This run has ended.')).toBeVisible();
+    await expect(reply).toHaveText('Take the second option');
+
+    await page.getByRole('link', { name: 'New run' }).click();
+    await expect(page).toHaveURL(/\/chat\?agent=coder$/);
+    await expect(page.getByRole('textbox', { name: 'Describe the task' })).toHaveText(
+      'Take the second option',
+    );
+  });
 });

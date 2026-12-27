@@ -1,7 +1,9 @@
+import { createElement, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RunView } from '../_lib/run-view';
+import { carriedDraft, forgetCarriedDraft } from '../../../../../chat/_lib/hand-over';
 import { Composer } from './run-composer';
 
 const context = vi.hoisted(() => ({
@@ -19,6 +21,12 @@ vi.mock('../_context/run-context', () => ({
     stopError: null,
     ...context,
   }),
+}));
+
+// Outside of Next there is no router to navigate with, so a click stands for the navigation.
+vi.mock('next/link', () => ({
+  default: ({ onNavigate, ...props }: ComponentProps<'a'> & { onNavigate?: () => void }) =>
+    createElement('a', { ...props, onClick: onNavigate }),
 }));
 
 const run = { agent: { name: 'Coder', slug: 'coder' }, queued: [] } as unknown as RunView;
@@ -101,6 +109,15 @@ describe('Composer states', () => {
       '/chat?agent=coder',
     );
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('takes the message along to the new run', async () => {
+    context.refusedAsEnded = true;
+    context.returned = { draft: { text: 'One more thing', mentions: [] }, error: null };
+    render(<Composer run={{ ...run, state: 'completed' }} />);
+    await userEvent.click(screen.getByRole('link', { name: 'New run' }));
+    expect(carriedDraft()?.text).toBe('One more thing');
+    forgetCarriedDraft();
   });
 });
 

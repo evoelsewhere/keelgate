@@ -56,7 +56,7 @@ import { useTagSearch } from '../../_lib/use-tag-search';
 import { offeredModels, runFields, takesRunChoice, type RunChoice } from '../_lib/run-model';
 import { useActiveAgents } from '../_hooks/use-active-agents';
 import { useOwnRuns } from '../_hooks/use-own-runs';
-import { handOver } from '../_lib/hand-over';
+import { carriedDraft, forgetCarriedDraft, handOver } from '../_lib/hand-over';
 import { selectAgent } from '../_lib/select-agent';
 import { AgentNote } from './agent-note';
 import { AgentPicker } from './agent-picker';
@@ -266,7 +266,11 @@ export function ChatPage({
   const canCreateDelegated = useHasScope('agents:types:delegated:write');
   const canCreateAutonomous = useHasScope('agents:types:autonomous:write');
   const canCreate = (canCreateDelegated || canCreateAutonomous) && !locked;
-  const [draft, setDraft] = useState<Draft>({ task: EMPTY_MENTION_VALUE, choice: null });
+  const [draft, setDraft] = useState<Draft>(() => ({
+    task: carriedDraft() ?? EMPTY_MENTION_VALUE,
+    choice: null,
+  }));
+  useEffect(forgetCarriedDraft, []);
   const [picked, setPicked] = useState<Agent | null>(null);
   const [drawer, setDrawer] = useState(false);
   const router = useRouter();
