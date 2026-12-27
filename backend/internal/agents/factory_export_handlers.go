@@ -113,7 +113,6 @@ func (c *Controller) exportRefused(ctx context.Context, w http.ResponseWriter, e
 	case errors.Is(err, errExportWrite):
 		err = api.ForbiddenError(api.ErrCodeForbidden, errExportWrite.Error(), map[string]any{"field": "repository"})
 	case errors.Is(err, errExportPermission):
-		c.logger.Warn(ctx, "a connection may not open a pull request", logging.Field{Key: "error", Value: err.Error()})
 		err = unprocessable("github_permission_missing", errExportPermission.Error(), map[string]any{"field": "connection"})
 	}
 	c.importRefused(ctx, w, err)

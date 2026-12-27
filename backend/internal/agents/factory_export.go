@@ -416,10 +416,12 @@ func (s *RepositoryImportService) propose(ctx context.Context, tenantID, connect
 		return ghclient.PullRequest{}, fmt.Errorf("mint a token for the repository: %w", err)
 	}
 	if err != nil {
+		s.logger.Warn(ctx, "a connection gives no token that opens pull requests", logging.Field{Key: "tenant_id", Value: tenantID})
 		return ghclient.PullRequest{}, fmt.Errorf("%w: %w", errExportPermission, err)
 	}
 	pr, err := s.writer.ProposeChange(ctx, minted.Token, owner, repo, change)
 	if status, ok := errors.AsType[*ghclient.StatusError](err); ok && (status.Code == 403 || status.Code == 404) && !errors.Is(err, ghclient.ErrRateLimited) {
+		s.logger.Warn(ctx, "GitHub refused to open a pull request", logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "status", Value: status.Code})
 		return pr, fmt.Errorf("%w: %w", errExportPermission, err)
 	}
 	return pr, err
