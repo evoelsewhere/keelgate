@@ -171,6 +171,9 @@ func (w *EvalWorker) beginSeal(ctx context.Context, c EvalCase) error {
 	}
 	err = w.runs.startEvalRun(ctx, evalRun{id: runID, agent: *at, message: "Prepare the folder of the case " + c.Name + ".",
 		command: sealCommand(c.PrepareCommand), purpose: checkSeal})
+	if atFactoryLimit(err) {
+		return w.store.FailSeal(ctx, c.ID, notStarted(err))
+	}
 	if err != nil {
 		return errors.Join(err, w.store.FailSeal(ctx, c.ID, "The run that prepares the folder could not start."))
 	}
@@ -321,7 +324,14 @@ func (w *EvalWorker) begin(ctx context.Context, t EvalTrial, c EvalCase, next Ev
 	if err != nil || !begun {
 		return err
 	}
-	err = w.runs.startEvalRun(ctx, evalRun{id: next.RunID, agent: *at, message: c.Message, command: trialCommand, purpose: checkTrial})
+	err = w.runs.startEvalRun(ctx, evalRun{id: next.RunID, agent: *at, message: c.Message, command: trialCommand, purpose: checkTrial, graderModel: t.GraderModel})
+	if atFactoryLimit(err) {
+		// The next run would be refused too, so the comparison ends and says why.
+		next.State, next.Output = ResultError, notStarted(err)
+		t.State, t.StopReason = TrialStopped, notStarted(err)
+		_, endErr := w.store.EndEvalTrial(ctx, t)
+		return errors.Join(endErr, w.store.EndEvalResult(ctx, next))
+	}
 	if err != nil {
 		next.State, next.Output = ResultError, "The run could not start."
 		return errors.Join(err, w.store.EndEvalResult(ctx, next))

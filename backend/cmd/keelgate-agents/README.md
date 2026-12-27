@@ -393,6 +393,9 @@ manages the factory sets it, in the console on the tab **Limits** or with the MC
   held to is at most 10 seconds old. So the month can pass the limit by what is at work then and what starts in those seconds.
 - **The cost of grading** is the one that was noted with each grade and eval. A grade that is made again keeps only its last
   cost, and a call that failed has none.
+- **A run that waits in the queue** is held to both again when its turn comes. It fails with the reason.
+- **Evals are held to both as well**, with the limit of the agent that they try. `grader_model` has to be one of `models`. A
+  comparison that comes to the limit stops, and its `stop_reason` says so.
 - It does not bound the scopes of the platform, such as that to start runs of another agent. The maker's own scopes do.
 - General has no limit.
 

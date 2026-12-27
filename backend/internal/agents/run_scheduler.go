@@ -438,6 +438,9 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 		s.failStart(ctx, span, err, run.ID, RunStatePending, fmt.Sprintf("The agent's framework %q is not supported. Choose another one in its settings.", at.Framework))
 		return placement{}, false
 	}
+	if s.refusedByFactory(ctx, span, run, claimedAt, *at) {
+		return placement{}, false
+	}
 	ahead, err := s.placement.RunsAhead(ctx, run.ID)
 	if err != nil {
 		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, err, unplacedReason)

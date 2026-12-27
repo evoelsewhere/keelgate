@@ -346,6 +346,14 @@ func (s *EvalService) prepareTrial(ctx context.Context, at AgentType, t *EvalTri
 		if err = s.types.mayUseModel(ctx, t.GraderModel); err != nil {
 			return err
 		}
+		// Nothing else of the agent is asked for here: a trial does without its connections.
+		asks := AgentType{TenantID: at.TenantID, FactoryID: factoryOfAgent(at), GrantScopes: deriveInferenceScopes(t.GraderModel)}
+		if err = checkFactoryLimit(ctx, s.types.limits, asks, nil); err != nil {
+			return err
+		}
+	}
+	if err = s.runs.checkFactoryBudget(ctx, at); err != nil {
+		return err
 	}
 	t.Cases, err = s.readyCases(ctx, at)
 	return err

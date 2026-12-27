@@ -133,6 +133,57 @@ func TestRuns_StayWithinTheLimitOfTheirFactory(t *testing.T) {
 	}
 }
 
+// The runs of evals are held to the limit of the factory of the agent that they try, whose hidden agent is in none.
+func TestEvals_StayWithinTheLimitOfTheFactory(t *testing.T) {
+	spent, haiku := &FactoryBudgetError{LimitUSD: 50}, map[string]*policy.FactoryLimit{"f-1": onlyModels("anthropic/haiku")}
+	for name, tc := range map[string]struct {
+		limits *fakeLimits
+		grader string
+		want   error
+	}{
+		"no limit":                {&fakeLimits{}, "openai/judge", nil},
+		"within the limit":        {&fakeLimits{limits: haiku}, "", nil},
+		"the month is spent":      {&fakeLimits{budget: spent}, "", spent},
+		"a judge not allowed":     {&fakeLimits{limits: haiku}, "openai/judge", policy.ErrFactoryLimit},
+		"a judge that is allowed": {&fakeLimits{limits: haiku}, "anthropic/haiku", nil},
+	} {
+		svc, repo, _, _ := newTestServiceWithEval(t, allowAllEvaluator{})
+		svc.run.SetFactoryLimits(tc.limits)
+		svc.at.SetFactoryLimits(tc.limits)
+		svc.at.SetCallerScopes(heldScopes{"inference:use"})
+		svc.run.SetChecks(&memoryChecks{repo: repo, checks: map[string]*storedCheck{}}, &checkExec{})
+		parent := AgentType{ID: "at-1", TenantID: "t1", Slug: "bot", FactoryID: "f-1"}
+		seedAgentType(t, repo, parent)
+		hidden := seedAgentType(t, repo, AgentType{ID: "at-try", TenantID: "t1", Slug: "trial-bot", TrialOf: "at-1", GrantScopes: deriveInferenceScopes("anthropic/haiku")})
+		err := svc.run.startEvalRun(t.Context(), evalRun{id: "run-1", agent: hidden, message: "x", command: trialCommand, purpose: checkTrial, graderModel: tc.grader})
+		if _, started := repo.runs["run-1"]; !errors.Is(err, tc.want) || started != (tc.want == nil) {
+			t.Errorf("%s: a run of a trial = %v, started %t", name, err, started)
+		}
+		b := newEvalBench(t, "a")
+		b.trial.State = TrialDone
+		trial := EvalTrial{GraderModel: tc.grader}
+		err = (&EvalService{store: oneTrial{b}, types: svc.at, runs: svc.run}).prepareTrial(withRunCallerCtx(t.Context(), "t1", "ann"), parent, &trial)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: a comparison = %v", name, err)
+		}
+		if tc.want == nil {
+			continue
+		}
+		w := httptest.NewRecorder()
+		(&Controller{logger: logging.NewLoggerWithOutput(nil)}).evalAnswer(t.Context(), w, http.StatusCreated, nil, err)
+		if w.Code >= http.StatusInternalServerError || !strings.Contains(w.Body.String(), "factory") {
+			t.Errorf("%s: answered with %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
+// oneTrial is a store of evals with the cases of a bench and no comparison before.
+type oneTrial struct{ *evalBench }
+
+func (oneTrial) EvalTrials(context.Context, string, string, int) ([]EvalTrial, error) {
+	return nil, nil
+}
+
 type agentsOfTenant []AgentType
 
 func (l agentsOfTenant) ListAgentTypes(context.Context, string) ([]AgentType, error) { return l, nil }
