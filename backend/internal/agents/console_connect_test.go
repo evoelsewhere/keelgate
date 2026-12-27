@@ -17,11 +17,13 @@ import (
 	gitlabclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/gitlab"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	planeclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/plane"
+	servicenowclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/servicenow"
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	atlassianintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/atlassian"
 	gitlabintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/gitlab"
 	planeintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/plane"
+	servicenowintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/servicenow"
 	slackintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -47,7 +49,9 @@ type providersFake struct {
 	group  string
 	cloud  string
 	scopes string
-	calls  []string
+	// incidents is the status of a read of ServiceNow's incidents.
+	incidents int
+	calls     []string
 }
 
 func (f *providersFake) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -82,6 +86,15 @@ func (f *providersFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `[]`)
 	case path == "/_edge/tenant_info":
 		_, _ = fmt.Fprintf(w, `{"cloudId":%q}`, f.cloud)
+	case path == "/oauth_token.do" && r.Header.Get("X-Asked-Host") == "acme.service-now.com":
+		if _ = r.ParseForm(); r.Form.Get("client_id") != "app-1" && r.Form.Get("client_id") != "app-2" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, `{"access_token":"access","expires_in":1799}`)
+	case path == "/api/now/table/incident":
+		w.WriteHeader(f.incidents)
+		_, _ = io.WriteString(w, `{"result":[]}`)
 	case strings.HasPrefix(path, "/ex/jira/"):
 		_, _ = io.WriteString(w, `{}`)
 	default:
@@ -93,7 +106,7 @@ func (f *providersFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func connectHarness(t *testing.T) (*consoleHarness, *providersFake) {
 	t.Helper()
 	h := newConsoleHarness(t, &memConsoleStore{}, "t1")
-	f := &providersFake{team: "T04E8R1LP", group: "acme/platform", cloud: testCloudID, scopes: strings.Join(slackintegration.ManifestScopes(), ",")}
+	f := &providersFake{team: "T04E8R1LP", group: "acme/platform", cloud: testCloudID, scopes: strings.Join(slackintegration.ManifestScopes(), ","), incidents: http.StatusOK}
 	server := httptest.NewServer(f)
 	t.Cleanup(server.Close)
 	u, err := url.Parse(server.URL)
@@ -104,10 +117,11 @@ func connectHarness(t *testing.T) (*consoleHarness, *providersFake) {
 	logger := logging.NewLoggerWithOutput(h.log)
 	base := httpclient.NewWithTransport("console-test", logger, 5*time.Second, f, nil)
 	h.authoring.WithConnectors(map[string]integrations.ConsoleConnector{
-		slackintegration.Provider:     slackintegration.NewConnector(slackclient.NewClientWith(base)),
-		gitlabintegration.Provider:    gitlabintegration.NewConnector(gitlabclient.NewClientWith(base)),
-		planeintegration.Provider:     planeintegration.NewConnector(planeclient.NewClientWith(base)),
-		atlassianintegration.Provider: atlassianintegration.NewConnector(atlassianclient.NewClientWith(base)),
+		slackintegration.Provider:      slackintegration.NewConnector(slackclient.NewClientWith(base)),
+		gitlabintegration.Provider:     gitlabintegration.NewConnector(gitlabclient.NewClientWith(base)),
+		planeintegration.Provider:      planeintegration.NewConnector(planeclient.NewClientWith(base)),
+		atlassianintegration.Provider:  atlassianintegration.NewConnector(atlassianclient.NewClientWith(base)),
+		servicenowintegration.Provider: servicenowintegration.NewConnector(servicenowclient.NewClientWith(base, nil)),
 	})
 	return h, f
 }
@@ -381,5 +395,61 @@ func TestConnectNeverShowsACredential(t *testing.T) {
 				t.Errorf("%s holds %q", where, secret)
 			}
 		}
+	}
+}
+
+// ServiceNow signs in with an OAuth client: the client is no account linking,
+// there are no events, and the secret is the token.
+func TestConnectServiceNow(t *testing.T) {
+	h, f := connectHarness(t)
+	id := h.startProvider("servicenow", "desk").str("id")
+	form := func(set, value string) map[string]any {
+		out := map[string]any{"site": "https://Acme.service-now.com/", "client_id": "app-1", "token": markerPlainToken}
+		if set != "" {
+			out[set] = value
+		}
+		return out
+	}
+	for _, c := range []struct{ set, value, field, reason string }{
+		{"site", "acme", "site", "malformed"},
+		{"site", "identity.internal", "site", "malformed"},
+		{"site", "other.service-now.com", "site", "not_found"},
+		{"client_id", "", "client_id", "malformed"},
+		{"client_id", "app-9", "token", "invalid_credential"},
+		{"token", "", "token", "malformed"},
+	} {
+		h.wantCheck(h.finishProvider("servicenow", id, form(c.set, c.value)), 400, c.field, c.reason)
+	}
+
+	f.incidents = http.StatusForbidden
+	got := h.want(h.finishProvider("servicenow", id, form("", "")), 200, "")
+	if !strings.Contains(got.raw, `"scopes":["read access to incidents"]`) {
+		t.Errorf("finish = %s", got.raw)
+	}
+	f.incidents = http.StatusOK
+	store := h.store.(*memConsoleStore)
+	row, _ := store.GetIntegration(t.Context(), "t1", "desk")
+	want := `{"provider":"servicenow","displayName":"acme.service-now.com","servicenow":{"instance":"acme.service-now.com",` +
+		`"clientId":"app-1","clientSecretRef":{"name":"console","key":"token"}},"endpoints":{}}`
+	if string(row.Spec) != want || len(row.Sealed) != 1 || row.Sealed[fieldToken] == "" {
+		t.Errorf("spec = %s\nwant %s, sealed %d", row.Spec, want, len(row.Sealed))
+	}
+	item := h.want(h.call("GET", base+"/desk", ""), 200, "")
+	if item.str("mcp_server") != "desk" || item.str("trigger_source") != "" || item.str("connection") != "" || item.str("webhook_path") != "" {
+		t.Errorf("item = %s", item.raw)
+	}
+
+	path := base + "/desk/credentials"
+	h.want(h.call("PUT", base+"/desk", `{"version":1,"display_name":"","tools":true,"feedback":true,"account_linking":true}`), 400, "validation_failed")
+	h.want(h.call("PUT", path, `{"version":1,"webhook_secret":"`+markerWebhookSecret+`"}`), 400, "validation_failed")
+	h.wantCheck(h.call("PUT", path, `{"version":1,"client_id":"app-9","token":"`+markerNewToken+`"}`), 400, "token", "invalid_credential")
+	h.want(h.call("PUT", path, `{"version":1,"client_id":"app-2","token":"`+markerNewToken+`"}`), 200, "")
+	after, _ := store.GetIntegration(t.Context(), "t1", "desk")
+	if after.Sealed[fieldToken] == row.Sealed[fieldToken] || string(after.Spec) != strings.Replace(want, "app-1", "app-2", 1) || len(after.Details.Warnings) != 0 {
+		t.Errorf("after = %s, %+v", after.Spec, after.Details)
+	}
+	seen := h.responses.String() + h.log.String() + store.dump()
+	if strings.Contains(seen, markerPlainToken) || strings.Contains(seen, markerNewToken) {
+		t.Error("an answer, a log or a row holds the client secret")
 	}
 }

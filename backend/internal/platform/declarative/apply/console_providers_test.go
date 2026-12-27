@@ -40,6 +40,8 @@ var providerSpecs = map[string]string{
 		`"cloudId":"0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11",` +
 		`"apiKeyRef":{"name":"console","key":"token"},"webhookSecretRef":{"name":"console","key":"webhook-secret"}},` +
 		`"accountLinking":{"clientId":"app","clientSecretRef":{"name":"console","key":"client-secret"}},"endpoints":{}}`,
+	"servicenow": `{"provider":"servicenow","displayName":"acme.service-now.com","servicenow":{"instance":"acme.service-now.com",` +
+		`"clientId":"app","clientSecretRef":{"name":"console","key":"token"}},"endpoints":{}}`,
 }
 
 // registered is what the registry holds of the integration named mine: its
@@ -86,7 +88,7 @@ func TestTwoWriters_AProviderGivesTheSameEntries(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			platform := func(b *both, origin string) apply.Options {
 				opts := b.options(origin)
-				opts.PlatformMCP = map[string]string{"slack": "http://slack-mcp:8100/mcp"}
+				opts.PlatformMCP = map[string]string{"slack": "http://slack-mcp:8100/mcp", "servicenow": "http://slack-mcp:8100/servicenow/mcp"}
 				return opts
 			}
 

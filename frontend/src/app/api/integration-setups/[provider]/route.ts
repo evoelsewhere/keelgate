@@ -1,6 +1,6 @@
 /**
- * /api/integration-setups/{provider}: starts connecting Slack, GitLab, Plane or Atlassian. The
- * route is not under /api/integrations, where a segment is an integration's name.
+ * /api/integration-setups/{provider}: starts connecting Slack, GitLab, Plane, Atlassian or
+ * ServiceNow. The route is not under /api/integrations, where a segment is an integration's name.
  *
  * POST { name }
  *      201 { data: ProviderSetup }  with the addresses to copy

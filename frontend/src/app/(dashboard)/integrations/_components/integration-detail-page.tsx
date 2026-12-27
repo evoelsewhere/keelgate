@@ -135,6 +135,10 @@ function checkOf({ check, provider }: Integration): PageFact[] {
   return [{ label: 'Check', icon: answered ? 'refresh-cw' : 'triangle-alert', value }];
 }
 
+/** Whether the provider has tools alone, and its events come another way. */
+const withoutEvents = ({ provider }: Integration) =>
+  isFormProvider(provider) && PROVIDER_GUIDES[provider].secret === undefined;
+
 /** What the integration feeds, each a link to it. */
 function factsOf(integration: Integration): PageFact[] {
   const { connection, mcp_server: server, trigger_source: source } = integration;
@@ -159,12 +163,16 @@ function factsOf(integration: Integration): PageFact[] {
           ),
         ]
       : []),
-    factLink(
-      'Triggers',
-      'zap',
-      source ? APP_ROUTES.triggersOnSource(source) : APP_ROUTES.triggers,
-      plural(integration.triggers, 'trigger'),
-    ),
+    ...(withoutEvents(integration)
+      ? []
+      : [
+          factLink(
+            'Triggers',
+            'zap',
+            source ? APP_ROUTES.triggersOnSource(source) : APP_ROUTES.triggers,
+            plural(integration.triggers, 'trigger'),
+          ),
+        ]),
     factLink('Agents', 'bot', APP_ROUTES.agents.list, plural(integration.agents, 'agent')),
     ...checkOf(integration),
     ...originOf(integration),
@@ -199,7 +207,7 @@ function CredentialMenu({
   onChoose: (kind: CredentialKind) => void;
 }) {
   if (!isFormProvider(integration.provider)) return null;
-  const { token, secret } = PROVIDER_GUIDES[integration.provider];
+  const { token, secret, clientSignsIn } = PROVIDER_GUIDES[integration.provider];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -210,12 +218,16 @@ function CredentialMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => onChoose('token')}>{token.replace}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => onChoose('webhook_secret')}>
-          {secret.replace}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => onChoose('client')}>
-          Replace client id and secret
-        </DropdownMenuItem>
+        {secret && (
+          <DropdownMenuItem onSelect={() => onChoose('webhook_secret')}>
+            {secret.replace}
+          </DropdownMenuItem>
+        )}
+        {!clientSignsIn && (
+          <DropdownMenuItem onSelect={() => onChoose('client')}>
+            Replace client id and secret
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -387,6 +399,17 @@ export function IntegrationDetailPage({ name }: { name: string }) {
 
       {isFormProvider(integration.provider) && integration.trigger_source && (
         <FirstEvent integration={integration} />
+      )}
+
+      {withoutEvents(integration) && (
+        <Text size="supporting" color="muted">
+          Events from {PROVIDER_LABEL[integration.provider]} come through a webhook trigger. Create
+          one with the {PROVIDER_LABEL[integration.provider]} template under{' '}
+          <Anchor asChild size="inherit">
+            <Link href={APP_ROUTES.triggers}>Triggers</Link>
+          </Anchor>
+          .
+        </Text>
       )}
 
       {integration.account_linking.enabled && (

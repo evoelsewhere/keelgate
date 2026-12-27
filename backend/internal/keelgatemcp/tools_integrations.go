@@ -17,7 +17,7 @@ func registerIntegrationTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 
 	addTool(srv, "integrations.list",
 		"List the integrations in the caller's workspace. Each connects GitHub, Slack, Plane, GitLab or Atlassian and owns a trigger source, "+
-			"a connection and an MCP server. One is connected in the console.",
+			"a connection and an MCP server, or ServiceNow and owns an MCP server alone. One is connected in the console.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "", nil))
 		})

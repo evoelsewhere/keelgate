@@ -1,4 +1,4 @@
-/** Integration tests for connecting Slack, GitLab, Plane and Atlassian, with the BFF served by MSW. */
+/** Integration tests for connecting the providers with a form, with the BFF served by MSW. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -128,6 +128,21 @@ const FORMS = [
       site: 'example-org.atlassian.net',
       token: 'example-key',
       webhook_secret: 'example-webhook-secret',
+      tools: true,
+    },
+  },
+  {
+    provider: 'servicenow' as const,
+    label: 'ServiceNow',
+    typed: {
+      Instance: 'https://Example.service-now.com/',
+      'Client ID': 'example-client',
+      'Client secret': 'example-client-secret',
+    },
+    sent: {
+      site: 'example.service-now.com',
+      client_id: 'example-client',
+      token: 'example-client-secret',
       tools: true,
     },
   },

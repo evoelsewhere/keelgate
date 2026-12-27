@@ -8,6 +8,7 @@ import { IntegrationDetailPage } from './integration-detail-page';
 import {
   CONNECTING_GITHUB,
   CONSOLE_GITHUB,
+  fromForm,
   GITHUB,
   membersPage,
   type MockIntegration,
@@ -265,6 +266,42 @@ describe('a console integration', () => {
 
     expect(screen.getByText('Use 16 to 256 letters, digits or symbols.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save secret' })).toBeDisabled();
+  });
+
+  it('replaces the client that ServiceNow is signed in with, and offers no events or accounts', async () => {
+    const mock = fromForm('servicenow');
+    serve(mock);
+    renderWithProviders(<IntegrationDetailPage name={mock.integration.name} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const edit = screen.getByRole('dialog');
+    expect(within(edit).getByText('ServiceNow tools for agents')).toBeVisible();
+    expect(within(edit).queryByText('Account linking')).not.toBeInTheDocument();
+    await userEvent.click(within(edit).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Waiting for the first event')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Replace credential' }));
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Replace client id and secret' }));
+    const id = screen.getByLabelText('Client ID');
+    expect(id).toHaveValue('example-client-id');
+    await userEvent.clear(id);
+    await userEvent.type(id, 'another-client');
+    await userEvent.type(screen.getByLabelText('New Client secret'), 'another-secret');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          method: 'PUT',
+          path: `/api/integrations/${mock.integration.name}/credentials`,
+          body: {
+            version: mock.integration.console?.version,
+            token: 'another-secret',
+            client_id: 'another-client',
+          },
+        },
+      ]),
+    );
   });
 
   it('names what uses it before it disconnects', async () => {

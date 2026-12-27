@@ -8,8 +8,8 @@ import (
 // ─── Integration ─────────────────────────────────────────────────────────────
 
 // Integration connects the tenant whose namespace holds it to one GitHub
-// organization, one Slack workspace, one Plane workspace, one GitLab group or
-// one Atlassian Cloud site. The config command projects it into a
+// organization, one Slack workspace, one Plane workspace, one GitLab group,
+// one Atlassian Cloud site or one ServiceNow instance. The config command projects it into a
 // TriggerSource, a Connection and an MCPServer of the same name.
 type Integration struct {
 	TypeMeta   `json:",inline"`
@@ -24,15 +24,16 @@ type Integration struct {
 type IntegrationSpec struct {
 	Provider string `json:"provider"`
 	// DisplayName is the account label the console shows. It defaults to
-	// github.owner, plane.workspaceSlug, gitlab.group or atlassian.site, and a
+	// github.owner, plane.workspaceSlug, gitlab.group, atlassian.site or servicenow.instance, and a
 	// Slack integration requires it.
-	DisplayName string                `json:"displayName,omitempty"`
-	GitHub      *IntegrationGitHub    `json:"github,omitempty"`
-	Slack       *IntegrationSlack     `json:"slack,omitempty"`
-	Plane       *IntegrationPlane     `json:"plane,omitempty"`
-	GitLab      *IntegrationGitLab    `json:"gitlab,omitempty"`
-	Atlassian   *IntegrationAtlassian `json:"atlassian,omitempty"`
-	Tools       *IntegrationTools     `json:"tools,omitempty"`
+	DisplayName string                 `json:"displayName,omitempty"`
+	GitHub      *IntegrationGitHub     `json:"github,omitempty"`
+	Slack       *IntegrationSlack      `json:"slack,omitempty"`
+	Plane       *IntegrationPlane      `json:"plane,omitempty"`
+	GitLab      *IntegrationGitLab     `json:"gitlab,omitempty"`
+	Atlassian   *IntegrationAtlassian  `json:"atlassian,omitempty"`
+	ServiceNow  *IntegrationServiceNow `json:"servicenow,omitempty"`
+	Tools       *IntegrationTools      `json:"tools,omitempty"`
 	// AccountLinking is the sign-in client people link their account with.
 	// Omitting it turns account linking off.
 	AccountLinking *IntegrationAccountLinking `json:"accountLinking,omitempty"`
@@ -108,6 +109,17 @@ type IntegrationAtlassian struct {
 	APIKeyRef SecretKeyRef `json:"apiKeyRef"`
 	// WebhookSecretRef is the secret set on the site's Jira admin webhooks.
 	WebhookSecretRef SecretKeyRef `json:"webhookSecretRef"`
+}
+
+// IntegrationServiceNow is one ServiceNow instance, reached with an OAuth
+// client that acts as one ServiceNow user.
+type IntegrationServiceNow struct {
+	// Instance is the instance's host, such as example.service-now.com.
+	Instance string `json:"instance"`
+	// ClientID is the OAuth client's id. Its grant type is client credentials.
+	ClientID string `json:"clientId"`
+	// ClientSecretRef is the OAuth client's secret.
+	ClientSecretRef SecretKeyRef `json:"clientSecretRef"`
 }
 
 // IntegrationTools configures the projected MCPServer.

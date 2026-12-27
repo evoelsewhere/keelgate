@@ -13,6 +13,7 @@ import (
 	_ "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/github"
 	_ "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/gitlab"
 	_ "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/plane"
+	_ "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/servicenow"
 	_ "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/slack"
 )
 

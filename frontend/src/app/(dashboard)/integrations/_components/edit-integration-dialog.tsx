@@ -119,17 +119,19 @@ export function EditIntegrationDialog({
                 onChange={setFeedback}
               />
             )}
-            <ToggleRow
-              label="Account linking"
-              description={
-                noClient
-                  ? 'Add a client id and secret first, under Replace credential. That turns it on.'
-                  : `People can link their ${providerName} account, so that runs they start count as theirs.`
-              }
-              checked={linking}
-              onChange={setLinking}
-              disabled={noClient}
-            />
+            {!guide?.clientSignsIn && (
+              <ToggleRow
+                label="Account linking"
+                description={
+                  noClient
+                    ? 'Add a client id and secret first, under Replace credential. That turns it on.'
+                    : `People can link their ${providerName} account, so that runs they start count as theirs.`
+                }
+                checked={linking}
+                onChange={setLinking}
+                disabled={noClient}
+              />
+            )}
           </Stack>
           {error && <Alert variant="error">{error}</Alert>}
         </Form>

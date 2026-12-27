@@ -11,6 +11,7 @@ import (
 	atlassianintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/atlassian"
 	gitlabintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/gitlab"
 	planeintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/plane"
+	servicenowintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/servicenow"
 	slackintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/slack"
 )
 
@@ -26,11 +27,14 @@ type providerForm struct {
 	account func(ProviderForm) string
 	// hosted are the addresses of the provider's own cloud. Nil has no address field.
 	hosted []string
-	// webhookSecret reports whether a webhook secret has the provider's form.
+	// webhookSecret reports whether a webhook secret has the provider's form. Nil for a provider without events.
 	webhookSecret func(string) bool
 	// spec is the provider's part of the resource.
 	spec        func(consoleApp) v1.IntegrationSpec
 	settingsURL func(consoleApp) string
+	// setClient writes the client id to the resource of a provider that signs in with an OAuth client, whose
+	// secret is the token. Nil for the others, where a client is that of account linking.
+	setClient func(*v1.IntegrationSpec, string)
 }
 
 const (
@@ -111,10 +115,7 @@ var providerForms = map[string]providerForm{
 	atlassianintegration.Provider: {
 		accountField: integrations.FieldSite,
 		account: func(f ProviderForm) string {
-			// A person pastes the address as often as the host.
-			site := strings.ToLower(strings.TrimSpace(f.Site))
-			site = strings.TrimSuffix(strings.TrimPrefix(site, "https://"), "/")
-			return matching(site, maxSiteHost, siteHostPattern)
+			return matching(typedHost(f.Site), maxSiteHost, siteHostPattern)
 		},
 		webhookSecret: validWebhookSecret,
 		spec: func(a consoleApp) v1.IntegrationSpec {
@@ -125,7 +126,33 @@ var providerForms = map[string]providerForm{
 		},
 		settingsURL: func(consoleApp) string { return "https://admin.atlassian.com" },
 	},
+	servicenowintegration.Provider: {
+		accountField: integrations.FieldSite,
+		account: func(f ProviderForm) string {
+			instance := typedHost(f.Site)
+			if !servicenowintegration.ValidInstance(instance) {
+				return ""
+			}
+			return instance
+		},
+		spec: func(a consoleApp) v1.IntegrationSpec {
+			return v1.IntegrationSpec{ServiceNow: &v1.IntegrationServiceNow{
+				Instance: a.Account, ClientID: a.ClientID, ClientSecretRef: consoleSecretRef(fieldToken),
+			}}
+		},
+		settingsURL: func(a consoleApp) string { return "https://" + a.Account },
+		setClient:   setServiceNowClient,
+	},
 }
+
+// typedHost reads the host of a site. A person pastes the address as often as the host.
+func typedHost(typed string) string {
+	host := strings.ToLower(strings.TrimSpace(typed))
+	return strings.TrimSuffix(strings.TrimPrefix(host, "https://"), "/")
+}
+
+// setServiceNowClient names the client the integration signs in with.
+func setServiceNowClient(spec *v1.IntegrationSpec, id string) { spec.ServiceNow.ClientID = id }
 
 func matching(s string, maxLen int, pattern *regexp.Regexp) string {
 	if len(s) > maxLen || !pattern.MatchString(s) {

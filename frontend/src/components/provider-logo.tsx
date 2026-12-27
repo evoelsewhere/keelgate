@@ -9,6 +9,7 @@ export const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
   plane: 'Plane',
   gitlab: 'GitLab',
   atlassian: 'Atlassian',
+  servicenow: 'ServiceNow',
 };
 
 /** What the connected account is, in the provider's own words. */
@@ -18,15 +19,18 @@ export const ACCOUNT_KIND: Record<IntegrationProvider, string> = {
   plane: 'Plane workspace',
   gitlab: 'GitLab group',
   atlassian: 'Atlassian site',
+  servicenow: 'ServiceNow instance',
 };
 
-/** The mark each provider shows. An Atlassian site shows Jira's, its only product with events. */
+/** The mark each provider shows. An Atlassian site shows Jira's, its only product with events, and
+ * ServiceNow, whose mark is in no free icon set, the clipboard its template has. */
 const PROVIDER_MARK: Record<IntegrationProvider, IconName> = {
   github: 'github',
   slack: 'slack',
   plane: 'plane',
   gitlab: 'gitlab',
   atlassian: 'jira',
+  servicenow: 'clipboard',
 };
 
 type Size = 'sm' | 'md' | 'lg';

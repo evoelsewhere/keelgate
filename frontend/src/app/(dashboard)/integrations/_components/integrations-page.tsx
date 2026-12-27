@@ -171,7 +171,7 @@ function peopleColumn(counts: IntegrationLinkCounts): DataTableColumn<Integratio
 /** Why an empty list is empty, and what the reader can do about it. */
 function emptyWords(canConnect: boolean, apiAuthoring: boolean): string {
   if (canConnect) {
-    return 'Connect GitHub, Slack, GitLab, Plane or Atlassian so that events start agents and agents can work there.';
+    return 'Connect GitHub, Slack, GitLab, Plane, Atlassian or ServiceNow so that events start agents and agents can work there.';
   }
   return apiAuthoring
     ? 'An admin can connect integrations here, or declare them in files.'
