@@ -183,38 +183,30 @@ func (c *Client) GetAgentType(ctx context.Context, caller Caller, id string) (Ag
 	}
 }
 
-// GetFactoryLimit returns what the factory allows its agents and triggers, nil for no limit and for a factory that is gone or
-// that the caller may not see.
-func (c *Client) GetFactoryLimit(ctx context.Context, caller Caller, factoryID string) (*policy.FactoryLimit, error) {
+// FactoryLimit returns what the factory of the tenant allows its agents and triggers, nil for no limit, which a factory that is
+// gone has too. It takes this service's own token: a limit holds also for a person who may not see the factory.
+func (c *Client) FactoryLimit(ctx context.Context, bearer, tenant, factoryID string) (*policy.FactoryLimit, error) {
 	header := http.Header{}
-	if caller.Bearer != "" {
-		header.Set("Authorization", "Bearer "+caller.Bearer)
-	}
-	if caller.Delegation != "" {
-		header.Set(mw.DelegationTokenHeader, caller.Delegation)
-	}
+	header.Set("Authorization", "Bearer "+bearer)
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/api/v1/factories/{id}", Params: []string{factoryID}, Header: header,
+		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/internal/factories/{id}/limit", Params: []string{factoryID},
+		Query: url.Values{"tenant": {tenant}}, Header: header,
 	})
 	defer span.End()
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close() //nolint:errcheck
-	switch resp.StatusCode {
-	case http.StatusOK:
-		var out struct {
-			Limit *policy.FactoryLimit `json:"limit"`
-		}
-		if err := c.DecodeJSON(span, resp, &out); err != nil {
-			return nil, fmt.Errorf("decode factory response: %w", err)
-		}
-		return out.Limit, nil
-	case http.StatusNotFound:
-		return nil, nil
-	default:
+	if resp.StatusCode != http.StatusOK {
 		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
+	var out struct {
+		Limit *policy.FactoryLimit `json:"limit"`
+	}
+	if err := c.DecodeJSON(span, resp, &out); err != nil {
+		return nil, fmt.Errorf("decode factory limit response: %w", err)
+	}
+	return out.Limit, nil
 }
 
 // ListAgentTypes returns the agent types the caller may read in its tenant,

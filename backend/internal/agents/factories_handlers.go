@@ -8,6 +8,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 )
 
 // SetFactories installs the factories.
@@ -25,6 +26,7 @@ func (c *Controller) bootFactories(mux *api.Mux) {
 	mux.Handle("GET /api/v1/factories/{id}/activity", c.handleFactoryActivity)
 	mux.Handle("GET /api/v1/factories/{id}/limit", c.handleGetFactoryLimit)
 	mux.Handle("PUT /api/v1/factories/{id}/limit", c.handleSetFactoryLimit)
+	mux.Handle("GET /internal/factories/{id}/limit", c.handleFactoryLimitOf)
 }
 
 func (c *Controller) handleListFactories(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +81,24 @@ func (c *Controller) handleGetFactoryLimit(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, state)
+}
+
+// factoryLimitCaller is the SYSTEM principal that holds triggers to the limits of factories.
+const factoryLimitCaller = "keelgate-triggers"
+
+// handleFactoryLimitOf handles GET /internal/factories/{id}/limit?tenant=, whoever may see the factory.
+func (c *Controller) handleFactoryLimitOf(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !mw.IsSystemCaller(ctx, factoryLimitCaller) {
+		api.ErrorResponse(ctx, w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, "caller is not authorized to read the limits of factories", nil), nil)
+		return
+	}
+	limits, err := c.factories.store.FactoryLimitsOf(ctx, r.URL.Query().Get("tenant"))
+	if err != nil {
+		c.factoryRefused(ctx, w, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"limit": limits[r.PathValue("id")]})
 }
 
 // handleSetFactoryLimit handles PUT /api/v1/factories/{id}/limit. A limit that stops agents is a 409 that lists them, until the

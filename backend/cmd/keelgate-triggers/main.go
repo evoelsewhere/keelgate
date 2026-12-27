@@ -217,7 +217,7 @@ func initController(
 		admission,
 		tenants,
 		logger,
-	).WithModelCatalog(inferenceClient).WithMessages(cipher, triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath))
+	).WithSelfToken(selfToken).WithModelCatalog(inferenceClient).WithMessages(cipher, triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath))
 
 	// The webhook path prefix is basePath + /webhooks/. Registered sources post
 	// to this address, so it must match the ingress route.

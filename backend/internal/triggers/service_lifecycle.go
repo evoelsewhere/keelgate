@@ -46,8 +46,6 @@ type triggerStore interface {
 // agentTypeReader reads an agent type as a given bearer. Asked with the caller's bearer, it answers can_run for the caller.
 type agentTypeReader interface {
 	GetAgentType(ctx context.Context, caller agentsclient.Caller, id string) (agentsclient.AgentType, error)
-	// GetFactoryLimit returns what the factory allows, nil for no limit.
-	GetFactoryLimit(ctx context.Context, caller agentsclient.Caller, factoryID string) (*policy.FactoryLimit, error)
 }
 
 // TriggerService owns a trigger's lifecycle: creating it with the identity and
@@ -71,6 +69,8 @@ type TriggerService struct {
 	models modelCatalog
 	// messages looks up and seals where message triggers send.
 	messages messageTargets
+	// selfToken is this binary's SYSTEM token, which reads the limits of factories.
+	selfToken func(context.Context) (string, error)
 }
 
 // scopeChecker evaluates one scope against a caller's claims.
@@ -90,6 +90,12 @@ func NewTriggerService(
 	logger logging.Logger,
 ) *TriggerService {
 	return &TriggerService{repo: repo, registry: registry, policy: policy, agents: agents, eval: eval, admission: admission, tenants: tenants, logger: logger}
+}
+
+// WithSelfToken sets the token that the limit of a factory is read with.
+func (s *TriggerService) WithSelfToken(selfToken func(context.Context) (string, error)) *TriggerService {
+	s.selfToken = selfToken
+	return s
 }
 
 // modelCatalog lists the models of a capability that a caller may use.
@@ -425,7 +431,7 @@ func (s *TriggerService) buildMessage(ctx context.Context, t *Trigger, req Creat
 	if t.Message, err = s.messages.resolve(t.TenantID, *req.Message); err != nil {
 		return err
 	}
-	limit, err := s.messageLimit(ctx, t.FactoryID)
+	limit, err := s.messageLimit(ctx, t.TenantID, t.FactoryID)
 	if err != nil {
 		return err
 	}

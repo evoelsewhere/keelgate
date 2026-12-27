@@ -1226,10 +1226,14 @@ func newAgentsStub() *agentsStub {
 			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t,"can_edit":%t,"factory_id":%q,"factory_limit":%s}`, r.PathValue("id"), tenant, slug, identityMode, canRun, canEdit, factory, cmp.Or(as.limits[factory], "null"))
 		}
 	})
-	mux.HandleFunc("GET /api/v1/factories/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /internal/factories/{id}/limit", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer system-tok" || r.URL.Query().Get("tenant") != testTenant {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		as.mu.Lock()
 		defer as.mu.Unlock()
-		fmt.Fprintf(w, `{"id":%q,"limit":%s}`, r.PathValue("id"), cmp.Or(as.limits[r.PathValue("id")], "null"))
+		fmt.Fprintf(w, `{"limit":%s}`, cmp.Or(as.limits[r.PathValue("id")], "null"))
 	})
 	mux.HandleFunc("GET /api/v1/agent-types", func(w http.ResponseWriter, r *http.Request) {
 		as.mu.Lock()
@@ -1450,7 +1454,8 @@ func newTestService(t *testing.T) (*Service, *testDeps) {
 	deps := &testDeps{repo: repo, policy: ps, agents: as, minter: minter, policyClnt: pc}
 	deps.sources = newTestSourceService(t, repo, pc, ac)
 	deps.eval = &mockEvaluator{allow: true}
-	deps.triggers = NewTriggerService(repo, mustRegistry(), pc, ac, deps.eval, admission, openTenants{}, silentLogger())
+	deps.triggers = NewTriggerService(repo, mustRegistry(), pc, ac, deps.eval, admission, openTenants{}, silentLogger()).
+		WithSelfToken(func(context.Context) (string, error) { return "system-tok", nil })
 	return svc, deps
 }
 
