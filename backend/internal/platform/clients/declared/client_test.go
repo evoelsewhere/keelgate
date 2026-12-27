@@ -97,3 +97,26 @@ func TestConsoleResources(t *testing.T) {
 		t.Errorf("again = %+v, %v", again, err)
 	}
 }
+
+func TestExport(t *testing.T) {
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/internal/declared/triggers/a/id-1/export", "/internal/declared/triggers/a/id-1/export":
+			_, _ = io.WriteString(w, `{"name":"nightly","spec":{"kind":"manual"}}`)
+		case "/api/v1/internal/declared/triggers/a/gone/export", "/internal/declared/triggers/a/gone/export":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}).Kind(declarative.KindTriggers)
+	out, err := c.Export(t.Context(), "a", "id-1")
+	if err != nil || out.Name != "nightly" || string(out.Spec) != `{"kind":"manual"}` {
+		t.Errorf("exported = %+v, %v", out, err)
+	}
+	if _, err = c.Export(t.Context(), "a", "gone"); !errors.Is(err, declarative.ErrNoItem) {
+		t.Errorf("a trigger that is gone = %v", err)
+	}
+	if _, err = c.Export(t.Context(), "a", "down"); err == nil || errors.Is(err, declarative.ErrNoItem) {
+		t.Errorf("a service that is down = %v", err)
+	}
+}

@@ -24,6 +24,7 @@ type declaredEnvironmentStore interface {
 	GetEnvironmentBySlug(ctx context.Context, tenantID, slug string) (*Environment, error)
 	ListDeclaredEnvironments(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 	importedRowStore
+	GetEnvironment(ctx context.Context, tenantID, id string) (*Environment, error)
 }
 
 // importedRowStore hands rows between the API and an import from a repository. The service's own writes never change
@@ -45,6 +46,7 @@ type environmentWriter interface {
 // declaredAgentStore reads the rows the Agent applier projects into and the environments it attaches.
 type declaredAgentStore interface {
 	GetAgentTypeBySlug(ctx context.Context, tenantID, slug string) (*AgentType, error)
+	GetAgentType(ctx context.Context, id string) (*AgentType, error)
 	ListDeclaredAgentTypes(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 	importedRowStore
 	GetEnvironment(ctx context.Context, tenantID, id string) (*Environment, error)
@@ -55,6 +57,7 @@ type agentWriter interface {
 	CreateAgentType(ctx context.Context, req CreateAgentTypeRequest) (*AgentType, error)
 	UpdateAgentType(ctx context.Context, req UpdateAgentTypeRequest) (*AgentType, error)
 	DeleteAgentType(ctx context.Context, id string) error
+	AgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error)
 }
 
 // ── Environment ─────────────────────────────────────────────────────────────

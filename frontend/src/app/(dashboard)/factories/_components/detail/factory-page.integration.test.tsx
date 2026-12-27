@@ -345,7 +345,7 @@ describe('FactoryPage', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Disconnect' }));
     // The factory stays, with the flow it had and without a repository.
     await waitFor(() =>
-      expect(screen.queryByRole('tab', { name: 'Repository' })).not.toBeInTheDocument(),
+      expect(screen.getByRole('tab', { name: 'Flow' })).toHaveAttribute('aria-selected', 'true'),
     );
     expect(await node(/^Build check: checks/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
@@ -353,9 +353,10 @@ describe('FactoryPage', () => {
     expect(asked).toEqual(['{"follow":false}', 'delete']);
   });
 
-  it('shows a factory of the console without anything about a repository', async () => {
+  it('shows a factory of the console without anything about a repository to who does not manage it', async () => {
+    const seen: Factory = { ...SUPPORT, rights: ['read', 'run'] };
     serve(
-      SUPPORT,
+      seen,
       { ...NO_ACTIVITY(SUPPORT), handovers: [{ from: 'helper', to: 'writer', runs: 4 }] },
       [
         triggerOf('question', 'helper', { source: 'api' }),
@@ -367,8 +368,8 @@ describe('FactoryPage', () => {
         HttpResponse.json({ data: [agentOf('helper', 'Helper'), agentOf('writer', 'Writer')] }),
       ),
     );
-    // The address of a tab that this factory does not have.
-    open(SUPPORT, '?tab=repository');
+    // The address of a tab that this person does not have.
+    open(seen, '?tab=repository');
     expect(await screen.findByRole('tab', { name: 'Flow' })).toHaveAttribute(
       'aria-selected',
       'true',

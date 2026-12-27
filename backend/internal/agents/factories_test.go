@@ -30,6 +30,7 @@ type memFactories struct {
 	err      error
 	limits   map[string]*policy.FactoryLimit
 	cost     float64
+	exports  map[string]*FactoryExport
 }
 
 func (m *memFactories) ListRepositoryImports(_ context.Context, tenantID string) ([]RepositoryImport, error) {
@@ -71,12 +72,16 @@ func (m *memFactories) SetFactoryLimit(_ context.Context, f Factory, limit *poli
 	return nil
 }
 
+func (m *memFactories) FactoryExportsOf(context.Context, string) (map[string]*FactoryExport, error) {
+	return m.exports, nil
+}
+
 func (m *memFactories) FactoryMonthCost(context.Context, string, string) (float64, error) {
 	return m.cost, nil
 }
 
 func (m *memFactories) FactoryMembers(_ context.Context, tenantID string) ([]memberAgent, []memberTrigger, error) {
-	if tenantID != "t1" {
+	if tenantID == "t2" {
 		return nil, nil, nil
 	}
 	return m.agents, m.triggers, nil

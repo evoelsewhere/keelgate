@@ -29,6 +29,8 @@ type memApplier struct {
 	// answers replaces the outcome of an apply, by name.
 	answers map[string]declarative.Result
 	delErr  error
+	// exports are what an export returns, by id.
+	exports map[string]declarative.Exported
 	terms   *declarative.ImportTerms
 	refs    map[string]string
 }
@@ -70,6 +72,13 @@ func (a *memApplier) Holder(_ context.Context, _, name string) (declarative.Hold
 		return declarative.Holding{Exists: true, Source: h.source, UID: h.uid}, nil
 	}
 	return declarative.Holding{}, nil
+}
+
+func (a *memApplier) Export(_ context.Context, _, id string) (declarative.Exported, error) {
+	if e, ok := a.exports[id]; ok {
+		return e, nil
+	}
+	return declarative.Exported{}, declarative.ErrNoItem
 }
 
 func (a *memApplier) Release(_ context.Context, _, uids string) error {
@@ -193,14 +202,20 @@ type movingGitHub struct {
 	fakeGitHub
 	files  map[string]string
 	commit int
-	reads  int
+	// branches are at the head too.
+	branches []string
+	reads    int
 }
 
 func (g *movingGitHub) ListRefs(ctx context.Context, tok, owner, repo string) (map[string]string, error) {
 	if _, err := g.fakeGitHub.ListRefs(ctx, tok, owner, repo); err != nil {
 		return nil, err
 	}
-	return map[string]string{"HEAD": fmt.Sprintf("sha-%d", g.commit)}, nil
+	refs := map[string]string{"HEAD": fmt.Sprintf("sha-%d", g.commit)}
+	for _, b := range g.branches {
+		refs["refs/heads/"+b] = refs["HEAD"]
+	}
+	return refs, nil
 }
 
 func (g *movingGitHub) GetArchive(_ context.Context, _, _, _, _ string, read func(io.Reader) error) error {

@@ -52,6 +52,20 @@ type factoryLimitArgs struct {
 	StopAgents  bool      `json:"stop_agents,omitempty" jsonschema:"agree that the agents over the limit start no run until they are changed; without it such a limit is refused with their names"`
 }
 
+type factoryFilesArgs struct {
+	ID            string `json:"id" jsonschema:"the factory id, from factories.list; not General, and not one that a repository holds"`
+	Folder        string `json:"folder,omitempty" jsonschema:"the folder for the agents, triggers and environments; leave it out for the usual one"`
+	ForRepository bool   `json:"for_repository,omitempty" jsonschema:"the files as factories.export would propose them: what another repository holds is left out"`
+}
+
+type factoryExportArgs struct {
+	ID         string `json:"id" jsonschema:"the factory id, from factories.list"`
+	Connection string `json:"connection" jsonschema:"the GitHub connection that opens the pull request and reads the repository later"`
+	Repository string `json:"repository" jsonschema:"owner/name on github.com. It has no keelgate.yml yet"`
+	Branch     string `json:"branch" jsonschema:"the branch to merge into, which the factory then follows"`
+	Folder     string `json:"folder,omitempty" jsonschema:"the folder for the agents, triggers and environments; leave it out for the usual one"`
+}
+
 // registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
 func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	base := b.Agents + "/api/v1/factories"
@@ -138,6 +152,12 @@ func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 			return jc.Delete(ctx, caller(ctx), people, "/{id}/people/{principalID}", nil, a.ID, a.PrincipalID)
 		})
 
+	registerFactoryLimitTools(srv, jc, base)
+	registerFactoryExportTools(srv, jc, base)
+}
+
+// registerFactoryLimitTools wires what the agents of a factory may use and cost.
+func registerFactoryLimitTools(srv *sdk.Server, jc *keelgatejson.Client, base string) {
 	forward(srv, "factories.limit",
 		"Get what the agents of a factory may use and cost, what its runs have cost this month, and the agents that are stopped "+
 			"because they use more. A list that is null allows everything of its kind.",
@@ -164,5 +184,42 @@ func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 				}
 			}
 			return jsonResult(jc.Put(ctx, caller(ctx), base, "/{id}/limit", body, a.ID))
+		})
+}
+
+// registerFactoryExportTools wires the way of a factory into a repository.
+func registerFactoryExportTools(srv *sdk.Server, jc *keelgatejson.Client, base string) {
+	forward(srv, "factories.files",
+		"Get the files that hold a factory: keelgate.yml with its agents, triggers and environments, as an import reads them. "+
+			"left_out names what a file cannot hold, with the reason.",
+		func(ctx context.Context, a factoryFilesArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			q := newQuery().str("folder", a.Folder)
+			if a.ForRepository {
+				q = q.str("for", "repository")
+			}
+			return jc.Get(ctx, caller(ctx), base, "/{id}/export", q.values(), a.ID)
+		})
+
+	addTool(srv, "factories.export",
+		"Open a pull request that puts a factory into a repository. Once it is merged, the factory follows the branch and is "+
+			"changed there. Look at factories.files with for_repository first.",
+		func(ctx context.Context, a factoryExportArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID, "connection", a.Connection, "repository", a.Repository, "branch", a.Branch); err != nil {
+				return toolError(err), nil
+			}
+			body := map[string]any{"connection": a.Connection, "repository": a.Repository, "branch": a.Branch, "folder": a.Folder}
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "/{id}/export", body, a.ID))
+		})
+
+	addTool(srv, "factories.cancel_export",
+		"Stop waiting for the pull request of a factory. It stays open on GitHub, and merging it does nothing here.",
+		func(ctx context.Context, a factoryIDArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID); err != nil {
+				return toolError(err), nil
+			}
+			return jsonResult(jc.Delete(ctx, caller(ctx), base, "/{id}/export", nil, a.ID))
 		})
 }
