@@ -41,8 +41,10 @@ import {
   SOURCES,
   GENERAL,
   SUPPORT,
+  DESK_ENVIRONMENTS,
   agentOf,
   triggerOf,
+  withBudget,
 } from '../factories-mock-data';
 
 function serve(
@@ -54,6 +56,10 @@ function serve(
     http.get('/api/agents/factories/:id', () => HttpResponse.json(factory)),
     http.get('/api/agents/factories/:id/activity', () => HttpResponse.json(activity)),
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
+    http.get('/api/agents/types/:id', ({ params }) =>
+      HttpResponse.json({ data: withBudget(DESK_AGENTS.find((a) => a.id === params['id'])!) }),
+    ),
+    http.get('/api/agents/environments', () => HttpResponse.json({ data: DESK_ENVIRONMENTS })),
     http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
     http.get('/api/agents/insights', () => HttpResponse.json(DESK_INSIGHTS)),
@@ -189,9 +195,22 @@ describe('FactoryPage', () => {
         'An issue is openedOffdesk-new',
       ),
     );
-    expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent('Builder');
+    await waitFor(() =>
+      expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent(
+        'BuilderModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildMay usegithub: issues:write, pulls:write, contents:write (limited to shop)Runs at once1Limits$10.00 a run, $100.00 a month',
+      ),
+    );
     await userEvent.click(modal.getByRole('link', { name: 'Build check' }));
     expect(query().get('step')).toBe('build-check');
+
+    // Two agents are folded to their names and models.
+    const two = within(await screen.findByRole('dialog', { name: 'Build check' }));
+    const agents = two.getByRole('group', { name: 'Agents' });
+    expect(agents).toHaveTextContent(
+      'Build verifierclaude-sonnet-5-6, high effortRisk reviewerclaude-sonnet-5-6, high effort',
+    );
+    await userEvent.click(two.getByRole('button', { name: 'Details of Risk reviewer' }));
+    await waitFor(() => expect(agents).toHaveTextContent('Limits$10.00 a run'));
   });
 
   it('moves only where an agent is at work', async () => {

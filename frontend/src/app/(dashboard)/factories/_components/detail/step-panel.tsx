@@ -7,7 +7,6 @@ import Link from 'next/link';
 import {
   Badge,
   Code,
-  Grid,
   Icon,
   MetricStrip,
   SectionLabel,
@@ -16,7 +15,7 @@ import {
   Text,
   type Metric,
 } from '@keelgate/hades';
-import { AgentAvatar, useNow } from '@keelgate/components';
+import { useNow } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtUsd } from '@keelgate/utils';
 import type { FactoryActivity, FactoryTicket } from '@keelgate/shared/api';
@@ -24,6 +23,7 @@ import { followers, isStart, type FlowModel, type FlowNode } from '../../_lib/fl
 import { isMoving, medianWords, orMore, placeWords, ticketName } from '../../_lib/factory-words';
 import { triggerWords } from '../../_lib/trigger-words';
 import { KindChip } from './flow-node';
+import { StepAgents } from './step-agents';
 import { EDGE_COLOR, KIND_LOOK, tint } from './tones';
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -215,26 +215,7 @@ function Agents({ node }: { node: FlowNode }) {
   return (
     <Part title={node.agents.length === 1 ? 'Agent' : 'Agents'}>
       <Rows>
-        {node.agents.map(({ name, label, agent }) => (
-          <Row key={name}>
-            <AgentAvatar slug={agent?.slug ?? name} size={28} />
-            <Stack gap="none" minWidth="none">
-              <Text
-                as="span"
-                size="supporting"
-                weight="emphasis"
-                style={{ overflowWrap: 'anywhere' }}
-              >
-                {agent ? <Link href={APP_ROUTES.agents.detail(agent.slug)}>{label}</Link> : label}
-              </Text>
-              {agent?.model_id && (
-                <Text as="span" size="caption" color="subtle" truncate title={agent.model_id}>
-                  {agent.model_id.split('/').at(-1)}
-                </Text>
-              )}
-            </Stack>
-          </Row>
-        ))}
+        <StepAgents agents={node.agents} />
       </Rows>
     </Part>
   );
@@ -357,7 +338,6 @@ export interface StepPanelProps {
 }
 
 export function StepPanel({ model, node, activity, tickets, onSelect, sheet }: StepPanelProps) {
-  const leads = followers(model, node.id).length > 0;
   return (
     <Stack gap="relaxed" minWidth="none">
       {sheet && (
@@ -391,12 +371,8 @@ export function StepPanel({ model, node, activity, tickets, onSelect, sheet }: S
         <Figures node={node} activity={activity} />
       )}
       {node.triggers.length > 0 && <Starts node={node} sheet={sheet} />}
-      {(node.agents.length > 0 || leads) && (
-        <Grid cols={!sheet && node.agents.length > 0 && leads ? 2 : 1} gap="comfortable">
-          {node.agents.length > 0 && <Agents node={node} />}
-          <Then model={model} node={node} onSelect={onSelect} />
-        </Grid>
-      )}
+      <Then model={model} node={node} onSelect={onSelect} />
+      {node.agents.length > 0 && <Agents node={node} />}
     </Stack>
   );
 }
