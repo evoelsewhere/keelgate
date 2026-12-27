@@ -20,7 +20,8 @@ export interface FormProps {
  * Form
  *
  * A `<form>` element styled to the Hades token system. Renders a vertically
- * stacked flex container with token-aligned gap between fields.
+ * stacked flex container with token-aligned gap between fields. A submit never leaves the page:
+ * `onSubmit` sends what the form holds.
  *
  * ```tsx
  * <Form onSubmit={handleSubmit} gap="comfortable">
@@ -37,7 +38,10 @@ const Form = React.forwardRef<HTMLFormElement, FormProps>(
       <form
         ref={ref}
         id={id}
-        onSubmit={onSubmit}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit?.(event);
+        }}
         noValidate={noValidate}
         className={cn(
           'flex flex-col',
