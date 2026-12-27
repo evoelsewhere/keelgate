@@ -17,6 +17,7 @@ import {
   NativeSelect,
   Stack,
   Text,
+  Textarea,
   Toggle,
 } from '@keelgate/hades';
 import type { PluginDetail, PluginDetailOption, PluginOptionValue } from '@keelgate/shared/api';
@@ -30,7 +31,10 @@ function draftOf(option: PluginDetailOption): string | boolean | string[] {
   const value = option.set ? option.value : undefined;
   if (option.type === 'boolean')
     return value === undefined ? option.default === 'true' : value === true;
-  if (option.multiple) return Array.isArray(value) ? value : [];
+  if (option.multiple) {
+    const list = Array.isArray(value) ? value.map(String) : [];
+    return option.choices?.length ? list : list.join('\n');
+  }
   return value === undefined ? '' : String(value);
 }
 
@@ -41,10 +45,17 @@ const undecided = (option: PluginDetailOption) =>
 /** What a field's text means; null clears the value. */
 function valueOf(option: PluginDetailOption, draft: Draft[string]): PluginOptionValue | null {
   if (typeof draft === 'boolean') return draft;
-  if (Array.isArray(draft)) return draft.length ? draft : null;
+  // A number that cannot be read is sent as it is: the API says what is wrong with it.
+  const item = (text: string) =>
+    option.type === 'number' && Number.isFinite(Number(text)) ? Number(text) : text;
+  if (Array.isArray(draft)) return draft.length ? draft.map(item) : null;
   if (draft.trim() === '') return null;
-  if (option.type === 'number' && Number.isFinite(Number(draft))) return Number(draft);
-  return draft;
+  if (!option.multiple) return item(draft);
+  return draft
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map(item);
 }
 
 /** The names of the parts that use an option, as "MCP server zendesk". */
@@ -66,7 +77,10 @@ function hintOf(option: PluginDetailOption) {
     option.default === undefined || option.type === 'boolean'
       ? ''
       : `Empty uses ${option.default}.`;
-  return [option.description, range(option), fallback].filter(Boolean).join(' ') || undefined;
+  const lines = option.multiple && !option.choices?.length ? 'One value per line.' : '';
+  return (
+    [option.description, lines, range(option), fallback].filter(Boolean).join(' ') || undefined
+  );
 }
 
 const empty = (option: PluginDetailOption) => !option.set && option.default === undefined;
@@ -107,6 +121,7 @@ function Field({
 }) {
   const label = option.required ? `${option.title} (required)` : option.title;
   const hint = hintOf(option);
+  const isPath = option.type === 'directory' || option.type === 'file';
   const messages = { ...(hint && { hint }), ...(error && { error }) };
   if (option.type === 'boolean') {
     return (
@@ -164,10 +179,18 @@ function Field({
             </option>
           ))}
         </NativeSelect>
+      ) : option.multiple ? (
+        <Textarea
+          value={String(draft)}
+          mono={isPath}
+          autoResize
+          spellCheck={false}
+          onChange={(e) => onChange(e.target.value)}
+        />
       ) : (
         <Input
           value={String(draft)}
-          mono={option.type === 'directory' || option.type === 'file'}
+          mono={isPath}
           inputMode={option.type === 'number' ? 'decimal' : undefined}
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
@@ -247,7 +270,7 @@ export function PluginOptions({ plugin, canWrite, onSaved }: Props) {
                   ) : (
                     <Text size="supporting" style={WRAP}>
                       {option.set
-                        ? String(option.value)
+                        ? [option.value].flat().join(', ')
                         : option.default === undefined
                           ? 'Not set'
                           : `Not set, ${option.default} is used`}

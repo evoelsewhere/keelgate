@@ -3093,8 +3093,8 @@ export interface PluginDetailComponent extends PluginComponent {
   filled?: PluginServerAddress;
 }
 
-export type PluginOptionType = 'string' | 'number' | 'boolean' | 'directory' | 'file';
-export type PluginOptionValue = string | number | boolean | string[];
+export type PluginOptionType = 'string' | 'number' | 'boolean' | 'directory' | 'file' | 'array';
+export type PluginOptionValue = string | number | boolean | (string | number)[];
 
 /** A setting a plugin declares. A sensitive one never has a value or a default. */
 export interface PluginOption {

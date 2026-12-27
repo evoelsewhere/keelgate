@@ -179,6 +179,26 @@ describe('PluginDetailView', () => {
     expect(await save()).toEqual({ values: { x: false } });
   });
 
+  it('takes the values of a list without fixed choices one per line', async () => {
+    const save = oneOption({ type: 'array', multiple: true, set: true, value: ['a.example'] });
+    const field = screen.getByLabelText('Option');
+    expect(field).toHaveValue('a.example');
+    await userEvent.type(field, '{enter} b.example {enter}');
+    expect(await save()).toEqual({ values: { x: ['a.example', 'b.example'] } });
+  });
+
+  it('sends a list of numbers as numbers', async () => {
+    const save = oneOption({ type: 'number', multiple: true });
+    await userEvent.type(screen.getByLabelText('Option'), '80{enter}443');
+    expect(await save()).toEqual({ values: { x: [80, 443] } });
+  });
+
+  it('sends the numbers that were ticked as numbers', async () => {
+    const save = oneOption({ type: 'number', multiple: true, choices: ['80', '443'] });
+    await userEvent.click(screen.getByRole('checkbox', { name: '443' }));
+    expect(await save()).toEqual({ values: { x: [443] } });
+  });
+
   it('counts a connection whose MCP server is gone as not connected', () => {
     render(OPTIONS_PLUGIN);
     const docs = within(region('Servers').getByRole('group', { name: 'docs' }));
