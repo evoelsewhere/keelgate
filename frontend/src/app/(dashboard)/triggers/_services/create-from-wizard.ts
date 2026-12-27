@@ -73,6 +73,7 @@ export async function createFromWizardDraft(
     }),
     ...(draft.kind === 'webhook' &&
       draft.coalesce !== undefined && { coalesce: toCoalesceRequest(draft.coalesce) }),
+    ...(draft.alertOver !== undefined && { alert_over: draft.alertOver }),
     ...(draft.schedule !== undefined && {
       schedule_config: toScheduleConfigRequest(draft.schedule),
     }),

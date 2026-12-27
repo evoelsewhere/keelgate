@@ -9,6 +9,12 @@ import { EMPTY_ATTRIBUTION, GENERIC_PROVIDER, type GenericSourceDraft } from './
 /** The provider id of an alert source. */
 export const ALERT_PROVIDER = 'alert';
 
+/** The event type of an alert that fires. A trigger on it can follow the alert to its end. */
+export const ALERT_FIRING = 'alert.firing';
+
+/** The key the messages of one alert share, and the only one a trigger that follows alerts coalesces by. */
+export const ALERT_KEY_TEMPLATE = '{{ alert.key }}';
+
 /** Whether a new source of the provider is set up with the generic verification settings. */
 export function takesVerification(provider: string): boolean {
   return provider === GENERIC_PROVIDER || provider === ALERT_PROVIDER;

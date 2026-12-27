@@ -189,6 +189,9 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"prompt_template, e.g. {{ repository.full_name }}#{{ pull_request.number }}, and window_seconds (1 to 300) is how long the "+
 			"first event waits. Events with the same rendered key inside the window start one run from the newest payload; "+
 			"coalesce needs overflow wait, which is the webhook default. "+
+			"A trigger on alert.firing can set alert_over to follow each alert to its end: tell sends the recovery to the open run "+
+			"of the alert, cancel also drops a fire that has not started, and ignore only records it. With any of them a repeat "+
+			"of the alert goes to its open run and starts no second one. Set tell unless the user wants something else. "+
 			"A trigger of any kind with target_kind routed has no agent_type_id: routing.candidates lists 1 to 20 agent type ids, "+
 			"routing.model names a decision model (e.g. liquid/d1) or a chat model, and "+product+" asks it which agent, or on a "+
 			"webhook or event trigger which open run, takes each event. routing.multiple lets it start up to 3 agents, which needs "+
@@ -387,6 +390,9 @@ func updateTriggerBody(a updateTriggerArgs) map[string]any {
 	if a.Coalesce != nil {
 		body["coalesce"] = a.Coalesce
 	}
+	if a.AlertOver != nil {
+		body["alert_over"] = *a.AlertOver
+	}
 	if a.ScheduleConfig != nil {
 		body["schedule_config"] = a.ScheduleConfig
 	}
@@ -479,6 +485,7 @@ type createTriggerArgs struct {
 	PromptTemplate    string              `json:"prompt_template,omitempty" jsonschema:"the prompt the run starts with; {{ path }} placeholders name delivery fields (e.g. {{ comment.body }}), whose values follow in an untrusted data block; a manual trigger's inputs fill {{ var.key }} placeholders"`
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"optional: only these senders can fire it; a sender passes when its id or any of its roles is listed"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"optional: start one run for a burst of events with the same rendered key (webhook and event triggers only)"`
+	AlertOver         string              `json:"alert_over,omitempty" jsonschema:"what a trigger on alert.firing does when the alert is over: tell, cancel or ignore; omitted, it hears only the fires and starts a run for each"`
 	TargetKind        string              `json:"target_kind,omitempty" jsonschema:"agent (default) starts agent_type_id; routed chooses among routing.candidates for each event; message sends a message and starts nothing (webhook and event triggers only)"`
 	Message           *messageConfig      `json:"message,omitempty" jsonschema:"where a trigger with target_kind message sends; prompt_template is then the text, and empty takes a default with the title and the link. Only a person may set it"`
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"the candidates and settings of a routed trigger; required when target_kind is routed"`
@@ -498,6 +505,7 @@ type updateTriggerArgs struct {
 	PromptTemplate    *string             `json:"prompt_template,omitempty" jsonschema:"new prompt template"`
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"replaces the sender restriction; ids and roles both empty removes it"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"replaces the coalescing setting; an empty object removes it"`
+	AlertOver         *string             `json:"alert_over,omitempty" jsonschema:"replaces what the trigger does when an alert is over: tell, cancel or ignore; an empty string removes it"`
 	TargetKind        *string             `json:"target_kind,omitempty" jsonschema:"agent starts agent_type_id; routed chooses among routing.candidates; a switch needs the new target in the same call"`
 	AgentTypeID       *string             `json:"agent_type_id,omitempty" jsonschema:"the agent a trigger of one agent starts"`
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"replaces a routed trigger's routing object, or the target when target_kind is routed"`

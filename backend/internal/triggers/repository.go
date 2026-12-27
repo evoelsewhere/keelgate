@@ -301,6 +301,15 @@ type PendingQueue interface {
 	// transaction under a lock on the trigger, so concurrent fires with one key
 	// leave one row.
 	EnqueueCoalescing(ctx context.Context, p *PendingDelivery, window time.Duration) (replacedDeliveryID string, err error)
+	// EnqueueAlert puts a message of an alert where place says, under a lock on
+	// the trigger. waiting is the unclaimed message of the same alert, nil for
+	// none; running says that a run of the alert is open or about to start.
+	EnqueueAlert(ctx context.Context, p *PendingDelivery, place func(waiting *PendingDelivery, running bool) alertPlace) error
+	// OpenAlertRuns returns the runs that other deliveries with this alert key
+	// started and that still take a message.
+	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
+	// AlertKnown reports whether the trigger took a message of this alert before.
+	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
 	// ReturnPending puts claimed fires that were not started back in the queue,
 	// claimable again after delay. A row that is not claimed is left alone.
 	ReturnPending(ctx context.Context, ids []string, delay time.Duration) error

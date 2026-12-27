@@ -356,7 +356,7 @@ func renderEventPrompt(tmpl, envelope string) string {
 func renderPrompt(t Trigger, fields map[string]string) string {
 	switch t.Kind {
 	case KindWebhook:
-		return renderWebhookPrompt(t.PromptTemplate, fields)
+		return withAlertHistory(renderWebhookPrompt(t.PromptTemplate, fields), fields)
 	case KindEvent:
 		return renderEventPrompt(t.PromptTemplate, fields[eventDocField])
 	default:

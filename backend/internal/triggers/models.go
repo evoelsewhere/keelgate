@@ -69,7 +69,7 @@ const (
 // auto-pause and the console's per-trigger badges act on.
 const (
 	RunStatusDispatched = "dispatched" // this trigger started a run
-	RunStatusJoined     = "joined"     // a routed trigger sent the delivery to a run already working
+	RunStatusJoined     = "joined"     // the delivery went to a run already working: chosen by a router, or the run of its alert
 	RunStatusUnrouted   = "unrouted"   // a routed trigger started nothing: under the no-run fallback, or as the message asks for no work
 	RunStatusFailed     = "failed"     // tried and failed, including dispatch timeout
 	RunStatusFiltered   = "filtered"   // listening, but match_condition excluded this event
@@ -81,6 +81,7 @@ const (
 	RunStatusCancelled  = "cancelled"  // the trigger was deleted while this fire waited; an admin act, not a failure
 	RunStatusSent       = "sent"       // a message trigger sent its message
 	RunStatusNoWork     = "no_work"    // the command of a schedule found no work; run_id is the run that was checked
+	RunStatusAlertOver  = "alert_over" // the end of an alert, or a recovery, that no run had to be told of
 	RunStatusRepeated   = "repeated"   // a message trigger said the same thing less than an hour before
 )
 
@@ -121,6 +122,7 @@ var triggerStatusOf = map[string]string{
 	RunStatusPaused:     TriggerStatusSkipped,
 	RunStatusCancelled:  TriggerStatusSkipped,
 	RunStatusOverLimit:  TriggerStatusSkipped,
+	RunStatusAlertOver:  TriggerStatusSkipped,
 	RunStatusRepeated:   TriggerStatusSkipped,
 	RunStatusNoWork:     TriggerStatusSkipped,
 	RunStatusSuperseded: TriggerStatusSuperseded,
@@ -173,6 +175,7 @@ var TerminalRunStatuses = map[string]bool{
 	RunStatusUnrouted:   true,
 	RunStatusCancelled:  true,
 	RunStatusOverLimit:  true,
+	RunStatusAlertOver:  true,
 	RunStatusSent:       true,
 	RunStatusRepeated:   true,
 	RunStatusNoWork:     true,
@@ -507,6 +510,11 @@ type Trigger struct {
 	// Coalesce collapses bursts of fires about one subject into one run; nil
 	// dispatches every fire. Webhook triggers only.
 	Coalesce *CoalesceConfig `json:"coalesce,omitempty"`
+	// AlertOver is what a trigger on firing alerts does when the alert is over:
+	// AlertOverTell, AlertOverCancel or AlertOverIgnore. With it, a repeat of an
+	// alert goes to the open run of that alert. Empty hears only the fires, and
+	// starts a run for each.
+	AlertOver string `json:"alert_over,omitempty"`
 	// Routing holds the candidates and settings of a routed trigger; nil on
 	// every other trigger.
 	Routing *RoutingConfig `json:"routing,omitempty"`
@@ -763,6 +771,8 @@ type CreateTriggerRequest struct {
 	MatchContains map[string][]string `json:"match_contains,omitempty"`
 	// Coalesce applies to webhook triggers only, and needs overflow "wait".
 	Coalesce *CoalesceConfig `json:"coalesce,omitempty"`
+	// AlertOver applies to a webhook trigger on alert.firing only, and needs overflow "wait".
+	AlertOver string `json:"alert_over,omitempty"`
 	// TargetKind is "agent" (the default) or "routed". A routed trigger is a
 	// webhook or event trigger that sets Routing instead of AgentTypeID.
 	TargetKind string         `json:"target_kind,omitempty"`
@@ -819,6 +829,8 @@ type UpdateTriggerRequest struct {
 	MatchContains map[string][]string `json:"match_contains,omitempty"`
 	// Coalesce replaces the stored setting when present; an empty object removes it.
 	Coalesce *CoalesceConfig `json:"coalesce,omitempty"`
+	// AlertOver replaces the stored setting when present; an empty string removes it.
+	AlertOver *string `json:"alert_over,omitempty"`
 	// TargetKind switches the trigger between one agent and routing. A switch
 	// names the new target in the same request: AgentTypeID or Routing.
 	TargetKind *string `json:"target_kind,omitempty"`
@@ -971,6 +983,7 @@ type WebhookConfig struct {
 	SenderRestriction *storedSenderRestriction `json:"sender_restriction,omitempty"`
 	MatchContains     map[string][]string      `json:"match_contains,omitempty"`
 	Coalesce          *CoalesceConfig          `json:"coalesce,omitempty"`
+	AlertOver         string                   `json:"alert_over,omitempty"`
 }
 
 // EventConfig is the kind_config for an event trigger.

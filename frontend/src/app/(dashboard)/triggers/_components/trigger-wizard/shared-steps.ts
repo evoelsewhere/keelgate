@@ -29,7 +29,7 @@ export const DELIVERY_STEP: KindStep = {
   description:
     'What happens between a delivery arriving and its run starting: capacity, overlap, duplicates, and failure.',
   Component: StepDelivery,
-  validate: (state) => validateDelivery(state),
+  validate: (state, context) => validateDelivery(state, context.sources),
 };
 
 export const REVIEW_STEP: KindStep = {

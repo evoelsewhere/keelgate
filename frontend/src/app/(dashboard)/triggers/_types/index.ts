@@ -20,6 +20,7 @@ import type {
   SenderRestriction,
   SourceCategory,
   Trigger,
+  TriggerAlertOver,
   TriggerCoalesce as TriggerCoalesceWire,
   TriggerDelivery,
   TriggerKind,
@@ -40,6 +41,7 @@ import type {
 export type {
   InputField,
   SourceCategory,
+  TriggerAlertOver,
   TriggerKind,
   TriggerOverflow,
   TriggerRouteOutcome,
@@ -211,6 +213,8 @@ export interface TriggerRow {
   senderRestriction: Senders;
   /** Webhook triggers only. Null when bursts are not coalesced. */
   coalesce: TriggerCoalesce | null;
+  /** What a trigger on firing alerts does when the alert is over. Absent, it hears only the fires. */
+  alertOver?: TriggerAlertOver;
   /** Event triggers only. Omitted, it is on. */
   ignoreOwnRuns?: boolean;
   promptTemplate: string;
@@ -448,6 +452,7 @@ export function toTriggerRow(t: Trigger): TriggerRow {
       roles: t.sender_restriction?.roles ?? [],
     },
     coalesce: t.coalesce ? { key: t.coalesce.key, windowSeconds: t.coalesce.window_seconds } : null,
+    ...(t.alert_over && { alertOver: t.alert_over }),
     ignoreOwnRuns: t.ignore_own_runs,
     promptTemplate: t.prompt_template,
     scheduleConfig: t.schedule_config
@@ -624,6 +629,8 @@ export interface TriggerPatch {
   senderRestriction?: Senders;
   /** Webhook only. Replaces the setting; null removes it. */
   coalesce?: TriggerCoalesce | null;
+  /** Triggers on firing alerts only. Replaces the setting; empty removes it. */
+  alertOver?: TriggerAlertOver | '';
   /** Replaces what the trigger starts. */
   target?: TargetPatch;
   /** Message triggers only. Replaces where it sends. */
@@ -684,6 +691,7 @@ export function toTriggerUpdateRequest(patch: TriggerPatch): TriggerUpdateReques
     ...(patch.coalesce !== undefined && {
       coalesce: patch.coalesce === null ? {} : toCoalesceRequest(patch.coalesce),
     }),
+    ...(patch.alertOver !== undefined && { alert_over: patch.alertOver }),
     // The kind goes with the target, so a save can switch between one agent and a router.
     ...(patch.target !== undefined &&
       ('routing' in patch.target
@@ -772,6 +780,8 @@ export function deliveryStatusTone(status: string): 'healthy' | 'degraded' | 'er
     case 'cancelled':
     // The ticket reached its limit, which is the limit working.
     case 'over_limit':
+    // An alert ended, and no run had to be told.
+    case 'alert_over':
       return 'degraded';
     case 'failed':
     case 'denied':

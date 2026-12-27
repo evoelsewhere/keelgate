@@ -288,6 +288,7 @@ var metricOutcomeOf = map[string]string{
 	RunStatusPaused:     metricOutcomeSkipped,
 	RunStatusCancelled:  metricOutcomeSkipped,
 	RunStatusOverLimit:  metricOutcomeSkipped,
+	RunStatusAlertOver:  metricOutcomeSkipped,
 	RunStatusRepeated:   metricOutcomeSkipped,
 	RunStatusNoWork:     metricOutcomeSkipped,
 	RunStatusSuperseded: metricOutcomeSkipped,

@@ -86,6 +86,7 @@ export const POST = withAuth(async (req: NextRequest, session) => {
     manual_config: body.manual_config,
     sender_restriction: body.sender_restriction,
     coalesce: body.coalesce,
+    alert_over: body.alert_over,
     ignore_own_runs: body.ignore_own_runs,
     max_parallel: body.max_parallel,
     overflow: body.overflow,

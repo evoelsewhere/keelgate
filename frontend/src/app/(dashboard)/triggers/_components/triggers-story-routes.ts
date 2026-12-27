@@ -118,6 +118,7 @@ const TRIGGER_STATUS: Record<string, string> = {
   sent: 'started',
   repeated: 'skipped',
   no_work: 'skipped',
+  alert_over: 'skipped',
   denied: 'failed',
   dropped: 'failed',
   unrouted: 'skipped',

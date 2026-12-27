@@ -46,6 +46,7 @@ type triggerChanges struct {
 	ManualConfig      *ManualConfig       `json:"manual_config,omitempty"`
 	SenderRestriction *SenderRestriction  `json:"sender_restriction,omitempty"`
 	Coalesce          *CoalesceConfig     `json:"coalesce,omitempty"`
+	AlertOver         string              `json:"alert_over,omitempty"`
 	Routing           *RoutingConfig      `json:"routing,omitempty"`
 	// Address is the sealed address of a message. An event names it as changed and never holds it.
 	Address string `json:"message_address,omitempty"`
@@ -60,7 +61,7 @@ func newTriggerChanges(t *Trigger) triggerChanges {
 		Address:        address,
 		TriggerPayload: newTriggerEntity(t), MatchCondition: t.MatchCondition, MatchContains: t.MatchContains,
 		PromptTemplate: t.PromptTemplate, ManualConfig: t.ManualConfig, SenderRestriction: t.SenderRestriction,
-		Coalesce: t.Coalesce, Routing: t.Routing,
+		Coalesce: t.Coalesce, AlertOver: t.AlertOver, Routing: t.Routing,
 	}
 }
 

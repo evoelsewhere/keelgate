@@ -10,6 +10,7 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 export function deliveryStatusLabel(status: string): string {
   if (status === 'over_limit') return 'Over limit';
   if (status === 'no_work') return 'No work';
+  if (status === 'alert_over') return 'Alert over';
   return status === 'dispatched' ? 'Started' : capitalise(status);
 }
 
@@ -32,6 +33,7 @@ function statusReason(d: DeliveryRow): string {
       if (d.runs.some((r) => r.routing?.outcome === 'no_work')) return 'No work asked for';
       if (outcomes.includes('repeated')) return 'Already said within the hour';
       if (outcomes.includes('unrouted')) return 'No agent was chosen';
+      if (outcomes.includes('alert_over')) return 'The alert was over';
       if (outcomes.includes('filtered')) return 'Filtered out';
       return 'No trigger was listening';
     }

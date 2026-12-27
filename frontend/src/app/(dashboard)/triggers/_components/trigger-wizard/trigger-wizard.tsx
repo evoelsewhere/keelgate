@@ -142,7 +142,9 @@ export function TriggerWizard({
     }
     setPending(true);
     setError(null);
-    const result = await onCreate(reuseCreatedSource(toDraft(definition, state), createdSource));
+    const result = await onCreate(
+      reuseCreatedSource(toDraft(definition, state, sources), createdSource),
+    );
     setPending(false);
     if (!result.ok) {
       setError(result.error);
@@ -155,7 +157,17 @@ export function TriggerWizard({
       secret: result.secret ?? createdSource?.secret,
       signingKey: result.signingKey,
     });
-  }, [definition, state, validation.valid, pending, isLast, step, onCreate, createdSource]);
+  }, [
+    definition,
+    state,
+    validation.valid,
+    pending,
+    isLast,
+    step,
+    sources,
+    onCreate,
+    createdSource,
+  ]);
 
   // Closing throws away what differs from how the chosen kind starts.
   const dirty =

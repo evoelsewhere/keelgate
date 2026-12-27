@@ -277,6 +277,11 @@ type TriggerSpec struct {
 	MatchContains     map[string][]string `json:"matchContains,omitempty"`
 	SenderRestriction *SenderRestriction  `json:"senderRestriction,omitempty"`
 	Coalesce          *Coalesce           `json:"coalesce,omitempty"`
+	// AlertOver is what a trigger on alert.firing does when the alert is over:
+	// tell sends the recovery to the open run of the alert, cancel also drops a
+	// fire that has not started, ignore only records it. With it a repeat goes to
+	// the open run too. Unset hears only the fires, and starts a run for each.
+	AlertOver string `json:"alertOver,omitempty"`
 	// IgnoreOwnRuns skips an event about a run this trigger started or
 	// messaged. Event triggers only. Unset means true.
 	IgnoreOwnRuns *bool `json:"ignoreOwnRuns,omitempty"`

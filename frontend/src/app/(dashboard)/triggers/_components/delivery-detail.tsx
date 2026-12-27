@@ -84,12 +84,12 @@ export function deliveryOutcome(delivery: DeliveryRow, triggerId?: string): Deli
   // the panel saying nothing on exactly the deliveries opened to ask why.
   // A routed trigger that started nothing under its no-run fallback did what it
   // was set to do, so its reason reads as information rather than a failure.
-  // So did the ticket limit, which says what a person can do about it.
+  // So did one whose alert was over, and the ticket limit, which says what a person can do about it.
   const held = heldByTicketLimit(outcome ? { status: outcome.status, runs: [] } : delivery);
   const heldError = outcome?.error ?? delivery.error;
   const setNote = held
     ? heldError && failureSummary(heldError).replace(/^./, (c) => c.toUpperCase())
-    : outcome?.status === 'unrouted'
+    : outcome?.status === 'unrouted' || outcome?.status === 'alert_over'
       ? (outcome.error ?? null)
       : null;
   const later = outcome?.runId

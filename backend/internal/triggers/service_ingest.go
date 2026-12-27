@@ -532,6 +532,8 @@ type arrival struct {
 	body               []byte
 	// truncated marks a stored body cut at maxPayloadBytes; it resolves no delivery fields.
 	truncated bool
+	// replay marks a stored delivery a person sent again. It gets a run of its own.
+	replay bool
 	// sender is who the delivery row names, nil when it names nobody.
 	sender *DeliverySender
 }
@@ -581,6 +583,7 @@ func (s *Service) prepareFanOut(
 	sender, hasSender := identifySender(adapter, eventType, doc)
 	plan.origin = s.feedback.originOf(src, eventType, doc)
 	plan.ticket = ticketOf(adapter, eventType, doc)
+	alert := followed(adapter, doc, a.replay)
 	doc, readable := triggerDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload keelgate cannot read must never start or join a run.
@@ -593,7 +596,7 @@ func (s *Service) prepareFanOut(
 	if err != nil {
 		return fanOutPlan{}, fmt.Errorf("list triggers: %w", err)
 	}
-	triggers = listening(triggers, eventType, considers)
+	triggers = listening(triggers, eventType, a.replay, considers)
 
 	// Two reasons a listening trigger does not fire, and an admin needs to tell
 	// them apart because the fixes differ:
@@ -617,7 +620,16 @@ func (s *Service) prepareFanOut(
 			continue
 		}
 		fields := triggerFields(t, doc, meta)
-		if !matchesCondition(t.MatchCondition, fields) || !matchesContains(t.MatchContains, fields) {
+		matches := matchesCondition(t.MatchCondition, fields) && matchesContains(t.MatchContains, fields)
+		var known bool
+		if alert.over(t) {
+			if known, err = s.repo.AlertKnown(ctx, t.ID, alertKey(alert.alert.Key)); err != nil {
+				return fanOutPlan{}, err
+			}
+			// Many tools leave fields out of a recovery. One of an alert the trigger took is always heard.
+			matches = matches || known
+		}
+		if !matches {
 			plan.filtered = append(plan.filtered, &DeliveryRun{
 				TenantID: src.TenantID, DeliveryID: deliveryID,
 				TriggerID: t.ID, TriggerName: t.Name,
@@ -626,6 +638,11 @@ func (s *Service) prepareFanOut(
 			})
 			continue
 		}
+		if alert.over(t) && t.AlertOver == AlertOverIgnore {
+			plan.filtered = append(plan.filtered, refusedOutcome(t, deliveryID, RunStatusAlertOver, reasonAlertIgnored))
+			continue
+		}
+		alert.addTo(fields, t, known)
 		plan.matched = append(plan.matched, triggerMatch{trigger: t, fields: fields})
 	}
 	if len(plan.matched) > 0 {
@@ -736,10 +753,10 @@ func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deli
 
 // listening keeps the triggers a delivery is offered to: those that want its
 // event type and that considers admits. A nil considers admits every trigger.
-func listening(triggers []Trigger, eventType string, considers func(Trigger) bool) []Trigger {
+func listening(triggers []Trigger, eventType string, replay bool, considers func(Trigger) bool) []Trigger {
 	var out []Trigger
 	for _, t := range triggers {
-		if t.EventType == eventType && (considers == nil || considers(t)) {
+		if t.hears(eventType, replay) && (considers == nil || considers(t)) {
 			out = append(out, t)
 		}
 	}

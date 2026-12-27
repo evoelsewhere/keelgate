@@ -331,6 +331,7 @@ func decodeKindConfig(t *Trigger, raw []byte) error {
 		if wc.Coalesce.Enabled() {
 			t.Coalesce = wc.Coalesce
 		}
+		t.AlertOver = wc.AlertOver
 	case KindEvent:
 		return decodeEventConfig(t, raw)
 	}
@@ -1421,23 +1422,28 @@ func marshalKindConfig(t *Trigger) ([]byte, error) {
 			return nil, fmt.Errorf("marshal manual config: %w", err)
 		}
 		return b, nil
-	case t.Kind == KindWebhook && (!t.SenderRestriction.empty() || len(t.MatchContains) > 0 || t.Coalesce.Enabled()):
-		wc := WebhookConfig{MatchContains: t.MatchContains}
-		if t.Coalesce.Enabled() {
-			wc.Coalesce = t.Coalesce
-		}
-		if !t.SenderRestriction.empty() {
-			wc.SenderRestriction = (*storedSenderRestriction)(t.SenderRestriction)
-		}
-		b, err := json.Marshal(wc)
-		if err != nil {
-			return nil, fmt.Errorf("marshal webhook config: %w", err)
-		}
-		return b, nil
+	case t.Kind == KindWebhook:
+		return marshalWebhookConfig(t)
 	case t.Kind == KindEvent:
 		return marshalEventConfig(t)
 	}
 	return []byte("{}"), nil
+}
+
+// marshalWebhookConfig writes a webhook trigger's kind_config, without the settings it has not.
+func marshalWebhookConfig(t *Trigger) ([]byte, error) {
+	wc := WebhookConfig{MatchContains: t.MatchContains, AlertOver: t.AlertOver}
+	if t.Coalesce.Enabled() {
+		wc.Coalesce = t.Coalesce
+	}
+	if !t.SenderRestriction.empty() {
+		wc.SenderRestriction = (*storedSenderRestriction)(t.SenderRestriction)
+	}
+	b, err := json.Marshal(wc)
+	if err != nil {
+		return nil, fmt.Errorf("marshal webhook config: %w", err)
+	}
+	return b, nil
 }
 
 // marshalEventConfig writes an event trigger's kind_config. It always carries ignore_own_runs.
@@ -1770,6 +1776,10 @@ func (r *postgresRepository) EnqueuePending(ctx context.Context, p *PendingDeliv
 // re-read after that claim commits (EvalPlanQual), and the re-read row can be
 // one this statement's snapshot saw as unclaimed. Re-checking at the point of
 // write is what makes a double claim impossible rather than merely unlikely.
+//
+// A message for the open run of an alert starts nothing, so it needs no slot:
+// the run it is for may hold the last one. Two messages of one alert are not
+// dispatched at once, or both could find no run and start one.
 func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]PendingDelivery, error) {
 	// in_flight counts the started runs that hold a slot plus already-claimed
 	// pendings. This runs every second, so it starts from the live runs and from
@@ -1807,26 +1817,32 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		                   (SELECT `+widthSQL+` FROM trigger_routes rt WHERE rt.trigger_id = pd.trigger_id), 1)) AS slot
 		        WHERE  pd.claimed_at IS NOT NULL
 		          AND  pd.claimed_at > now() - make_interval(secs => $2)
+		          AND  pd.alert_starts IS DISTINCT FROM false
 		    ) x GROUP BY trigger_id
 		),
 		ranked AS (
-		    SELECT p.id, p.enqueued_at,
-		           row_number() OVER (PARTITION BY p.trigger_id ORDER BY p.enqueued_at) AS position,
+		    SELECT p.id, p.enqueued_at, a.tells,
+		           row_number() OVER (PARTITION BY p.trigger_id, a.tells ORDER BY p.enqueued_at) AS position,
 		           COALESCE(f.n, 0) AS in_flight,
 		           COALESCE((SELECT `+widthSQL+` FROM trigger_routes rt WHERE rt.trigger_id = p.trigger_id), 1) AS width,
 		           t.max_parallel
 		    FROM   trigger_pending_deliveries p
 		    JOIN   triggers t ON t.id = p.trigger_id
 		    LEFT   JOIN in_flight f ON f.trigger_id = p.trigger_id
+		    CROSS  JOIN LATERAL (SELECT COALESCE(NOT p.alert_starts OR EXISTS (`+openAlertRunsSQL+`), false) AS tells) a
 		    WHERE  p.claimed_at IS NULL
 		      AND  t.enabled
 		      AND  (p.dispatch_after IS NULL OR p.dispatch_after <= now())
+		      AND  (p.alert_starts IS NULL OR NOT EXISTS (
+		               SELECT 1 FROM trigger_pending_deliveries c
+		               WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL
+		                 AND  c.claimed_at > now() - make_interval(secs => $2)))
 		),
 		claimable AS (
 		    SELECT p.id
 		    FROM   trigger_pending_deliveries p
 		    JOIN   ranked k ON k.id = p.id
-		    WHERE  k.in_flight + k.position * k.width <= k.max_parallel
+		    WHERE  k.tells OR k.in_flight + k.position * k.width <= k.max_parallel
 		    ORDER  BY k.enqueued_at
 		    LIMIT  $1
 		    FOR UPDATE OF p SKIP LOCKED
@@ -1835,7 +1851,7 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		SET    claimed_at = now()
 		FROM   claimable c
 		WHERE  p.id = c.id AND p.claimed_at IS NULL
-		RETURNING p.id, p.tenant_id, p.trigger_id, p.delivery_id, p.fields, p.enqueued_at, p.hold_count, p.trace_parent
+		RETURNING p.id, p.tenant_id, p.trigger_id, p.delivery_id, p.fields, p.enqueued_at, p.hold_count, p.trace_parent, p.coalesce_key, p.alert_starts
 	`, limit, StaleClaimWindow.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("claim pending deliveries: %w", err)
@@ -1936,7 +1952,8 @@ const inFlightSQL = `
 	     FROM   trigger_pending_deliveries
 	     WHERE  trigger_id = $1
 	       AND  claimed_at IS NOT NULL
-	       AND  claimed_at > now() - make_interval(secs => $2))
+	       AND  claimed_at > now() - make_interval(secs => $2)
+	       AND  alert_starts IS DISTINCT FROM false)
 `
 
 // occupancySQL is what "refuse" measures against the ceiling: work in flight
@@ -1989,7 +2006,7 @@ func (r *postgresRepository) SupersedeAndEnqueue(ctx context.Context, p *Pending
 		rows, err := tx.Query(ctx, `
 			DELETE FROM trigger_pending_deliveries
 			WHERE  trigger_id = $1 AND claimed_at IS NULL AND id NOT IN (`+startingNextSQL+`)
-			RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
+			RETURNING `+pendingColumns+`
 		`, p.TriggerID, StaleClaimWindow.Seconds())
 		if err != nil {
 			return fmt.Errorf("supersede pending deliveries: %w", err)
@@ -2113,7 +2130,7 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		    OFFSET $3
 		)
 		  AND  id NOT IN (`+startingNextSQL+`)
-		RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
+		RETURNING `+pendingColumns+`
 	`, triggerID, StaleClaimWindow.Seconds(), offset)
 	if err != nil {
 		return nil, fmt.Errorf("trim pending deliveries: %w", err)
@@ -2142,7 +2159,7 @@ func (r *postgresRepository) deleteUnclaimedPending(ctx context.Context, trigger
 	rows, err := r.pool.Query(ctx, `
 		DELETE FROM trigger_pending_deliveries
 		WHERE  trigger_id = $1 AND claimed_at IS NULL
-		RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
+		RETURNING `+pendingColumns+`
 	`, triggerID)
 	if err != nil {
 		return nil, fmt.Errorf("%s pending deliveries: %w", what, err)
@@ -2246,16 +2263,20 @@ func (r *postgresRepository) TouchPendingClaims(ctx context.Context, ids []strin
 	return nil
 }
 
+// pendingColumns are the columns scanPending reads.
+const pendingColumns = `id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent, coalesce_key, alert_starts`
+
 func scanPending(rows pgx.Rows) ([]PendingDelivery, error) {
 	var out []PendingDelivery
 	for rows.Next() {
 		var p PendingDelivery
 		var fieldsJSON []byte
-		var traceParent *string
-		if err := rows.Scan(&p.ID, &p.TenantID, &p.TriggerID, &p.DeliveryID, &fieldsJSON, &p.EnqueuedAt, &p.HoldCount, &traceParent); err != nil {
+		var traceParent, coalesceKey *string
+		if err := rows.Scan(&p.ID, &p.TenantID, &p.TriggerID, &p.DeliveryID, &fieldsJSON, &p.EnqueuedAt, &p.HoldCount, &traceParent,
+			&coalesceKey, &p.AlertStarts); err != nil {
 			return nil, fmt.Errorf("scan pending delivery: %w", err)
 		}
-		p.TraceParent = storage.Deref(traceParent)
+		p.TraceParent, p.CoalesceKey = storage.Deref(traceParent), storage.Deref(coalesceKey)
 		if len(fieldsJSON) > 0 {
 			if err := json.Unmarshal(fieldsJSON, &p.Fields); err != nil {
 				return nil, fmt.Errorf("unmarshal pending fields: %w", err)

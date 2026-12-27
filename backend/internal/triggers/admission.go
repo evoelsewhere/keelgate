@@ -62,6 +62,8 @@ const (
 	AdmitDropped
 	// AdmitPaused means the trigger was auto-paused when this fire arrived.
 	AdmitPaused
+	// AdmitSettled means the fire went into one that waits, and its outcome is recorded.
+	AdmitSettled
 )
 
 // RunStatus maps an admission outcome to the per-trigger outcome recorded
@@ -87,9 +89,11 @@ type PendingDelivery struct {
 	DeliveryID string
 	Fields     map[string]string
 	EnqueuedAt time.Time
-	// CoalesceKey is the rendered key the fire coalesces under. Written on
-	// enqueue only; reads leave it empty.
+	// CoalesceKey is the rendered key the fire coalesces under, or the key of its alert.
 	CoalesceKey string
+	// AlertStarts is set on a message of an alert its trigger follows: whether it
+	// starts a run when none of the alert is open.
+	AlertStarts *bool
 	// HoldCount is how many times the fire returned to the queue to wait for a
 	// starting run its join key names.
 	HoldCount int16
@@ -239,22 +243,37 @@ func (a *Admission) Admit(ctx context.Context, t Trigger, deliveryID string, fie
 		return AdmitEnqueued, nil
 
 	case OverflowWait:
-		if key, ok := a.coalesceKey(ctx, t, deliveryID, fields); ok {
-			pending.CoalesceKey = key
-			return a.admitCoalescing(ctx, t, pending)
-		}
-		// Bound the backlog. Dropping the oldest rather than the newest is
-		// deliberate: when a trigger is behind, the freshest events are the
-		// ones still worth acting on.
-		evicted, err := a.repo.TrimPending(ctx, t.ID, int(t.MaxQueueDepth))
-		if err != nil {
-			return AdmitDropped, fmt.Errorf("trim pending: %w", err)
-		}
-		for _, e := range evicted {
-			a.recordEviction(ctx, t, e.DeliveryID)
-		}
+		return a.admitWaiting(ctx, t, pending)
 	}
 
+	if err := a.repo.EnqueuePending(ctx, pending); err != nil {
+		return AdmitDropped, fmt.Errorf("enqueue pending: %w", err)
+	}
+	return AdmitEnqueued, nil
+}
+
+// admitWaiting queues a fire behind the others, or with the one it belongs to.
+func (a *Admission) admitWaiting(ctx context.Context, t Trigger, pending *PendingDelivery) (AdmissionResult, error) {
+	if news, ok := readAlertNews(pending.Fields); ok {
+		return a.admitAlert(ctx, t, pending, news)
+	}
+	if key := pending.Fields[alertKeyField]; key != "" {
+		a.recordKey(ctx, t, pending.DeliveryID, key, false)
+	}
+	if key, ok := a.coalesceKey(ctx, t, pending.DeliveryID, pending.Fields); ok {
+		pending.CoalesceKey = key
+		return a.admitCoalescing(ctx, t, pending)
+	}
+	// Bound the backlog. Dropping the oldest rather than the newest is
+	// deliberate: when a trigger is behind, the freshest events are the
+	// ones still worth acting on.
+	evicted, err := a.repo.TrimPending(ctx, t.ID, int(t.MaxQueueDepth))
+	if err != nil {
+		return AdmitDropped, fmt.Errorf("trim pending: %w", err)
+	}
+	for _, e := range evicted {
+		a.recordEviction(ctx, t, e.DeliveryID)
+	}
 	if err := a.repo.EnqueuePending(ctx, pending); err != nil {
 		return AdmitDropped, fmt.Errorf("enqueue pending: %w", err)
 	}
@@ -284,6 +303,12 @@ func (a *Admission) coalesceKey(ctx context.Context, t Trigger, deliveryID strin
 	if !ok && !tooLong {
 		return "", false
 	}
+	a.recordKey(ctx, t, deliveryID, key, tooLong)
+	return key, ok
+}
+
+// recordKey stores the key of a delivery for one trigger. Its failure is only logged.
+func (a *Admission) recordKey(ctx context.Context, t Trigger, deliveryID, key string, tooLong bool) {
 	err := a.repo.InsertDeliveryKey(ctx, &DeliveryKey{
 		DeliveryID: deliveryID, TenantID: t.TenantID, TriggerID: t.ID, Key: key, KeyTooLong: tooLong,
 	})
@@ -294,7 +319,6 @@ func (a *Admission) coalesceKey(ctx context.Context, t Trigger, deliveryID strin
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}
-	return key, ok
 }
 
 // admitCoalescing enqueues a fire under its key, replacing the waiting fire with
@@ -308,22 +332,29 @@ func (a *Admission) admitCoalescing(ctx context.Context, t Trigger, pending *Pen
 		a.recordSuperseded(ctx, t, replaced, pending.DeliveryID, "replaced by a newer fire with the same coalescing key")
 	}
 
-	// Trimmed after the enqueue, to the full depth: a replacement does not grow
-	// the backlog, so it must not evict an unrelated waiting fire to make room
-	// the way a plain enqueue does. The fire is already queued, so a failure
-	// here is logged rather than reported as a drop.
+	a.trimBacklog(ctx, t)
+	return AdmitEnqueued, nil
+}
+
+// trimBacklog bounds the backlog after an enqueue that may have replaced a
+// waiting fire.
+//
+// Trimmed after the enqueue, to the full depth: a replacement does not grow
+// the backlog, so it must not evict an unrelated waiting fire to make room
+// the way a plain enqueue does. The fire is already queued, so a failure
+// here is logged rather than reported as a drop.
+func (a *Admission) trimBacklog(ctx context.Context, t Trigger) {
 	evicted, err := a.repo.TrimPending(ctx, t.ID, int(t.MaxQueueDepth)+1)
 	if err != nil {
 		a.logger.Error(ctx, "failed to trim the backlog after a coalescing enqueue",
 			logging.Field{Key: "trigger_id", Value: t.ID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
-		return AdmitEnqueued, nil
+		return
 	}
 	for _, e := range evicted {
 		a.recordEviction(ctx, t, e.DeliveryID)
 	}
-	return AdmitEnqueued, nil
 }
 
 // Drain removes everything waiting for a trigger, recording each as dropped.
