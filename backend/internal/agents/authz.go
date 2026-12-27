@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
@@ -207,6 +208,47 @@ func (a *Authz) checkAnyAgentTypeWrite(ctx context.Context) error {
 			ErrIdentityModeWriteForbidden)
 	}
 	return nil
+}
+
+// ── Factories ────────────────────────────────────────────────────────────────
+
+// visibleFactories returns those of the tenant's factories that the principal may see: all of them with agents:types:read,
+// which shows every agent anyway, and else those of factories:<id>:read. General has no scope of its own: its id is the same
+// in every tenant, and so would the scope be.
+func (a *Authz) visibleFactories(ctx context.Context, all []Factory) ([]Factory, error) {
+	r, err := a.eval.Check(ctx, policy.CheckInput{
+		Claims:       claimsFromContext(ctx),
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "agents",
+		PathSegments: []string{"types"},
+		Action:       "read",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("authz check agent types: %w", err)
+	}
+	if r.Allow {
+		return all, nil
+	}
+	var candidates []policy.Candidate
+	for _, f := range all {
+		if !f.General {
+			candidates = append(candidates, policy.Candidate{ID: f.ID, PathSegments: []string{f.ID}})
+		}
+	}
+	if len(candidates) == 0 {
+		return []Factory{}, nil
+	}
+	allowed, err := a.eval.Query(ctx, policy.QueryInput{
+		Claims:       claimsFromContext(ctx),
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "factories",
+		Action:       "read",
+		Candidates:   candidates,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("authz query factories: %w", err)
+	}
+	return slices.DeleteFunc(slices.Clone(all), func(f Factory) bool { return !slices.Contains(allowed, f.ID) }), nil
 }
 
 // ── Runs ──────────────────────────────────────────────────────────────────────

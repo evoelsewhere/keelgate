@@ -25,6 +25,8 @@ func TestPolicyWritesRefuseDelegatedRuns(t *testing.T) {
 		{"POST /grants", c.handleCreateGrant, nil, `{"principal_type":"AGENT","principal_id":"a","scopes":["inference:invoke"]}`},
 		{"PATCH /grants/{id}", c.handleUpdateGrantBudget, map[string]string{"id": "g1"}, `{"budget":null}`},
 		{"DELETE /grants/{id}", c.handleDeleteGrant, map[string]string{"id": "g1"}, ``},
+		{"PUT /factories/{id}/people/{principal_id}", c.handleSetFactoryRole, map[string]string{"id": "f1", "principal_id": "ann"}, `{"role":"viewer"}`},
+		{"DELETE /factories/{id}/people/{principal_id}", c.handleRemoveFactoryRole, map[string]string{"id": "f1", "principal_id": "ann"}, ``},
 		{"PUT /tenant-budget", c.handleUpsertTenantBudget, nil, `{"limit_usd":10,"reset_cadence":"monthly"}`},
 		{"DELETE /tenant-budget", c.handleDeleteTenantBudget, nil, ``},
 		{"PUT /ticket-limit", c.handlePutTicketLimit, nil, `{"limit_usd":10}`},

@@ -274,3 +274,29 @@ func TestRefuseNonHumanGrantWrite_MessageNamesSystemCaller(t *testing.T) {
 		t.Errorf("body %q does not name the SYSTEM caller", w.Body)
 	}
 }
+
+// Nobody gives a role in a factory that they do not hold themselves.
+func TestSetFactoryRole_IsBoundByTheCaller(t *testing.T) {
+	for name, tc := range map[string]struct {
+		caller token.PrincipalType
+		body   string
+		status int
+	}{
+		"does not hold it": {token.PrincipalTypeHuman, `{"role":"runner"}`, http.StatusForbidden},
+		"the platform":     {token.PrincipalTypeSystem, `{"role":"runner"}`, http.StatusOK},
+		"no such role":     {token.PrincipalTypeSystem, `{"role":"owner"}`, http.StatusBadRequest},
+	} {
+		repo := &writeRecordingGrants{}
+		c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+		c.svc = &Service{grantRepo: repo, vocabRepo: anyScopeVocab{}, roleRepo: fixedRoles{}, logger: c.logger, rebuild: &countingKicker{}}
+		req := httptest.NewRequest(http.MethodPut, "/", bytes.NewBufferString(tc.body))
+		req.SetPathValue("id", "f1")
+		req.SetPathValue("principal_id", "ann")
+		claims := &token.PlatformClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"}, Keelgate: token.KeelgateClaims{PrincipalType: tc.caller, TenantID: "t1"}}
+		w := httptest.NewRecorder()
+		c.handleSetFactoryRole(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+		if w.Code != tc.status || (repo.created == 1) != (tc.status == http.StatusOK) {
+			t.Errorf("%s: %d %s, %d grants written", name, w.Code, w.Body, repo.created)
+		}
+	}
+}

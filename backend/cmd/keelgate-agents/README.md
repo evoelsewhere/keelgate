@@ -329,6 +329,26 @@ came to be in several goes on working, and may lose candidates and not gain any.
 write agents. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
 trigger or run is deleted with a factory.
 
+### Access
+
+| Scope | Allows |
+|---|---|
+| `factories:<id>:read` | see the factory with its agents, triggers, deliveries, runs and spend |
+| `factories:<id>:run` | the same, start and message its agents, and fire its manual triggers |
+| `factories:read`, `factories:run` | the same for every factory |
+
+- **The scope of a factory carries those of its agents**, such as `agents:runs:<slug>:read`, through `requires`. This service
+  declares both and publishes them again when an agent joins or leaves, so access follows without a new grant. Checks ask for
+  the scope of the agent, as they always did.
+- **Triggers have scopes below `triggers:read`**: `triggers:agents:<slug>:read` for those that start the agent, and
+  `triggers:factories:<id>:read` for those that start none. `trigger:agents:<slug>:fire` is below `trigger:fire`, and a trigger
+  that chooses among agents needs it for each. Nobody has to give these by hand.
+- **The scope names the id.** The vocabulary is one for every tenant, and two may have a factory with one name. General has the
+  same id everywhere, so it has no scope: it takes `agents:types:read`.
+- Whoever holds `agents:types:read` sees every factory, as before.
+- `/api/v1/policy/factories/{id}/people` of the policy service says who has access, and gives and takes the roles viewer and
+  runner. A role is an ordinary grant of the scopes of that factory alone.
+
 ### From a repository: `keelgate.yml`
 
 A repository can hold the environments, agents and triggers of a factory. `keelgate.yml` at its root says where they are. A

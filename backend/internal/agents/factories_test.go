@@ -76,7 +76,7 @@ func newFactories(t *testing.T, scopes ...string) (*FactoryService, *memFactorie
 			{ID: "t-dead", Name: "dead", FactoryID: "gone", AgentIDs: []string{"a-deleted"}},
 		},
 	}
-	return NewFactoryService(m, NewAuthz(coversEvaluator{granted: scopes}), lockedTenants{"t-locked": true}), m
+	return NewFactoryService(m, NewAuthz(coversEvaluator{granted: append([]string{"agents:types:read"}, scopes...)}), lockedTenants{"t-locked": true}, func() {}), m
 }
 
 // members writes each factory as "Name: agents / triggers", a shared trigger with a star.
@@ -240,5 +240,59 @@ func TestFactories_Requests(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequestWithContext(patCtx("t1"), http.MethodGet, "/api/v1/factories", nil))
 	if w.Code != http.StatusInternalServerError || json.Valid(w.Body.Bytes()) && strings.Contains(w.Body.String(), "database down") {
 		t.Errorf("a store that is down = %d %s", w.Code, w.Body)
+	}
+}
+
+// Who may see every agent sees every factory. Below that the scope of a factory shows this one, and General has none.
+func TestFactories_ListHoldsWhatTheCallerMaySee(t *testing.T) {
+	for name, tc := range map[string]struct {
+		held []string
+		want []string
+	}{
+		"every agent":     {[]string{"agents:types:read"}, []string{"imp-1", "f-1", "general"}},
+		"every factory":   {[]string{"factories:read"}, []string{"imp-1", "f-1"}},
+		"one":             {[]string{"factories:f-1:read"}, []string{"f-1"}},
+		"another's":       {[]string{"factories:f-2:read"}, nil},
+		"one agent alone": {[]string{"agents:types:helper:read"}, nil},
+		"General by name": {[]string{"factories:general:read"}, nil},
+	} {
+		s, _ := newFactories(t)
+		s.authz = NewAuthz(coversEvaluator{granted: tc.held})
+		list, err := s.List(t.Context(), "t1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range list {
+			got = append(got, f.ID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+		for _, id := range []string{"imp-1", "f-1", "general"} {
+			if _, err := s.Get(t.Context(), "t1", id); (err == nil) != slices.Contains(tc.want, id) {
+				t.Errorf("%s: get %s = %v", name, id, err)
+			}
+		}
+	}
+}
+
+// The scopes of factories are published again when one comes or goes, and not by a rename.
+func TestFactories_PublishTheirScopes(t *testing.T) {
+	s, _ := newFactories(t, "agents:types:autonomous:write")
+	published := 0
+	s.scopesChanged = func() { published++ }
+	f, err := s.Create(t.Context(), "t1", "u", FactoryWrite{Name: "Docs"})
+	if err != nil || published != 1 {
+		t.Fatalf("published %d times by a create, %v", published, err)
+	}
+	if _, err := s.Create(t.Context(), "t1", "u", FactoryWrite{Name: "Docs"}); err == nil || published != 1 {
+		t.Errorf("published %d times by a refused create, %v", published, err)
+	}
+	if _, err := s.Update(t.Context(), "t1", f.ID, FactoryChange{Name: new("Guides")}); err != nil || published != 1 {
+		t.Errorf("published %d times by a rename, %v", published, err)
+	}
+	if err := s.Delete(t.Context(), "t1", f.ID, true); err != nil || published != 2 {
+		t.Errorf("published %d times by a delete, %v", published, err)
 	}
 }

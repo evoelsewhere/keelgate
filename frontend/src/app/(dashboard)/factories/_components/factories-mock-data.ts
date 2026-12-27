@@ -6,6 +6,7 @@ import type {
   AgentType,
   Factory,
   FactoryActivity,
+  FactoryPeople,
   FactoryStepFigures,
   FactoryTicket,
   Flow,
@@ -694,6 +695,19 @@ export const DESK_RUN_STATS = {
   },
 } as unknown as AgentRunStats;
 
+export const PEOPLE: FactoryPeople = {
+  people: [
+    { principal_id: 'usr_9d51a3', role: 'runner' },
+    { principal_id: 'usr_b2c840', role: 'viewer' },
+  ],
+  wider: [{ principal_id: 'usr_42b7e9', role: 'runner' }],
+  groups: [
+    { name: 'platform-admin', role: 'runner', reserved: true },
+    { name: 'support-leads', role: 'viewer' },
+  ],
+  names: { usr_9d51a3: 'Maya Chen', usr_b2c840: 'Tomas Lind', usr_42b7e9: 'Dev Operator' },
+};
+
 export function factoryRoutes(
   factories: [Factory, FactoryActivity][],
   {
@@ -707,6 +721,7 @@ export function factoryRoutes(
       factories.flatMap(([f, activity]) => [
         [`GET /api/agents/factories/${f.id}`, f],
         [`GET /api/agents/factories/${f.id}/activity`, activity],
+        [`GET /api/policy/factories/${f.id}/people`, PEOPLE],
       ]),
     ),
     'GET /api/agents/types': { data: agents },

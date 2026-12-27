@@ -24,6 +24,9 @@ vi.mock('next/navigation', () => ({
     ),
 }));
 
+// A server action, which reads the server's settings when it is imported.
+vi.mock('../../../policy/_actions/grants', () => ({ searchUsersAction: vi.fn() }));
+
 import { announceAgentCreated } from '../../../agents/_lib/agent-created';
 import { FactoryPage } from './factory-page';
 import {
@@ -584,6 +587,23 @@ describe('FactoryPage', () => {
     serve(DESK);
     open(DESK, '?tab=triggers', ['agents:types:read']);
     expect(await screen.findByText('You may not see triggers')).toBeInTheDocument();
+  });
+
+  it('shows the triggers of the factory to who may see this one alone, and no people', async () => {
+    serve(SUPPORT, NO_ACTIVITY(SUPPORT), [triggerOf('question', 'helper', { source: 'api' })]);
+    open(SUPPORT, '?tab=people', [
+      `factories:${SUPPORT.id}:read`,
+      'agents:types:helper:read',
+      'triggers:agents:helper:read',
+    ]);
+    expect(await screen.findByRole('tab', { name: 'Flow' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('tab', { name: 'People' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /^Triggers/ }));
+    expect(await screen.findByText('question')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New trigger' })).toBeDisabled();
   });
 
   it('offers no change to who may only read, and draws the flow without the triggers', async () => {

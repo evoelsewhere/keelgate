@@ -118,6 +118,9 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /policy/ticket-limit                               Get that limit
 //	DELETE /policy/ticket-limit                               Remove it
 //	GET    /policy/grants?tenant_id=&principal_id=            List grants for a principal or tenant
+//	GET    /policy/factories/{id}/people                      Who has which access to a factory
+//	PUT    /policy/factories/{id}/people/{principal_id}       Give a person a role in a factory
+//	DELETE /policy/factories/{id}/people/{principal_id}       Take it away
 //	GET    /policy/vocabulary                                 List scope vocabulary
 //	GET    /policy/vocabulary/{scope}                         Get a single scope entry
 //	PUT    /policy/roles                                      Create or replace a role→scope mapping
@@ -138,6 +141,9 @@ func (c *Controller) Boot(mux *platformapi.Mux) {
 	mux.Handle("PATCH /grants/{id}", c.handleUpdateGrantBudget)
 	mux.Handle("DELETE /grants/{id}", c.handleDeleteGrant)
 	mux.Handle("GET /grants", c.handleListGrants)
+	mux.Handle("GET /factories/{id}/people", c.handleFactoryPeople)
+	mux.Handle("PUT /factories/{id}/people/{principal_id}", c.handleSetFactoryRole)
+	mux.Handle("DELETE /factories/{id}/people/{principal_id}", c.handleRemoveFactoryRole)
 	mux.Handle("PUT /tenant-budget", c.handleUpsertTenantBudget)
 	mux.Handle("GET /tenant-budget", c.handleGetTenantBudget)
 	mux.Handle("DELETE /tenant-budget", c.handleDeleteTenantBudget)

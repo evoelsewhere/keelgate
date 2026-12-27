@@ -495,6 +495,13 @@ export const ApiRoute = {
       `${API_BASE}/agents/factories/${encodeURIComponent(id)}`,
     activity: (id: string): `${typeof API_BASE}/agents/factories/${string}/activity` =>
       `${API_BASE}/agents/factories/${encodeURIComponent(id)}/activity`,
+    people: (id: string): `${typeof API_BASE}/policy/factories/${string}/people` =>
+      `${API_BASE}/policy/factories/${encodeURIComponent(id)}/people`,
+    person: (
+      id: string,
+      principalId: string,
+    ): `${typeof API_BASE}/policy/factories/${string}/people/${string}` =>
+      `${API_BASE}/policy/factories/${encodeURIComponent(id)}/people/${encodeURIComponent(principalId)}`,
   },
 
   repositoryImports: {

@@ -47,6 +47,8 @@ export interface WidgetInfo {
   /** The set of new widgets it came with. People who arranged their own are told once of each set. */
   since?: number;
   requiredScope?: string;
+  /** Another scope that shows it, also when the viewer holds only one below it. */
+  orWithin?: string;
   allowNarrowerScope?: boolean;
 }
 
@@ -218,6 +220,7 @@ export const WIDGETS: readonly WidgetInfo[] = [
     size: 'full',
     since: 1,
     requiredScope: 'agents:types:read',
+    orWithin: 'factories:read',
   },
 ];
 

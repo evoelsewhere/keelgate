@@ -259,6 +259,9 @@ func (c *Controller) handleCreateSource(w http.ResponseWriter, r *http.Request) 
 func (c *Controller) handleListSources(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sources, err := c.sources.ListSources(ctx, tenantFromCtx(ctx))
+	if err == nil {
+		sources, err = c.visibleSources(ctx, sources)
+	}
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -268,6 +271,10 @@ func (c *Controller) handleListSources(w http.ResponseWriter, r *http.Request) {
 
 func (c *Controller) handleGetSource(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if err := c.checkSource(ctx, r.PathValue("id")); err != nil {
+		c.writeServiceError(w, r, err)
+		return
+	}
 	src, err := c.sources.GetSource(ctx, tenantFromCtx(ctx), r.PathValue("id"))
 	if err != nil {
 		c.writeServiceError(w, r, err)
@@ -331,21 +338,34 @@ func (c *Controller) handleListTriggers(w http.ResponseWriter, r *http.Request) 
 		c.writeServiceError(w, r, err)
 		return
 	}
+	total := len(triggers)
+	if triggers, err = c.visible(ctx, triggers); err != nil {
+		c.writeServiceError(w, r, err)
+		return
+	}
 	for i := range triggers {
 		c.setCanFire(ctx, &triggers[i])
 	}
-	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"triggers": triggers, "stats": stats})
+	body := map[string]any{"triggers": triggers, "stats": stats}
+	// The figures of the tenant count what the caller may not see.
+	if len(triggers) < total {
+		body["stats"] = nil
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, body)
 }
 
 // setCanFire records whether the caller passes authorizeFire for t. Any refusal
 // or evaluator error reads as false.
 func (c *Controller) setCanFire(ctx context.Context, t *Trigger) {
-	t.CanFire = c.authorizeFire(ctx, t.ID) == nil
+	if t.CanFire = c.authorizeFire(ctx, t.ID) == nil; !t.CanFire {
+		allowed, err := c.mayFire(ctx, t)
+		t.CanFire = err == nil && allowed
+	}
 }
 
 func (c *Controller) handleGetTrigger(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	t, err := c.triggers.GetTrigger(ctx, tenantFromCtx(ctx), r.PathValue("id"))
+	t, err := c.readTrigger(ctx, r.PathValue("id"))
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -394,7 +414,11 @@ func (c *Controller) handleFireTrigger(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	triggerID := r.PathValue("id")
 
-	if err := c.authorizeFire(ctx, triggerID); err != nil {
+	err := c.authorizeFire(ctx, triggerID)
+	if errors.Is(err, errFireScope) {
+		err = c.authorizeAgentsFire(ctx, triggerID, err)
+	}
+	if err != nil {
 		c.logger.Warn(ctx, "fire refused: caller lacks the per-trigger fire scope",
 			logging.Field{Key: "trigger_id", Value: triggerID},
 			logging.Field{Key: "error", Value: err.Error()},
@@ -416,6 +440,30 @@ func (c *Controller) handleFireTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusAccepted, resp)
+}
+
+// errFireScope is ErrFireForbidden for a caller who does not hold the scope of the trigger itself. The scopes of its agents may
+// still allow the fire.
+var errFireScope = fmt.Errorf("%w: missing scope", ErrFireForbidden)
+
+// authorizeAgentsFire checks the caller holds trigger:agents:<slug>:fire for each agent the trigger can start, which the run
+// scope of a factory carries. refused is the answer to anyone else, also when there is no such trigger.
+func (c *Controller) authorizeAgentsFire(ctx context.Context, triggerID string, refused error) error {
+	t, err := c.triggers.GetTrigger(ctx, tenantFromCtx(ctx), triggerID)
+	if errors.Is(err, ErrTriggerNotFound) {
+		return refused
+	}
+	if err != nil {
+		return err
+	}
+	allowed, err := c.mayFire(ctx, t)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrFireForbidden, err)
+	}
+	if !allowed {
+		return refused
+	}
+	return nil
 }
 
 // authorizeFire checks the caller holds trigger:<id>:fire, failing closed.
@@ -449,7 +497,7 @@ func (c *Controller) authorizeFire(ctx context.Context, triggerID string) error 
 		return fmt.Errorf("evaluate fire scope: %w", err)
 	}
 	if !result.Allow {
-		return fmt.Errorf("%w: trigger:%s:fire", ErrFireForbidden, triggerID)
+		return fmt.Errorf("%w: trigger:%s:fire", errFireScope, triggerID)
 	}
 	return nil
 }
@@ -497,7 +545,7 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 			api.BadRequestError(api.ErrCodeInvalidField, "cursor is not a value this API issued", map[string]any{"field": "cursor"}), err)
 		return
 	}
-	triggerIDs, err := c.deliveryScope(ctx, q.Get("trigger_id"), q.Get("agent_type_id"))
+	triggerIDs, seen, err := c.visibleDeliveryScope(ctx, q.Get("trigger_id"), q.Get("agent_type_id"))
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -541,6 +589,7 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		c.writeServiceError(w, r, err)
 		return
 	}
+	keepTriggersOf(deliveries, seen)
 	if !c.canReadEvents(ctx) {
 		withoutEvents(deliveries)
 	}
@@ -569,6 +618,9 @@ func deliverySenderUser(ctx context.Context, raw string) (string, error) {
 func (c *Controller) handleGetDelivery(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	d, err := c.svc.GetDelivery(ctx, tenantFromCtx(ctx), r.PathValue("id"))
+	if err == nil {
+		err = c.checkDelivery(ctx, d)
+	}
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -667,6 +719,10 @@ func (c *Controller) handleRedeliver(w http.ResponseWriter, r *http.Request) {
 
 func (c *Controller) handleSourceEventTypes(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if err := c.checkSource(ctx, r.PathValue("id")); err != nil {
+		c.writeServiceError(w, r, err)
+		return
+	}
 	resp, err := c.sources.SourceEventTypes(ctx, tenantFromCtx(ctx), r.PathValue("id"))
 	if err != nil {
 		c.writeServiceError(w, r, err)

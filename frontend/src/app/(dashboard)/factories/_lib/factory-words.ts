@@ -6,6 +6,7 @@ import {
   type Factory,
   type FactoryActivity,
   type FactoryMember,
+  type FactoryRole,
   type FactoryTicket,
 } from '@keelgate/shared/api';
 import { shortElapsed } from '../../agents/_types';
@@ -31,6 +32,22 @@ export function factoryTriggers(factory: Factory, triggers: TriggerRow[] | null)
   const ids = memberIds(factory.triggers);
   return triggers?.filter((t) => ids.has(t.id)) ?? [];
 }
+
+/** What a person can be in a factory, from the least to the most. */
+export const ROLE_WORDS: Record<FactoryRole, { title: string; says: string }> = {
+  viewer: {
+    title: 'Viewer',
+    says: 'Sees its agents, triggers, deliveries, runs and costs.',
+  },
+  runner: {
+    title: 'Runner',
+    says: 'Also starts and messages its agents, and fires its manual triggers.',
+  },
+};
+
+export const FACTORY_ROLES = Object.keys(ROLE_WORDS) as FactoryRole[];
+
+export const isFactoryRole = (value: string): value is FactoryRole => value in ROLE_WORDS;
 
 /** Whether nothing starts the factory by itself. */
 export const isOff = (triggers: TriggerRow[]) =>

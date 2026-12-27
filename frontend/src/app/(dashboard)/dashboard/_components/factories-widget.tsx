@@ -7,7 +7,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { fmtUsd, plural } from '@keelgate/utils';
 import type { Factory, FactoryActivity, TriggerList } from '@keelgate/shared/api';
-import { useHasScope } from '../../_components/permissions-provider';
+import { useHasScopeWithin } from '../../_components/permissions-provider';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
 import {
   factoryState,
@@ -68,7 +68,7 @@ function FactoryRow({ factory, triggers }: { factory: Factory; triggers: Trigger
 }
 
 export function FactoriesWidget({ period }: { period: DashboardPeriod }) {
-  const mayTriggers = useHasScope('triggers:read');
+  const mayTriggers = useHasScopeWithin('triggers:read');
   const { resource } = useResource<{ data: TriggerList }>(
     mayTriggers ? ApiRoute.triggers.list({ window: triggerWindow(period) }) : null,
   );

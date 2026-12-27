@@ -4122,6 +4122,26 @@ export interface Factory {
   created_at: string;
 }
 
+/** What a person can be in a factory. Mirrors Go: api.factoryRoles in policyservice. */
+export type FactoryRole = 'viewer' | 'runner';
+
+export interface FactoryPerson {
+  principal_id: string;
+  role: FactoryRole;
+}
+
+/** Who has access to a factory. Mirrors Go: api.factoryPeople in policyservice, with the names the BFF adds. */
+export interface FactoryPeople {
+  /** Given in this factory, and changed there. */
+  people: FactoryPerson[];
+  /** Whose access comes from another grant and is more than what `people` says of them. */
+  wider: FactoryPerson[];
+  /** The roles of the tenant whose members have access. */
+  groups: { name: string; role: FactoryRole; reserved?: boolean }[];
+  /** By principal_id. One that is not here has no name that could be read. */
+  names: Record<string, string>;
+}
+
 /** The figures of one step. Mirrors Go: agents.FactoryStep. */
 export interface FactoryStepFigures {
   /** The id of the step, or the agent's name in a factory without a flow. "" are the runs whose step is not known. */
