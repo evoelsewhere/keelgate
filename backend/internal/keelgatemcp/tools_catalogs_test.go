@@ -108,6 +108,7 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"evals.get", map[string]any{"agent_type_id": "at-1"}, []string{"GET", "/api/v1/agent-types/at-1/evals", "null"}},
 		{"evals.cases.create", map[string]any{"agent_type_id": "at-1", "name": "n", "message": "m", "check_command": "true"}, []string{"POST", "/api/v1/agent-types/at-1/evals/cases", `{"agent_type_id":"at-1","check_command":"true","message":"m","name":"n"}`}},
 		{"evals.cases.replace", map[string]any{"id": "case-1", "revision": 2, "name": "n", "message": "m", "check_command": "true"}, []string{"PUT", "/api/v1/eval-cases/case-1", `{"check_command":"true","id":"case-1","message":"m","name":"n","revision":2}`}},
+		{"evals.cases.replace", map[string]any{"id": "case-1", "revision": 2, "updated_at": "2026-12-28T01:02:03.456789Z", "name": "n", "message": "m", "check_command": "true"}, []string{"PUT", "/api/v1/eval-cases/case-1", `{"check_command":"true","id":"case-1","message":"m","name":"n","revision":2,"updated_at":"2026-12-28T01:02:03.456789Z"}`}},
 		{"evals.cases.prepare", map[string]any{"id": "case-1"}, []string{"POST", "/api/v1/eval-cases/case-1/prepare", "null"}},
 		{"evals.cases.remove", map[string]any{"id": "case-1"}, []string{"DELETE", "/api/v1/eval-cases/case-1", "null"}},
 		{"evals.trials.start", map[string]any{"agent_type_id": "at-1", "digest": "abc"}, []string{"POST", "/api/v1/agent-types/at-1/evals/trials", `{"agent_type_id":"at-1","digest":"abc"}`}},

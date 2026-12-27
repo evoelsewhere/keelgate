@@ -70,20 +70,21 @@ func (r *PostgresRepository) CreateEvalCase(ctx context.Context, c EvalCase) err
 	})
 }
 
-// PutEvalCase writes the content of a case in the revision after the one the caller saw. again makes its folder anew.
+// PutEvalCase writes the content of a case that was read from here, in the revision after the one the caller saw. again
+// makes its folder anew. Any edit since c was read is a conflict.
 func (r *PostgresRepository) PutEvalCase(ctx context.Context, c EvalCase, saw int, again bool) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE eval_cases SET name = $3, message = $4, prepare_command = $5, check_command = $6, questions = $7, revision = $8, updated_at = now(),
 		       seal_state = CASE WHEN $9 THEN 'waiting' ELSE seal_state END, seal_error = CASE WHEN $9 THEN '' ELSE seal_error END,
 		       seal_run_id = CASE WHEN $9 THEN NULL ELSE seal_run_id END
-		WHERE  tenant_id = $1 AND id = $2 AND revision = $10 AND archived_at IS NULL AND seal_state <> 'running'
+		WHERE  tenant_id = $1 AND id = $2 AND revision = $10 AND updated_at = $11 AND archived_at IS NULL AND seal_state <> 'running'
 		AND    NOT EXISTS (SELECT 1 FROM eval_trials t WHERE t.agent_type_id = eval_cases.agent_type_id AND t.state IN ('queued', 'running'))`,
-		c.TenantID, c.ID, c.Name, c.Message, c.PrepareCommand, c.CheckCommand, c.Questions, c.Revision, again, saw)
+		c.TenantID, c.ID, c.Name, c.Message, c.PrepareCommand, c.CheckCommand, c.Questions, c.Revision, again, saw, c.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("update eval case: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("%w: the case changed since it was read, or a comparison or its preparation runs", ErrEvalConflict)
+		return errCaseChanged
 	}
 	return nil
 }

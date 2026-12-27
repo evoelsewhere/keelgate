@@ -11,6 +11,7 @@ import (
 
 	inference "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // evalBoard is a tenant with an agent, its trial agent and a comparison over real SQL.
@@ -531,5 +532,42 @@ func TestPostgres_CostOfQuestionsWithoutAnAnswer(t *testing.T) {
 	}
 	if usd, err := NewRepositoryImportStore(b.r.pool).FactoryMonthCost(ctx, b.tenant, factory); err != nil || usd != 1.5 {
 		t.Errorf("the factory paid %v this month, %v, want 1.5", usd, err)
+	}
+}
+
+// An edit of the name or the questions keeps the revision, since earlier results still count. A second person who saw the
+// case before is told of it all the same.
+func TestPostgres_TwoPeopleEditACase(t *testing.T) {
+	b := newEvalBoard(t)
+	b.prepared()
+	types, repo := newModeTestService(t, "agents:write", "agents:read")
+	at := b.agent
+	repo.agentTypes[at.ID] = &at
+	svc := NewEvalService(b.r, types, nil, types.authz, types.logger)
+	ctx := withPrincipalCtx(t.Context(), b.tenant, token.PrincipalTypeHuman, "user-1")
+	seen, err := b.r.EvalCase(ctx, b.tenant, b.c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(edit func(*CaseBody), read time.Time) (*EvalCase, error) {
+		body := seen.CaseBody
+		edit(&body)
+		return svc.ChangeCase(ctx, seen.ID, CaseChange{CaseBody: body, Revision: seen.Revision, UpdatedAt: &read})
+	}
+	first, err := save(func(c *CaseBody) { c.Questions = []CaseQuestion{{Question: "Did it name the caller?", Expect: true}} }, seen.UpdatedAt)
+	if err != nil || first.Revision != seen.Revision || first.UpdatedAt.Equal(seen.UpdatedAt) {
+		t.Fatalf("the first save: %+v, %v", first, err)
+	}
+	if _, err = save(func(c *CaseBody) { c.Name = "Renamed" }, seen.UpdatedAt); !errors.Is(err, ErrEvalConflict) {
+		t.Errorf("the second save threw the first away: %v", err)
+	}
+	// The one who reads it again may save.
+	if _, err = save(func(c *CaseBody) { c.Name = "Renamed" }, first.UpdatedAt); err != nil {
+		t.Error(err)
+	}
+	// What was read a moment ago in the service is held to the same.
+	stale := *seen
+	if err = b.r.PutEvalCase(ctx, stale, stale.Revision, true); !errors.Is(err, ErrEvalConflict) {
+		t.Errorf("a preparation of a case that changed meanwhile: %v", err)
 	}
 }

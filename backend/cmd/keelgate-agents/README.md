@@ -224,22 +224,25 @@ to read or change that agent, and a note of a repository takes `agents:memories:
 
 ### The nightly tidying
 
-`memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, for six hours, and only while no
-run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked at
-them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first, so
-one that a night did not reach is among the first of the next. The notes of a deleted agent are left alone. For each it
+`memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, for six hours, and only while
+no run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked
+at them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first,
+so one that a night did not reach is among the first of the next. The notes of a deleted agent are left alone. For each it
 makes one chat completion without tools: the notes, what runs said about them, those errors, and the suggestions of its own
-that people rejected in the last 90 days. It reads no transcript. One whose request fails keeps its place for a later night, behind the others, and the message of the night names it: a repository by its name, agents by their number.
-Three failures in a row, or a refusal by the grant or a budget, end the night as `failed`. Notes that a night did not get
-through, because the answer was of no use or suggested more than the night may propose, come back too. After three such nights
-they wait until something about them is new.
+that people rejected in the last 90 days. It reads no transcript. One whose request fails keeps its place for a later night,
+behind the others, and the message of the night names it: a repository by its name, agents by their number. Three failures in
+a row, or a refusal by the grant or a budget, end the night as `failed`. Notes that a night did not get through, because the
+answer was of no use or suggested more than the night may propose, come back too. After three such nights they wait until
+something about them is new.
 
 It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
-notes in use, which retire when a person accepts it, or restores it after a rejection. It is refused when somebody changed or retired one of them meanwhile. `retire` leaves an
-advice on a note that a run called wrong, unless somebody changed it meanwhile, and `add` is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
-and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's grading principal,
-whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else. What it proposes has the
-trust `outside` when the model was shown an error, or a report or a proposal of a run that somebody outside caused.
+notes in use, which retire when a person accepts it, or restores it after a rejection. It is refused when somebody changed or
+retired one of them meanwhile. `retire` leaves an advice on a note that a run called wrong, unless somebody changed it
+meanwhile, and `add` is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of
+notes, is dropped and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's
+grading principal, whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else. What it
+proposes has the trust `outside` when the model was shown an error, or a report or a proposal of a run that somebody outside
+caused.
 
 ## Evals
 
@@ -251,11 +254,14 @@ with the agent as it works now and with another version: other instructions, ano
 is kept (`seal_key`). Each checkout in it is left with a single commit and without its remote: the history may hold the change
 that a trial is to find.
 
+A save of a case names the `revision` and `updated_at` that its writer read, and is refused when somebody changed the case
+since. `revision` alone rises only with what makes earlier results count no more.
+
 **A trial** is a run of a hidden agent (`agent_types.trial_of`), which may call the models of the comparison and nothing else:
 no connector, no MCP tool, no host, also when its environment names some. It starts in a copy of the folder, with an empty
 `outbox/` for what it would have sent. It is in no list of agents or runs, takes no message, proposes no memory, and what it
-causes starts no trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its sandbox and the
-session closes. One trial runs at a time on the install, and only while no other run waits.
+causes starts no trigger, since its events have the depth at which none fires. When its turn ends, the check runs in its
+sandbox and the session closes. One trial runs at a time on the install, and only while no other run waits.
 
 Both versions work with the notes that the agent had in use when the comparison began (`eval_trials.memories`), in the
 versions of that time: each run starts with those that a run at work would start with and finds the others with `recall`.
@@ -273,10 +279,11 @@ In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a
 comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
 
 A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost, also when a model
-charged for an answer of no use. It is looked at between two runs, and each run may cost that much by itself, so the last one can go over it. A run that reaches the agent's own limit
-for a run (`perRunLimitUSD`) failed. One that the limit of the comparison or another budget cut, such as that of the tenant,
-says nothing about its version: the comparison stops with the reason, and no later one uses that run. A model without a price costs nothing there, and then the number of runs is the bound: twelve for each case, and up to two more that ended
-without a result.
+charged for an answer of no use. It is looked at between two runs, and each run may cost that much by itself, so the last one
+can go over it. A run that reaches the agent's own limit for a run (`perRunLimitUSD`) failed. One that the limit of the
+comparison or another budget cut, such as that of the tenant, says nothing about its version: the comparison stops with the
+reason, and no later one uses that run. A model without a price costs nothing there, and then the number of runs is the bound:
+twelve for each case, and up to two more that ended without a result.
 
 **The gate** of an agent is `off`, `warn` or `hold`. With `hold`, an edit in the console or over the API that changes how the
 agent works is refused (`untried_version`) until a comparison of exactly that version ended with `no_difference`, or a person

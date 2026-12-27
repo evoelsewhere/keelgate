@@ -132,9 +132,12 @@ describe('the cases', () => {
     );
   });
 
-  it('keeps what was typed when somebody else changed the case', async () => {
+  // An edit of the name or the questions keeps the revision.
+  it.each([1, 2])('keeps what was typed when somebody else saved revision %i', async (revision) => {
     let refused = false;
-    serve(() => evalsOf({ cases: [evalCase(refused ? { revision: 2, name: 'Theirs' } : {})] }));
+    const seen = evalCase();
+    const theirs = { ...seen, revision, name: 'Theirs', updated_at: '2026-12-28T01:02:03.456789Z' };
+    serve(() => evalsOf({ cases: [refused ? theirs : seen] }));
     on('put', '/api/agents/eval-cases/case-1', () => {
       if (refused) return HttpResponse.json(evalCase({ revision: 2 }));
       refused = true;
@@ -154,7 +157,10 @@ describe('the cases', () => {
     expect(name).toHaveValue('Mine');
     await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent.map((s) => (s.body as { revision: number }).revision)).toEqual([1, 2]);
+    expect(sent.map((s) => s.body)).toMatchObject([
+      { revision: 1, updated_at: seen.updated_at },
+      { revision, updated_at: theirs.updated_at },
+    ]);
   });
 
   it('says that a comparison is in the way, which is a 409 too', async () => {

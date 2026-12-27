@@ -186,6 +186,9 @@ func (s *EvalService) ChangeCase(ctx context.Context, id string, w CaseChange) (
 	if err != nil {
 		return nil, err
 	}
+	if w.UpdatedAt != nil && !w.UpdatedAt.Equal(c.UpdatedAt) {
+		return nil, errCaseChanged
+	}
 	again := body.PrepareCommand != c.PrepareCommand || c.Folder == SealFailed
 	if !body.sameTrial(c.CaseBody) {
 		c.Revision++

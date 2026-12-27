@@ -96,10 +96,12 @@ type CaseWrite struct {
 	FromRunID string `json:"from_run_id"`
 }
 
-// CaseChange is the body of a change of a case, whole.
+// CaseChange is the body of a change of a case, whole. Revision and UpdatedAt are those that the caller read. The revision
+// alone misses an edit of the name or the questions, after which earlier results still count.
 type CaseChange struct {
 	CaseBody
-	Revision int `json:"revision"`
+	Revision  int        `json:"revision"`
+	UpdatedAt *time.Time `json:"updated_at"`
 }
 
 var (
@@ -107,6 +109,7 @@ var (
 	ErrInvalidEval = errors.New("invalid eval")
 	// ErrEvalConflict is returned when something else is in the way, such as a comparison that runs.
 	ErrEvalConflict = errors.New("not now")
+	errCaseChanged  = fmt.Errorf("%w: the case changed since it was read, or a comparison or its preparation runs", ErrEvalConflict)
 )
 
 func (b CaseBody) clean() (CaseBody, error) {

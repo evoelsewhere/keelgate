@@ -1780,6 +1780,9 @@ export interface EvalCase extends CaseBody {
   updated_at: string;
 }
 
+/** PUT /api/agents/eval-cases/{id}, with the revision and the time of the copy that was edited. */
+export type CaseChange = CaseBody & Pick<EvalCase, 'revision' | 'updated_at'>;
+
 /** The part of an agent that a comparison may change. Mirrors Go: agents.AgentVersion. */
 export interface AgentVersion {
   instructions: string;
