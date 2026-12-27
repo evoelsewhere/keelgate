@@ -1870,12 +1870,13 @@ func (m *mockRepository) openAlertRunsLocked(triggerID, key, deliveryID string) 
 			continue
 		}
 		for _, r := range m.deliveryRuns {
-			if r.DeliveryID == k.DeliveryID && r.TriggerID == triggerID && r.Status == RunStatusDispatched && !m.closedRuns[deref(r.RunID)] {
+			if r.DeliveryID == k.DeliveryID && r.TriggerID == triggerID && (r.Status == RunStatusDispatched || r.Status == RunStatusJoined) && !m.closedRuns[deref(r.RunID)] {
 				out = append(out, deref(r.RunID))
 			}
 		}
 	}
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (m *mockRepository) AlertKnown(_ context.Context, triggerID, key string) (bool, error) {

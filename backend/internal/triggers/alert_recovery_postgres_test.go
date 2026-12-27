@@ -138,6 +138,12 @@ func TestPostgres_AlertRunsThatTakeAMessage(t *testing.T) {
 	}
 	seedAlertRun(t, r, tr, "b", "active")
 	seedAlertRun(t, r, other, "a", "active")
+	// A run that took the alert beside its own work counts once, however many of its messages it took.
+	joined := seedRun(t, r, tenant, "active")
+	for range 2 {
+		seedOutcome(t, r, tenant, admitAlertNews(t, r, tr, "firing", "a"), tr.ID, RunStatusJoined, joined)
+	}
+	want = append(want, joined)
 	got, err := r.OpenAlertRuns(ctx, tr.ID, "a", "none")
 	if slices.Sort(want); err != nil || !slices.Equal(got, want) {
 		t.Errorf("open runs = %v, %v, want %v", got, err, want)

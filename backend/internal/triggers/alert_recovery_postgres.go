@@ -12,12 +12,12 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// openAlertRunsSQL is the runs that messages of the alert of p started and that
-// still take a message. p is a row with a trigger_id, a coalesce_key and a delivery_id.
+// openAlertRunsSQL is the runs that messages of the alert of p started or joined
+// and that still take a message. p is a row with a trigger_id, a coalesce_key and a delivery_id.
 const openAlertRunsSQL = `
 	SELECT ru.id
 	FROM   trigger_delivery_keys k
-	JOIN   trigger_delivery_runs dr ON dr.delivery_id = k.delivery_id AND dr.trigger_id = k.trigger_id AND dr.status = 'dispatched'
+	JOIN   trigger_delivery_runs dr ON dr.delivery_id = k.delivery_id AND dr.trigger_id = k.trigger_id AND dr.status IN ('dispatched', 'joined')
 	JOIN   runs ru ON ru.id = dr.run_id AND ru.state IN ('pending', 'starting', 'active', 'idle')
 	WHERE  k.trigger_id = p.trigger_id AND k.coalesce_key = p.coalesce_key AND k.delivery_id <> p.delivery_id`
 

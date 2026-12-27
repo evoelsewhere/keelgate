@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 )
 
@@ -521,5 +522,37 @@ func TestAlertOver_ARoutedTriggerAsksItsRouterOnce(t *testing.T) {
 	}
 	if d.runs() != 1 || decisions.callCount() != 1 || len(deps.agents.messages) != 2 {
 		t.Errorf("%d runs, %d questions, %d messages, want 1, 1 and 2", d.runs(), decisions.callCount(), len(deps.agents.messages))
+	}
+}
+
+// The router may send an alert to a run that something else started. That run
+// hears of the alert's end as well, and not that its own task is over.
+func TestAlertOver_ARunThatTheAlertJoined(t *testing.T) {
+	svc, deps, decisions, _ := routedHarness(t)
+	src := alertSource(t, deps, ProviderAlert)
+	tr, err := deps.triggers.CreateTrigger(t.Context(), testTenant, routingClaims, routedReq(src.ID, func(r *CreateTriggerRequest) {
+		r.EventType, r.PromptTemplate, r.AlertOver, r.Routing.JoinKey = eventAlertFiring, alertPrompt, AlertOverTell, ""
+	}))
+	if err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	deps.agents.runs = []agentsclient.Run{{ID: "run-9", AgentTypeID: "at-a", State: "active", StartedBy: &agentsclient.StartedByTrigger{TriggerID: tr.ID}}}
+	decisions.resp = decisionAnswers(0.9, "r1", 0.95)
+	d := &alertDesk{t: t, svc: svc, deps: deps, src: src, trigger: tr}
+	fire := d.send("firing", "")
+	d.dispatch()
+	if status, _ := d.outcome(fire); status != RunStatusJoined {
+		t.Fatalf("the alert %s, want it to join run-9", status)
+	}
+	for _, status := range []string{"firing", "resolved"} {
+		d.send(status, "")
+		d.dispatch()
+	}
+	if len(deps.agents.messages) != 3 || decisions.callCount() != 1 || d.runs() != 0 {
+		t.Fatalf("%d messages, %d questions, %d runs, want 3, 1 and 0", len(deps.agents.messages), decisions.callCount(), d.runs())
+	}
+	over := deps.agents.messages[2]
+	if over.runID != "run-9" || !strings.HasPrefix(over.content, "An alert given to this run is over") || !strings.Contains(over.content, "other work of this run") {
+		t.Errorf("message to %s = %s", over.runID, over.content)
 	}
 }
