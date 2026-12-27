@@ -52,6 +52,8 @@ const (
 const (
 	alertNewsField = "$alert"
 	alertKeyField  = "$alert_key"
+	// alertSaidField is on the message of a trigger that starts no run.
+	alertSaidField = "$alert_said"
 )
 
 // Reasons recorded on the messages of an alert that reach no run of their own.
@@ -256,6 +258,7 @@ type alertFollower struct {
 	alert  integrations.Alert
 	found  bool
 	replay bool
+	doc    any
 }
 
 // followed reads the alert of a payload.
@@ -265,7 +268,7 @@ func followed(adapter SourceAdapter, doc any, replay bool) alertFollower {
 		return alertFollower{}
 	}
 	alert, err := readAlert(aa, doc)
-	return alertFollower{alert: alert, found: err == nil, replay: replay}
+	return alertFollower{alert: alert, found: err == nil, replay: replay, doc: doc}
 }
 
 // over reports whether the delivery ends an alert that t follows.
@@ -276,6 +279,9 @@ func (f alertFollower) over(t Trigger) bool {
 // addTo gives the fire of t what admission and dispatch need of the alert. A
 // replay asks for a run of its own, which later messages of the alert then find.
 func (f alertFollower) addTo(fields map[string]string, t Trigger, known bool) {
+	if f.found && t.TargetKind == TargetKindMessage {
+		fields[alertSaidField] = sayAlert(f.alert, f.doc).encode()
+	}
 	if !f.found || !t.followsAlerts() {
 		return
 	}
