@@ -58,12 +58,12 @@ func (f *fakeDreams) CreateMemory(_ context.Context, m Memory) (*Memory, bool, e
 	f.created = append(f.created, m)
 	return &m, true, nil
 }
-func (f *fakeDreams) AdviseMemory(_ context.Context, _, id, advice string) error {
+func (f *fakeDreams) AdviseMemory(_ context.Context, _, id string, _ int, advice string) (bool, error) {
 	if f.advice == nil {
 		f.advice = map[string]string{}
 	}
 	f.advice[id] = advice
-	return nil
+	return true, nil
 }
 func (f *fakeDreams) WorkWaits(context.Context) (bool, error) { return f.waits, nil }
 func (f *fakeDreams) SetDreamSettings(_ context.Context, _ string, d DreamSettings, _ string) error {

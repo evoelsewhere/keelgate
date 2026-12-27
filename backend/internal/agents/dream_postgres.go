@@ -166,9 +166,11 @@ func (r *PostgresRepository) RepeatedErrors(ctx context.Context, tenantID, agent
 	})
 }
 
-func (r *PostgresRepository) AdviseMemory(ctx context.Context, tenantID, id, advice string) error {
-	if _, err := r.pool.Exec(ctx, `UPDATE memories SET advice = $3 WHERE tenant_id = $1 AND id = $2 AND state = 'active'`, tenantID, id, advice); err != nil {
-		return fmt.Errorf("advise on a memory: %w", err)
+// AdviseMemory leaves an advice on a note in use, and reports false when it is no longer in the version that the advice is about.
+func (r *PostgresRepository) AdviseMemory(ctx context.Context, tenantID, id string, version int, advice string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE memories SET advice = $4 WHERE tenant_id = $1 AND id = $2 AND version = $3 AND state = 'active'`, tenantID, id, version, advice)
+	if err != nil {
+		return false, fmt.Errorf("advise on a memory: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }

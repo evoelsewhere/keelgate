@@ -102,7 +102,7 @@ type dreamStore interface {
 	RepeatedErrors(ctx context.Context, tenantID, agentTypeID string, since time.Time, least int) ([]dreamError, error)
 	OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error)
 	CreateMemory(ctx context.Context, m Memory) (saved *Memory, created bool, err error)
-	AdviseMemory(ctx context.Context, tenantID, id, advice string) error
+	AdviseMemory(ctx context.Context, tenantID, id string, version int, advice string) (bool, error)
 	WorkWaits(ctx context.Context) (bool, error)
 }
 
@@ -325,7 +325,7 @@ const (
 	// changeBroken is one that breaks a rule.
 	changeBroken changeFate = iota
 	changeProposed
-	// changeNeedless is one that a note already says.
+	// changeNeedless is one that a note already says, or about a note that somebody changed while the model thought.
 	changeNeedless
 )
 
@@ -472,11 +472,7 @@ func (d *Dreamer) propose(ctx context.Context, n Dream, o MemoryOwner, v dreamVi
 		return changeBroken, nil
 	}
 	if c.Action == dreamRetire {
-		reason, err := MemoryBody{Text: c.Reason}.clean()
-		if err != nil || len(c.Notes) != 1 || v.notes[c.Notes[0]].Wrong == 0 {
-			return changeBroken, nil
-		}
-		return changeProposed, d.store.AdviseMemory(ctx, n.TenantID, c.Notes[0], reason.Text)
+		return d.advise(ctx, n, v, c)
 	}
 	body, err := MemoryBody{Text: c.Text, Reason: c.Reason}.clean()
 	if err != nil {
@@ -496,10 +492,26 @@ func (d *Dreamer) propose(ctx context.Context, n Dream, o MemoryOwner, v dreamVi
 	if errors.Is(err, ErrMemoryLimit) {
 		return changeBroken, nil
 	}
-	if err != nil || created {
-		return changeProposed, err
+	return proposedIf(created), err
+}
+
+// proposedIf is the fate of a suggestion that broke no rule.
+func proposedIf(stored bool) changeFate {
+	if stored {
+		return changeProposed
 	}
-	return changeNeedless, nil
+	return changeNeedless
+}
+
+// advise leaves the reason to retire a note on it, for one that runs called wrong.
+func (d *Dreamer) advise(ctx context.Context, n Dream, v dreamView, c dreamChange) (changeFate, error) {
+	reason, err := MemoryBody{Text: c.Reason}.clean()
+	if err != nil || len(c.Notes) != 1 || v.notes[c.Notes[0]].Wrong == 0 {
+		return changeBroken, nil
+	}
+	m := v.notes[c.Notes[0]]
+	stored, err := d.store.AdviseMemory(ctx, n.TenantID, m.ID, m.Version, reason.Text)
+	return proposedIf(stored), err
 }
 
 // inUse reports whether the model was shown each of the notes, and as one in use.

@@ -222,16 +222,16 @@ to read or change that agent, and a note of a repository takes `agents:memories:
 `memory_dream_settings` turns it on for a tenant, and it is off without a row. From its hour on, for six hours, and only while no
 run waits for its start, it takes the agents and repositories whose notes changed or were called wrong since it last looked at
 them, and the agents of which three runs or more ended with an error in a week. Those it looked at longest ago come first, so
-one that a night did not reach is among the first of the next. The notes of a deleted agent are left alone. For each it makes one chat completion without tools:
-the notes, what runs said about them, and those errors. It reads no transcript. One whose request fails keeps its place for
+one that a night did not reach is among the first of the next. The notes of a deleted agent are left alone. For each it
+makes one chat completion without tools: the notes, what runs said about them, and those errors. It reads no transcript. One whose request fails keeps its place for
 a later night, behind the others, and the message of the night names it: a repository by its name, agents by their number.
 Three failures in a row, or a refusal by the grant or a budget, end the night as `failed`. Notes that a night did not get
 through, because the answer was of no use or suggested more than the night may propose, come back too. After three such nights
 they wait until something about them is new.
 
 It proposes and changes nothing. The model answers with changes that the platform checks: `replace` puts one text in place of
-notes in use, which retire when a person accepts it and are not retired when somebody changed one of them meanwhile, `retire` leaves an advice on a note that a run called wrong, and `add`
-is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
+notes in use, which retire when a person accepts it and are not retired when somebody changed one of them meanwhile, `retire` leaves an
+advice on a note that a run called wrong, unless somebody changed it meanwhile, and `add` is a note about a repeated error. A change that names a note the model was not shown, or breaks a rule of notes, is dropped
 and counted. A night leaves five proposals at most and ends at its limit in USD. It works as the tenant's grading principal,
 whose grant holds the models of Graders, of the tidying and of open comparisons, and nothing else. What it proposes has the
 trust `outside` when the model was shown an error, or a report or a proposal of a run that somebody outside caused.

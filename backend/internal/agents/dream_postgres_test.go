@@ -71,8 +71,8 @@ func TestPostgres_Dreams(t *testing.T) {
 	p := b.memory(own, MemoryProposed, "Lint, then run the tests.", "")
 	p.Trust, p.DreamID, p.Replaces, p.Author = TrustAgent, night.ID, []string{first.ID, second.ID}, dreamAuthor
 	proposal := b.add(p)
-	if err = b.r.AdviseMemory(ctx, b.tenant, first.ID, "It is gone."); err != nil {
-		t.Fatal(err)
+	if stored, err := b.r.AdviseMemory(ctx, b.tenant, first.ID, 1, "It is gone."); err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 	if m, _ := b.r.Memory(ctx, b.tenant, first.ID); m.Advice != "It is gone." || m.State != MemoryActive {
 		t.Errorf("advised %+v", m)
@@ -319,5 +319,29 @@ func TestPostgres_DreamLeavesDeletedAgents(t *testing.T) {
 	night(func(notes string) (string, error) { asked = append(asked, notes); return noChanges, nil })
 	if len(asked) != 1 || !strings.Contains(asked[0], "Never push") {
 		t.Errorf("it asked about %q, want the notes of the repository alone", asked)
+	}
+}
+
+// A person corrects a note while the model thinks about its old text. The advice was about that one.
+func TestPostgres_DreamAdvisesOnWhatItRead(t *testing.T) {
+	b, night := tidyingNights(t)
+	ctx := context.Background()
+	m := b.add(b.memory(MemoryOwner{AgentTypeID: b.agent.ID}, MemoryActive, "Use the flag --old.", ""))
+	run := b.run()
+	if err := b.r.GiveMemories(ctx, run, givenAtStart, []Memory{*m}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.PutFeedback(ctx, run, m.ID, FeedbackWrong, "The flag is gone.", false); err != nil {
+		t.Fatal(err)
+	}
+	n := night(func(string) (string, error) {
+		if _, err := b.r.ChangeMemory(ctx, b.tenant, m.ID, 1, "user-2", func(m *Memory) error { m.Text = "Use the flag --new."; return nil }); err != nil {
+			t.Error(err)
+		}
+		return change("retire", "", "The flag is gone.", m.ID), nil
+	})
+	got, err := b.r.Memory(ctx, b.tenant, m.ID)
+	if err != nil || got.Version != 2 || got.Advice != "" || n.Proposals != 0 || n.Dropped != 0 {
+		t.Errorf("version %d carries the advice %q, %v; the night: %+v", got.Version, got.Advice, err, n)
 	}
 }
