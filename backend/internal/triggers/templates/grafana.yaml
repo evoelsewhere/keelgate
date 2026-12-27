@@ -1,0 +1,87 @@
+# How to connect Grafana Alerting. source_templates.go describes the fields.
+name: Grafana
+icon: grafana
+description: Grafana Alerting, through a webhook contact point.
+docs: https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/
+checked: "2026-12-27"
+tried: "2026-12-27"
+tried_with: Grafana 13.1.13
+mcp_docs: https://github.com/grafana/mcp-grafana
+
+source:
+  provider: alert
+  config:
+    verification:
+      method: hmac_sha256
+      header: X-Grafana-Alerting-Signature
+      encoding: hex
+    # Grafana sends no id for a message. It repeats an alert that still fires every four hours: that is a
+    # message to the run of the alert, or a new run when the last one has ended.
+    alert_fields:
+      status: "{{ status }}"
+      key: "{{ groupKey }}"
+      title:
+        - "{{ commonAnnotations.summary }}"
+        - "{{ commonLabels.alertname }}"
+        - "{{ title }}"
+      severity: "{{ commonLabels.severity }}"
+      # What the alerts of a group do not share is in the message, for each of them.
+      text:
+        - "{{ commonAnnotations.description }}"
+        - "{{ message }}"
+      resource:
+        - "{{ commonLabels.service }}"
+        - "{{ commonLabels.instance }}"
+        - "{{ commonLabels.job }}"
+        - "{{ commonLabels.grafana_folder }}"
+      url:
+        - "{{ alerts.0.generatorURL }}"
+        - "{{ externalURL }}"
+      started_at: "{{ alerts.0.startsAt }}"
+      count:
+        - "{{ alerts }}"
+        - "{{ truncatedAlerts }}"
+      tool: Grafana
+
+steps:
+  - text: In Grafana, open Alerting, Contact points, and add a contact point with the integration Webhook and this URL.
+    copy:
+      - label: URL
+        text: "[[address]]"
+  - text: Open its optional settings. Under HMAC Signature, fill in the secret and the header. Leave Timestamp header empty.
+    copy:
+      - label: Secret
+        text: "[[secret]]"
+      - label: Header
+        text: X-Grafana-Alerting-Signature
+  - text: Leave Custom Payload empty and Disable resolved message off, so that the agent hears when an alert is over. Then press Test and save the contact point.
+  - text: Under Alerting, Notification policies, route the alerts that should start the agent to this contact point.
+
+triggers:
+  - name: An alert fires
+    event_type: alert.firing
+    alert_over: tell
+    prompt: |
+      Grafana reports an alert: {{ alert.title }}
+
+      Service: {{ alert.resource }}
+      Severity: {{ alert.severity_word }}
+      Since: {{ alert.started_at }}
+      Alerts in this message: {{ alert.count }}
+      Details: {{ message }}
+      Link: {{ alert.url }}
+
+      Find out what is wrong and why. Look at the metrics and logs around that time and at the last deployment. Say what you found, what proves it, and what to do next.
+
+# Recorded from Grafana 13.1.13, with other host names.
+examples:
+  - name: An alert fires
+    body: |
+      {"receiver":"agents","status":"firing","alerts":[{"status":"firing","labels":{"alertname":"Checkout is slow","grafana_folder":"Checkout","service":"checkout","severity":"critical"},"annotations":{"description":"p95 is high for \"checkout\"\nsince some minutes","summary":"Checkout p95 is over 1 s"},"startsAt":"2026-12-27T05:01:20Z","endsAt":"0001-01-01T00:00:00Z","generatorURL":"https://grafana.example.com/alerting/grafana/fg8i9euwwgbuoa/view?orgId=1","fingerprint":"34e1fe8258c2c73a","silenceURL":"https://grafana.example.com/alerting/silence/new?alertmanager=grafana","dashboardURL":"","panelURL":"","ruleUID":"fg8i9euwwgbuoa","values":{"B":2,"C":1},"valueString":"[ var='B' type='reduce' value=2 ]","orgId":1}],"groupLabels":{"alertname":"Checkout is slow","grafana_folder":"Checkout"},"commonLabels":{"alertname":"Checkout is slow","grafana_folder":"Checkout","service":"checkout","severity":"critical"},"commonAnnotations":{"description":"p95 is high for \"checkout\"\nsince some minutes","summary":"Checkout p95 is over 1 s"},"externalURL":"https://grafana.example.com/","appVersion":"13.1.13","version":"1","groupKey":"{}:{alertname=\"Checkout is slow\", grafana_folder=\"Checkout\"}","truncatedAlerts":0,"orgId":1,"title":"[FIRING:1] Checkout is slow Checkout (checkout critical)","state":"alerting","message":"**Firing**\n\nValue: B=2, C=1\nLabels:\n - alertname = Checkout is slow\n - service = checkout\n"}
+    event_type: alert.firing
+    starts: An alert fires
+  - name: It recovers
+    body: |
+      {"receiver":"agents","status":"resolved","alerts":[{"status":"resolved","labels":{"alertname":"Checkout is slow","grafana_folder":"Checkout","service":"checkout","severity":"critical"},"annotations":{"description":"p95 is high for \"checkout\"\nsince some minutes","summary":"Checkout p95 is over 1 s"},"startsAt":"2026-12-27T05:01:20Z","endsAt":"2026-12-27T05:02:00Z","generatorURL":"https://grafana.example.com/alerting/grafana/fg8i9euwwgbuoa/view?orgId=1","fingerprint":"34e1fe8258c2c73a","silenceURL":"https://grafana.example.com/alerting/silence/new?alertmanager=grafana","dashboardURL":"","panelURL":"","ruleUID":"fg8i9euwwgbuoa","values":{"B":1,"C":0},"valueString":"[ var='B' type='reduce' value=1 ]","orgId":1}],"groupLabels":{"alertname":"Checkout is slow","grafana_folder":"Checkout"},"commonLabels":{"alertname":"Checkout is slow","grafana_folder":"Checkout","service":"checkout","severity":"critical"},"commonAnnotations":{"description":"p95 is high for \"checkout\"\nsince some minutes","summary":"Checkout p95 is over 1 s"},"externalURL":"https://grafana.example.com/","appVersion":"13.1.13","version":"1","groupKey":"{}:{alertname=\"Checkout is slow\", grafana_folder=\"Checkout\"}","truncatedAlerts":0,"orgId":1,"title":"[RESOLVED] Checkout is slow Checkout (checkout critical)","state":"ok","message":"**Resolved**\n\nValue: B=1, C=0\n"}
+    event_type: alert.resolved
+    tells: true

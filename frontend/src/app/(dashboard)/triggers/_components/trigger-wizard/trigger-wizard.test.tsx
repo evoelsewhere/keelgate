@@ -36,6 +36,7 @@ const api = vi.hoisted(() => ({
   fetchSourceTemplates: vi.fn(),
   getSource: vi.fn(),
   listDeliveryPage: vi.fn(),
+  updateSource: vi.fn(),
   createSource: vi.fn(),
 }));
 vi.mock('../../_services/triggers-api', () => api);
@@ -45,7 +46,7 @@ vi.mock('./use-routing-options', () => routingOptions);
 import { StaticPermissionsProvider } from '../../../_components/permissions-provider';
 import { TriggerWizard } from './trigger-wizard';
 import { mockViewport } from '../viewport-test-support';
-import { DATADOG_TEMPLATE } from './datadog-template';
+import { SOURCE_TEMPLATES, sourceTemplate } from './source-templates';
 import { StepDelivery } from './step-delivery';
 import { StepReview } from './step-review';
 import { StepTarget } from './step-target';
@@ -106,7 +107,7 @@ const PROVIDER_EVENT_TYPES: Record<string, TriggerEventTypes> = {
 };
 
 beforeEach(() => {
-  api.fetchSourceTemplates.mockResolvedValue({ templates: [DATADOG_TEMPLATE], error: null });
+  api.fetchSourceTemplates.mockResolvedValue({ templates: SOURCE_TEMPLATES, error: null });
   vi.clearAllMocks();
   mockViewport(true);
   api.fetchProviderEventTypes.mockImplementation(async (provider: string) => ({
@@ -580,11 +581,11 @@ describe('a tool with a template', () => {
       expect.objectContaining({
         eventType: 'alert.firing',
         alertOver: 'tell',
-        promptTemplate: DATADOG_TEMPLATE.trigger.prompt.trimEnd(),
+        promptTemplate: sourceTemplate('datadog').triggers[0]!.prompt.trimEnd(),
         source: {
           newName: 'datadog',
           provider: 'alert',
-          config: DATADOG_TEMPLATE.source.config,
+          config: sourceTemplate('datadog').source.config,
         },
       }),
     );
@@ -609,6 +610,64 @@ describe('a tool with a template', () => {
     expect(field(/Source name/).value).toBe('');
     expect(prompt().textContent).not.toContain('Datadog');
     expect(screen.getByText('Verification')).toBeTruthy();
+  });
+
+  it('starts from one of its triggers, and takes the secret that the tool makes', async () => {
+    api.getSource.mockResolvedValue({ source: {}, error: null });
+    const onCreate = vi.fn().mockResolvedValue({
+      ok: true,
+      triggerId: 'trg-1',
+      sourceId: 'src-new',
+      endpoint: 'https://api.example.com/api/v1/webhooks/src-new',
+      secret: 'a-placeholder',
+    });
+    renderWizard('webhook', [], onCreate);
+    fireEvent.click(screen.getByText('New source'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Sentry issues' }));
+    expect(screen.getByRole('radio', { name: 'A new issue' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'An issue that came back' }));
+    expect(prompt().textContent).toContain('is back in Sentry');
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(continueButton());
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: 'issue',
+        matchCondition: { action: ['unresolved'], 'data.issue.substatus': ['regressed'] },
+        maxParallel: 2,
+      }),
+    );
+
+    // The secret of the new source is replaced, so it is not shown as one to paste.
+    const secret = await screen.findByLabelText<HTMLInputElement>('Secret of Sentry issues');
+    expect(document.body.textContent).not.toContain('a-placeholder');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    api.updateSource.mockResolvedValueOnce({ source: null, error: 'not allowed' });
+    fireEvent.change(secret, { target: { value: ' from-sentry ' } });
+    fireEvent.click(save);
+    expect(await screen.findByText('not allowed')).toBeTruthy();
+    api.updateSource.mockResolvedValueOnce({ source: {}, error: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/^Saved\./)).toBeTruthy();
+    expect(api.updateSource).toHaveBeenLastCalledWith('src-new', {
+      rotate_secret: true,
+      signing_secret: 'from-sentry',
+    });
+  });
+
+  it('gives the parallel runs of a template back with it', async () => {
+    renderWizard('webhook', []);
+    fireEvent.click(screen.getByText('New source'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Sentry issues' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Datadog' }));
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(continueButton());
+    expect(screen.getByText(/more wait in order/).textContent).toMatch(/^Up to 4 runs at once/);
   });
 
   it('leaves the other ways when the templates do not load', async () => {

@@ -4,7 +4,7 @@
  */
 
 import { isIconName, type IconName } from '@keelgate/hades';
-import type { SourceTemplate } from '@keelgate/shared/api';
+import type { SourceTemplate, SourceTemplateTrigger } from '@keelgate/shared/api';
 
 /** The value of a template's card, apart from every provider id. */
 export function templateValue(id: string): string {
@@ -29,10 +29,28 @@ interface Filled {
   promptTemplate: string;
 }
 
-const filledBy = (template: SourceTemplate | null): Filled => ({
-  name: template === null ? '' : `${template.id}-alerts`,
-  newSourceName: template?.id ?? '',
-  promptTemplate: template?.trigger.prompt.trimEnd() ?? '',
+/** A template with the one of its triggers that is started from. */
+export interface ChosenTemplate {
+  template: SourceTemplate;
+  trigger: SourceTemplateTrigger;
+}
+
+/** The chosen template and trigger; null when the source is set up by hand. */
+export function chosenTemplate(
+  template: SourceTemplate | null,
+  triggerName: string,
+): ChosenTemplate | null {
+  const trigger = template?.triggers.find((t) => t.name === triggerName) ?? template?.triggers[0];
+  return template === null || trigger === undefined ? null : { template, trigger };
+}
+
+const filledBy = (chosen: ChosenTemplate | null): Filled => ({
+  name:
+    chosen === null
+      ? ''
+      : `${chosen.template.id}-${chosen.trigger.event_type.startsWith('alert.') ? 'alerts' : 'events'}`,
+  newSourceName: chosen?.template.id ?? '',
+  promptTemplate: chosen?.trigger.prompt.trimEnd() ?? '',
 });
 
 /**
@@ -41,8 +59,8 @@ const filledBy = (template: SourceTemplate | null): Filled => ({
  */
 export function refill(
   current: Filled,
-  from: SourceTemplate | null,
-  to: SourceTemplate | null,
+  from: ChosenTemplate | null,
+  to: ChosenTemplate | null,
 ): Filled {
   const [was, next] = [filledBy(from), filledBy(to)];
   const pick = (key: keyof Filled) =>

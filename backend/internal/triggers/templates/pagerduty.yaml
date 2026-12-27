@@ -1,0 +1,92 @@
+# How to connect PagerDuty. source_templates.go describes the fields.
+name: PagerDuty
+icon: pagerduty
+description: Incidents, through a V3 webhook.
+docs: https://docs.pagerduty.com/integrations/webhooks
+checked: "2026-12-27"
+mcp_docs: https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server
+
+source:
+  provider: alert
+  config:
+    # While PagerDuty changes its secret it signs with the old and the new one, and either is enough.
+    verification:
+      method: hmac_sha256
+      header: X-PagerDuty-Signature
+      prefix: v1=
+      encoding: hex
+    # PagerDuty delivers an event at least once.
+    event_id:
+      path: event.id
+    status_words:
+      incident.triggered: firing
+      incident.reopened: firing
+      incident.acknowledged: acknowledged
+      incident.resolved: resolved
+    alert_fields:
+      status: "{{ event.event_type }}"
+      # An event about a note carries the incident beside the note.
+      key:
+        - "{{ event.data.incident.id }}"
+        - "{{ event.data.id }}"
+      title: "{{ event.data.title }}"
+      severity:
+        - "{{ event.data.priority.summary }}"
+        - "{{ event.data.urgency }}"
+      text: "Incident {{ event.data.number }}, {{ event.data.status }}, urgency {{ event.data.urgency }}"
+      resource: "{{ event.data.service.summary }}"
+      url: "{{ event.data.html_url }}"
+      started_at: "{{ event.data.created_at }}"
+      tool: PagerDuty
+
+steps:
+  - text: In PagerDuty, open the webhooks. For one service, open Services, Service Directory, the service, Integrations, Webhooks. For the whole account, open Settings, Generic Webhooks (v3).
+  - text: Press New Webhook, enter this URL, and choose the events triggered, acknowledged, resolved and reopened.
+    copy:
+      - label: Webhook URL
+        text: "[[address]]"
+  - text: Press Add Webhook. PagerDuty now shows a secret. Paste it here and save it.
+    takes_secret: true
+  - text: Open the webhook in PagerDuty and press Send Test Event. It is no incident, so it shows here as one that no trigger can read. That proves the connection.
+  - text: Do not switch the source off for long. PagerDuty drops what is refused, and after three refusals in a row it turns the webhook off for 24 hours. Until it is enabled again, no incident starts the agent.
+
+triggers:
+  - name: A new incident
+    event_type: alert.firing
+    alert_over: tell
+    prompt: |
+      PagerDuty opened an incident: {{ alert.title }}
+
+      Service: {{ alert.resource }}
+      Priority or urgency: {{ alert.severity_word }}
+      Since: {{ alert.started_at }}
+      Link: {{ alert.url }}
+
+      A person is being called for this. Have the first findings ready when they open it: what changed last on this service, what the logs and metrics say since then, and what to try first. Change nothing yourself.
+
+# Written after the documentation, which gives one incident in full.
+examples:
+  - name: The test event
+    body: |
+      {"event":{"id":"01TESTEVENT0000000000000000","event_type":"pagey.ping","resource_type":"pagey","occurred_at":"2026-12-27T05:00:00.000Z","agent":null,"client":null,"data":{"message":"Hello from your friend Pagey!","type":"ping"}}}
+    event_type: ""
+    unread: true
+  - name: A new incident
+    body: |
+      {"event":{"id":"01EVENT00000000000000000001","event_type":"incident.triggered","resource_type":"incident","occurred_at":"2026-12-27T05:01:00.000Z","agent":null,"client":{"name":"Monitoring Service"},"data":{"id":"PGR0VU2","type":"incident","self":"https://api.pagerduty.com/incidents/PGR0VU2","html_url":"https://example.pagerduty.com/incidents/PGR0VU2","number":2,"status":"triggered","incident_key":"checkout-latency","created_at":"2026-12-27T05:01:00Z","title":"Checkout answers with errors","service":{"html_url":"https://example.pagerduty.com/services/PF9KMXH","id":"PF9KMXH","self":"https://api.pagerduty.com/services/PF9KMXH","summary":"checkout","type":"service_reference"},"assignees":[],"teams":[],"priority":{"id":"PSO75BM","summary":"P1","type":"priority_reference"},"urgency":"high","conference_bridge":null,"resolve_reason":null}}}
+    event_type: alert.firing
+    starts: A new incident
+  - name: Somebody acknowledges it
+    body: |
+      {"event":{"id":"01EVENT00000000000000000002","event_type":"incident.acknowledged","resource_type":"incident","occurred_at":"2026-12-27T05:02:00.000Z","agent":{"id":"PLH1HKV","summary":"On-call person","type":"user_reference"},"client":null,"data":{"id":"PGR0VU2","type":"incident","html_url":"https://example.pagerduty.com/incidents/PGR0VU2","number":2,"status":"acknowledged","created_at":"2026-12-27T05:01:00Z","title":"Checkout answers with errors","service":{"id":"PF9KMXH","summary":"checkout","type":"service_reference"},"priority":null,"urgency":"high","resolve_reason":null}}}
+    event_type: alert.acknowledged
+  - name: It is resolved
+    body: |
+      {"event":{"id":"01EVENT00000000000000000003","event_type":"incident.resolved","resource_type":"incident","occurred_at":"2026-12-27T05:20:00.000Z","agent":{"id":"PLH1HKV","summary":"On-call person","type":"user_reference"},"client":null,"data":{"id":"PGR0VU2","type":"incident","html_url":"https://example.pagerduty.com/incidents/PGR0VU2","number":2,"status":"resolved","created_at":"2026-12-27T05:01:00Z","title":"Checkout answers with errors","service":{"id":"PF9KMXH","summary":"checkout","type":"service_reference"},"priority":null,"urgency":"high","resolve_reason":null}}}
+    event_type: alert.resolved
+    tells: true
+  - name: It is opened again
+    body: |
+      {"event":{"id":"01EVENT00000000000000000004","event_type":"incident.reopened","resource_type":"incident","occurred_at":"2026-12-27T05:30:00.000Z","agent":null,"client":null,"data":{"id":"PGR0VU2","type":"incident","html_url":"https://example.pagerduty.com/incidents/PGR0VU2","number":2,"status":"triggered","created_at":"2026-12-27T05:01:00Z","reopened_at":"2026-12-27T05:30:00Z","title":"Checkout answers with errors","service":{"id":"PF9KMXH","summary":"checkout","type":"service_reference"},"priority":null,"urgency":"high","resolve_reason":null}}}
+    event_type: alert.firing
+    tells: true

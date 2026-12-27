@@ -41,6 +41,11 @@ export interface TemplateFieldProps {
   onChange: (value: string) => void;
   /** Every field the template may reference. Drives pills, picker, and preview. */
   catalog: readonly TemplateCatalogEntry[];
+  /**
+   * The catalog does not hold every field, as for a sender whose payload nobody
+   * described. Any other token is then drawn as unchecked, and not as a mistake.
+   */
+  openCatalog?: boolean;
   /** Shown when the template is empty. */
   placeholder?: string;
   /** Id for the editable region, for an external `<Label htmlFor>`. */
@@ -82,26 +87,39 @@ const PILL_UNKNOWN = 'border-status-error/30 bg-status-error/15 text-status-erro
 
 const UNKNOWN_TITLE = 'Not in this catalog: renders empty';
 
-function buildPill(doc: Document, token: string, known: boolean): HTMLElement {
+/** A token that an open catalog cannot say anything about. */
+const PILL_UNCHECKED = 'border-border bg-surface-overlay text-foreground';
+
+const UNCHECKED_TITLE = 'Read from what arrives: renders empty when it is not there';
+
+function buildPill(doc: Document, token: string, known: boolean, open: boolean): HTMLElement {
+  const [unknownPill, unknownTitle] = open
+    ? [PILL_UNCHECKED, UNCHECKED_TITLE]
+    : [PILL_UNKNOWN, UNKNOWN_TITLE];
   const el = doc.createElement('span');
   el.setAttribute('data-slot', TOKEN_SLOT);
   el.setAttribute('data-token', token);
   el.setAttribute('data-known', known ? 'true' : 'false');
   el.setAttribute('contenteditable', 'false');
   el.setAttribute('aria-label', `field ${token}`);
-  el.setAttribute('class', cn(PILL_BASE, known ? PILL_KNOWN : PILL_UNKNOWN));
-  if (!known) el.setAttribute('title', UNKNOWN_TITLE);
+  el.setAttribute('class', cn(PILL_BASE, known ? PILL_KNOWN : unknownPill));
+  if (!known) el.setAttribute('title', unknownTitle);
   el.textContent = token;
   return el;
 }
 
 /** The deterministic DOM render of a template string. */
-function buildNodes(doc: Document, value: string, known: ReadonlySet<string>): Node[] {
+function buildNodes(
+  doc: Document,
+  value: string,
+  known: ReadonlySet<string>,
+  open: boolean,
+): Node[] {
   const parts = parseTemplate(value);
   const nodes: Node[] = parts.map((part) =>
     part.kind === 'text'
       ? doc.createTextNode(part.text)
-      : buildPill(doc, part.token, known.has(part.token)),
+      : buildPill(doc, part.token, known.has(part.token), open),
   );
   // Caret anchors: a pill at either edge is otherwise unreachable by arrow
   // keys, because no caret position exists beyond a contenteditable=false
@@ -185,6 +203,7 @@ export const TemplateField = React.forwardRef<HTMLDivElement, TemplateFieldProps
       onChange,
       catalog,
       catalogLabel,
+      openCatalog = false,
       previewExtra,
       code = false,
       placeholder,
@@ -211,7 +230,10 @@ export const TemplateField = React.forwardRef<HTMLDivElement, TemplateFieldProps
       () => new Set(catalog.filter((e) => !e.pattern).map((e) => e.token)),
       [catalog],
     );
-    const catalogKey = React.useMemo(() => [...knownTokens].join(' '), [knownTokens]);
+    const catalogKey = React.useMemo(
+      () => [openCatalog, ...knownTokens].join(' '),
+      [knownTokens, openCatalog],
+    );
     const examples = React.useMemo(() => exampleMap(catalog), [catalog]);
     const hasExamples = examples.size > 0;
     const hasPreview = hasExamples || previewExtra != null;
@@ -222,7 +244,7 @@ export const TemplateField = React.forwardRef<HTMLDivElement, TemplateFieldProps
         const root = editorRef.current;
         if (!root) return;
         const doc = root.ownerDocument;
-        root.replaceChildren(...buildNodes(doc, next, knownTokens));
+        root.replaceChildren(...buildNodes(doc, next, knownTokens, openCatalog));
         renderedRef.current = true;
         renderedCatalogRef.current = catalogKey;
         if (caret !== null) {
@@ -230,7 +252,7 @@ export const TemplateField = React.forwardRef<HTMLDivElement, TemplateFieldProps
           placeCaret(root, caret);
         }
       },
-      [catalogKey, knownTokens],
+      [catalogKey, knownTokens, openCatalog],
     );
 
     /** Adopt a new model: repaint, remember it, and tell the parent. */

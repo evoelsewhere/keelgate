@@ -71,19 +71,20 @@ steps:
         text: "@webhook-agents"
   - text: Press Test Notifications on such a monitor, choose Alert and run the test.
 
-trigger:
-  event_type: alert.firing
-  alert_over: tell
-  prompt: |
-    A Datadog monitor alerts: {{ alert.title }}
+triggers:
+  - name: A monitor alerts
+    event_type: alert.firing
+    alert_over: tell
+    prompt: |
+      A Datadog monitor alerts: {{ alert.title }}
 
-    Scope: {{ alert.resource }}
-    Severity: {{ alert.severity }}
-    Query: {{ query }}
-    Message: {{ alert.text }}
-    Link: {{ alert.url }}
+      Scope: {{ alert.resource }}
+      Severity: {{ alert.severity }}
+      Query: {{ query }}
+      Message: {{ alert.text }}
+      Link: {{ alert.url }}
 
-    Find out what is wrong and why. Say what you found, what proves it, and what to do next.
+      Find out what is wrong and why. Say what you found, what proves it, and what to do next.
 
 # What Datadog puts in the place of its variables, each example over the values of the one before. The test of the
 # template sends them in order, to one trigger.
@@ -102,7 +103,7 @@ examples:
       $ALERT_QUERY: "avg(last_5m):p95:trace.http.request{service:checkout} > 1"
       $TAGS: "monitor,service:checkout,team:payments"
     event_type: alert.firing
-    starts: true
+    starts: A monitor alerts
   - name: It is still alerting
     values:
       $ID: "7348120945512349002"

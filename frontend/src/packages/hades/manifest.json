@@ -582,6 +582,28 @@
       ]
     },
     {
+      "name": "--hades-raw-mark-datadog",
+      "kind": "color",
+      "group": "providers",
+      "label": "datadog",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
+      "name": "--hades-raw-mark-sentry",
+      "kind": "color",
+      "group": "providers",
+      "label": "sentry",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
       "name": "--hades-raw-overlay",
       "kind": "color",
       "group": "overlays",

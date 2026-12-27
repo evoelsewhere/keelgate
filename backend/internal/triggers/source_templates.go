@@ -34,11 +34,16 @@ type SourceTemplate struct {
 	Docs string `json:"docs"`
 	// Checked is the day the template was last compared with those pages, and
 	// Tried the day it last ran against a real account. Empty means never.
-	Checked string                `json:"checked"`
-	Tried   string                `json:"tried,omitempty"`
-	Source  SourceTemplateSource  `json:"source"`
-	Steps   []SourceTemplateStep  `json:"steps"`
-	Trigger SourceTemplateTrigger `json:"trigger"`
+	Checked string `json:"checked"`
+	Tried   string `json:"tried,omitempty"`
+	// TriedWith is the version of the tool it ran against, for one people host themselves.
+	TriedWith string                  `json:"tried_with,omitempty"`
+	Source    SourceTemplateSource    `json:"source"`
+	Steps     []SourceTemplateStep    `json:"steps"`
+	Triggers  []SourceTemplateTrigger `json:"triggers"`
+	// MCPDocs is the page about the tool's own MCP server, for an agent that has
+	// to read more than the delivery says, or to answer in the tool.
+	MCPDocs string `json:"mcp_docs,omitempty"`
 }
 
 // SourceTemplateSource is the source to create, as the API takes it.
@@ -51,6 +56,9 @@ type SourceTemplateSource struct {
 type SourceTemplateStep struct {
 	Text string               `json:"text"`
 	Copy []SourceTemplateCopy `json:"copy,omitempty"`
+	// TakesSecret asks for the secret of a tool that makes its own. It replaces
+	// the one the source was created with.
+	TakesSecret bool `json:"takes_secret,omitempty"`
 }
 
 // SourceTemplateCopy is a text to paste into the tool. [[address]] and [[secret]]
@@ -60,13 +68,20 @@ type SourceTemplateCopy struct {
 	Text  string `json:"text"`
 	// Payload marks the text that the tool fills in and sends.
 	Payload bool `json:"payload,omitempty"`
+	// File is the name of a text that the tool imports as a file.
+	File string `json:"file,omitempty"`
 }
 
-// SourceTemplateTrigger is the trigger to start from.
+// SourceTemplateTrigger is a trigger to start from.
 type SourceTemplateTrigger struct {
-	EventType string `json:"event_type"`
-	AlertOver string `json:"alert_over,omitempty"`
-	Prompt    string `json:"prompt"`
+	// Name says what it starts on, such as "A new incident".
+	Name           string              `json:"name"`
+	EventType      string              `json:"event_type"`
+	MatchCondition map[string][]string `json:"match_condition,omitempty"`
+	AlertOver      string              `json:"alert_over,omitempty"`
+	// MaxParallel is set where one cause can bring many deliveries at once.
+	MaxParallel *int16 `json:"max_parallel,omitempty"`
+	Prompt      string `json:"prompt"`
 }
 
 // sourceTemplateExample is one delivery of the tool, which the test of the template sends.
@@ -74,12 +89,16 @@ type sourceTemplateExample struct {
 	Name string `json:"name"`
 	// Values are what the tool puts in the place of its variables in the pasted
 	// payload, over the values of the example before. Body is the whole body of a tool that sends its own.
-	Values    map[string]string `json:"values"`
-	Body      string            `json:"body"`
+	Values map[string]string `json:"values"`
+	Body   string            `json:"body"`
+	// Headers are those the tool sends beside the ones that carry the secret.
+	Headers   map[string]string `json:"headers"`
 	EventType string            `json:"event_type"`
-	// Starts and Tells say what the template's trigger does: a new run, or a message to the open one.
-	Starts bool `json:"starts"`
-	Tells  bool `json:"tells"`
+	// Starts is the name of the trigger that starts a run, and Tells says that
+	// the open run hears of it. Unread says that no trigger can read the delivery.
+	Starts string `json:"starts"`
+	Tells  bool   `json:"tells"`
+	Unread bool   `json:"unread"`
 }
 
 // sourceTemplateFile is a template as its file writes it.
@@ -132,21 +151,42 @@ func (t SourceTemplate) check(r *Registry) error {
 	if err := t.Source.check(r); err != nil {
 		return err
 	}
-	if err := checkSteps(t.Steps); err != nil {
+	if err := checkSteps(t.Steps, t.Source.takesOwnSecret(r)); err != nil {
 		return err
 	}
-	if types := r.Catalog(t.Source.Provider).EventTypes(); len(types) > 0 && !slices.Contains(types, t.Trigger.EventType) {
-		return fmt.Errorf("%q is no event of %s", t.Trigger.EventType, t.Source.Provider)
+	if len(t.Triggers) == 0 {
+		return errors.New("it has no trigger to start from")
 	}
-	if err := validateFieldKeys(t.Trigger.Prompt, nil); err != nil {
+	for i, trigger := range t.Triggers {
+		if trigger.Name == "" || slices.ContainsFunc(t.Triggers[:i], func(o SourceTemplateTrigger) bool { return o.Name == trigger.Name }) {
+			return errors.New("each trigger needs a name of its own")
+		}
+		if err := trigger.check(r, t.Source.Provider); err != nil {
+			return fmt.Errorf("trigger %q: %w", trigger.Name, err)
+		}
+	}
+	return nil
+}
+
+func (t SourceTemplateTrigger) check(r *Registry, provider string) error {
+	if types := r.Catalog(provider).EventTypes(); len(types) > 0 && !slices.Contains(types, t.EventType) {
+		return fmt.Errorf("%q is no event of %s", t.EventType, provider)
+	}
+	if err := validateFieldKeys(t.Prompt, t.MatchCondition); err != nil {
 		return err
 	}
-	return validateAlertOver(r, t.Source.Provider, &Trigger{EventType: t.Trigger.EventType, AlertOver: t.Trigger.AlertOver, Overflow: OverflowWait})
+	if err := (AdmissionSettings{MaxParallel: t.MaxParallel}).Validate(); err != nil {
+		return err
+	}
+	return validateAlertOver(r, provider, &Trigger{EventType: t.EventType, AlertOver: t.AlertOver, Overflow: OverflowWait})
 }
 
 func (t SourceTemplate) checkAbout() error {
 	if t.Name == "" || t.Icon == "" || t.Description == "" || !strings.HasPrefix(t.Docs, "https://") {
 		return errors.New("name, icon, description and an https docs page are required")
+	}
+	if t.MCPDocs != "" && !strings.HasPrefix(t.MCPDocs, "https://") {
+		return errors.New("mcp_docs must be an https page")
 	}
 	for _, day := range []string{t.Checked, cmp.Or(t.Tried, t.Checked)} {
 		if _, err := time.Parse(time.DateOnly, day); err != nil {
@@ -170,9 +210,20 @@ func (s SourceTemplateSource) check(r *Registry) error {
 	return nil
 }
 
-func checkSteps(steps []SourceTemplateStep) error {
-	used := map[string]bool{}
+// takesOwnSecret reports whether the source can take a secret that the tool made.
+func (s SourceTemplateSource) takesOwnSecret(r *Registry) bool {
+	adapter, err := r.ForSource(WebhookSource{Provider: s.Provider, Config: s.Config})
+	if err != nil {
+		return false
+	}
+	_, ok := adapter.(suppliedSecretChecker)
+	return ok
+}
+
+func checkSteps(steps []SourceTemplateStep, takesOwnSecret bool) error {
+	used, asked := map[string]bool{}, false
 	for _, step := range steps {
+		asked = asked || step.TakesSecret
 		if strings.TrimSpace(step.Text) == "" {
 			return errors.New("a step has no text")
 		}
@@ -185,8 +236,13 @@ func checkSteps(steps []SourceTemplateStep) error {
 			}
 		}
 	}
-	if !used["address"] || !used["secret"] {
-		return errors.New("its steps must use [[address]] and [[secret]]")
+	switch {
+	case !used["address"]:
+		return errors.New("its steps must use [[address]]")
+	case used["secret"] == asked:
+		return errors.New("its steps must use [[secret]], or ask for the secret of the tool with takes_secret")
+	case asked && !takesOwnSecret:
+		return errors.New("its source makes its own secret and takes none")
 	}
 	return nil
 }

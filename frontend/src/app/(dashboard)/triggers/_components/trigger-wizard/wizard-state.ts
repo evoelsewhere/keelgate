@@ -93,6 +93,9 @@ export function newField(index: number): WizardField {
   };
 }
 
+/** How many runs a new trigger may have at once. */
+export const DEFAULT_MAX_PARALLEL = 4;
+
 /** State shared by every kind, before the kind's own defaults are merged in. */
 export function baseState(sources: readonly { id: string }[]): WizardState {
   const browserZone = resolveBrowserZone();
@@ -107,6 +110,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     newSourceSecret: '',
     newSourceGeneric: EMPTY_GENERIC_DRAFT,
     newSourceTemplate: null,
+    newSourceTemplateTrigger: '',
     eventType: '',
     eventFields: null,
     eventFieldsFailed: false,
@@ -132,7 +136,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     routing: DEFAULT_ROUTING,
     sendsMessage: false,
     message: EMPTY_MESSAGE,
-    maxParallel: 4,
+    maxParallel: DEFAULT_MAX_PARALLEL,
     overflow: 'wait',
     maxQueueDepth: 32,
 

@@ -1,0 +1,158 @@
+# How to connect Zabbix. source_templates.go describes the fields.
+name: Zabbix
+icon: zabbix
+description: Problems and their end, through a media type to import.
+docs: https://www.zabbix.com/documentation/current/en/manual/config/notifications/media/webhook
+checked: "2026-12-27"
+tried: "2026-12-27"
+tried_with: Zabbix 8.0.1
+mcp_docs: https://www.zabbix.com/documentation/current/en/manual/concepts/mcp_server
+
+source:
+  provider: alert
+  config:
+    verification:
+      method: bearer
+    # The script makes one for each message, so that an attempt after a failure is a repeat.
+    event_id:
+      path: id
+
+steps:
+  - text: In Zabbix, open Alerts, Media types, press Import and choose this file. The address and the secret are in it.
+    copy:
+      - label: Media type
+        file: zabbix-media-type.yaml
+        text: |
+          zabbix_export:
+            version: '7.0'
+            media_types:
+              - name: Agents
+                type: WEBHOOK
+                parameters:
+                  - name: address
+                    value: '[[address]]'
+                  - name: token
+                    value: '[[secret]]'
+                  - name: event_id
+                    value: '{EVENT.ID}'
+                  - name: event_value
+                    value: '{EVENT.VALUE}'
+                  - name: event_name
+                    value: '{EVENT.NAME}'
+                  - name: event_nseverity
+                    value: '{EVENT.NSEVERITY}'
+                  - name: event_severity
+                    value: '{EVENT.SEVERITY}'
+                  - name: event_opdata
+                    value: '{EVENT.OPDATA}'
+                  - name: event_date
+                    value: '{EVENT.DATE}'
+                  - name: event_time
+                    value: '{EVENT.TIME}'
+                  - name: event_tags
+                    value: '{EVENT.TAGS}'
+                  - name: event_update_status
+                    value: '{EVENT.UPDATE.STATUS}'
+                  - name: event_update_action
+                    value: '{EVENT.UPDATE.ACTION}'
+                  - name: host
+                    value: '{HOST.NAME}'
+                  - name: host_ip
+                    value: '{HOST.IP}'
+                  - name: trigger_id
+                    value: '{TRIGGER.ID}'
+                  - name: trigger_description
+                    value: '{TRIGGER.DESCRIPTION}'
+                  - name: sent
+                    value: '{DATE} {TIME}'
+                  - name: zabbix_url
+                    value: '{$ZABBIX.URL}'
+                timeout: 10s
+                script: |
+                  var p = JSON.parse(value);
+                  // A macro that Zabbix could not fill in stays in its brackets.
+                  function read(name) { return /^[{*].*[}*]$/.test(p[name] || '') ? '' : (p[name] || ''); }
+
+                  var status = read('event_value') === '0' ? 'resolved' : 'firing';
+                  if (read('event_update_status') === '1') {
+                    if (!/acknowledged/.test(read('event_update_action')) || /unacknowledged/.test(read('event_update_action'))) {
+                      return 'No agent reads this update.';
+                    }
+                    status = 'acknowledged';
+                  }
+                  var alert = {
+                    status: status,
+                    key: read('event_id'),
+                    title: read('event_name'),
+                    severity: ['', 'info', 'low', 'medium', 'high', 'critical'][Number(read('event_nseverity'))] || '',
+                    severity_word: read('event_severity'),
+                    text: [read('event_opdata'), read('trigger_description')].filter(Boolean).join('\n'),
+                    resource: read('host'),
+                    started_at: read('event_date') + ' ' + read('event_time'),
+                    tool: 'Zabbix'
+                  };
+                  if (read('zabbix_url') !== '') {
+                    alert.url = read('zabbix_url').replace(/\/+$/, '') + '/tr_events.php?triggerid=' + read('trigger_id') + '&eventid=' + read('event_id');
+                  }
+                  var request = new HttpRequest();
+                  request.addHeader('Content-Type: application/json');
+                  request.addHeader('Authorization: Bearer ' + p.token);
+                  var answer = request.post(p.address, JSON.stringify({
+                    id: [read('event_id'), status, read('sent')].join(' '),
+                    alert: alert,
+                    host: { name: read('host'), ip: read('host_ip') },
+                    tags: read('event_tags')
+                  }));
+                  if (request.getStatus() < 200 || request.getStatus() > 299) {
+                    throw 'The answer was ' + request.getStatus() + ': ' + answer;
+                  }
+                  return 'OK';
+                message_templates:
+                  - event_source: TRIGGERS
+                    operation_mode: PROBLEM
+                    subject: '{EVENT.NAME}'
+                    message: '{EVENT.NAME}'
+                  - event_source: TRIGGERS
+                    operation_mode: RECOVERY
+                    subject: '{EVENT.NAME}'
+                    message: '{EVENT.NAME}'
+                  - event_source: TRIGGERS
+                    operation_mode: UPDATE
+                    subject: '{EVENT.NAME}'
+                    message: '{EVENT.NAME}'
+  - text: So that the agent gets a link, open Administration, Macros and add {$ZABBIX.URL} with the address of your Zabbix in the browser.
+  - text: Open Users, Users, choose or create one who may read the hosts, and add the media "Agents" to it. Zabbix wants something in Send to, and the media type does not read it.
+    copy:
+      - label: Send to
+        text: agents
+  - text: Open Alerts, Actions, Trigger actions and create one with the conditions that should start the agent. Under Operations, add "Send to users" for that user with the media type "Agents".
+  - text: In the same action, add the same under Recovery operations. Without it nobody hears that the problem is over.
+  - text: Save the action and cause a problem on a test host.
+
+triggers:
+  - name: A problem starts
+    event_type: alert.firing
+    alert_over: tell
+    prompt: |
+      Zabbix reports a problem: {{ alert.title }}
+
+      Host: {{ alert.resource }}
+      Severity: {{ alert.severity_word }}
+      Since: {{ alert.started_at }}
+      Data: {{ alert.text }}
+      Link: {{ alert.url }}
+
+      Make a first diagnosis of this host. Say what is wrong, what proves it, and what to do next. Change nothing on the host.
+
+# Recorded from Zabbix 8.0.1, with other host names.
+examples:
+  - name: A problem starts
+    body: |
+      {"id":"3 firing 2026.12.27 05:03:29","alert":{"status":"firing","key":"3","title":"Disk of db-1 \"primary\" is \"full\"","severity":"critical","severity_word":"Disaster","text":"97.5 %\nFree space on /var.\nSee the runbook.","resource":"db-1 \"primary\"","started_at":"2026.12.27 05:03:29","tool":"Zabbix","url":"https://zabbix.example.com/tr_events.php?triggerid=33276&eventid=3"},"host":{"name":"db-1 \"primary\"","ip":""},"tags":""}
+    event_type: alert.firing
+    starts: A problem starts
+  - name: It is over
+    body: |
+      {"id":"3 resolved 2026.12.27 05:03:42","alert":{"status":"resolved","key":"3","title":"Disk of db-1 \"primary\" is \"full\"","severity":"critical","severity_word":"Disaster","text":"40 %\nFree space on /var.\nSee the runbook.","resource":"db-1 \"primary\"","started_at":"2026.12.27 05:03:29","tool":"Zabbix","url":"https://zabbix.example.com/tr_events.php?triggerid=33276&eventid=3"},"host":{"name":"db-1 \"primary\"","ip":""},"tags":""}
+    event_type: alert.resolved
+    tells: true

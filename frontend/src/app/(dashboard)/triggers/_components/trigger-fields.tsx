@@ -52,6 +52,8 @@ interface PromptFieldProps {
   /** How this kind fills the prompt's fields at fire time. */
   hint: string;
   catalog: TemplateCatalogEntry[];
+  /** The source has fields that the catalog does not list. */
+  openCatalog?: boolean;
   /** Where the catalog's fields come from, shown above the token list. */
   catalogLabel?: string;
   placeholder: string;
@@ -66,6 +68,7 @@ export function PromptField({
   hint,
   catalog,
   catalogLabel,
+  openCatalog = false,
   placeholder,
   disabled,
   message = false,
@@ -86,6 +89,7 @@ export function PromptField({
         onChange={onChange}
         catalog={catalog}
         catalogLabel={catalogLabel}
+        openCatalog={openCatalog}
         placeholder={message ? MESSAGE_TEXT.placeholder : placeholder}
         disabled={disabled}
       />
