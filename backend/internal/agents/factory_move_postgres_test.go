@@ -74,6 +74,18 @@ func TestPostgres_AgentInAFactory(t *testing.T) {
 			t.Errorf("moved to %q = %q, %v", to, in(helper.ID), err)
 		}
 	}
+	// The scopes of a factory carry its live agents, and nobody else's.
+	scopes, err := store.FactoryScopes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := map[string][]string{}
+	for _, f := range scopes {
+		held[f.ID] = f.Slugs
+	}
+	if !slices.Equal(held[support], []string{"helper"}) || len(held[desk]) != 0 || len(held[theirs]) != 0 || held[imp.ID] == nil {
+		t.Errorf("support %q, desk %q, theirs %q, import %v", held[support], held[desk], held[theirs], held[imp.ID])
+	}
 	var changed []string
 	if err := r.pool.QueryRow(ctx, `SELECT ARRAY(SELECT jsonb_array_elements_text(envelope->'data'->'changed')) FROM event_outbox
 		WHERE tenant_id = $1 AND type = 'agents.agent.updated.v1' LIMIT 1`, tenant).Scan(&changed); err != nil || !slices.Equal(changed, []string{"factory_id"}) {

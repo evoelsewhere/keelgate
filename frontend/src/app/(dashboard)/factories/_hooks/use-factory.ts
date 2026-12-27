@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { AgentType, FactoryActivity, Factory } from '@keelgate/shared/api';
 import type { WriteResult } from '@keelgate/lib/write-request';
-import { useHasScope } from '../../_components/permissions-provider';
+import { useHasScopeWithin } from '../../_components/permissions-provider';
 import { onAgentCreated } from '../../agents/_lib/agent-created';
 import { fetchRead } from '../../agents/_services/agents-api';
 import { listSources, listTriggers } from '../../triggers/_services/triggers-api';
@@ -75,7 +75,7 @@ export function useFactoryActivity(id: string, every = ACTIVITY_MS) {
  * changes.
  */
 export function useFactoryTriggers(version?: string) {
-  const allowed = useHasScope('triggers:read');
+  const allowed = useHasScopeWithin('triggers:read');
   const [triggers, setTriggers] = useState<TriggerRow[] | null>(null);
   const [answered, setAnswered] = useState(false);
   const refresh = useCallback(() => {
@@ -93,7 +93,7 @@ const NO_PROVIDERS: ReadonlyMap<string, string> = new Map();
 
 /** The provider of each trigger source, null until they are read. Empty when they cannot be: they only bring the logos. */
 function useProviders(version?: string) {
-  const allowed = useHasScope('triggers:read');
+  const allowed = useHasScopeWithin('triggers:read');
   const [providers, setProviders] = useState<ReadonlyMap<string, string> | null>(null);
   useEffect(() => {
     if (!allowed) return;

@@ -157,6 +157,13 @@ func NewAgentTypeService(
 // re-registration — the hook should launch its own goroutine if needed.
 func (s *AgentTypeService) SetAgentTypeHook(fn func()) { s.hook = fn }
 
+// ScopesChanged publishes the scopes again: an agent came, went or is in another factory now, or a factory did.
+func (s *AgentTypeService) ScopesChanged() {
+	if s.hook != nil {
+		s.hook()
+	}
+}
+
 // SetEnvironmentLookup installs the environment store that checks an agent's
 // environments exist within its tenant. When unset, only the database FK checks them.
 func (s *AgentTypeService) SetEnvironmentLookup(envs environmentLookup) { s.envs = envs }
@@ -590,9 +597,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 
 	// Publish the new slug's scopes now. A trigger bound seconds after create
 	// needs agents:runs:<slug>:* in the vocabulary before provisioning ends.
-	if s.hook != nil {
-		s.hook()
-	}
+	s.ScopesChanged()
 
 	s.readRepositoryContent(ctx, &at)
 
@@ -676,9 +681,7 @@ func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, 
 		logging.Field{Key: "slug", Value: at.Slug},
 	)
 	// After the lock's transaction, so that the scaler reads the agent as active.
-	if s.hook != nil {
-		s.hook()
-	}
+	s.ScopesChanged()
 }
 
 // provisionLocked provisions the agent that was created and reports whether it made it active. again asks for another
@@ -933,6 +936,10 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	})
 	if err != nil {
 		return nil, err
+	}
+	// The access to a factory reaches its agents through the scopes, so those who saw the agent before lose it now.
+	if req.FactoryID != nil {
+		s.ScopesChanged()
 	}
 
 	s.readRepositoryContent(ctx, at)

@@ -17,12 +17,16 @@ interface AgentsRequest {
   timeoutMs?: number;
 }
 
-export async function agentsRequest<T>(
-  path: string,
+export const agentsRequest = <T>(path: string, accessToken: string, request?: AgentsRequest) =>
+  serviceRequest<T>(`${config.keelgateAgentsUrl}${path}`, accessToken, request);
+
+/** The same for another service of the platform, by its whole address. */
+export async function serviceRequest<T>(
+  url: string,
   accessToken: string,
   { method = 'GET', body, timeoutMs = 10_000 }: AgentsRequest = {},
 ): Promise<T | undefined> {
-  const response = await fetch(`${config.keelgateAgentsUrl}${path}`, {
+  const response = await fetch(url, {
     method,
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),

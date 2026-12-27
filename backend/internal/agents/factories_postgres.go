@@ -139,3 +139,18 @@ func holdFactory(ctx context.Context, tx pgx.Tx, tenantID, id string) error {
 	}
 	return nil
 }
+
+// FactoryScopes returns the factories of every tenant, those of repositories included, with the slugs of their live agents.
+func (s *RepositoryImportStore) FactoryScopes(ctx context.Context) ([]FactoryScope, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.id::text, ARRAY(SELECT slug FROM (SELECT slug, `+factoryOfRow+` AS factory FROM agent_types
+			WHERE tenant_id = f.tenant_id AND deleted_at IS NULL AND trial_of IS NULL) a WHERE a.factory = f.id::text ORDER BY slug)
+		FROM (SELECT id, tenant_id FROM factories UNION SELECT id, tenant_id FROM repository_imports) f ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("query the scopes of factories: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[FactoryScope])
+	if err != nil {
+		return nil, fmt.Errorf("scan the scopes of factories: %w", err)
+	}
+	return out, nil
+}

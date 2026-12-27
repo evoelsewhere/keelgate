@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { Stack, Text } from '@keelgate/hades';
-import { hasScopeCovering } from '@keelgate/lib/permissions';
+import { hasScopeCovering, hasScopeWithin } from '@keelgate/lib/permissions';
 import { useSession } from './permissions-provider';
 
 /**
@@ -18,10 +18,21 @@ import { useSession } from './permissions-provider';
  * the user's own token, so unauthorized users receive no protected data
  * regardless of what this component renders.
  *
+ * `within` is another scope that opens the page, also when the principal holds only one below it: the API then
+ * narrows what the page shows.
+ *
  * Designed for use in page layouts where the sidebar hides the nav entry
  * but a direct URL navigation should still be handled gracefully.
  */
-export function ScopeGuard({ scope, children }: { scope: string; children: ReactNode }) {
+export function ScopeGuard({
+  scope,
+  within,
+  children,
+}: {
+  scope: string;
+  within?: string;
+  children: ReactNode;
+}) {
   const { scopes, loaded } = useSession();
 
   // Optimistic while the session loads: enforcement lives at the API layer
@@ -32,7 +43,7 @@ export function ScopeGuard({ scope, children }: { scope: string; children: React
   // missing scope.
   if (!loaded) return <>{children}</>;
 
-  if (!hasScopeCovering(scopes, scope)) {
+  if (!hasScopeCovering(scopes, scope) && !(within && hasScopeWithin(scopes, within))) {
     return (
       <Stack direction="vertical" align="center" justify="center" minHeight="full">
         <Text size="lead" weight="emphasis">

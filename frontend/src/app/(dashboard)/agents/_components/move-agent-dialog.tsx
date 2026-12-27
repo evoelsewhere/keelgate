@@ -19,7 +19,7 @@ import {
   Text,
 } from '@keelgate/hades';
 import { GENERAL_FACTORY, type Factory } from '@keelgate/shared/api';
-import { useHasScope } from '../../_components/permissions-provider';
+import { useHasScopeWithin } from '../../_components/permissions-provider';
 import { FactorySelect } from '../../factories/_components/factory-select';
 import { listFactories } from '../../factories/_services/factories-api';
 import { listTriggers } from '../../triggers/_services/triggers-api';
@@ -34,7 +34,7 @@ export interface MoveAgentDialogProps {
 
 export function MoveAgentDialog({ agent, onClose, onMoved }: MoveAgentDialogProps) {
   const id = useId();
-  const seesTriggers = useHasScope('triggers:read');
+  const seesTriggers = useHasScopeWithin('triggers:read');
   const [factories, setFactories] = useState<Factory[] | null>(null);
   const [triggers, setTriggers] = useState<TriggerRow[] | null>(null);
   const [chosen, setChosen] = useState('');
@@ -90,7 +90,7 @@ export function MoveAgentDialog({ agent, onClose, onMoved }: MoveAgentDialogProp
     <Modal open onClose={onClose}>
       <ModalHeader
         title={`Move ${agent.name}`}
-        description="The triggers that start it go with it. Its runs, memory and access stay as they are."
+        description="The triggers that start it go with it. Whoever has access to the new factory can then see its runs, and access by the old one ends."
       />
       <ModalBody>
         <Form id={id} onSubmit={() => void move()}>

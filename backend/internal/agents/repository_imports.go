@@ -217,6 +217,8 @@ type RepositoryImportService struct {
 	callers   callerScopeSource
 	authoring importTenants
 	logger    logging.Logger
+	// scopesChanged is called after agents came into the factory of an import or left it, and when that is gone.
+	scopesChanged func()
 
 	// read holds what the worker read last of each unfinished import, by its id.
 	readMu sync.Mutex
@@ -238,8 +240,11 @@ const maxLastReads = 50
 func NewRepositoryImportService(store repositoryImportStore, repos *SuggestionService, appliers map[string]declarative.ImportApplier,
 	callers callerScopeSource, authoring importTenants, logger logging.Logger,
 ) *RepositoryImportService {
-	return &RepositoryImportService{store: store, repos: repos, appliers: appliers, callers: callers, authoring: authoring, logger: logger, read: map[string]lastRead{}}
+	return &RepositoryImportService{store: store, repos: repos, appliers: appliers, callers: callers, authoring: authoring, logger: logger, read: map[string]lastRead{}, scopesChanged: func() {}}
 }
+
+// OnScopesChanged installs what publishes the scopes of factories again.
+func (s *RepositoryImportService) OnScopesChanged(fn func()) { s.scopesChanged = fn }
 
 // List returns the tenant's imports.
 func (s *RepositoryImportService) List(ctx context.Context, tenantID string) ([]RepositoryImport, error) {
@@ -362,6 +367,7 @@ func (s *RepositoryImportService) applyAndSave(ctx context.Context, imp *Reposit
 	applyCtx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	s.apply(applyCtx, imp, b, sha)
+	s.scopesChanged()
 	return s.store.SaveRepositoryImport(ctx, imp)
 }
 
@@ -444,6 +450,7 @@ func (s *RepositoryImportService) Disconnect(ctx context.Context, tenantID, id s
 		}
 	}
 	s.forgetRead(id)
+	defer s.scopesChanged()
 	return s.store.DeleteRepositoryImport(ctx, tenantID, id)
 }
 

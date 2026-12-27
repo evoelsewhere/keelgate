@@ -28,9 +28,21 @@ type factoryDeleteArgs struct {
 	KeepAgents bool   `json:"agents_to_general,omitempty" jsonschema:"let the agents it holds go to General; without it a factory that holds agents is not deleted"`
 }
 
+type factoryPersonArgs struct {
+	ID          string `json:"id" jsonschema:"the factory id, from factories.list; General has no people of its own"`
+	PrincipalID string `json:"principal_id" jsonschema:"the user id of the person, from identity.users.list"`
+}
+
+type factoryRoleArgs struct {
+	ID          string `json:"id" jsonschema:"the factory id, from factories.list; General has no people of its own"`
+	PrincipalID string `json:"principal_id" jsonschema:"the user id of the person, from identity.users.list"`
+	Role        string `json:"role" jsonschema:"viewer sees the factory with its agents, triggers, deliveries, runs and spend; runner also starts and messages its agents and fires its manual triggers"`
+}
+
 // registerFactoryTools wires the factories: which agents and triggers work together, whether or not a repository holds them.
 func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	base := b.Agents + "/api/v1/factories"
+	people := b.Policy + "/api/v1/policy/factories"
 
 	addTool(srv, "factories.list",
 		"List the factories: teams of agents with the triggers that start them. Every agent is in one, and General holds those that "+
@@ -81,5 +93,35 @@ func registerFactoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 				q = q.str("agents", "general")
 			}
 			return jc.Delete(ctx, caller(ctx), base, "/{id}", q.values(), a.ID)
+		})
+
+	forward(srv, "factories.people",
+		"Say who has which access to a factory. people were given a role in this factory. wider are people whose access comes from "+
+			"another grant, and groups are the roles of the tenant that bring access. Those two change with grants and roles.",
+		func(ctx context.Context, a factoryIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), people, "/{id}/people", nil, a.ID)
+		})
+
+	addEnumTool(srv, "factories.set_role",
+		"Give a person a role in a factory, or change it. The caller must hold what they give. It follows the factory: an agent that "+
+			"joins is theirs to see, and one that leaves is not.",
+		map[string][]any{"role": {"viewer", "runner"}},
+		func(ctx context.Context, a factoryRoleArgs) (*sdk.CallToolResult, error) {
+			if err := given("id", a.ID, "principal_id", a.PrincipalID, "role", a.Role); err != nil {
+				return toolError(err), nil
+			}
+			return jsonResult(jc.Put(ctx, caller(ctx), people, "/{id}/people/{principalID}", map[string]any{"role": a.Role}, a.ID, a.PrincipalID))
+		})
+
+	forward(srv, "factories.remove_role",
+		"Take a person's role in a factory away. What they hold by other grants and roles stays.",
+		func(ctx context.Context, a factoryPersonArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID, "principal_id", a.PrincipalID); err != nil {
+				return nil, err
+			}
+			return jc.Delete(ctx, caller(ctx), people, "/{id}/people/{principalID}", nil, a.ID, a.PrincipalID)
 		})
 }

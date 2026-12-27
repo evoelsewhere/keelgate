@@ -97,7 +97,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   const search = useSearchParams()?.toString() ?? '';
 
   const startRun = () => agent && router.push(APP_ROUTES.chatWith(agent.slug));
-  const canReadTriggers = useHasScope('triggers:read');
+  const canReadTriggers = useHasScope(`triggers:agents:${agent?.slug ?? ''}:read`);
   const [moving, setMoving] = useState(false);
   const [moves, setMoves] = useState(0);
   const factoryOf = useFactoryOfAgents(agent !== null, moves);

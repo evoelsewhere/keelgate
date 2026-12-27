@@ -370,3 +370,26 @@ export const DeleteFactory: Story = {
     await within(document.body).findByRole('dialog');
   },
 };
+
+/** Who has access, and from where. */
+export const People: Story = ofTheConsole('people');
+
+export const PeopleEmpty: Story = story(SUPPORT, NO_ACTIVITY(SUPPORT), {
+  query: { tab: 'people' },
+  routes: {
+    [`GET /api/policy/factories/${SUPPORT.id}/people`]: {
+      people: [],
+      wider: [],
+      groups: [{ name: 'platform-admin', role: 'runner', reserved: true }],
+      names: {},
+    },
+  },
+});
+
+export const AddPerson: Story = {
+  ...People,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add person' }));
+    await within(document.body).findByText('Maya Chen', { selector: '[role=dialog] *' });
+  },
+};

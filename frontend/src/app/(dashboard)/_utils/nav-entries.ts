@@ -17,6 +17,8 @@ export interface NavPage {
   requiredScope?: string | string[];
   /** Show the page when the viewer holds a scope below `requiredScope`, as it lists per resource. */
   allowNarrowerScope?: boolean;
+  /** Another scope that opens the page, also when the viewer holds only one below it. */
+  orWithin?: string;
   /** Path prefixes of pages that belong here and live elsewhere, such as a detail page. */
   alsoActiveOn?: string[];
   /** Reached from another page of the place: the search finds it, and the top bar leaves it out. */
@@ -86,6 +88,7 @@ const BUILD: NavPlace[] = [
         label: 'Factories',
         href: APP_ROUTES.factories.list,
         requiredScope: 'agents:types:read',
+        orWithin: 'factories:read',
       },
       {
         id: 'factories.agents',
@@ -99,12 +102,14 @@ const BUILD: NavPlace[] = [
         label: 'All triggers',
         href: APP_ROUTES.triggers,
         requiredScope: 'triggers:read',
+        allowNarrowerScope: true,
       },
       {
         id: 'factories.deliveries',
         label: 'Deliveries',
         href: `${APP_ROUTES.triggers}?${TRIGGER_LINK.tab}=${TRIGGER_LINK.deliveriesTab}`,
         requiredScope: 'triggers:read',
+        allowNarrowerScope: true,
       },
       // The memories of repositories. An agent's own are a tab of its page.
       {

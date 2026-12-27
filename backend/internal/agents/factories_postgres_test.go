@@ -23,7 +23,7 @@ func TestPostgres_Factories(t *testing.T) {
 			_, _ = r.pool.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
 		}
 	})
-	service := NewFactoryService(store, NewAuthz(allowAllEvaluator{}), lockedTenants{})
+	service := NewFactoryService(store, NewAuthz(allowAllEvaluator{}), lockedTenants{}, func() {})
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		if _, err := r.pool.Exec(ctx, sql, args...); err != nil {

@@ -19,6 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
@@ -31,6 +32,10 @@ type stubSlugLister struct {
 func (s stubSlugLister) ListAllAgentTypeSlugs(context.Context) ([]string, error) {
 	return s.slugs, s.err
 }
+
+type stubFactories []agents.FactoryScope
+
+func (f stubFactories) FactoryScopes(context.Context) ([]agents.FactoryScope, error) { return f, nil }
 
 // registration is the wire payload the policy service receives.
 type registration struct {
@@ -85,7 +90,7 @@ func TestInitScopeRegistrationPublishesRoutesAndSlugScopes(t *testing.T) {
 	defer srv.Close()
 	withPolicyServiceURL(t, srv.URL)
 
-	register := initScopeRegistration(logging.NewLogger(), testToken, stubSlugLister{slugs: []string{"triage"}}, newAgentTypeService())
+	register := initScopeRegistration(logging.NewLogger(), testToken, stubSlugLister{slugs: []string{"triage"}}, stubFactories{{ID: "f-1", Slugs: []string{"just-made", "triage"}}}, newAgentTypeService())
 	if register == nil {
 		t.Fatal("expected a register function when a policy service URL is configured")
 	}
@@ -212,7 +217,7 @@ func TestIntegrationWriteRoutesNeedIntegrationsWrite(t *testing.T) {
 	if got, _ := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/integrations/setups-acme"); got != "platform:integrations:read" {
 		t.Errorf("GET of an integration resolves to %q", got)
 	}
-	if !slices.ContainsFunc(agentScopes(nil), func(d routescopes.ScopeDeclaration) bool { return d.Scope == "platform:integrations:write" }) {
+	if !slices.ContainsFunc(agentScopes(nil, nil), func(d routescopes.ScopeDeclaration) bool { return d.Scope == "platform:integrations:write" }) {
 		t.Error("platform:integrations:write is not declared")
 	}
 }
@@ -245,7 +250,7 @@ func TestConsoleItemRoutesNeedTheirScopes(t *testing.T) {
 	}
 	// platform:connections:read and :write are published by the egress gateway.
 	for _, scope := range []string{"platform:mcp-servers:read", "platform:mcp-servers:write", "platform:oauth-clients:read", "platform:oauth-clients:write"} {
-		if !slices.ContainsFunc(agentScopes(nil), func(d routescopes.ScopeDeclaration) bool { return d.Scope == scope }) {
+		if !slices.ContainsFunc(agentScopes(nil, nil), func(d routescopes.ScopeDeclaration) bool { return d.Scope == scope }) {
 			t.Errorf("%s is not declared", scope)
 		}
 	}
@@ -329,6 +334,47 @@ func TestAgentRoutes_AreRoutedAtTheIngress(t *testing.T) {
 	for _, r := range agentRoutes() {
 		if !slices.ContainsFunc(routed, func(prefix string) bool { return strings.HasPrefix(r.PathPrefix, strings.TrimSuffix(prefix, "/")) }) {
 			t.Errorf("%s %s reaches no service from outside: add it to route_agents in haproxy.cfg", r.Method, r.PathPrefix)
+		}
+	}
+}
+
+// The scope of a factory carries what is said of its agents, and the one over all factories what covers them all.
+func TestFactoryScopesCarryTheirAgents(t *testing.T) {
+	decls := map[string]routescopes.ScopeDeclaration{}
+	for _, d := range agentScopes([]string{"helper", "writer", "other"}, []agents.FactoryScope{{ID: "f-1", Slugs: []string{"helper", "just-made", "writer"}}, {ID: "f-2"}}) {
+		if _, twice := decls[d.Scope]; twice {
+			t.Errorf("%s is declared twice", d.Scope)
+		}
+		if got := policy.DeriveRequiredScope(d.ResourceType, d.PathSegments, d.Action); got != d.Scope {
+			t.Errorf("%s has the path of %s", d.Scope, got)
+		}
+		decls[d.Scope] = d
+	}
+	for scope, want := range map[string][]string{
+		"factories:f-1:read": {
+			"triggers:factories:f-1:read",
+			"agents:types:helper:read", "agents:runs:helper:read", "agents:usage:helper:read", "triggers:agents:helper:read",
+			"agents:types:writer:read", "agents:runs:writer:read", "agents:usage:writer:read", "triggers:agents:writer:read",
+		},
+		"factories:f-1:run": {
+			"factories:f-1:read", "agents:runs:helper:write", "trigger:agents:helper:fire", "agents:runs:writer:write", "trigger:agents:writer:fire",
+		},
+		"factories:f-2:read": {"triggers:factories:f-2:read"},
+		"factories:f-2:run":  {"factories:f-2:read"},
+	} {
+		d := decls[scope]
+		if !slices.Equal(d.Requires, want) {
+			t.Errorf("%s requires %q, want %q", scope, d.Requires, want)
+		}
+		for _, r := range d.Requires {
+			if _, ok := decls[r]; !ok {
+				t.Errorf("%s requires %s, which is not declared", scope, r)
+			}
+			// What the scope over all factories carries must cover it.
+			all := decls["factories:"+d.Action]
+			if len(policy.Uncovered(append([]string{all.Scope, "factories:read", "agents:types:read", "agents:runs:read", "agents:usage:read", "triggers:read"}, all.Requires...), []string{r})) > 0 {
+				t.Errorf("%s does not cover %s of %s", all.Scope, r, scope)
+			}
 		}
 	}
 }

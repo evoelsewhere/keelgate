@@ -258,7 +258,7 @@ func TestFactoryActivity_Request(t *testing.T) {
 		factories := NewFactoryService(&memFactories{
 			imports: []RepositoryImport{{ID: "imp-1", TenantID: "t1", Name: "Desk"}},
 			agents:  []memberAgent{{"id-builder", "builder", "imp-1"}},
-		}, nil, lockedTenants{})
+		}, NewAuthz(coversEvaluator{granted: []string{"factories:imp-1:read"}}), lockedTenants{}, func() {})
 		c := &Controller{runs: svc.run, repositoryImports: &RepositoryImportService{}, factories: factories, logger: logging.NewLoggerWithOutput(io.Discard)}
 		mux := api.NewMux(t.Context(), c.logger)
 		c.bootRepositoryImports(mux)

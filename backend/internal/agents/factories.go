@@ -123,27 +123,35 @@ type FactoryService struct {
 	store     factoryStore
 	authz     *Authz
 	authoring authoringSwitch
+	// scopesChanged is called after a factory came or went.
+	scopesChanged func()
 }
 
-// NewFactoryService returns the service.
-func NewFactoryService(store factoryStore, authz *Authz, authoring authoringSwitch) *FactoryService {
-	return &FactoryService{store: store, authz: authz, authoring: authoring}
+// NewFactoryService returns the service. scopesChanged publishes the scopes of factories again.
+func NewFactoryService(store factoryStore, authz *Authz, authoring authoringSwitch, scopesChanged func()) *FactoryService {
+	return &FactoryService{store: store, authz: authz, authoring: authoring, scopesChanged: scopesChanged}
 }
 
-// List returns the tenant's factories by name, those of repositories included. General comes last, and only while it holds
-// something.
+// FactoryScope is a factory with the slugs of its agents, from which its scopes are made.
+type FactoryScope struct {
+	ID    string
+	Slugs []string
+}
+
+// List returns the factories that the caller may see by name, those of repositories included. General comes last, and only
+// while it holds something.
 func (s *FactoryService) List(ctx context.Context, tenantID string) ([]Factory, error) {
 	all, err := s.all(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	if general := &all[len(all)-1]; len(general.Agents)+len(general.Triggers) == 0 {
-		return all[:len(all)-1], nil
+		all = all[:len(all)-1]
 	}
-	return all, nil
+	return s.authz.visibleFactories(ctx, all)
 }
 
-// Get returns one factory, General included, or ErrNotFound.
+// Get returns one factory, General included, or ErrNotFound for one that is not there or that the caller may not see.
 func (s *FactoryService) Get(ctx context.Context, tenantID, id string) (*Factory, error) {
 	all, err := s.all(ctx, tenantID)
 	if err != nil {
@@ -153,7 +161,14 @@ func (s *FactoryService) Get(ctx context.Context, tenantID, id string) (*Factory
 	if i < 0 {
 		return nil, ErrNotFound
 	}
-	return &all[i], nil
+	seen, err := s.authz.visibleFactories(ctx, all[i:i+1])
+	if err != nil {
+		return nil, err
+	}
+	if len(seen) == 0 {
+		return nil, ErrNotFound
+	}
+	return &seen[0], nil
 }
 
 // all returns every factory with its members, General last.
@@ -254,7 +269,11 @@ func (s *FactoryService) Create(ctx context.Context, tenantID, by string, body F
 	if nameTaken(all, f) {
 		return nil, errFactoryNameTaken
 	}
-	return &f, s.store.InsertFactory(ctx, f, by)
+	if err := s.store.InsertFactory(ctx, f, by); err != nil {
+		return nil, err
+	}
+	s.scopesChanged()
+	return &f, nil
 }
 
 // Update renames or describes a factory that no repository holds.
@@ -283,7 +302,11 @@ func (s *FactoryService) Delete(ctx context.Context, tenantID, id string, releas
 	if _, _, err := s.own(ctx, tenantID, id); err != nil {
 		return err
 	}
-	return s.store.DeleteFactory(ctx, tenantID, id, release)
+	if err := s.store.DeleteFactory(ctx, tenantID, id, release); err != nil {
+		return err
+	}
+	s.scopesChanged()
+	return nil
 }
 
 // own returns a factory that a person may change here, beside all of them.
