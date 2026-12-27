@@ -201,6 +201,8 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   const [canSteer, setCanSteer] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadStatus, setLoadStatus] = useState<number | null>(null);
+  // Bumped to read everything about the run again after a failed first read.
+  const [loadKey, setLoadKey] = useState(0);
   const [stopError, setStopError] = useState<string | null>(null);
   const [committedTurns, setCommittedTurns] = useState<Turn[]>([]);
   const [inProgressTurn, setInProgressTurn] = useState<AgentTurn | null>(null);
@@ -267,7 +269,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     const seq = ++loadSeq.current;
     // A failed re-read keeps the page it already drew; only a failed first read replaces it.
     const fail = (message: string, status: number | null = null) => {
-      if (loadedRef.current) return;
+      if (loadedRef.current || seq !== loadSeq.current) return;
       setLoadError(message);
       setLoadStatus(status);
     };
@@ -292,6 +294,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         }) => {
           if (!body.data || seq !== loadSeq.current) return;
           loadedRef.current = true;
+          setLoadError(null);
           setCanSteer(typeof body.can_steer === 'boolean' ? body.can_steer : null);
           setTraceUrl(body.trace_url ?? null);
           setRun(body.data);
@@ -369,10 +372,11 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           return;
         }
         const body = (await r.json()) as RunsPageResponse;
+        setEarlierRunsError(null);
         setEarlierRuns((body.data ?? []).filter((x) => x.id !== runId));
       })
       .catch(() => setEarlierRunsError(failed));
-  }, [runId, slug, loadRun, loadUsage]);
+  }, [runId, slug, loadKey, loadRun, loadUsage]);
 
   // Subscribe to the SSE event stream for this run.
   useEffect(() => {
@@ -1090,6 +1094,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
 
   function retryLoad(): void {
     setLoadError(null);
+    setLoadKey((k) => k + 1);
     reconnect();
   }
 
