@@ -246,6 +246,30 @@ describe('a new comparison', () => {
   });
 });
 
+describe('a comparison that the limit of the factory keeps from its start', () => {
+  it('says why, and keeps the form', async () => {
+    serve(evalsOf());
+    on('post', '/api/agents/types/at-1/evals/trials', () =>
+      HttpResponse.json(
+        {
+          message: 'the runs of this factory have reached its limit of $50.00 for this month',
+          details: { reason: 'factory_limit' },
+        },
+        { status: 409 },
+      ),
+    );
+    render({ compare: 'd4' });
+    const dialog = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(dialog.getByLabelText('Version')).toHaveValue('d4'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Compare' }));
+    expect(
+      await dialog.findByText(
+        'The runs of this factory have reached its limit of $50.00 for this month',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('one comparison', () => {
   it('shows both versions by case, and the runs of one with output and answers', async () => {
     serve(evalsOf());

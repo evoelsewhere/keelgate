@@ -6,6 +6,7 @@ import { DeliveryDetailPanel } from './delivery-detail-panel';
 import {
   DELIVERIES,
   FAILED_DELIVERY,
+  OVER_FACTORY_LIMIT_DELIVERY,
   OVER_LIMIT_DELIVERY,
   SOURCES,
   SWALLOWED_REPEAT,
@@ -84,6 +85,8 @@ export const FailedDialog: Story = dialog(FAILED_DELIVERY);
 
 /** The ticket limit held it back: no failure, with what a person can do. */
 export const OverTicketLimitDialog: Story = dialog(OVER_LIMIT_DELIVERY);
+
+export const OverFactoryLimitDialog: Story = dialog(OVER_FACTORY_LIMIT_DELIVERY);
 
 export const StartedDialog: Story = dialog(
   DELIVERIES.find((d) => d.status === 'dispatched') ?? FAILED_DELIVERY,

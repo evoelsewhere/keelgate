@@ -193,6 +193,12 @@ const DELIVERY_REASONS: Record<string, string> = {
   dispatch_failed: '',
 };
 
+/** The limit that held a delivery back, by the reason the event gives. */
+const LIMITS: Record<string, string> = {
+  ticket_limit: 'its ticket has reached the ticket limit',
+  factory_limit: 'its factory has reached its limit',
+};
+
 const SETTING_WORDS: Record<string, string> = {
   product_name: 'product name',
   theme: 'theme',
@@ -319,7 +325,7 @@ export function eventSummary(e: KeelgateEvent): string {
     case 'triggers.delivery.denied':
       return 'Delivery refused for lack of permission';
     case 'triggers.delivery.over_limit':
-      return 'Delivery started no run: its ticket has reached the ticket limit';
+      return `Delivery started no run: ${LIMITS[error ?? ''] ?? 'a limit was reached'}`;
     case 'triggers.trigger.autopaused':
       return `${name ?? 'Trigger'} paused itself after repeated failures`;
     case 'inference.budget.threshold_crossed':

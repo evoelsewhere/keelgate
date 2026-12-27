@@ -646,13 +646,20 @@ export const SWALLOWED_REPEAT: DeliveryRow = delivery(prReview, 11 * MIN, 'dupli
   runId: null,
 });
 
+const overLimit = (error: string): DeliveryRow => ({
+  ...delivery(prReview, 4 * MIN, 'over_limit', { error }),
+  status: 'skipped',
+});
+
 /** A delivery that the ticket limit held back. */
-export const OVER_LIMIT_DELIVERY: DeliveryRow = (() => {
-  const error =
-    'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00, those at work included; a person can still start a run, or raise the limit and deliver this again';
-  const held = delivery(prReview, 4 * 60_000, 'over_limit', { error });
-  return { ...held, status: 'skipped' };
-})();
+export const OVER_LIMIT_DELIVERY = overLimit(
+  'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00, those at work included; a person can still start a run, or raise the limit and deliver this again',
+);
+
+/** The same for the limit of the factory that its agent is in. */
+export const OVER_FACTORY_LIMIT_DELIVERY = overLimit(
+  'start run: factory limit reached: the runs of this factory have reached its limit of $50.00 for this month. Who manages the factory can raise it',
+);
 
 /** The base fleet plus two dozen repository triggers, to check the list at scale. */
 export const MANY_TRIGGERS: TriggerRow[] = [
