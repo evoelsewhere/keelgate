@@ -1,7 +1,7 @@
 // Draws the diagrams of the READMEs in the light and the dark theme:
 //   node tools/diagrams/readme.mjs
-// writes .github/assets/{how-it-works,factory,platforms,platforms-phone,harnesses,
-// harnesses-phone}-{light,dark}.svg. Text is outlined, so they render the same on GitHub.
+// writes .github/assets/{how-it-works,factory,platforms,platforms-phone,templates,
+// templates-phone,harnesses,harnesses-phone}-{light,dark}.svg. Text is outlined, so they render the same on GitHub.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -167,18 +167,34 @@ const PLATFORMS = [
   ["Alertmanager", "alertmanager"],
 ];
 
+// The tools that a template connects (backend/internal/triggers/templates), with their marks in the same folder.
+// ServiceNow's is in no free icon set, so it has the clipboard of the console.
+const TEMPLATES = [
+  ["Datadog", { light: "datadog-light", dark: "datadog-dark" }],
+  ["Dynatrace", "dynatrace"],
+  ["Elastic", "elastic"],
+  ["Grafana", "grafana"],
+  ["PagerDuty", "pagerduty"],
+  ["Sentry", { light: "sentry-light", dark: "sentry-dark" }],
+  ["ServiceNow", "servicenow"],
+  ["Zabbix", "zabbix"],
+];
+
+const BUILT_IN = "Platforms with triggers built in";
+const BY_TEMPLATE = "Tools connected by a template";
+
 /** The paths of a mark, a drawing of 24 by 24. `file` is its name, or one name for each theme. */
 const markOf = (folder, file, theme) =>
   fs.readFileSync(path.join(out, folder, `${file[theme] ?? file}.svg`), "utf8").match(/<path\b[^>]*>/g).join("");
 
-/** The platforms as tiles that fill the width, in `columns` columns. */
-function platforms(c, theme, { width, columns, height }) {
+/** Platforms or tools as tiles that fill the width, in `columns` columns. */
+function platforms(c, theme, list, title, { width, columns, height }) {
   const GAP = 12;
   const MARK = 36;
   const { text } = shapes(c);
   const w = (width - GAP * (columns - 1)) / columns;
-  const H = Math.ceil(PLATFORMS.length / columns) * (height + GAP) - GAP;
-  const tiles = PLATFORMS.map(([name, file], i) => {
+  const H = Math.ceil(list.length / columns) * (height + GAP) - GAP;
+  const tiles = list.map(([name, file], i) => {
     const x = (i % columns) * (w + GAP);
     const y = Math.floor(i / columns) * (height + GAP);
     const paths = markOf("platforms", file, theme);
@@ -190,7 +206,7 @@ function platforms(c, theme, { width, columns, height }) {
     );
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img" aria-labelledby="t">
-<title id="t">Platforms with triggers built in: ${PLATFORMS.map(([name]) => name).join(", ")}</title>
+<title id="t">${title}: ${list.map(([name]) => name).join(", ")}</title>
 ${tiles.join("\n")}
 </svg>
 `;
@@ -244,8 +260,10 @@ ${[...cards, ...parts].join("\n")}
 for (const [name, colors] of Object.entries(THEMES)) {
   fs.writeFileSync(path.join(out, `how-it-works-${name}.svg`), outlineText(howItWorks(colors)));
   fs.writeFileSync(path.join(out, `factory-${name}.svg`), outlineText(factory(colors)));
-  fs.writeFileSync(path.join(out, `platforms-${name}.svg`), outlineText(platforms(colors, name, { width: W, columns: 6, height: 116 })));
-  fs.writeFileSync(path.join(out, `platforms-phone-${name}.svg`), outlineText(platforms(colors, name, { width: 480, columns: 3, height: 108 })));
+  fs.writeFileSync(path.join(out, `platforms-${name}.svg`), outlineText(platforms(colors, name, PLATFORMS, BUILT_IN, { width: W, columns: 6, height: 116 })));
+  fs.writeFileSync(path.join(out, `platforms-phone-${name}.svg`), outlineText(platforms(colors, name, PLATFORMS, BUILT_IN, { width: 480, columns: 3, height: 108 })));
+  fs.writeFileSync(path.join(out, `templates-${name}.svg`), outlineText(platforms(colors, name, TEMPLATES, BY_TEMPLATE, { width: W, columns: 8, height: 116 })));
+  fs.writeFileSync(path.join(out, `templates-phone-${name}.svg`), outlineText(platforms(colors, name, TEMPLATES, BY_TEMPLATE, { width: 480, columns: 4, height: 108 })));
   fs.writeFileSync(path.join(out, `harnesses-${name}.svg`), outlineText(harnesses(colors, name, { width: W, columns: 3, height: 132, partColumns: 6 })));
   fs.writeFileSync(path.join(out, `harnesses-phone-${name}.svg`), outlineText(harnesses(colors, name, { width: 480, columns: 1, height: 100, partColumns: 3 })));
 }
