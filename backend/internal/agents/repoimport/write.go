@@ -104,7 +104,7 @@ func Occupied(open Open, folder string) (found string, err error) {
 }
 
 func resourceYAML(item Resource) ([]byte, error) {
-	i := slices.IndexFunc(kinds, func(k struct{ manifest, declared string }) bool { return k.declared == item.Kind })
+	i := kindAt(item.Kind)
 	if i < 0 {
 		return nil, fmt.Errorf("a repository cannot hold %s", item.Kind)
 	}

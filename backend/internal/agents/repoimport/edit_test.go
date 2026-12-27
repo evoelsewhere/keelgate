@@ -3,6 +3,7 @@ package repoimport
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -150,5 +151,99 @@ func TestEdit_Refuses(t *testing.T) {
 	// What an import would refuse is not written.
 	if _, _, err := s.Edit(declarative.KindAgents, "po", same, json.RawMessage(`{"displayName":""}`)); err == nil {
 		t.Error("an empty name was written")
+	}
+}
+
+// A file says nothing of a default, and an import fills it in. That is no reason to refuse the change.
+func TestEdit_OfAFieldWithADefault(t *testing.T) {
+	const base = `"displayName":"PO","framework":"claude-code","identityMode":"autonomous","model":{"family":"anthropic","name":"sonnet"}`
+	const spec = head + "kind: Agent\nmetadata: {name: po}\nspec:\n  # The person.\n  displayName: PO\n\n  model: {family: anthropic, name: sonnet}\n"
+	for name, tc := range map[string]struct{ says, from, to, want string }{
+		"no budget":      {"  budget:\n    limitUSD: 5\n", `,"budget":{"limitUSD":5,"resetCadence":"monthly"}`, `,"budget":{}`, "  budget: {}\n"},
+		"per run only":   {"  budget:\n    limitUSD: 5\n", `,"budget":{"limitUSD":5,"resetCadence":"monthly"}`, `,"budget":{"perRunLimitUSD":1}`, "  budget:\n    perRunLimitUSD: 1\n"},
+		"a first budget": {"", ``, `,"budget":{"perRunLimitUSD":1}`, "  budget:\n    perRunLimitUSD: 1\n"},
+	} {
+		s, err := ReadSource(open(t, file{"keelgate.yml", index}, file{"keelgate/a.yaml", spec + tc.says}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got, err := s.Edit(declarative.KindAgents, "po", json.RawMessage(`{`+base+tc.from+`}`), json.RawMessage(`{`+base+tc.to+`}`))
+		if err != nil || string(got) != spec+tc.want {
+			t.Errorf("%s: %v\n%s", name, err, got)
+		}
+	}
+}
+
+// What somebody changed in a list of the branch stays beside what the change does to the same list.
+func TestEdit_MergesLists(t *testing.T) {
+	const base = `{"displayName":"PO","framework":"claude-code","identityMode":"autonomous","model":{"family":"anthropic","name":"sonnet"}`
+	const spec = head + "kind: Agent\nmetadata: {name: po}\nspec:\n  displayName: PO\n  model: {family: anthropic, name: sonnet}\n"
+	for name, tc := range map[string]struct{ says, from, to, want string }{
+		"plain values": {
+			"  scopes:\n    # Theirs.\n    - theirs:read\n    - a:read\n", `,"scopes":["a:read","gone:write","b:read"]`, `,"scopes":["gone:write","b:read","new:read"]`,
+			"  scopes:\n    # Theirs.\n    - theirs:read\n    - new:read\n",
+		},
+		"the last value of ours": {"  scopes: [a:read, theirs:read]\n", `,"scopes":["a:read"]`, ``, "  scopes:\n    - theirs:read\n"},
+		"objects by their key": {
+			"  mcpTools:\n    - server: docs\n      tools: [read, theirs]\n    - server: other\n      tools: [x]\n",
+			`,"mcpTools":[{"server":"docs","tools":["read"]},{"server":"gone","tools":["y"]}]`, `,"mcpTools":[{"server":"docs","tools":["read","write"]},{"server":"gone","tools":["y"]},{"server":"new","tools":["z"]}]`,
+			"  mcpTools:\n    - server: docs\n      tools:\n        - read\n        - theirs\n        - write\n    - server: other\n      tools: [x]\n    - server: new\n      tools:\n        - z\n",
+		},
+	} {
+		s, err := ReadSource(open(t, file{"keelgate.yml", index}, file{"keelgate/a.yaml", spec + tc.says}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got, err := s.Edit(declarative.KindAgents, "po", json.RawMessage(base+tc.from+`}`), json.RawMessage(base+tc.to+`}`))
+		if err != nil || string(got) != spec+tc.want {
+			t.Errorf("%s: %v\n%s", name, err, got)
+		}
+	}
+}
+
+// The only environment of an agent is its default one, whether or not the file says so. With another one it has to.
+func TestEdit_AddsAnEnvironment(t *testing.T) {
+	const base = `{"displayName":"PO","framework":"claude-code","identityMode":"autonomous","model":{"family":"anthropic","name":"sonnet"},"environments":[{"name":"dev","default":true}`
+	s, err := ReadSource(open(t, file{"keelgate.yml", index}, file{"keelgate/a.yaml", agent}, file{"keelgate/b.yaml", env + "---\n" + strings.Replace(env, "name: dev", "name: go", 1)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, got, err := s.Edit(declarative.KindAgents, "po", json.RawMessage(base+`]}`), json.RawMessage(base+`,{"name":"go"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.files[path] = got
+	spec, err := s.specOf(declarative.KindAgents, "po")
+	raw, _ := json.Marshal(spec["environments"])
+	if err != nil || string(raw) != `[{"default":true,"name":"dev"},{"name":"go"}]` {
+		t.Errorf("environments = %s, %v\n%s", raw, err, got)
+	}
+}
+
+func TestEdit_SaysWhenItCannot(t *testing.T) {
+	for name, fields := range map[string]string{
+		"a name that another field repeats":     "  displayName: &n PO\n  description: *n\n",
+		"a line separator that one parser ends": "  displayName: PO\n  # one \u2028two\n",
+	} {
+		content := head + "kind: Agent\nmetadata: {name: po}\nspec:\n" + fields + "  model: {family: anthropic, name: sonnet}\n"
+		s, err := ReadSource(open(t, file{"keelgate.yml", index}, file{"keelgate/a.yaml", content}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = s.Edit(declarative.KindAgents, "po", json.RawMessage(`{"displayName":"PO"}`), json.RawMessage(`{"displayName":"Owner"}`))
+		if !errors.Is(err, ErrNotWritten) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+}
+
+// Items that nothing tells apart are not merged, and the change has the whole list.
+func TestMergedList_WithoutAKey(t *testing.T) {
+	item := func(name string) any { return map[string]any{"title": name} }
+	if out, ok := mergedList([]any{item("theirs")}, []any{item("a")}, []any{item("b")}); ok {
+		t.Errorf("merged = %v", out)
+	}
+	if got := mergedValue([]any{item("theirs")}, []any{item("a")}, []any{item("b")}); !reflect.DeepEqual(got, []any{item("b")}) {
+		t.Errorf("value = %v", got)
 	}
 }
