@@ -121,7 +121,12 @@ export function ImportDialog({
 
   const verb = upload ? 'Upload' : 'Import';
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal
+      open
+      onClose={saving ? () => undefined : onClose}
+      size="lg"
+      dismissOnOutsideClick={false}
+    >
       <ModalHeader
         title={`${verb} ${what}`}
         {...(draft.source.exists &&

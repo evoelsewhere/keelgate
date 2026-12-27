@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { TriggerEventTypes, TriggerField } from '@keelgate/shared/api';
 
@@ -1494,6 +1494,42 @@ describe('closing the wizard', () => {
       expect(screen.queryByText('Discard your changes?')).toBeNull();
     },
   );
+
+  it('stays open while the trigger is created', async () => {
+    let answer = (_: unknown) => {};
+    const onCreate = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    const onClose = vi.fn();
+    render(
+      <StaticPermissionsProvider scopes={[]}>
+        <TriggerWizard
+          initialKind="scheduled"
+          agents={CONTEXT.agents}
+          sources={[]}
+          ingestHost={CONTEXT.ingestHost}
+          onCreate={onCreate as never}
+          onClose={onClose}
+        />
+      </StaticPermissionsProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(/Trigger name/), { target: { value: 'nightly' } });
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    prompt.textContent = 'Report';
+    fireEvent.input(prompt);
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
+
+    const close = screen.getByRole('button', { name: 'Close New trigger' });
+    fireEvent.click(close);
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => answer({ ok: true, triggerId: 'trg-1' }));
+    expect(await screen.findByText('Trigger created')).toBeTruthy();
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
   it('asks before it drops a name', async () => {
     renderWizard('manual');

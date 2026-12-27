@@ -127,7 +127,7 @@ export function BundleWizard({
   return (
     <Wizard
       open
-      onClose={onClose}
+      onClose={pending ? () => undefined : onClose}
       dirty={!pending && entered !== untouched}
       icon="library"
       title={editing ? 'Edit bundle' : 'New bundle'}

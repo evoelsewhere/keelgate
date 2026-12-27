@@ -220,7 +220,11 @@ export function TriggerWizard({
 
   // Closing throws away what differs from how the chosen kind starts.
   const dirty =
-    !created && state !== null && started !== null && entered(state) !== entered(started);
+    !pending &&
+    !created &&
+    state !== null &&
+    started !== null &&
+    entered(state) !== entered(started);
 
   const StepBody = currentStep?.Component;
   const hasKind = definition !== null && state !== null;
@@ -228,7 +232,8 @@ export function TriggerWizard({
   return (
     <Wizard
       open
-      onClose={onClose}
+      // A create that is under way cannot be taken back, and its secret is shown once.
+      onClose={pending ? () => undefined : onClose}
       dirty={dirty}
       icon={definition?.icon ?? 'zap'}
       title="New trigger"

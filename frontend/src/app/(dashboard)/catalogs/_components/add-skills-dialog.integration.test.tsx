@@ -88,6 +88,28 @@ describe('AddSkillsDialog', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it('leads nowhere once it was closed, whatever was read by then', async () => {
+    let answer = () => {};
+    let answered = false;
+    server.use(
+      http.post('/api/skills/drafts', async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        answered = true;
+        return HttpResponse.json({ data: { id: 'draft-1' } }, { status: 201 });
+      }),
+    );
+    const { unmount } = dialog();
+    await userEvent.type(screen.getByPlaceholderText('owner/repo'), 'acme/large');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    unmount();
+
+    answer();
+    await waitFor(() => expect(answered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('uploads the files of a folder with their relative paths', async () => {
     vi.mocked(uploadFiles).mockResolvedValue({
       data: { id: 'draft-2' } as SkillDraft,

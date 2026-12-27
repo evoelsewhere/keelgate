@@ -1,6 +1,6 @@
 /** Integration tests for the bundle wizard: the slug rules, picking skills and the create request. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -13,12 +13,13 @@ import { MARKETPLACE_FIXTURES, answerSkills, skillsPage } from './skills-story-f
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const onSaved = vi.fn();
+const onClose = vi.fn();
 
 function renderWizard(props: Partial<React.ComponentProps<typeof BundleWizard>> = {}) {
   renderWithProviders(
     <BundleWizard
       marketplaces={MARKETPLACE_FIXTURES}
-      onClose={vi.fn()}
+      onClose={onClose}
       onSaved={onSaved}
       {...props}
     />,
@@ -29,6 +30,7 @@ const next = () => userEvent.click(screen.getByRole('button', { name: /Continue/
 
 beforeEach(() => {
   onSaved.mockReset();
+  onClose.mockReset();
   server.use(
     http.get('/api/skills/plugins', () => HttpResponse.json({ data: [] })),
     http.get('/api/skills', ({ request }) =>
@@ -113,6 +115,26 @@ describe('BundleWizard', () => {
       ],
     });
     expect(onSaved).toHaveBeenCalledWith(BUNDLE_FIXTURES[0]);
+  });
+
+  it('stays open while the bundle is created', async () => {
+    let answer = () => {};
+    server.use(
+      http.post('/api/skills/bundles', async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json({ data: BUNDLE_FIXTURES[0] }, { status: 201 });
+      }),
+    );
+    renderWizard({ initialSkills: bundleSkills(['pdf']) });
+    await userEvent.type(screen.getByPlaceholderText('Report writing'), 'Reports');
+    await next();
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: /Create bundle/ }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close New bundle' }));
+    expect(onClose).not.toHaveBeenCalled();
+    answer();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
   it('shows a refused create and stays open', async () => {

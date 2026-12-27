@@ -68,7 +68,7 @@ export function RemoveDialog({ name, holders, note, remove, onRemoved, onClose }
     return (
       <ConfirmDialog
         open
-        onClose={onClose}
+        onClose={pending ? () => undefined : onClose}
         onConfirm={() => void confirm()}
         confirming={pending}
         error={error}
