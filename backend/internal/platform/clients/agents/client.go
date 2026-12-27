@@ -64,9 +64,11 @@ var (
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
 	// ErrTicketLimit is returned when keelgate-agents refuses a start because the
-	// ticket's runs have reached the tenant's ticket limit, or the agent or the runs of its
-	// factory are over the limit of the factory. The error carries its own words for it.
+	// ticket's runs have reached the tenant's ticket limit. The error carries its own words for it.
 	ErrTicketLimit = errors.New("ticket limit reached")
+	// ErrFactoryLimit is returned when keelgate-agents refuses a start or a message because the agent uses more than
+	// its factory allows, or the factory spent its month. The error of a start carries its own words for it.
+	ErrFactoryLimit = errors.New("factory limit reached")
 	// ErrRerunRefused is returned when keelgate-agents does not run a lost run again. The error carries its own words for it.
 	ErrRerunRefused = errors.New("no second run")
 )
@@ -183,38 +185,30 @@ func (c *Client) GetAgentType(ctx context.Context, caller Caller, id string) (Ag
 	}
 }
 
-// GetFactoryLimit returns what the factory allows its agents and triggers, nil for no limit and for a factory that is gone or
-// that the caller may not see.
-func (c *Client) GetFactoryLimit(ctx context.Context, caller Caller, factoryID string) (*policy.FactoryLimit, error) {
+// FactoryLimit returns what the factory of the tenant allows its agents and triggers, nil for no limit, which a factory that is
+// gone has too. It takes this service's own token: a limit holds also for a person who may not see the factory.
+func (c *Client) FactoryLimit(ctx context.Context, bearer, tenant, factoryID string) (*policy.FactoryLimit, error) {
 	header := http.Header{}
-	if caller.Bearer != "" {
-		header.Set("Authorization", "Bearer "+caller.Bearer)
-	}
-	if caller.Delegation != "" {
-		header.Set(mw.DelegationTokenHeader, caller.Delegation)
-	}
+	header.Set("Authorization", "Bearer "+bearer)
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/api/v1/factories/{id}", Params: []string{factoryID}, Header: header,
+		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/internal/factories/{id}/limit", Params: []string{factoryID},
+		Query: url.Values{"tenant": {tenant}}, Header: header,
 	})
 	defer span.End()
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close() //nolint:errcheck
-	switch resp.StatusCode {
-	case http.StatusOK:
-		var out struct {
-			Limit *policy.FactoryLimit `json:"limit"`
-		}
-		if err := c.DecodeJSON(span, resp, &out); err != nil {
-			return nil, fmt.Errorf("decode factory response: %w", err)
-		}
-		return out.Limit, nil
-	case http.StatusNotFound:
-		return nil, nil
-	default:
+	if resp.StatusCode != http.StatusOK {
 		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
+	var out struct {
+		Limit *policy.FactoryLimit `json:"limit"`
+	}
+	if err := c.DecodeJSON(span, resp, &out); err != nil {
+		return nil, fmt.Errorf("decode factory limit response: %w", err)
+	}
+	return out.Limit, nil
 }
 
 // ListAgentTypes returns the agent types the caller may read in its tenant,
@@ -729,8 +723,11 @@ func (c *Client) RecordRunObjects(ctx context.Context, bearer, runID string, req
 // conflictReason reads the reason detail of a 409 from POST
 // /api/v1/runs/{id}/messages, leaving the body for the error that wraps it.
 func conflictReason(resp *http.Response) error {
-	if readConflict(resp).Details.Reason == "run_starting" {
+	switch readConflict(resp).Details.Reason {
+	case "run_starting":
 		return ErrRunStarting
+	case "factory_limit":
+		return ErrFactoryLimit
 	}
 	return ErrRunNotAcceptingMessages
 }
@@ -744,11 +741,14 @@ type conflictBody struct {
 }
 
 // startConflicts are the refusals of a start that a 409 names by its reason.
-var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit, "factory_limit": ErrTicketLimit}
+var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit, "factory_limit": ErrFactoryLimit}
+
+// maxConflictBytes bounds a 409. One that is cut is no JSON, and its reason would be lost.
+const maxConflictBytes = 64 << 10
 
 // readConflict reads a 409 and leaves its body to be read again.
 func readConflict(resp *http.Response) conflictBody {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxConflictBytes))
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	var out conflictBody
 	if json.Unmarshal(body, &out) != nil {

@@ -827,6 +827,11 @@ func senderExclusion(r *SenderRestriction, s Sender, ok bool) string {
 	return reason + ": the event does not say the role of its sender, only of the author of an item. List the sender to allow it"
 }
 
+// overLimit reports whether the limit of a ticket or of a factory held a run or a message back.
+func overLimit(err error) bool {
+	return errors.Is(err, agentsclient.ErrTicketLimit) || errors.Is(err, agentsclient.ErrFactoryLimit)
+}
+
 // runStatusForDispatchError maps a dispatch failure to the per-trigger outcome
 // that names its cause. A policy denial is not a failure — the trigger is
 // working, its grant is not — and an admin fixing "denied" reaches for the grant
@@ -835,7 +840,7 @@ func runStatusForDispatchError(err error) string {
 	if errors.Is(err, agentsclient.ErrForbidden) {
 		return RunStatusDenied
 	}
-	if errors.Is(err, agentsclient.ErrTicketLimit) {
+	if overLimit(err) {
 		return RunStatusOverLimit
 	}
 	return RunStatusFailed
@@ -851,7 +856,7 @@ func runStatusForDispatchError(err error) string {
 // futile and the failure is the trigger's own, so pausing stops the noise.
 //
 // A ticket at its limit says nothing about the trigger: its next fire can be
-// for another ticket.
+// for another ticket. The limit of a factory is for its manager to raise.
 //
 // Everything else is a platform condition that pausing cannot fix, and is
 // matched by exclusion rather than by name: keelgate-agents unreachable (a raw

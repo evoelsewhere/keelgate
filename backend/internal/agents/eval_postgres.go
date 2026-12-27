@@ -298,8 +298,8 @@ func (r *PostgresRepository) EndEvalResult(ctx context.Context, e EvalResult) er
 		answers = []CaseAnswer{}
 	}
 	_, err := r.pool.Exec(ctx, `
-		UPDATE eval_results SET state = $2, passed = $3, output = $4, answers = $5, cost_usd = $6, ended_at = now() WHERE id = $1 AND state IN ('running', 'checking')`,
-		e.ID, string(e.State), e.Passed, e.Output, answers, e.CostUSD)
+		UPDATE eval_results SET state = $2, passed = $3, output = $4, answers = $5, cost_usd = $6, questions_usd = $7, ended_at = now() WHERE id = $1 AND state IN ('running', 'checking')`,
+		e.ID, string(e.State), e.Passed, e.Output, answers, e.CostUSD, e.questionsUSD)
 	if err != nil {
 		return fmt.Errorf("end eval result: %w", err)
 	}

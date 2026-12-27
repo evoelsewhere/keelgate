@@ -1018,7 +1018,7 @@ func (r *postgresRepository) ListDeliveries(ctx context.Context, tenantID string
 	limit := max(filter.Limit, 1)
 	var query string
 	var args []any
-	if len(filter.TriggerIDs) > 0 && filter.SenderUserID == "" {
+	if len(filter.TriggerIDs) > 0 && filter.SenderUserID == "" && filter.SourceID == "" && filter.Kind == "" {
 		query, args = reachDeliveriesQuery(tenantID, filter, limit+1)
 	} else {
 		query, args = tenantDeliveriesQuery(tenantID, filter, limit+1)
@@ -1041,8 +1041,8 @@ func deliveryProjection(filter DeliveryFilter) string {
 	return deliveryColumns
 }
 
-// tenantDeliveriesQuery is one page of the tenant's deliveries, or of those from one person that reached some triggers. A person
-// sends few, so their deliveries are read by the person and then checked for the triggers.
+// tenantDeliveriesQuery is one page of the tenant's deliveries, or of those from one person, on one source or of one kind that
+// reached some triggers. Those are read newest first by the filter, and each is then checked for the triggers.
 func tenantDeliveriesQuery(tenantID string, filter DeliveryFilter, limit int) (string, []any) {
 	args := []any{tenantID}
 	arg := func(v any) string {

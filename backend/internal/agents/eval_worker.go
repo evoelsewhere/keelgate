@@ -171,6 +171,9 @@ func (w *EvalWorker) beginSeal(ctx context.Context, c EvalCase) error {
 	}
 	err = w.runs.startEvalRun(ctx, evalRun{id: runID, agent: *at, message: "Prepare the folder of the case " + c.Name + ".",
 		command: sealCommand(c.PrepareCommand), purpose: checkSeal})
+	if atFactoryLimit(err) {
+		return w.store.FailSeal(ctx, c.ID, notStarted(err))
+	}
 	if err != nil {
 		return errors.Join(err, w.store.FailSeal(ctx, c.ID, "The run that prepares the folder could not start."))
 	}
@@ -321,7 +324,14 @@ func (w *EvalWorker) begin(ctx context.Context, t EvalTrial, c EvalCase, next Ev
 	if err != nil || !begun {
 		return err
 	}
-	err = w.runs.startEvalRun(ctx, evalRun{id: next.RunID, agent: *at, message: c.Message, command: trialCommand, purpose: checkTrial})
+	err = w.runs.startEvalRun(ctx, evalRun{id: next.RunID, agent: *at, message: c.Message, command: trialCommand, purpose: checkTrial, graderModel: t.GraderModel})
+	if atFactoryLimit(err) {
+		// The next run would be refused too, so the comparison ends and says why.
+		next.State, next.Output = ResultError, notStarted(err)
+		t.State, t.StopReason = TrialStopped, notStarted(err)
+		_, endErr := w.store.EndEvalTrial(ctx, t)
+		return errors.Join(endErr, w.store.EndEvalResult(ctx, next))
+	}
 	if err != nil {
 		next.State, next.Output = ResultError, "The run could not start."
 		return errors.Join(err, w.store.EndEvalResult(ctx, next))
@@ -381,9 +391,8 @@ func (w *EvalWorker) check(ctx context.Context, t EvalTrial, c EvalCase, run Run
 		return w.finish(ctx, r, ResultError, false, "The check could not run: "+err.Error())
 	}
 	if t.GraderModel != "" && w.asker != nil && len(c.Questions) > 0 {
-		var cost float64
-		r.Answers, cost, err = w.asker.AskAbout(ctx, t.TenantID, t.GraderModel, run.ID, c.Questions)
-		if r.CostUSD += cost; err != nil {
+		r.Answers, r.questionsUSD, err = w.asker.AskAbout(ctx, t.TenantID, t.GraderModel, run.ID, c.Questions)
+		if r.CostUSD += r.questionsUSD; err != nil {
 			// The answers advise. A result without them stands.
 			w.logger.Warn(ctx, "the questions of a case were not answered", logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 			r.Answers = nil

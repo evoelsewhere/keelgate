@@ -169,6 +169,8 @@ type evalRun struct {
 	message string
 	command string
 	purpose checkPurpose
+	// graderModel is asked about the run when it is done, "" for none.
+	graderModel string
 }
 
 // evalRunCreator is who starts the runs of evals. The person who began the comparison stands on the comparison: as the
@@ -178,13 +180,17 @@ const evalRunCreator = "evals"
 // newEvalRunID is the id of a run that is recorded before it exists.
 func newEvalRunID() string { return uuid.NewString() }
 
-// startEvalRun queues a run without a caller: whoever began the comparison was held to the right to change the agent.
+// startEvalRun queues a run without a caller: whoever began the comparison was held to the right to change the agent. The limit
+// of the factory holds it as any other run.
 func (s *RunService) startEvalRun(ctx context.Context, e evalRun) error {
 	if s.checks == nil {
 		return errors.New("this service runs no commands")
 	}
 	ctx, span := agentsTracer.Start(observability.WithRun(ctx, e.id), "agents.startEvalRun")
 	defer span.End()
+	if err := s.checkFactoryLimits(ctx, e.agent, e.graderModel); err != nil {
+		return err
+	}
 	run := Run{
 		ID: e.id, TenantID: e.agent.TenantID, AgentTypeID: e.agent.ID, State: RunStatePending, CreatedBy: evalRunCreator,
 		IdentityMode: e.agent.IdentityMode.OrDefault(), InitialMessage: e.message, TraceParent: observability.TraceParent(ctx),

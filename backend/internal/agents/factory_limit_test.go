@@ -13,6 +13,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 type fakeLimits struct {
@@ -91,6 +92,49 @@ func TestAgents_StayWithinTheLimitOfTheirFactory(t *testing.T) {
 	}
 }
 
+// A scope that opens a host of a connection is bounded when a person typed it, and not when it follows a connection.
+func TestFactoryLimit_TypedConnectorHosts(t *testing.T) {
+	limit := &policy.FactoryLimit{Internet: policy.InternetHosts, Hosts: []string{"ok.example.com"}}
+	for scope, want := range map[string]string{
+		"egress:ok.example.com:connector": "", "egress:far.example.com:connector": "the host far.example.com", "egress:*:connector": "the host *",
+	} {
+		over, err := overLimit(t.Context(), limit, AgentType{GrantScopes: []string{scope}}, nil)
+		if err != nil || strings.Join(over, ", ") != want {
+			t.Errorf("%s: over %q, %v, want %q", scope, over, err, want)
+		}
+	}
+	if over := limit.Over([]string{"egress:github.com:connector"}); len(over) != 0 {
+		t.Errorf("a host that follows a connection is over: %q", over)
+	}
+}
+
+// keelgate-triggers holds triggers to a limit whoever may see the factory, and nobody else reads it that way.
+func TestFactoryLimitOf_ForTheTriggerService(t *testing.T) {
+	s, store := newFactories(t)
+	store.limits = map[string]*policy.FactoryLimit{"f-1": onlyModels("anthropic/haiku")}
+	c := &Controller{factories: s, logger: logging.NewLoggerWithOutput(nil)}
+	mux := api.NewMux(t.Context(), c.logger)
+	c.bootFactories(mux)
+	for _, tc := range []struct {
+		id, name string
+		kind     token.PrincipalType
+		status   int
+		says     string
+	}{
+		{"f-1", "keelgate-triggers", token.PrincipalTypeSystem, http.StatusOK, "anthropic/haiku"},
+		{"gone", "keelgate-triggers", token.PrincipalTypeSystem, http.StatusOK, `{"limit":null}`},
+		{"f-1", "egress-gateway", token.PrincipalTypeSystem, http.StatusForbidden, ""},
+		{"f-1", "keelgate-triggers", token.PrincipalTypeAgent, http.StatusForbidden, ""},
+	} {
+		w := httptest.NewRecorder()
+		ctx := token.WithClaims(t.Context(), principalClaims(tc.kind, tc.name))
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/internal/factories/"+tc.id+"/limit?tenant=t1", http.NoBody))
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.says) {
+			t.Errorf("%s as %s: %d %s", tc.id, tc.name, w.Code, w.Body)
+		}
+	}
+}
+
 // A run starts, and goes on with a message, only while its agent is within the limit and the factory below its budget.
 func TestRuns_StayWithinTheLimitOfTheirFactory(t *testing.T) {
 	over, spent := onlyModels("anthropic/haiku"), &FactoryBudgetError{LimitUSD: 50}
@@ -131,6 +175,57 @@ func TestRuns_StayWithinTheLimitOfTheirFactory(t *testing.T) {
 	if _, err := svc.run.StartRun(ctx, StartRunRequest{AgentTypeID: "at-auto", InitialMessage: "go"}); !atFactoryLimit(err) || len(repo.runs) != 1 {
 		t.Errorf("a start = %v, %d runs", err, len(repo.runs))
 	}
+}
+
+// The runs of evals are held to the limit of the factory of the agent that they try, whose hidden agent is in none.
+func TestEvals_StayWithinTheLimitOfTheFactory(t *testing.T) {
+	spent, haiku := &FactoryBudgetError{LimitUSD: 50}, map[string]*policy.FactoryLimit{"f-1": onlyModels("anthropic/haiku")}
+	for name, tc := range map[string]struct {
+		limits *fakeLimits
+		grader string
+		want   error
+	}{
+		"no limit":                {&fakeLimits{}, "openai/judge", nil},
+		"within the limit":        {&fakeLimits{limits: haiku}, "", nil},
+		"the month is spent":      {&fakeLimits{budget: spent}, "", spent},
+		"a judge not allowed":     {&fakeLimits{limits: haiku}, "openai/judge", policy.ErrFactoryLimit},
+		"a judge that is allowed": {&fakeLimits{limits: haiku}, "anthropic/haiku", nil},
+	} {
+		svc, repo, _, _ := newTestServiceWithEval(t, allowAllEvaluator{})
+		svc.run.SetFactoryLimits(tc.limits)
+		svc.at.SetFactoryLimits(tc.limits)
+		svc.at.SetCallerScopes(heldScopes{"inference:use"})
+		svc.run.SetChecks(&memoryChecks{repo: repo, checks: map[string]*storedCheck{}}, &checkExec{})
+		parent := AgentType{ID: "at-1", TenantID: "t1", Slug: "bot", FactoryID: "f-1"}
+		seedAgentType(t, repo, parent)
+		hidden := seedAgentType(t, repo, AgentType{ID: "at-try", TenantID: "t1", Slug: "trial-bot", TrialOf: "at-1", GrantScopes: deriveInferenceScopes("anthropic/haiku")})
+		err := svc.run.startEvalRun(t.Context(), evalRun{id: "run-1", agent: hidden, message: "x", command: trialCommand, purpose: checkTrial, graderModel: tc.grader})
+		if _, started := repo.runs["run-1"]; !errors.Is(err, tc.want) || started != (tc.want == nil) {
+			t.Errorf("%s: a run of a trial = %v, started %t", name, err, started)
+		}
+		b := newEvalBench(t, "a")
+		b.trial.State = TrialDone
+		trial := EvalTrial{GraderModel: tc.grader}
+		err = (&EvalService{store: oneTrial{b}, types: svc.at, runs: svc.run}).prepareTrial(withRunCallerCtx(t.Context(), "t1", "ann"), parent, &trial)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: a comparison = %v", name, err)
+		}
+		if tc.want == nil {
+			continue
+		}
+		w := httptest.NewRecorder()
+		(&Controller{logger: logging.NewLoggerWithOutput(nil)}).evalAnswer(t.Context(), w, http.StatusCreated, nil, err)
+		if w.Code >= http.StatusInternalServerError || !strings.Contains(w.Body.String(), "factory") {
+			t.Errorf("%s: answered with %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
+// oneTrial is a store of evals with the cases of a bench and no comparison before.
+type oneTrial struct{ *evalBench }
+
+func (oneTrial) EvalTrials(context.Context, string, string, int) ([]EvalTrial, error) {
+	return nil, nil
 }
 
 type agentsOfTenant []AgentType
@@ -185,6 +280,17 @@ func TestFactories_SetLimit(t *testing.T) {
 	}
 	if status, body := do("PUT", "imp-1", "{"+narrow+`,"stop_agents":true}`); status != 200 || !strings.Contains(body, `"slug":"other"`) {
 		t.Errorf("a factory from a repository = %d %s", status, body)
+	}
+}
+
+// Who may write agents of one mode alone does not take away what bounds those of the other.
+func TestFactories_SetLimitTakesTheManager(t *testing.T) {
+	for scope, want := range map[string]error{"agents:types:delegated:write": ErrIdentityModeWriteForbidden, "agents:types:write": nil, "factories:f-1:manage": nil} {
+		s, _ := newFactories(t, scope)
+		s.SetLimitedAgents(agentsOfTenant{}, nil)
+		if _, err := s.SetLimit(patCtx("t1"), "t1", "f-1", "bob", FactoryLimitWrite{}); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", scope, err, want)
+		}
 	}
 }
 

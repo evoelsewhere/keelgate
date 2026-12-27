@@ -418,7 +418,7 @@ type DeliveryFilter struct {
 	SourceID string
 	// TriggerIDs matches deliveries that reached any of the triggers: carrying
 	// one of their outcomes, or recorded against one with a status in
-	// recordedStatuses. It does not combine with SourceID or Kind.
+	// recordedStatuses.
 	TriggerIDs []string
 	Kind       string
 	// SenderUserID matches deliveries whose sender was matched to this person.

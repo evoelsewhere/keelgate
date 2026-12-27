@@ -325,8 +325,8 @@ runs, memory and grant stay as they are. A move is a change of the agent's row a
 not there, or that a repository holds, is refused. A new trigger chooses among the agents of one factory. One whose agents
 came to be in several goes on working, and may lose candidates and not gain any.
 
-`POST /api/v1/factories` makes one without a repository, `PATCH` renames it, and `DELETE` deletes it. That needs the right to
-write agents. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
+`POST /api/v1/factories` makes one without a repository, which takes the right to write agents of either identity mode, or
+`factories:create`. `PATCH` renames it, and `DELETE` deletes it, which is for who manages it. A factory that holds agents is deleted only with `?agents=general`, which lets them go to General. No agent,
 trigger or run is deleted with a factory.
 
 ### Access
@@ -352,7 +352,8 @@ trigger or run is deleted with a factory.
 - **The scope names the id.** The vocabulary is one for every tenant, and two may have a factory with one name. General has the
   same id everywhere, so it has no scope: it takes `agents:types:read`.
 - Whoever holds `agents:types:read` sees every factory, and `agents:types:write` and `triggers:write` cover every factory, as
-  before.
+  before. The right to write agents of one identity mode, such as `agents:types:delegated:write`, manages no factory: a factory
+  and its limit are about agents of both.
 - **What bounds a person stays.** Nobody gives an autonomous agent or a trigger a scope that they do not hold.
 - **To move an agent** takes the right to write it in both factories, since the people of the new one get to it.
 - **A trigger that starts agents of several factories** is seen with the right in one of them. To fire, switch or change it
@@ -379,17 +380,24 @@ manages the factory sets it, in the console on the tab **Limits** or with the MC
 | `tools` | MCP servers, or one tool as `server:tool` |
 | `models` | `family/name`, or `family/*` for a family |
 | `skills` | the slugs of skill bundles |
-| `internet`, `hosts` | `any`, `hosts` for those listed, or `none`. The hosts of an allowed connection are always reached |
-| `monthly_usd` | what the runs may cost in a calendar month (UTC). The cost of its trials and evals counts |
+| `internet`, `hosts` | `any`, `hosts` for those listed, or `none`. The hosts of an allowed connection are always reached. A scope `egress:<host>:connector` that a person typed is held to them |
+| `monthly_usd` | what the runs may cost in a calendar month (UTC), with trials, evals and the grading of its agents |
 
 - **A list that is `null` allows everything of its kind**, and an empty one nothing. `"limit": null` takes the limit away.
 - **It holds for whoever saves**: an agent, a trigger, a changed environment, a move into the factory and a sync from the
-  repository are refused when they go beyond it. `keelgate.yml` cannot set it.
+  repository are refused when they go beyond it, also when who saves may not see the factory. `keelgate.yml` cannot set it.
 - **A limit that agents are over already** answers 409 with their names. With `stop_agents` it is saved, and no run of those
   agents starts and none takes a message until they are changed. `GET` lists them as `stopped`. Triggers are not listed: one
   that is over the limit goes on until it is changed.
-- **At the monthly limit** no run starts and none takes a message. A run at work ends its turn, so the cost can pass the limit
-  by what is at work then.
+- **At the monthly limit** no run starts and none takes a message. A run at work ends its turn, and the cost that a start is
+  held to is at most 10 seconds old. So the month can pass the limit by what is at work then and what starts in those seconds.
+- **The cost of grading** is the one that was noted with each grade and eval. A grade that is made again keeps only its last
+  cost, and a call that failed has none.
+- **A run that waits in the queue** is held to the limit and the money again when its turn comes. It fails with the reason.
+- **A delivery that a limit held back** has the outcome `over_limit`, and its event `triggers.delivery.over_limit.v1` the reason
+  `factory_limit`. That of a ticket has `ticket_limit`.
+- **Evals are held to them as well**, by the factory of the agent that they try. `grader_model` has to be one of `models`. A
+  comparison that comes to the limit stops, and its `stop_reason` says so.
 - It does not bound the scopes of the platform, such as that to start runs of another agent. The maker's own scopes do.
 - General has no limit.
 

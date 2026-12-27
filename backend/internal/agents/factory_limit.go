@@ -6,6 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
@@ -70,6 +74,12 @@ func overLimit(ctx context.Context, limit *policy.FactoryLimit, at AgentType, r 
 	if err != nil {
 		return nil, fmt.Errorf("resolve agent scopes: %w", err)
 	}
+	for _, scope := range at.GrantScopes {
+		// A person typed it, so it follows no connection. The proxy opens the host all the same.
+		if isConnectorEgress(scope) {
+			more = append(more, strings.TrimSuffix(scope, "connector")+"connect")
+		}
+	}
 	return limit.Over(append(scopes, more...)), nil
 }
 
@@ -79,8 +89,19 @@ func (s *AgentTypeService) SetFactoryLimits(l factoryLimits) { s.limits = l }
 // SetFactoryLimits installs the limits that bound the runs of factories.
 func (s *RunService) SetFactoryLimits(l factoryLimits) { s.limits = l }
 
-// checkFactoryLimits holds a run that is about to start, or to go on with a message, to the limit of its agent's factory.
+// checkFactoryLimits holds a run that is about to start, or to go on with a message, to the limit of its agent's factory. model
+// is one that it uses beside those of the agent. The hidden agent of a comparison is held to the limit of the agent it tries.
 func (s *RunService) checkFactoryLimits(ctx context.Context, at AgentType, model string) error {
+	if s.limits == nil {
+		return nil
+	}
+	if at.TrialOf != "" {
+		tried, err := s.atRepo.GetAgentType(ctx, at.TrialOf)
+		if err != nil {
+			return fmt.Errorf("get the agent that a trial is of: %w", err)
+		}
+		at.FactoryID = factoryOfAgent(*tried)
+	}
 	var more []string
 	if model != "" {
 		more = deriveInferenceScopes(model)
@@ -88,11 +109,38 @@ func (s *RunService) checkFactoryLimits(ctx context.Context, at AgentType, model
 	if err := checkFactoryLimit(ctx, s.limits, at, s.resolver, more...); err != nil {
 		return err
 	}
+	return s.checkFactoryBudget(ctx, at)
+}
+
+// checkFactoryBudget is a *FactoryBudgetError when the factory of the agent has cost this month what it may.
+func (s *RunService) checkFactoryBudget(ctx context.Context, at AgentType) error {
 	if id := factoryOfAgent(at); s.limits != nil && id != "" {
 		return s.limits.FactoryAtBudget(ctx, at.TenantID, id)
 	}
 	return nil
 }
+
+// refusedByFactory fails a run whose factory came to its limit while the run waited in the queue, and reports whether the start
+// ends here.
+func (s *RunService) refusedByFactory(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, at AgentType) bool {
+	model := ""
+	if run.modelChoice == choiceModel {
+		model = run.ModelID
+	}
+	err := s.checkFactoryLimits(ctx, at, model)
+	switch {
+	case err == nil:
+		return false
+	case atFactoryLimit(err):
+		s.failStart(ctx, span, err, run.ID, RunStatePending, notStarted(err))
+	default:
+		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, err, "The limit of the run's factory could not be checked.")
+	}
+	return true
+}
+
+// notStarted says to people why the limit of a factory kept a run from its start.
+func notStarted(err error) string { return "Not started: " + err.Error() + "." }
 
 // atFactoryLimit reports a run refused by the limit of its factory.
 func atFactoryLimit(err error) bool {

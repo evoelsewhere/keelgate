@@ -15,6 +15,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
@@ -129,6 +130,15 @@ type fakeGrower struct {
 func (g *fakeGrower) Grow(_ context.Context, id string) error {
 	g.grown = append(g.grown, id)
 	return g.err
+}
+
+// limited puts the run's agent into a factory, and the run onto a model of its own, once it waits in the queue.
+func limited(limits *fakeLimits) func(e *startClaimedEnv) {
+	return func(e *startClaimedEnv) {
+		e.repo.agentTypes["at-1"].FactoryID = "f-1"
+		e.repo.runs[e.run.ID].modelChoice, e.repo.runs[e.run.ID].ModelID = choiceModel, "openai/big"
+		e.f.run.SetFactoryLimits(limits)
+	}
 }
 
 func TestStartClaimed(t *testing.T) {
@@ -336,6 +346,18 @@ func TestStartClaimed(t *testing.T) {
 				e.f.run.repo = &setRunStateRepo{mockRepository: e.repo, err: reset}
 			},
 			wantState: RunStateFailed, wantSessions: 1, wantErr: "The agent instance did not confirm the run."},
+		{name: "a factory that spent its month while the run waited fails it",
+			setup:     limited(&fakeLimits{budget: &FactoryBudgetError{LimitUSD: 50}}),
+			wantState: RunStateFailed, wantErr: "Not started: the runs of this factory have reached its limit of $50.00 for this month. Who manages the factory can raise it."},
+		{name: "a limit that no longer allows the model the run chose fails it",
+			setup:     limited(&fakeLimits{limits: map[string]*policy.FactoryLimit{"f-1": onlyModels("anthropic/haiku")}}),
+			wantState: RunStateFailed, wantErr: "Not started: the limit of its factory does not allow: the model openai/big."},
+		{name: "a limit that cannot be read is tried again",
+			setup:     limited(&fakeLimits{budget: reset}),
+			wantState: RunStatePending, wantReleased: 1},
+		{name: "a run within the limit starts",
+			setup:     limited(&fakeLimits{limits: map[string]*policy.FactoryLimit{"f-1": onlyModels("openai/big")}}),
+			wantState: RunStateActive, wantSessions: 1, wantMessages: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, repo, rt, sm := schedulerService(t)

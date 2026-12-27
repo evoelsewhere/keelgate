@@ -427,14 +427,38 @@ func TestListRuns_StatusMapping(t *testing.T) {
 
 func TestSendRunMessage_ConflictReason(t *testing.T) {
 	for body, want := range map[string]error{
-		`{"code":"conflict","message":"run is starting","details":{"reason":"run_starting"}}`:             ErrRunStarting,
-		`{"code":"conflict","message":"run is not accepting messages","details":{"reason":"run_closed"}}`: ErrRunNotAcceptingMessages,
+		`{"code":"conflict","message":"run is starting","details":{"reason":"run_starting"}}`:                                            ErrRunStarting,
+		`{"code":"conflict","message":"run is not accepting messages","details":{"reason":"run_closed"}}`:                                ErrRunNotAcceptingMessages,
+		`{"code":"conflict","message":"` + strings.Repeat("the host api.example.com, ", 100) + `","details":{"reason":"factory_limit"}}`: ErrFactoryLimit,
 		`not json`: ErrRunNotAcceptingMessages,
 	} {
 		c, _ := newTestClient(t, http.StatusConflict, body)
 		err := c.SendRunMessage(context.Background(), "tok", "run-1", SendRunMessageRequest{Content: "hi"})
 		if !errors.Is(err, want) || !strings.Contains(err.Error(), "status 409") {
 			t.Errorf("body %s: got %v, want %v", body, err, want)
+		}
+	}
+}
+
+// A refusal may name much. A start that it refuses is still told from one that failed.
+func TestStartRun_LongRefusal(t *testing.T) {
+	c, _ := newTestClient(t, http.StatusConflict, `{"code":"conflict","message":"`+strings.Repeat("the host api.example.com, ", 100)+`","details":{"reason":"factory_limit"}}`)
+	if _, err := c.StartRun(context.Background(), "tok", StartRunRequest{}); !errors.Is(err, ErrFactoryLimit) || errors.Is(err, ErrTicketLimit) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A factory that cannot be read has no known limit, which is not the same as none.
+func TestFactoryLimit(t *testing.T) {
+	c, cap := newTestClient(t, http.StatusOK, `{"limit":{"connections":[],"internet":"any"}}`)
+	l, err := c.FactoryLimit(context.Background(), "tok", "t-1", "f-1")
+	if err != nil || l == nil || l.Connections == nil || cap.path != "/internal/factories/f-1/limit" || cap.auth != "Bearer tok" {
+		t.Errorf("limit %+v, %v, asked at %s with %q", l, err, cap.path, cap.auth)
+	}
+	for _, status := range []int{http.StatusNotFound, http.StatusForbidden, http.StatusInternalServerError} {
+		c, _ = newTestClient(t, status, `{}`)
+		if l, err = c.FactoryLimit(context.Background(), "tok", "t-1", "f-1"); err == nil {
+			t.Errorf("status %d: %+v and no error", status, l)
 		}
 	}
 }

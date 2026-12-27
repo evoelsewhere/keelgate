@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -342,8 +343,11 @@ func (c *Controller) handleListTriggers(w http.ResponseWriter, r *http.Request) 
 		c.writeServiceError(w, r, err)
 		return
 	}
-	total := len(triggers)
-	if triggers, err = c.visible(ctx, triggers); err != nil {
+	all, err := c.canReadAll(ctx)
+	if err == nil {
+		triggers, err = c.visible(ctx, triggers)
+	}
+	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
 	}
@@ -351,8 +355,8 @@ func (c *Controller) handleListTriggers(w http.ResponseWriter, r *http.Request) 
 		c.setAccess(ctx, &triggers[i])
 	}
 	body := map[string]any{"triggers": triggers, "stats": stats}
-	// The figures of the tenant count what the caller may not see.
-	if len(triggers) < total {
+	// The figures of the tenant count what the caller may not see, whatever this list was filtered by.
+	if !all {
 		body["stats"] = nil
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, body)
@@ -552,6 +556,9 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		return
 	}
 	triggerIDs, seen, err := c.visibleDeliveryScope(ctx, q["trigger_id"], q.Get("agent_type_id"))
+	if err == nil {
+		err = refuseSourceOfTriggers(q)
+	}
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -600,6 +607,14 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		withoutEvents(deliveries)
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: deliveries, NextCursor: nextCursor})
+}
+
+// refuseSourceOfTriggers refuses a list that names triggers or an agent and a source or a kind, which each of them has already.
+func refuseSourceOfTriggers(q url.Values) error {
+	if (q.Get("trigger_id") != "" || q.Get("agent_type_id") != "") && (q.Get("source_id") != "" || q.Get("kind") != "") {
+		return fmt.Errorf("%w: trigger_id and agent_type_id do not combine with source_id or kind", ErrValidation)
+	}
+	return nil
 }
 
 // errSenderUserInvalid refuses a sender_user that is neither me nor a user id.

@@ -215,7 +215,14 @@ func (l *FactoryLimit) OverTrigger(integration, connection, model string) []stri
 	return out
 }
 
-// FactoryLimitError is ErrFactoryLimit with what is over the limit.
+// namedOver is how many things the text of a refusal names.
+const namedOver = 10
+
+// FactoryLimitError is ErrFactoryLimit with what is over the limit, the first of it by name.
 func FactoryLimitError(over []string) error {
-	return fmt.Errorf("%w: %s", ErrFactoryLimit, strings.Join(over, ", "))
+	text := strings.Join(over[:min(len(over), namedOver)], ", ")
+	if more := len(over) - namedOver; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return fmt.Errorf("%w: %s", ErrFactoryLimit, text)
 }

@@ -120,6 +120,27 @@ func TestDispatch_TicketLimit(t *testing.T) {
 	}
 }
 
+// The limit of a factory is told from that of a ticket, in the delivery and in its event.
+func TestDispatch_FactoryLimit(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	ids := enqueue(t, svc, deps, trig, 1)
+	deps.agents.status = http.StatusConflict
+	deps.agents.runErrBody = `{"code":"conflict","message":"the runs of this factory have reached its limit of $50.00","details":{"reason":"factory_limit"}}`
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
+	runs := deps.repo.deliveryRunsFor(ids[0])
+	if len(runs) != 1 || runs[0].Status != RunStatusOverLimit ||
+		deref(runs[0].Error) != "start run: factory limit reached: the runs of this factory have reached its limit of $50.00" {
+		t.Errorf("outcomes = %+v, want one over the limit that says why", runs)
+	}
+	held := &heldPick{"start run: factory limit reached: its limit of $50.00"}
+	for _, err := range []error{agentsclient.ErrFactoryLimit, held} {
+		if got := dispatchFailureReason(err); got != "factory_limit" || failedPickStatus(err) != PickOverLimit || countsTowardAutoPause(err) {
+			t.Errorf("%v: event reason = %q, want factory_limit", err, got)
+		}
+	}
+}
+
 // Each agent that the limit held back has its outcome, also when the dispatcher died before it wrote them.
 func TestDispatchRouted_TicketLimit(t *testing.T) {
 	svc, deps, model, src := routedHarness(t)

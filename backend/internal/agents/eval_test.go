@@ -153,6 +153,8 @@ type evalBench struct {
 	started int
 	stopped int
 	sealed  int
+	// refused is what the limit of the factory says from the second run on.
+	refused error
 }
 
 func newEvalBench(t *testing.T, names ...string) *evalBench {
@@ -222,6 +224,9 @@ func (b *evalBench) GetTrialAgent(context.Context, string) (*AgentType, error) {
 }
 
 func (b *evalBench) startEvalRun(_ context.Context, e evalRun) error {
+	if b.refused != nil && b.started > 0 {
+		return b.refused
+	}
 	if e.purpose == checkSeal {
 		b.sealed++
 		return nil
@@ -254,8 +259,9 @@ func (b *evalBench) stopTrialRun(context.Context, string) error {
 	b.stopped++
 	return nil
 }
-func (b *evalBench) FailSeal(_ context.Context, id, _ string) error {
-	b.cases[slices.IndexFunc(b.cases, func(c EvalCase) bool { return c.ID == id })].Folder = SealFailed
+func (b *evalBench) FailSeal(_ context.Context, id, message string) error {
+	c := &b.cases[slices.IndexFunc(b.cases, func(c EvalCase) bool { return c.ID == id })]
+	c.Folder, c.FolderError = SealFailed, message
 	return nil
 }
 
@@ -301,6 +307,24 @@ func TestEvalWorker(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A factory at its limit ends a comparison with the reason, and does not try the runs that are left.
+func TestEvalWorker_FactoryAtItsLimit(t *testing.T) {
+	const why = "Not started: the runs of this factory have reached its limit of $50.00 for this month. Who manages the factory can raise it."
+	b := newEvalBench(t, "a", "b")
+	b.refused = &FactoryBudgetError{LimitUSD: 50}
+	b.play()
+	last := b.results[len(b.results)-1]
+	if b.trial.State != TrialStopped || b.trial.StopReason != why || b.started != 1 || len(b.results) != 2 || last.State != ResultError || last.Output != why {
+		t.Errorf("%s %q after %d runs and %d results, the last %+v", b.trial.State, b.trial.StopReason, b.started, len(b.results), last)
+	}
+	b.cases[0].Folder = SealWaiting
+	types, _ := newModeTestService(t)
+	(&EvalWorker{store: b, runs: b, agents: b, logger: types.logger, now: time.Now}).Step(t.Context())
+	if b.cases[0].Folder != SealFailed || b.cases[0].FolderError != why {
+		t.Errorf("the folder is %s, %q", b.cases[0].Folder, b.cases[0].FolderError)
 	}
 }
 

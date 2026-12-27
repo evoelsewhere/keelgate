@@ -192,7 +192,7 @@ var catalog = map[Type]entry{
 
 	DeliveryFailed:    {kind[DeliveryPayload](), "A fire could not start its run."},
 	DeliveryDenied:    {kind[DeliveryPayload](), "A fire was refused for lack of permission."},
-	DeliveryOverLimit: {kind[DeliveryPayload](), "A fire started no run, as its ticket has reached the ticket limit."},
+	DeliveryOverLimit: {kind[DeliveryPayload](), "A fire started no run, as its ticket or the factory of its agent is at its limit. The reason says which."},
 	TriggerAutopaused: {kind[TriggerPayload](), "A trigger paused itself after repeated failures."},
 	TriggerCreated:    {kind[TriggerPayload](), "A trigger was created."},
 	TriggerUpdated:    {kind[TriggerPayload](), "A trigger was changed."},

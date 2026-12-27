@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
@@ -148,11 +149,17 @@ func (s *Service) recordFailedPicks(ctx context.Context, t Trigger, deliveryID s
 	}
 }
 
-// heldPick is the ticket limit that held a recorded pick back, in the words that were stored.
+// heldPick is the limit that held a recorded pick back, in the words that were stored.
 type heldPick struct{ reason string }
 
 func (e *heldPick) Error() string { return e.reason }
-func (e *heldPick) Unwrap() error { return agentsclient.ErrTicketLimit }
+
+func (e *heldPick) Unwrap() error {
+	if strings.Contains(e.reason, agentsclient.ErrFactoryLimit.Error()) {
+		return agentsclient.ErrFactoryLimit
+	}
+	return agentsclient.ErrTicketLimit
+}
 
 // clearHoldReason removes the hold reason from a delivery that has left the
 // hold, so it no longer reads as waiting once it routes.
@@ -423,11 +430,15 @@ func decisionErrorText(err error) string {
 	return truncateBytes(cleanText(err.Error()), maxDecisionErrorBytes)
 }
 
-func failPick(pick *RoutePick, errs map[string]error, err error) {
-	pick.Status, pick.Error = PickFailed, new(decisionErrorText(err))
-	if errors.Is(err, agentsclient.ErrTicketLimit) {
-		pick.Status = PickOverLimit
+func failedPickStatus(err error) string {
+	if overLimit(err) {
+		return PickOverLimit
 	}
+	return PickFailed
+}
+
+func failPick(pick *RoutePick, errs map[string]error, err error) {
+	pick.Status, pick.Error = failedPickStatus(err), new(decisionErrorText(err))
 	errs[pick.AgentTypeID] = err
 }
 
@@ -453,7 +464,7 @@ func (s *Service) joinByKey(ctx context.Context, t Trigger, tok, prompt, key str
 	default:
 		err = fmt.Errorf("join run: %w", err)
 		d.Outcome, d.KeyMatched, d.AgentTypeID = RouteOutcomeJoinedRun, true, &agentID
-		d.Candidates = []RoutePick{{AgentTypeID: agentID, Chosen: true, Status: PickFailed, Error: new(decisionErrorText(err))}}
+		d.Candidates = []RoutePick{{AgentTypeID: agentID, Chosen: true, Status: failedPickStatus(err), Error: new(decisionErrorText(err))}}
 		return false, err
 	}
 }

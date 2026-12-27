@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
@@ -52,12 +53,19 @@ func (s *TriggerService) connectionOf(tenantID, integration string) string {
 	return entry.Connection
 }
 
-// messageLimit is the limit of the factory that a message is in, nil for none.
-func (s *TriggerService) messageLimit(ctx context.Context, factoryID string) (*policy.FactoryLimit, error) {
+// messageLimit is the limit of the factory that a message is in, nil for none. The caller may not see the factory.
+func (s *TriggerService) messageLimit(ctx context.Context, tenantID, factoryID string) (*policy.FactoryLimit, error) {
 	if factoryID == "" {
 		return nil, nil
 	}
-	limit, err := s.agents.GetFactoryLimit(ctx, callerOf(ctx), factoryID)
+	if s.selfToken == nil {
+		return nil, errors.New("read the limit of the factory: no service token configured")
+	}
+	bearer, err := s.selfToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get the token to read the limit of the factory: %w", err)
+	}
+	limit, err := s.agents.FactoryLimit(ctx, bearer, tenantID, factoryID)
 	if err != nil {
 		return nil, fmt.Errorf("read the limit of the factory: %w", err)
 	}
@@ -69,7 +77,7 @@ func (s *TriggerService) checkMessageLimit(ctx context.Context, t *Trigger, req 
 	if t.TargetKind != TargetKindMessage || (req.Message == nil && req.FactoryID == nil) {
 		return nil
 	}
-	limit, err := s.messageLimit(ctx, t.FactoryID)
+	limit, err := s.messageLimit(ctx, t.TenantID, t.FactoryID)
 	if err != nil {
 		return err
 	}
