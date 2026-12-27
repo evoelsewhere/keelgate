@@ -31,7 +31,9 @@ type fakeInstance struct {
 	mu       sync.Mutex
 	incident map[string]string
 	readOnly []string
-	signIns  int
+	// breaks stores texts with the line breaks of ServiceNow.
+	breaks  bool
+	signIns int
 	// expired makes the next call with a token fail as if the token had ended.
 	expired bool
 	calls   []string
@@ -75,6 +77,9 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if field == "work_notes" {
 				value = "2027-01-04 10:00:00 - Agent (Work notes)\r\n" + strings.ReplaceAll(value, "\n", "\r\n") + "\r\n\r\n" + f.incident[field]
+			}
+			if f.breaks {
+				value = strings.ReplaceAll(value, "\n", "\r\n")
 			}
 			f.incident[field] = value
 		}
@@ -213,6 +218,52 @@ func TestTools_SayWhatWasNotDone(t *testing.T) {
 	got, refused := call(t, endpoint, login(), toolNote, with("text", "Found it."))
 	if refused != "" || got["confirmed"] != false || !strings.Contains(fmt.Sprint(got["hint"]), "Do not add it again") {
 		t.Errorf("%s = %v, %q", toolNote, got, refused)
+	}
+}
+
+// A change made in part names every field: what was set, and what was not.
+func TestTools_SayWhatWasDoneInPart(t *testing.T) {
+	endpoint, f := newServer(t)
+	in := func(more map[string]any) map[string]any {
+		maps.Copy(more, map[string]any{"table": "incident", "record": "INC0010023"})
+		return more
+	}
+	const notes = "Rolled back the price service.\nOrders work again."
+	resolved := map[string]any{"state": "Resolved", "close_code": "Solved", "close_notes": notes}
+	for _, c := range []struct {
+		readOnly  []string
+		tool      string
+		args      map[string]any
+		set, not  string
+		incidents map[string]string
+	}{
+		{[]string{"assigned_to"}, toolAssign, map[string]any{"group": "Platform", "person": "Jo Doe"},
+			`Set: the assignment_group is "Platform". `, `Not set: the assigned_to is "". `, map[string]string{"assignment_group": "Platform"}},
+		{[]string{"state"}, toolState, resolved,
+			`Set: the close_code is "Solved", the close_notes is "Rolled back`, `Not set: the state is "New". `, map[string]string{"close_code": "Solved"}},
+		{[]string{"close_code", "close_notes"}, toolState, resolved,
+			`Set: the state is "Resolved". `, `Not set: the close_code is "", the close_notes is "". `, map[string]string{"state": "Resolved"}},
+	} {
+		maps.Copy(f.incident, map[string]string{"state": "New", "close_code": "", "close_notes": "", "assignment_group": "", "assigned_to": ""})
+		f.readOnly = c.readOnly
+		_, refused := call(t, endpoint, login(), c.tool, in(maps.Clone(c.args)))
+		if !strings.Contains(refused, "only a part") || !strings.Contains(refused, c.set) || !strings.Contains(refused, c.not) {
+			t.Errorf("%s without %v answered %q", c.tool, c.readOnly, refused)
+		}
+		for field, want := range c.incidents {
+			if f.incident[field] != want {
+				t.Errorf("%s is %q, want %q", field, f.incident[field], want)
+			}
+		}
+	}
+
+	// All of it set, the answer shows all of it. ServiceNow changes the line breaks of a text.
+	f.readOnly = nil
+	f.breaks = true
+	got, refused := call(t, endpoint, login(), toolState, in(maps.Clone(resolved)))
+	fields, _ := got["fields"].(map[string]any)
+	if refused != "" || fields["state"] != "Resolved" || fields["close_code"] != "Solved" || !strings.HasPrefix(fmt.Sprint(fields["close_notes"]), "Rolled back") {
+		t.Errorf("%s = %v, %q", toolState, got, refused)
 	}
 }
 

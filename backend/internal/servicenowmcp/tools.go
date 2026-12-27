@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -34,6 +35,8 @@ var (
 	ErrInvalidInput = errors.New("invalid input")
 	// ErrNotApplied is returned when ServiceNow answered and did not change the record.
 	ErrNotApplied = errors.New("servicenow did not make the change")
+	// ErrPartlyApplied is returned when ServiceNow set some of the fields and not the others.
+	ErrPartlyApplied = errors.New("servicenow made only a part of the change")
 
 	// tables are those people work through. A user table, for one, is none of an agent's business here.
 	tables = []string{
@@ -47,7 +50,7 @@ var (
 		"assignment_group", "assigned_to", "opened_at", "opened_by", "sys_updated_on", "sys_updated_by", "work_notes", "comments",
 		"close_code", "close_notes", "type", "risk", "approval", "start_date", "end_date", "implementation_plan", "backout_plan",
 	}
-	// writtenFields are the fields the answer of a change shows.
+	// writtenFields are the fields the answer of a change shows, beside those that were sent.
 	writtenFields = []string{"sys_id", "number", "state", "assignment_group", "assigned_to"}
 )
 
@@ -99,8 +102,8 @@ func (t tools) find(ctx context.Context, in recordIn, fields []string) (servicen
 	return record, nil
 }
 
-// update sets fields of the record that in names.
-func (t tools) update(ctx context.Context, in recordIn, set map[string]string, asShown bool, fields []string) (servicenowclient.Record, error) {
+// update sets fields of the record that in names, and returns them as they are afterwards.
+func (t tools) update(ctx context.Context, in recordIn, set map[string]string, asShown bool) (servicenowclient.Record, error) {
 	record, err := t.find(ctx, in, []string{"sys_id"})
 	if err != nil {
 		return nil, err
@@ -108,11 +111,40 @@ func (t tools) update(ctx context.Context, in recordIn, set map[string]string, a
 	if !sysIDPattern.MatchString(record["sys_id"]) {
 		return nil, fmt.Errorf("%w: it has no sys_id", ErrNotApplied)
 	}
+	fields := slices.Clone(writtenFields)
+	for field := range set {
+		if !slices.Contains(fields, field) {
+			fields = append(fields, field)
+		}
+	}
 	after, err := t.client.UpdateRecord(ctx, loginOf(ctx), in.Table, record["sys_id"], set, asShown, fields)
 	if err != nil {
 		return nil, explained(err)
 	}
 	return after, nil
+}
+
+// applied compares what the record shows with every field that was sent. ServiceNow
+// leaves out a field without a word, so the answer says which were set and which not.
+func applied(after servicenowclient.Record, sent map[string]string) error {
+	var set, missed []string
+	for _, field := range slices.Sorted(maps.Keys(sent)) {
+		is := fmt.Sprintf("the %s is %q", field, truncated(after[field], maxValue))
+		if strings.EqualFold(words(after[field]), words(sent[field])) {
+			set = append(set, is)
+		} else {
+			missed = append(missed, is)
+		}
+	}
+	if len(missed) == 0 {
+		return nil
+	}
+	outcome := ErrNotApplied
+	if len(set) > 0 {
+		outcome = fmt.Errorf("%w. Set: %s", ErrPartlyApplied, strings.Join(set, ", "))
+	}
+	return fmt.Errorf("%w. Not set: %s. ServiceNow may not know a value by this name or not allow it now, or the user of the integration may not set the field",
+		outcome, strings.Join(missed, ", "))
 }
 
 // explained says what an agent can do about a refusal.
@@ -181,7 +213,7 @@ func (t tools) note(ctx context.Context, _ *sdk.CallToolRequest, in noteIn) (*sd
 	if text == "" || len(text) > maxNote {
 		return nil, noteOut{}, fmt.Errorf("%w: text has 1 to %d bytes", ErrInvalidInput, maxNote)
 	}
-	after, err := t.update(ctx, in.recordIn, map[string]string{"work_notes": text}, false, slices.Concat(writtenFields, []string{"work_notes"}))
+	after, err := t.update(ctx, in.recordIn, map[string]string{"work_notes": text}, false)
 	if err != nil {
 		return nil, noteOut{}, err
 	}
@@ -214,17 +246,16 @@ func (t tools) state(ctx context.Context, _ *sdk.CallToolRequest, in stateIn) (*
 	}
 	set := map[string]string{"state": state}
 	for field, value := range map[string]string{"close_code": in.CloseCode, "close_notes": in.CloseNotes} {
-		if value != "" {
+		if value = strings.TrimSpace(value); value != "" {
 			set[field] = value
 		}
 	}
-	after, err := t.update(ctx, in.recordIn, set, true, writtenFields)
+	after, err := t.update(ctx, in.recordIn, set, true)
 	if err != nil {
 		return nil, recordOut{}, err
 	}
-	if !strings.EqualFold(after["state"], state) {
-		return nil, recordOut{}, fmt.Errorf("%w: the state is %q. The table may not have the state %q, may not allow it now, or the user of the integration may not set it",
-			ErrNotApplied, after["state"], state)
+	if err = applied(after, set); err != nil {
+		return nil, recordOut{}, err
 	}
 	return nil, recordOf(ctx, in.Table, after), nil
 }
@@ -246,15 +277,12 @@ func (t tools) assign(ctx context.Context, _ *sdk.CallToolRequest, in assignIn) 
 	if len(want) == 0 || len(in.Group) > maxValue || len(in.Person) > maxValue {
 		return nil, recordOut{}, fmt.Errorf("%w: group or person is required, each of at most %d bytes", ErrInvalidInput, maxValue)
 	}
-	after, err := t.update(ctx, in.recordIn, want, true, writtenFields)
+	after, err := t.update(ctx, in.recordIn, want, true)
 	if err != nil {
 		return nil, recordOut{}, err
 	}
-	for _, field := range []string{"assignment_group", "assigned_to"} {
-		if value, ok := want[field]; ok && !strings.EqualFold(after[field], value) {
-			return nil, recordOut{}, fmt.Errorf("%w: %s is %q. ServiceNow may not know %q by this name, or the user of the integration may not set it",
-				ErrNotApplied, field, after[field], value)
-		}
+	if err = applied(after, want); err != nil {
+		return nil, recordOut{}, err
 	}
 	return nil, recordOf(ctx, in.Table, after), nil
 }
