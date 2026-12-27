@@ -164,6 +164,9 @@ func (s *AgentTypeService) ApplyForFile(ctx context.Context, at *AgentType, req 
 	if err := s.validateAgentTypeUpdate(ctx, at, req); err != nil {
 		return err
 	}
+	if err := s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+		return err
+	}
 	applyAgentTypeUpdates(at, req)
 	if req.ModelID != nil && (req.GrantScopes == nil || !hasInferenceScope(req.GrantScopes)) {
 		at.GrantScopes = reconcileInferenceScopes(at.GrantScopes, at.ModelID)
