@@ -90,6 +90,8 @@ type Registry struct {
 	// integrationOnly holds the providers an Integration provides. Their
 	// sources exist only as an Integration's projected TriggerSource.
 	integrationOnly map[string]bool
+	// templates are how to connect the tools that have one.
+	templates []SourceTemplate
 }
 
 // NewRegistry registers the adapter of every integration and this package's
@@ -107,6 +109,9 @@ func NewRegistry() (*Registry, error) {
 		if err := r.register(a); err != nil {
 			return nil, err
 		}
+	}
+	if err := r.addTemplates(sourceTemplateFiles); err != nil {
+		return nil, err
 	}
 	return r, nil
 }

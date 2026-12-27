@@ -114,6 +114,7 @@ export async function createFromWizardDraft(
       signingKey: made.trigger.message.signing_key,
     }),
     ...(sourceId !== undefined && {
+      sourceId,
       endpoint: endpointFor(ingestHost, sourceId),
     }),
     ...(secret !== undefined && { secret }),

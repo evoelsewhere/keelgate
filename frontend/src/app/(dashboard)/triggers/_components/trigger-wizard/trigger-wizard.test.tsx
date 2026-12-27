@@ -33,6 +33,9 @@ const api = vi.hoisted(() => ({
     error: null,
   })),
   fetchEventTypeFields: vi.fn(async () => ({ fields: [], error: null })),
+  fetchSourceTemplates: vi.fn(),
+  getSource: vi.fn(),
+  listDeliveryPage: vi.fn(),
   createSource: vi.fn(),
 }));
 vi.mock('../../_services/triggers-api', () => api);
@@ -42,6 +45,7 @@ vi.mock('./use-routing-options', () => routingOptions);
 import { StaticPermissionsProvider } from '../../../_components/permissions-provider';
 import { TriggerWizard } from './trigger-wizard';
 import { mockViewport } from '../viewport-test-support';
+import { DATADOG_TEMPLATE } from './datadog-template';
 import { StepDelivery } from './step-delivery';
 import { StepReview } from './step-review';
 import { StepTarget } from './step-target';
@@ -102,6 +106,7 @@ const PROVIDER_EVENT_TYPES: Record<string, TriggerEventTypes> = {
 };
 
 beforeEach(() => {
+  api.fetchSourceTemplates.mockResolvedValue({ templates: [DATADOG_TEMPLATE], error: null });
   vi.clearAllMocks();
   mockViewport(true);
   api.fetchProviderEventTypes.mockImplementation(async (provider: string) => ({
@@ -536,6 +541,82 @@ describe('chat command kind', () => {
       }),
     );
     expect(api.createSource).not.toHaveBeenCalled();
+  });
+});
+
+describe('a tool with a template', () => {
+  const continueButton = () => screen.getByRole('button', { name: /Continue/ });
+  const field = (label: RegExp) => screen.getByLabelText<HTMLInputElement>(label);
+  const prompt = () => screen.getByRole('textbox', { name: 'Prompt' });
+
+  it('is set up by its card alone, and shows what to paste into the tool', async () => {
+    api.getSource.mockResolvedValue({
+      source: { rejection_count: 1, last_rejection_reason: 'invalid signature' },
+      error: null,
+    });
+    const onCreate = vi.fn().mockResolvedValue({
+      ok: true,
+      triggerId: 'trg-1',
+      sourceId: 'src-new',
+      endpoint: 'https://api.example.com/api/v1/webhooks/src-new',
+      secret: 'the-secret',
+    });
+    renderWizard('webhook', [], onCreate);
+    fireEvent.click(screen.getByText('New source'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Datadog' }));
+    expect(screen.queryByText('Verification')).toBeNull();
+    expect(field(/Trigger name/).value).toBe('datadog-alerts');
+    expect(field(/Source name/).value).toBe('datadog');
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
+    fireEvent.click(continueButton());
+    expect(screen.getByRole('radio', { name: 'Tell the run' })).toBeTruthy();
+    fireEvent.click(continueButton());
+    expect(screen.getByText('datadog (new, Datadog)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: 'alert.firing',
+        alertOver: 'tell',
+        promptTemplate: DATADOG_TEMPLATE.trigger.prompt.trimEnd(),
+        source: {
+          newName: 'datadog',
+          provider: 'alert',
+          config: DATADOG_TEMPLATE.source.config,
+        },
+      }),
+    );
+    expect(await screen.findByText('Now connect Datadog')).toBeTruthy();
+    expect(screen.getByText('the-secret')).toBeTruthy();
+    expect(screen.getByText('https://api.example.com/api/v1/webhooks/src-new')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\[\[/);
+    expect(await screen.findByText(/the secret is not/)).toBeTruthy();
+    expect(api.getSource).toHaveBeenCalledWith('src-new');
+  });
+
+  it('keeps what a person typed when they choose another provider', async () => {
+    renderWizard('webhook', []);
+    fireEvent.change(field(/Trigger name/), { target: { value: 'on-call' } });
+    fireEvent.click(screen.getByText('New source'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Datadog' }));
+    expect(field(/Trigger name/).value).toBe('on-call');
+    expect(prompt().textContent).toContain('A Datadog monitor alerts');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Generic webhook' }));
+    expect(field(/Trigger name/).value).toBe('on-call');
+    expect(field(/Source name/).value).toBe('');
+    expect(prompt().textContent).not.toContain('Datadog');
+    expect(screen.getByText('Verification')).toBeTruthy();
+  });
+
+  it('leaves the other ways when the templates do not load', async () => {
+    api.fetchSourceTemplates.mockResolvedValue({ templates: [], error: 'down' });
+    renderWizard('webhook', []);
+    fireEvent.click(screen.getByText('New source'));
+    expect(await screen.findByText(/could not be loaded/)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Alert webhook' })).toBeTruthy();
   });
 });
 

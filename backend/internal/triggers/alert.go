@@ -46,11 +46,16 @@ func severityOf(word string) string { return severityWords[strings.ToLower(strin
 // errNoAlert is returned for a payload that holds no alert.
 var errNoAlert = errors.New("the payload is not an alert")
 
+// alertStatuses are the statuses of the alert document.
+var alertStatuses = []string{integrations.AlertFiring, integrations.AlertAcknowledged, integrations.AlertResolved}
+
+const alertStatusList = integrations.AlertFiring + ", " + integrations.AlertAcknowledged + " or " + integrations.AlertResolved
+
 // checkAlert refuses an alert without the fields its triggers key on.
 func checkAlert(a integrations.Alert) error {
 	switch {
-	case !slices.Contains([]string{integrations.AlertFiring, integrations.AlertAcknowledged, integrations.AlertResolved}, a.Status):
-		return fmt.Errorf("%w: its status must be %s, %s or %s", errNoAlert, integrations.AlertFiring, integrations.AlertAcknowledged, integrations.AlertResolved)
+	case !slices.Contains(alertStatuses, a.Status):
+		return fmt.Errorf("%w: its status must be %s, not %q", errNoAlert, alertStatusList, truncateBytes(cleanText(a.Status), 64))
 	case strings.TrimSpace(a.Key) == "":
 		return fmt.Errorf("%w: it has no key", errNoAlert)
 	case strings.TrimSpace(a.Title) == "":

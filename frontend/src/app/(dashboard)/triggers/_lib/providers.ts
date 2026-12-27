@@ -36,7 +36,7 @@ export const PROVIDERS: {
   {
     id: ALERT_PROVIDER,
     name: 'Alert webhook',
-    description: 'A monitoring tool whose payload you can write, such as Datadog or Grafana.',
+    description: 'Any other monitoring tool whose payload you can write, such as Zabbix.',
     icon: 'bell',
     category: 'alert',
   },

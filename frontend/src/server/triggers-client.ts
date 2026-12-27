@@ -2,6 +2,7 @@ import 'server-only';
 import { config } from '@keelgate/server/config';
 import { ApiError } from './client';
 import type {
+  SourceTemplate,
   SchedulePreviewResponse,
   Trigger,
   TriggerCreateRequest,
@@ -108,6 +109,22 @@ export async function updateSource(
 
 export async function deleteSource(accessToken: string, id: string): Promise<void> {
   await request<void>(`/trigger-sources/${segment(id)}`, accessToken, { method: 'DELETE' });
+}
+
+// GET /api/v1/trigger-sources/{id}: one source, with what it accepted and refused.
+export async function getSource(accessToken: string, id: string): Promise<WebhookSource> {
+  const source = await request<WebhookSource>(`/trigger-sources/${segment(id)}`, accessToken);
+  if (source === undefined) throw new Error('the triggers service answered without a source');
+  return source;
+}
+
+// GET /api/v1/trigger-providers/templates: how to connect the tools that have a template.
+export async function sourceTemplates(accessToken: string): Promise<SourceTemplate[]> {
+  const body = await request<{ templates?: SourceTemplate[] }>(
+    '/trigger-providers/templates',
+    accessToken,
+  );
+  return body?.templates ?? [];
 }
 
 // GET /api/v1/trigger-sources/{id}/event-types: the provider's declared event

@@ -1002,7 +1002,11 @@ func TestTriggerReads_CanFire(t *testing.T) {
 func TestHandleProviderEventTypes(t *testing.T) {
 	c, _, _ := newTestController(t)
 
-	w := call(t, c.handleProviderEventTypes, http.MethodGet, "/trigger-providers/github/event-types",
+	w := call(t, c.handleSourceTemplates, http.MethodGet, "/trigger-providers/templates", nil, "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"datadog"`) {
+		t.Errorf("templates = %d %s, want Datadog's", w.Code, w.Body.String())
+	}
+	w = call(t, c.handleProviderEventTypes, http.MethodGet, "/trigger-providers/github/event-types",
 		map[string]string{"provider": ProviderGitHub}, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d (%s), want 200", w.Code, w.Body.String())

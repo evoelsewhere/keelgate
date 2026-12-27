@@ -428,6 +428,62 @@ export const WizardAlertWebhook: Story = {
   },
 };
 
+/** A new source for a tool that has a template: its setup is known, so nothing is asked. */
+export const WizardTemplate: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /New source/ }));
+    await userEvent.click(await body.findByRole('radio', { name: 'Datadog' }));
+  },
+};
+
+/** Goes through the wizard with the Datadog template to the page after the trigger is created. */
+async function createFromTemplate(canvasElement: HTMLElement) {
+  await openKind(canvasElement, /Webhook/);
+  const body = within(document.body);
+  await userEvent.click(await body.findByRole('radio', { name: /New source/ }));
+  await userEvent.click(await body.findByRole('radio', { name: 'Datadog' }));
+  const next = async (name: RegExp) => {
+    const button = await body.findByRole('button', { name });
+    await waitFor(() => {
+      if ((button as HTMLButtonElement).disabled) throw new Error(`${button.textContent} is off`);
+    });
+    await userEvent.click(button);
+  };
+  await next(/Continue/);
+  await userEvent.click(await body.findByRole('radio', { name: 'Code Reviewer' }));
+  await next(/Continue/);
+  await next(/Continue/);
+  await next(/Create trigger/);
+  await body.findByText('Now connect Datadog');
+}
+
+/** What to paste into the tool, with the address and the secret filled in, waiting for its first delivery. */
+export const WizardTemplateSetup: Story = {
+  decorators: frame,
+  play: ({ canvasElement }) => createFromTemplate(canvasElement),
+};
+
+/** The same page once the tool sent with a wrong secret. */
+export const WizardTemplateRefused: Story = {
+  decorators: [
+    dashboardPage({
+      ...catalogRoutes,
+      'GET /api/trigger-sources/:id': {
+        data: {
+          id: 'src_created01',
+          accepted_count: 0,
+          rejection_count: 2,
+          last_rejection_reason: 'invalid signature',
+        },
+      },
+    }),
+  ],
+  play: ({ canvasElement }) => createFromTemplate(canvasElement),
+};
+
 /** A sender that signs a timestamp with the body, as Grafana does. */
 export const WizardGenericSourceTimestamp: Story = {
   decorators: frame,

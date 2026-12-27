@@ -106,6 +106,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     newSourceProvider: 'alertmanager',
     newSourceSecret: '',
     newSourceGeneric: EMPTY_GENERIC_DRAFT,
+    newSourceTemplate: null,
     eventType: '',
     eventFields: null,
     eventFieldsFailed: false,

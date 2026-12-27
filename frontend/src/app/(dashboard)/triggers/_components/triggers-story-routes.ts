@@ -5,6 +5,7 @@ import type {
   TriggerRoutingDecision,
   TriggerUpdateRequest,
 } from '@keelgate/shared/api';
+import { DATADOG_TEMPLATE } from './trigger-wizard/datadog-template';
 import { deliveryDotStatus } from '../_types';
 import type { DeliveryRoutingRow, DeliveryRow } from '../_types';
 import {
@@ -201,6 +202,10 @@ export const catalogRoutes: MockRoutes = {
     const id = segmentAfter(req, 'trigger-sources');
     return providerEventTypes(SOURCES.find((s) => s.id === id)?.provider ?? 'github');
   },
+  'GET /api/trigger-providers/templates': { data: [DATADOG_TEMPLATE] },
+  'GET /api/trigger-sources/:id': (req: MockRequest) => ({
+    data: { id: segmentAfter(req, 'trigger-sources'), accepted_count: 0, rejection_count: 0 },
+  }),
   'GET /api/trigger-providers/:provider/event-types': (req: MockRequest) =>
     providerEventTypes(segmentAfter(req, 'trigger-providers')),
   'GET /api/trigger-providers/:provider/fields': (req: MockRequest) => {

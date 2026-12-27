@@ -1,0 +1,118 @@
+# How to connect Datadog. source_templates.go describes the fields.
+name: Datadog
+icon: datadog
+description: Monitors that alert and recover, through the Webhooks integration.
+docs: https://docs.datadoghq.com/integrations/webhooks/
+checked: "2026-12-27"
+
+source:
+  provider: alert
+  config:
+    verification:
+      method: bearer
+    # Datadog sends an event again when it gets no answer, under the same id.
+    event_id:
+      path: id
+    # $ALERT_TRANSITION, in the words of Datadog.
+    status_words:
+      Triggered: firing
+      Re-Triggered: firing
+      Warn: firing
+      Re-Warn: firing
+      No Data: firing
+      Re-No Data: firing
+      Renotify: firing
+      Recovered: resolved
+
+steps:
+  - text: In Datadog, open Integrations, search for Webhooks and open its tile.
+  - text: Under Custom Variables, add a variable with this name and value, and tick "hide from view".
+    copy:
+      - label: Variable name
+        text: AGENTS_TOKEN
+      - label: Variable value
+        text: "[[secret]]"
+  - text: Add a webhook with this name and URL.
+    copy:
+      - label: Name
+        text: agents
+      - label: URL
+        text: "[[address]]"
+  - text: Replace the payload of the webhook with this one. Leave "Encode as form" off.
+    copy:
+      - label: Payload
+        payload: true
+        text: |
+          {
+            "id": "$ID",
+            "alert": {
+              "status": "$ALERT_TRANSITION",
+              "key": "$ALERT_CYCLE_KEY",
+              "title": "$EVENT_TITLE",
+              "severity": "$ALERT_PRIORITY",
+              "text": "$TEXT_ONLY_MSG",
+              "resource": "$ALERT_SCOPE",
+              "url": "$LINK",
+              "tool": "Datadog"
+            },
+            "monitor_id": "$ALERT_ID",
+            "query": "$ALERT_QUERY",
+            "transition": "$ALERT_TRANSITION",
+            "tags": "$TAGS"
+          }
+  - text: Tick Custom Headers, paste this and save.
+    copy:
+      - label: Custom headers
+        text: |
+          {"Authorization": "Bearer $AGENTS_TOKEN"}
+  - text: Put this into the message of each monitor that should start the agent, outside of any condition such as is_alert, so that it is told of the recovery too.
+    copy:
+      - label: Handle
+        text: "@webhook-agents"
+  - text: Press Test Notifications on such a monitor, choose Alert and run the test.
+
+trigger:
+  event_type: alert.firing
+  alert_over: tell
+  prompt: |
+    A Datadog monitor alerts: {{ alert.title }}
+
+    Scope: {{ alert.resource }}
+    Severity: {{ alert.severity }}
+    Query: {{ query }}
+    Message: {{ alert.text }}
+    Link: {{ alert.url }}
+
+    Find out what is wrong and why. Say what you found, what proves it, and what to do next.
+
+# What Datadog puts in the place of its variables, each example over the values of the one before. The test of the
+# template sends them in order, to one trigger.
+examples:
+  - name: A monitor alerts
+    values:
+      $ID: "7348120945512349001"
+      $ALERT_TRANSITION: Triggered
+      $ALERT_CYCLE_KEY: "8237461092837461"
+      $EVENT_TITLE: "[P2] [Triggered on {service:checkout}] Checkout p95 latency is high"
+      $ALERT_PRIORITY: P2
+      $TEXT_ONLY_MSG: p95 latency of checkout is over 1 s for 5 minutes. @webhook-agents
+      $ALERT_SCOPE: service:checkout
+      $LINK: https://app.datadoghq.com/event/event?id=7348120945512349001
+      $ALERT_ID: "91823"
+      $ALERT_QUERY: "avg(last_5m):p95:trace.http.request{service:checkout} > 1"
+      $TAGS: "monitor,service:checkout,team:payments"
+    event_type: alert.firing
+    starts: true
+  - name: It is still alerting
+    values:
+      $ID: "7348120945512349002"
+      $ALERT_TRANSITION: Renotify
+    event_type: alert.firing
+    tells: true
+  - name: It recovers
+    values:
+      $ID: "7348120945512349003"
+      $ALERT_TRANSITION: Recovered
+      $EVENT_TITLE: "[P2] [Recovered on {service:checkout}] Checkout p95 latency is high"
+    event_type: alert.resolved
+    tells: true

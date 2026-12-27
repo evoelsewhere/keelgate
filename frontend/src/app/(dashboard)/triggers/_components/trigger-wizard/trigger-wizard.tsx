@@ -26,6 +26,7 @@ import {
 
 interface Created {
   triggerId: string;
+  sourceId?: string;
   endpoint?: string;
   secret?: string;
   signingKey?: string;
@@ -153,6 +154,7 @@ export function TriggerWizard({
     }
     setCreated({
       triggerId: result.triggerId,
+      sourceId: result.sourceId,
       endpoint: result.endpoint,
       secret: result.secret ?? createdSource?.secret,
       signingKey: result.signingKey,
@@ -221,6 +223,7 @@ export function TriggerWizard({
             state={state}
             context={context}
             triggerId={created.triggerId}
+            sourceId={created.sourceId}
             endpoint={created.endpoint}
             secret={created.secret}
             signingKey={created.signingKey}

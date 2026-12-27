@@ -16,6 +16,7 @@ import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type {
   ModelObject,
   SchedulePreviewResponse,
+  SourceTemplate,
   TenantTriggerStats,
   Trigger,
   TriggerCreateRequest,
@@ -129,6 +130,7 @@ export async function listTriggers(
  * `nextCursor` is null on the last page.
  */
 export async function listDeliveryPage(opts: {
+  sourceId?: string;
   triggerId?: string;
   agentTypeId?: string;
   status?: string;
@@ -211,6 +213,23 @@ export async function updateSource(
 export async function deleteSource(id: string): Promise<{ error: string | null }> {
   const res = await send<never>(ApiRoute.triggerSources.delete(id), { method: 'DELETE' });
   return { error: res.error };
+}
+
+/** One source, with how much it accepted and why it refused the rest. */
+export async function getSource(
+  id: string,
+): Promise<{ source: WebhookSource | null; error: string | null }> {
+  const res = await send<WebhookSource>(ApiRoute.triggerSources.detail(id), { cache: 'no-store' });
+  return { source: res.data, error: res.error };
+}
+
+/** How to connect the tools that have a template. */
+export async function fetchSourceTemplates(): Promise<{
+  templates: SourceTemplate[];
+  error: string | null;
+}> {
+  const res = await send<SourceTemplate[]>(ApiRoute.triggerProviders.templates());
+  return { templates: res.data ?? [], error: res.error };
 }
 
 /** The event types this source has sent, beside its provider's declared ones. */

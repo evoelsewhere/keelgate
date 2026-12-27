@@ -15,6 +15,7 @@ export interface SuccessPanelProps {
   state: WizardState;
   context: WizardContext;
   triggerId: string;
+  sourceId?: string;
   endpoint?: string;
   secret?: string;
   /** The key that signs a message to a web address, told once. */
@@ -28,6 +29,7 @@ export function SuccessPanel({
   state,
   context,
   triggerId,
+  sourceId,
   endpoint,
   secret,
   signingKey,
@@ -45,7 +47,8 @@ export function SuccessPanel({
     <Stack
       grow
       align="center"
-      justify="center"
+      // Centred, the top of the long steps of a template could not be scrolled to.
+      justify={state.newSourceTemplate === null ? 'center' : 'start'}
       gap="comfortable"
       padding="relaxed"
       overflowY="auto"
@@ -73,6 +76,7 @@ export function SuccessPanel({
         state={state}
         context={context}
         triggerId={triggerId}
+        sourceId={sourceId}
         endpoint={endpoint}
         secret={secret}
       />

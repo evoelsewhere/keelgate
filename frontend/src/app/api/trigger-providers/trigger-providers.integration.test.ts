@@ -23,6 +23,8 @@ vi.mock('@keelgate/server/session', () => ({
 import { GET as providerEventTypes } from './[provider]/event-types/route';
 import { GET as sourceEventTypes } from '../trigger-sources/[id]/event-types/route';
 import { GET as listSources } from '../trigger-sources/route';
+import { GET as getSource } from '../trigger-sources/[id]/route';
+import { GET as listTemplates } from './templates/route';
 import { getSession } from '@keelgate/server/session';
 
 const BASE = 'http://test-triggers-svc';
@@ -122,5 +124,24 @@ describe('event types routes', () => {
     } as never);
     const body = (await res.json()) as { data: { category: string }[] };
     expect(body.data.map((s) => s.category)).toEqual(['chat', 'webhook']);
+  });
+
+  it('passes the templates and one source with its counters through', async () => {
+    const template = { id: 'datadog', name: 'Datadog', steps: [{ text: 'Open it.' }] };
+    const source = { id: 's/1', rejection_count: 2, last_rejection_reason: 'invalid signature' };
+    server.use(
+      http.get(`${BASE}/trigger-providers/templates`, () =>
+        HttpResponse.json({ templates: [template] }),
+      ),
+      http.get(`${BASE}/trigger-sources/s%2F1`, () => HttpResponse.json(source)),
+    );
+    const templates = await listTemplates(new NextRequest('http://localhost/x'), {
+      params: Promise.resolve({}),
+    } as never);
+    expect(await templates.json()).toEqual({ data: [template] });
+    const one = await getSource(new NextRequest('http://localhost/x'), {
+      params: Promise.resolve({ id: 's/1' }),
+    } as never);
+    expect(await one.json()).toEqual({ data: source });
   });
 });

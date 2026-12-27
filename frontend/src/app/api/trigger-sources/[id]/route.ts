@@ -1,10 +1,18 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
-import { updateSource, deleteSource } from '@keelgate/server/triggers-client';
+import { deleteSource, getSource, updateSource } from '@keelgate/server/triggers-client';
 import type { WebhookSourceUpdateRequest } from '@keelgate/shared/api';
 
 type Params = { id: string };
+
+// GET /api/trigger-sources/[id]: the source, with how much it accepted and why it refused the rest.
+export const GET = withAuth(
+  async (_req: NextRequest, session, context?: { params: Promise<Params> }) => {
+    const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
+    return NextResponse.json({ data: await getSource(session.accessToken, id) });
+  },
+);
 
 // PATCH /api/trigger-sources/[id]: enable/disable, rotate the signing secret
 // with the new secret for a provider that issues it, or replace a generic

@@ -11,6 +11,7 @@
 import type * as React from 'react';
 import type { IconName } from '@keelgate/hades';
 import type {
+  SourceTemplate,
   TriggerAlertOver,
   TriggerKind,
   TriggerMessageRequest,
@@ -205,7 +206,14 @@ export interface TriggerDraft {
 
 /** What the parent reports back once creation has been attempted. */
 export type TriggerCreateResult =
-  | { ok: true; triggerId: string; endpoint?: string; secret?: string; signingKey?: string }
+  | {
+      ok: true;
+      triggerId: string;
+      sourceId?: string;
+      endpoint?: string;
+      secret?: string;
+      signingKey?: string;
+    }
   | { ok: false; error: string; createdSource?: CreatedSource };
 
 /**
@@ -269,6 +277,8 @@ export interface WizardState {
   newSourceSecret: string;
   /** A new generic source's verification and event type settings. */
   newSourceGeneric: GenericSourceDraft;
+  /** The tool a new source is made for by its template; null for a source set up by hand. */
+  newSourceTemplate: SourceTemplate | null;
   eventType: string;
   /**
    * The chosen event's field paths, for a kind that checks placeholders
@@ -397,6 +407,8 @@ export interface DoneContentProps {
   state: WizardState;
   context: WizardContext;
   triggerId: string;
+  /** The source the trigger listens on, when it has one. */
+  sourceId?: string;
   /** Full inbound URL, when the kind has one. */
   endpoint?: string;
   /** One-time signing secret, when creation minted one. */

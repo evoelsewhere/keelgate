@@ -44,6 +44,16 @@ func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *keelgat
 			return jsonResult(jc.Get(ctx, caller(ctx), providers, "/{provider}/event-types", nil, a.Provider))
 		})
 
+	forward(srv, "triggers.providers.templates",
+		"List how to connect the tools that have a template, such as Datadog. Take one before you write a source by hand. source "+
+			"is what triggers.sources.create takes, and trigger is one to start from for triggers.create. steps are for the "+
+			"person to do in the tool: put the address of the new source for [[address]] and its secret for [[secret]] in each "+
+			"copy text. tried is the day the template last ran against a real account; without it, it was written after docs "+
+			"alone, on the day in checked.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), providers, "/templates", nil)
+		})
+
 	addTool(srv, "triggers.providers.fields",
 		"List the fields of one provider event type, by schema path (e.g. comment.body), with descriptions and "+
 			"allowed values. These paths are what prompt_template placeholders and match_condition keys name. A chat "+
@@ -472,7 +482,7 @@ type redeliverArgs struct {
 type createSourceArgs struct {
 	Name     string         `json:"name" jsonschema:"the source name"`
 	Provider string         `json:"provider" jsonschema:"the webhook provider / payload format: alertmanager, alert (a monitoring tool that sends the alert document) or generic"`
-	Config   map[string]any `json:"config,omitempty" jsonschema:"provider-specific configuration. An alert source takes verification and event_id as a generic source does, and its body is {alert: {status, key, title, severity, text, resource, url, started_at, count, tool}}. A generic source needs verification.method (bearer, basic, hmac_sha256 or standard_webhooks). bearer can take verification.header and prefix for a token outside Authorization: Bearer. basic takes verification.username, with the signing secret as the password. hmac_sha256 takes verification.header, prefix, encoding (hex or base64) and an optional timestamp with header and signed_text such as {timestamp}:{body}. An optional event_type holds one of header or path. Without event_type every delivery has the event type webhook. An optional event_id holds one of header or path and names the id of each event, so a delivery whose id was already handled is a repeat however late it comes and another id is another event; it does not apply to standard_webhooks, which already names each event by its signed webhook-id. An optional attribution block holds the run link and event summary templates: links (at most 10, each a label and an https url), actor (name, kind person, bot or system, optional url), object (label, optional url) and verbs (event type to verb). Each template is fixed text with {{ path }} placeholders into the payload"`
+	Config   map[string]any `json:"config,omitempty" jsonschema:"provider-specific configuration. An alert source takes verification and event_id as a generic source does, and status_words, which maps the words of the tool to firing, acknowledged or resolved, e.g. {\"Recovered\": \"resolved\"}. Its body is {alert: {status, key, title, severity, text, resource, url, started_at, count, tool}}. A generic source needs verification.method (bearer, basic, hmac_sha256 or standard_webhooks). bearer can take verification.header and prefix for a token outside Authorization: Bearer. basic takes verification.username, with the signing secret as the password. hmac_sha256 takes verification.header, prefix, encoding (hex or base64) and an optional timestamp with header and signed_text such as {timestamp}:{body}. An optional event_type holds one of header or path. Without event_type every delivery has the event type webhook. An optional event_id holds one of header or path and names the id of each event, so a delivery whose id was already handled is a repeat however late it comes and another id is another event; it does not apply to standard_webhooks, which already names each event by its signed webhook-id. An optional attribution block holds the run link and event summary templates: links (at most 10, each a label and an https url), actor (name, kind person, bot or system, optional url), object (label, optional url) and verbs (event type to verb). Each template is fixed text with {{ path }} placeholders into the payload"`
 }
 
 type updateSourceArgs struct {

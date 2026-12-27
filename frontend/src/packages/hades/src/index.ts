@@ -27,7 +27,7 @@ export type { AlertProps } from './components/alert';
 export { Callout } from './components/callout';
 export type { CalloutProps } from './components/callout';
 
-export { Icon } from './components/icon';
+export { Icon, isIconName } from './components/icon';
 export { BrandLogo } from './components/brand-logo';
 export type { BrandLogoProps } from './components/brand-logo';
 export type {

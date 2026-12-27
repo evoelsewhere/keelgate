@@ -249,7 +249,7 @@ func TestIngest_NoAlertSaysWhy(t *testing.T) {
 		`{"title":"x"}`:    "the payload is not an alert: it has no object named alert",
 		`{"alert":"down"}`: "the payload is not an alert: it has no object named alert",
 		`not json`:         "the payload is not an alert: it has no object named alert",
-		`{"alert":{"key":"k","title":"t","status":"open"}}`:   "the payload is not an alert: its status must be firing, acknowledged or resolved",
+		`{"alert":{"key":"k","title":"t","status":"open"}}`:   "the payload is not an alert: its status must be firing, acknowledged or resolved, not \"open\"",
 		`{"alert":{"title":"t","status":"firing"}}`:           "the payload is not an alert: it has no key",
 		`{"alert":{"key":"k","title":" ","status":"firing"}}`: "the payload is not an alert: it has no title",
 	} {
