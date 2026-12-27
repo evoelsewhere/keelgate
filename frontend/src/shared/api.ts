@@ -3104,7 +3104,8 @@ export interface PluginOption {
   description?: string;
   required: boolean;
   sensitive: boolean;
-  default?: PluginOptionValue;
+  /** Always a text, such as `"true"`, whatever the type. */
+  default?: string;
   choices?: string[];
   multiple?: boolean;
   min?: number | null;

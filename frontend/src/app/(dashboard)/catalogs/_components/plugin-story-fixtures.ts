@@ -416,7 +416,7 @@ export const OPTIONS_PLUGIN: PluginDetail = plugin({
       title: 'Tickets per run',
       required: false,
       sensitive: false,
-      default: 20,
+      default: '20',
       min: 1,
       max: 100,
       set: false,

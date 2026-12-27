@@ -1,6 +1,6 @@
 /** Integration tests for the plugin page: what an agent gets, programs, servers and read only. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-utils';
@@ -11,6 +11,7 @@ import {
   OPTIONS_PLUGIN,
 } from '../../../../_components/plugin-story-fixtures';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import type { PluginDetailOption } from '@keelgate/shared/api';
 import { FILE_MANAGED } from '../../../../../mcp-gateway/_components/server-form';
 import { BUNDLES_WRITE_SCOPE, SKILLS_WRITE_SCOPE } from '../../../../_types';
 import { PluginDetailView } from './plugin-detail';
@@ -130,6 +131,52 @@ describe('PluginDetailView', () => {
 
     expect(await screen.findByText('At most 100.')).toBeVisible();
     expect(screen.queryByLabelText('API token (required)')).toBeNull();
+  });
+
+  /** The options section with one option, and what a save sends. */
+  function oneOption(option: Partial<PluginDetailOption>) {
+    const sent: unknown[] = [];
+    server.use(
+      http.put('/api/skills/plugins/official/support-desk/options', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ data: OPTIONS_PLUGIN });
+      }),
+    );
+    const base = {
+      key: 'x',
+      type: 'string' as const,
+      title: 'Option',
+      required: false,
+      sensitive: false,
+      choices: [],
+      multiple: false,
+      set: false,
+      usedBy: [],
+    };
+    render({ ...OPTIONS_PLUGIN, options: [{ ...base, ...option }] });
+    const save = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Save options' }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      return sent[0];
+    };
+    return save;
+  }
+
+  it('shows an option that is on by default as on, and saves it as off', async () => {
+    const save = oneOption({ type: 'boolean', default: 'true' });
+    const toggle = screen.getByRole('switch', { name: 'Option' });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(await save()).toEqual({ values: { x: false } });
+  });
+
+  it('can save off for a yes or no option with no value', async () => {
+    const save = oneOption({ type: 'boolean' });
+    const toggle = screen.getByRole('switch', { name: 'Option' });
+    expect(toggle).not.toBeChecked();
+    await userEvent.dblClick(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(await save()).toEqual({ values: { x: false } });
   });
 
   it('counts a connection whose MCP server is gone as not connected', () => {
@@ -285,7 +332,7 @@ describe('plugin words', () => {
     expect(
       programSettings(part, [
         { ...option, key: 'site-url', value: 'eu' },
-        { ...option, key: 'port', default: 80 },
+        { ...option, key: 'port', default: '80' },
         { ...option, key: 'token', sensitive: true },
       ]),
     ).toEqual([

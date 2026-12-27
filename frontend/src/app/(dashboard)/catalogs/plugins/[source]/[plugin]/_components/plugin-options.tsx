@@ -28,10 +28,15 @@ type Draft = Record<string, string | boolean | string[]>;
 
 function draftOf(option: PluginDetailOption): string | boolean | string[] {
   const value = option.set ? option.value : undefined;
-  if (option.type === 'boolean') return (value ?? option.default) === true;
+  if (option.type === 'boolean')
+    return value === undefined ? option.default === 'true' : value === true;
   if (option.multiple) return Array.isArray(value) ? value : [];
   return value === undefined ? '' : String(value);
 }
+
+/** A yes or no option that has no value at all is drawn as off, and off can still be saved. */
+const undecided = (option: PluginDetailOption) =>
+  option.type === 'boolean' && !option.set && !option.default;
 
 /** What a field's text means; null clears the value. */
 function valueOf(option: PluginDetailOption, draft: Draft[string]): PluginOptionValue | null {
@@ -60,7 +65,7 @@ function hintOf(option: PluginDetailOption) {
   const fallback =
     option.default === undefined || option.type === 'boolean'
       ? ''
-      : `Empty uses ${String(option.default)}.`;
+      : `Empty uses ${option.default}.`;
   return [option.description, range(option), fallback].filter(Boolean).join(' ') || undefined;
 }
 
@@ -186,7 +191,9 @@ export function PluginOptions({ plugin, canWrite, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const changed = options.filter(
-    (o) => o.key in draft && JSON.stringify(draft[o.key]) !== JSON.stringify(draftOf(o)),
+    (o) =>
+      o.key in draft &&
+      (undecided(o) || JSON.stringify(draft[o.key]) !== JSON.stringify(draftOf(o))),
   );
 
   async function save() {
@@ -243,7 +250,7 @@ export function PluginOptions({ plugin, canWrite, onSaved }: Props) {
                         ? String(option.value)
                         : option.default === undefined
                           ? 'Not set'
-                          : `Not set, ${String(option.default)} is used`}
+                          : `Not set, ${option.default} is used`}
                     </Text>
                   )}
                 </Stack>
