@@ -21,6 +21,8 @@ import type {
   RunState,
   Ticket,
   Trigger,
+  TriggerDelivery,
+  TriggerDeliveryRun,
 } from '@keelgate/shared/api';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 
@@ -826,6 +828,64 @@ export const EXPORT: FactoryExport = {
   state: 'open',
   opened_by: { id: 'usr_42b7e9', name: 'Dev Operator' },
   opened_at: minutesAgo(25),
+};
+
+/** What reached the triggers of the desk, the newest first. */
+export const DESK_DELIVERIES = (): TriggerDelivery[] => {
+  const delivery = (
+    n: number,
+    trigger: string,
+    event: string,
+    minutes: number,
+    outcome: Partial<TriggerDeliveryRun> & { status: string },
+    from: [id: string, name: string] = ['usr_9d51a3', 'Maya Chen'],
+  ): TriggerDelivery => {
+    const failed = outcome.status === 'failed';
+    return {
+      id: `dlv-${n}`,
+      tenant_id: 'tenant-1',
+      kind: 'webhook',
+      source_id: 'src-github',
+      trigger_id: `tr-${trigger}`,
+      trigger_name: trigger,
+      event_type: event,
+      status: failed ? 'failed' : outcome.status === 'filtered' ? 'skipped' : 'dispatched',
+      ...(outcome.run_id && { run_id: outcome.run_id }),
+      ...(outcome.error && { error: outcome.error }),
+      sender: {
+        external_id: from[0],
+        name: from[1],
+        user_id: from[0],
+        user_name: from[1],
+        match: 'link',
+      },
+      received_at: minutesAgo(minutes),
+      runs: [
+        {
+          id: `out-${n}`,
+          delivery_id: `dlv-${n}`,
+          trigger_id: `tr-${trigger}`,
+          trigger_name: trigger,
+          created_at: minutesAgo(minutes),
+          ...outcome,
+        },
+      ],
+    };
+  };
+  return [
+    delivery(1, 'desk-build', 'issues', 4, { status: 'dispatched', run_id: 'run-81' }),
+    delivery(2, 'desk-build-check', 'pull_request', 11, { status: 'dispatched', run_id: 'run-80' }),
+    delivery(3, 'desk-build-again', 'pull_request', 26, { status: 'joined', run_id: 'run-77' }),
+    delivery(
+      4,
+      'desk-assigned',
+      'issues',
+      52,
+      { status: 'failed', error: 'The agent has reached its budget of $100.00 a month.' },
+      ['usr_42b7e9', 'Dev Operator'],
+    ),
+    delivery(5, 'desk-build', 'issues', 95, { status: 'filtered' }),
+  ];
 };
 
 /** Two changes of the desk that wait for a merge. */

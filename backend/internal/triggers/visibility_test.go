@@ -144,12 +144,16 @@ func TestTriggers_ShowWhatTheCallerMaySee(t *testing.T) {
 		trigger string
 		want    []string
 	}{{"", []string{coder.ID, both.ID}}, {coder.ID, []string{coder.ID}}, {security.ID, []string{}}} {
-		ids, _, err := c.visibleDeliveryScope(ctx, tc.trigger, "")
+		ids, _, err := c.visibleDeliveryScope(ctx, []string{tc.trigger}, "")
 		slices.Sort(ids)
 		slices.Sort(tc.want)
 		if err != nil || ids == nil || !slices.Equal(ids, tc.want) {
 			t.Errorf("deliveries of %q cover %q, want %q, %v", tc.trigger, ids, tc.want, err)
 		}
+	}
+	// Of several triggers those stay that the caller may see.
+	if ids, _, err := c.visibleDeliveryScope(ctx, []string{coder.ID, security.ID}, ""); err != nil || !slices.Equal(ids, []string{coder.ID}) {
+		t.Errorf("deliveries of two cover %q, %v", ids, err)
 	}
 	if len(shared.Runs) != 2 || *shared.TriggerID != security.ID {
 		t.Error("the delivery that others hold changed")

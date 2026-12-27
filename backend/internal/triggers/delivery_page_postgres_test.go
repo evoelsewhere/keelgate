@@ -112,6 +112,11 @@ func TestPostgres_DeliveryStatusFilterWithPaging(t *testing.T) {
 	insertTestRun(t, r, tenant, "own-dispatched", "t1", RunStatusDispatched, at(5))
 	// Reached no trigger.
 	insertTestDelivery(t, r, tenant, "skipped", StatusSkipped, "", at(6))
+	// These came from one person.
+	if _, err := r.pool.Exec(context.Background(), `UPDATE trigger_deliveries SET sender_user_id = 'ann' WHERE id = ANY($1)`,
+		[]string{tenant + "/own-denied", tenant + "/other-failed", tenant + "/recorded-missed", tenant + "/recorded-failed", tenant + "/own-dispatched", tenant + "/skipped"}); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range []struct {
 		name   string
@@ -135,6 +140,12 @@ func TestPostgres_DeliveryStatusFilterWithPaging(t *testing.T) {
 			[]string{"other-failed"}},
 		{"several triggers", DeliveryFilter{TriggerIDs: []string{"t2", "t1"}, Limit: 2},
 			[]string{"own-failed", "own-denied", "other-failed", "recorded-missed", "own-dropped", "own-dispatched"}},
+		{"of a person", DeliveryFilter{TriggerIDs: []string{"t2", "t1"}, SenderUserID: "ann", Limit: 2},
+			[]string{"own-denied", "other-failed", "recorded-missed", "own-dispatched"}},
+		{"of a person, one trigger", DeliveryFilter{TriggerIDs: []string{"t2"}, SenderUserID: "ann", Limit: 2}, []string{"other-failed"}},
+		{"of a person, failed", DeliveryFilter{TriggerIDs: []string{"t1"}, SenderUserID: "ann", Status: TriggerStatusFailed, Limit: 2}, []string{"own-denied"}},
+		{"of a person, missed", DeliveryFilter{TriggerIDs: []string{"t1"}, SenderUserID: "ann", Status: TriggerStatusMissed, Limit: 2}, []string{"recorded-missed"}},
+		{"of nobody", DeliveryFilter{TriggerIDs: []string{"t1"}, SenderUserID: "bob", Limit: 2}, nil},
 	} {
 		if got := walkDeliveries(t, r, tenant, tc.filter); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)

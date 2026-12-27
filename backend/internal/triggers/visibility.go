@@ -168,8 +168,8 @@ func (c *Controller) checkDelivery(ctx context.Context, d *Delivery) error {
 }
 
 // visibleDeliveryScope is deliveryScope within what the caller may see. seen are the triggers they may see, nil for all.
-func (c *Controller) visibleDeliveryScope(ctx context.Context, triggerID, agentTypeID string) (ids, seen []string, err error) {
-	if ids, err = c.deliveryScope(ctx, triggerID, agentTypeID); err != nil {
+func (c *Controller) visibleDeliveryScope(ctx context.Context, triggerIDs []string, agentTypeID string) (ids, seen []string, err error) {
+	if ids, err = c.deliveryScope(ctx, triggerIDs, agentTypeID); err != nil {
 		return nil, nil, err
 	}
 	if seen, err = c.visibleIDs(ctx); err != nil || seen == nil {

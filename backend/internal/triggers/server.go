@@ -96,7 +96,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler { return nil }
 //	PATCH  /api/v1/triggers/{id}              Edit a trigger.
 //	DELETE /api/v1/triggers/{id}              Delete a trigger.
 //	GET    /api/v1/trigger-deliveries         List deliveries, newest first, keyset-paginated.
-//	                                          Filter: ?source_id= ?trigger_id= ?agent_type_id= ?kind= ?status= ?received_after=
+//	                                          Filter: ?source_id= ?trigger_id= (several times for several) ?agent_type_id= ?kind= ?status= ?received_after=
 //	                                          Page:   ?limit= ?cursor= (echo back next_cursor).
 //	GET    /api/v1/trigger-deliveries/{id}    Get a delivery.
 //	POST   /api/v1/trigger-deliveries/{id}/redeliver  Replay a delivery.
@@ -551,7 +551,7 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 			api.BadRequestError(api.ErrCodeInvalidField, "cursor is not a value this API issued", map[string]any{"field": "cursor"}), err)
 		return
 	}
-	triggerIDs, seen, err := c.visibleDeliveryScope(ctx, q.Get("trigger_id"), q.Get("agent_type_id"))
+	triggerIDs, seen, err := c.visibleDeliveryScope(ctx, q["trigger_id"], q.Get("agent_type_id"))
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
@@ -679,14 +679,20 @@ func withoutEvents(deliveries []Delivery) {
 	}
 }
 
-// deliveryScope resolves ?trigger_id= or ?agent_type_id= to the triggers whose
+// maxDeliveryTriggers caps the triggers that one list of deliveries names.
+const maxDeliveryTriggers = 200
+
+// deliveryScope resolves ?trigger_id=, which may stand there several times, or ?agent_type_id= to the triggers whose
 // deliveries to list: nil for the whole tenant, empty for an agent with no triggers.
-func (c *Controller) deliveryScope(ctx context.Context, triggerID, agentTypeID string) ([]string, error) {
+func (c *Controller) deliveryScope(ctx context.Context, triggerIDs []string, agentTypeID string) ([]string, error) {
+	triggerIDs = slices.DeleteFunc(slices.Clone(triggerIDs), func(id string) bool { return id == "" })
 	switch {
-	case triggerID != "" && agentTypeID != "":
+	case len(triggerIDs) > maxDeliveryTriggers:
+		return nil, fmt.Errorf("%w: at most %d trigger_id", ErrValidation, maxDeliveryTriggers)
+	case len(triggerIDs) > 0 && agentTypeID != "":
 		return nil, fmt.Errorf("%w: use one of trigger_id and agent_type_id", ErrValidation)
-	case triggerID != "":
-		return []string{triggerID}, nil
+	case len(triggerIDs) > 0:
+		return triggerIDs, nil
 	case agentTypeID == "":
 		return nil, nil
 	}

@@ -97,7 +97,9 @@ const BottomSheet = ({ open, onOpenChange, title, children }: BottomSheetProps) 
       window.removeEventListener('popstate', handlePopState);
       if (pushedRef.current && !poppingRef.current) {
         pushedRef.current = false;
-        window.history.back();
+        // A link in the sheet has put an entry of its own on top. Going back would undo that.
+        const state = window.history.state as { sheet?: string } | null;
+        if (state?.sheet === title) window.history.back();
       }
       poppingRef.current = false;
     };

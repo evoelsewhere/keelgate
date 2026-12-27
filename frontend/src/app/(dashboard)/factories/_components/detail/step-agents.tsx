@@ -82,6 +82,14 @@ function StepAgent({ of: { name, label, agent }, folded }: { of: FlowAgent; fold
           </Text>
         )}
       </Stack>
+      {agent?.can_run && agent.state === 'active' && (
+        <Button asChild variant="outline" size="xs">
+          <Link href={APP_ROUTES.chatWith(agent.slug)} aria-label={`Start a run of ${label}`}>
+            <Icon name="play" size="2xs" />
+            Start run
+          </Link>
+        </Button>
+      )}
       {agent && (
         <CollapsibleTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={`Details of ${label}`}>

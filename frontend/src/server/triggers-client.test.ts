@@ -20,7 +20,7 @@ describe('triggers-client', () => {
   it('lists deliveries without the full payload, bounded to the window it is given', async () => {
     const fetchMock = stubFetch({ deliveries: [], next_cursor: 'c2' });
     await listDeliveries('token-a', {
-      triggerId: 'trg-1',
+      triggerIds: ['trg-1'],
       status: 'filtered',
       receivedAfter: '2026-10-30T12:00:00.000Z',
       cursor: 'c1',

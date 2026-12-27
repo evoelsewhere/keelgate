@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
-import type { MockRoutes } from '@keelgate/storybook/mock-api';
+import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import type { Factory, FactoryActivity, FactoryLimitState, Flow } from '@keelgate/shared/api';
 import { FactoryPage } from './factory-page';
@@ -11,6 +11,7 @@ import {
   DESK,
   DESK_ACTIVITY,
   DESK_AGENTS,
+  DESK_DELIVERIES,
   DESK_TRIGGERS,
   DESK_WITHOUT_FLOW,
   EXPORT,
@@ -435,6 +436,26 @@ export const LimitStopsAgents: Story = {
     await within(document.body).findByRole('dialog');
   },
 };
+
+const DELIVERED: MockRoutes = {
+  'GET /api/trigger-deliveries': (req: MockRequest) => {
+    const ids = req.url.searchParams.getAll('trigger_id');
+    const deliveries = DESK_DELIVERIES().filter((d) => ids.includes(d.trigger_id!));
+    return { data: { deliveries, next_cursor: null } };
+  },
+};
+
+/** What reached the triggers of the factory. */
+export const Deliveries: Story = story(DESK, DESK_ACTIVITY(), {
+  query: { tab: 'deliveries' },
+  routes: DELIVERED,
+});
+
+/** The same for one step, as its panel opens it. */
+export const DeliveriesOfStep: Story = story(DESK, DESK_ACTIVITY(), {
+  query: { tab: 'deliveries', step: 'build' },
+  routes: DELIVERED,
+});
 
 /** Changes that people proposed from the console and nobody merged yet. */
 export const Proposals: Story = story({ ...DESK, proposals: PROPOSALS }, DESK_ACTIVITY(), {

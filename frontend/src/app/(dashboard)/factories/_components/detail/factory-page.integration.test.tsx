@@ -142,7 +142,7 @@ describe('FactoryPage', () => {
     expect(query().get('step')).toBe('build-check');
     const panel = within(screen.getByRole('dialog', { name: 'Build check' }));
     expect(panel.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
-      'A pull request gets the label stage:build-checkdesk-build-checkdesk-build-check-risk',
+      'A pull request gets the label stage:build-checkdesk-build-checkFired 50m agodesk-build-check-riskFired 50m ago',
     );
     expect(panel.getByRole('link', { name: 'desk-build-check' })).toHaveAttribute(
       'href',
@@ -196,12 +196,12 @@ describe('FactoryPage', () => {
     expect(work.querySelectorAll('.animate-pulse')).toHaveLength(1);
     await waitFor(() =>
       expect(modal.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
-        'An issue is openedOffdesk-new',
+        'An issue is openeddesk-newNever fired',
       ),
     );
     await waitFor(() =>
       expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent(
-        'BuilderModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildMay usegithub: issues:write, pulls:write, contents:write (limited to shop)Runs at once1Limits$10.00 a run, $100.00 a month',
+        'BuilderStart runModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildMay usegithub: issues:write, pulls:write, contents:write (limited to shop)Runs at once1Limits$10.00 a run, $100.00 a month',
       ),
     );
     await userEvent.click(modal.getByRole('link', { name: 'Build check' }));
@@ -211,10 +211,81 @@ describe('FactoryPage', () => {
     const two = within(await screen.findByRole('dialog', { name: 'Build check' }));
     const agents = two.getByRole('group', { name: 'Agents' });
     expect(agents).toHaveTextContent(
-      'Build verifierclaude-sonnet-5-6, high effortRisk reviewerclaude-sonnet-5-6, high effort',
+      'Build verifierclaude-sonnet-5-6, high effortStart runRisk reviewerclaude-sonnet-5-6, high effortStart run',
     );
     await userEvent.click(two.getByRole('button', { name: 'Details of Risk reviewer' }));
     await waitFor(() => expect(agents).toHaveTextContent('Limits$10.00 a run'));
+  });
+
+  it('turns a trigger off, starts an agent and opens the deliveries from the panel of a step', async () => {
+    const run = { ...DESK_AGENTS.find((a) => a.slug === 'builder')!, can_run: true };
+    let on = true;
+    const asked = vi.fn();
+    const listed = vi.fn();
+    serve(DESK);
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({ data: DESK_AGENTS.map((a) => (a.id === run.id ? run : a)) }),
+      ),
+      http.get('/api/triggers', () =>
+        HttpResponse.json({
+          data: {
+            triggers: DESK_TRIGGERS.map((t) =>
+              t.name === 'desk-build' ? { ...t, enabled: on, can_switch: true, imported: true } : t,
+            ),
+            stats: null,
+          },
+        }),
+      ),
+      http.patch('/api/triggers/:id', async ({ params, request }) => {
+        asked(params['id'], await request.json());
+        on = false;
+        return HttpResponse.json({ data: { ...DESK_TRIGGERS[0], enabled: false } });
+      }),
+      http.get('/api/trigger-deliveries', ({ request }) => {
+        listed(new URL(request.url).searchParams.getAll('trigger_id'));
+        return HttpResponse.json({ data: { deliveries: [], next_cursor: null } });
+      }),
+    );
+    open(DESK, '?step=build', ['agents:types:read', 'triggers:read']);
+    const modal = within(await screen.findByRole('dialog', { name: 'Build' }));
+    expect(await modal.findByRole('link', { name: 'Start a run of Builder' })).toHaveAttribute(
+      'href',
+      '/chat?agent=builder',
+    );
+    // Of the four triggers this person may switch one.
+    await userEvent.click(await modal.findByRole('switch', { name: 'Disable desk-build' }));
+    expect(modal.getAllByRole('switch')).toHaveLength(1);
+    expect(asked).toHaveBeenCalledWith('tr-desk-build', { enabled: false });
+    expect(await modal.findByRole('switch', { name: 'Enable desk-build' })).not.toBeChecked();
+
+    await userEvent.click(modal.getByRole('button', { name: 'Last deliveries' }));
+    expect(await screen.findByLabelText('Filter deliveries by step')).toHaveValue('build');
+    expect(query().get('tab')).toBe('deliveries');
+    expect(listed).toHaveBeenLastCalledWith([
+      'tr-desk-build',
+      'tr-desk-build-again',
+      'tr-desk-assigned',
+      'tr-desk-new',
+    ]);
+  });
+
+  it('says why a trigger was not turned off', async () => {
+    serve(DESK);
+    server.use(
+      http.get('/api/agents/types', () =>
+        HttpResponse.json({ data: DESK_AGENTS.map((a) => ({ ...a, can_run: true })) }),
+      ),
+      http.patch('/api/triggers/:id', () =>
+        HttpResponse.json({ message: 'not now' }, { status: 503 }),
+      ),
+    );
+    open(DESK, '?step=build');
+    const modal = within(await screen.findByRole('dialog', { name: 'Build' }));
+    const toggle = await modal.findByRole('switch', { name: 'Disable desk-build' });
+    await userEvent.click(toggle);
+    expect(await modal.findByRole('alert')).toHaveTextContent(/not now/);
+    expect(toggle).toBeChecked();
   });
 
   it('moves only where an agent is at work', async () => {
@@ -284,6 +355,24 @@ describe('FactoryPage', () => {
     // The sheet has its own entry in the history, so the address leaves the step out.
     expect(query().get('step')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Diagram of the flow' })).not.toBeInTheDocument();
+  });
+
+  it('goes from the sheet of a step to its deliveries, and stays there', async () => {
+    setViewportWidth(360);
+    serve(DESK);
+    server.use(
+      http.get('/api/trigger-deliveries', () =>
+        HttpResponse.json({ data: { deliveries: [], next_cursor: null } }),
+      ),
+    );
+    open(DESK);
+    await userEvent.click(await node(/^Build:/));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Build' }));
+    await userEvent.click(await sheet.findByRole('button', { name: 'Last deliveries' }));
+    expect(await screen.findByLabelText('Filter deliveries by step')).toHaveValue('build');
+    // The sheet had an entry of its own in the history, which it must not go back over now.
+    await act(() => new Promise((settled) => setTimeout(settled, 100)));
+    expect(query().get('tab')).toBe('deliveries');
   });
 
   it('draws a factory without a flow from its triggers and handovers', async () => {

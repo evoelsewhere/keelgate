@@ -16,9 +16,10 @@ import type { StatsRange } from '../_types/stats';
 /** Deliveries asked for on each page. */
 export const DELIVERY_PAGE_SIZE = 50;
 
-/** What to list: one trigger's, one agent's triggers' or the tenant's deliveries, optionally by status. */
+/** What to list: one trigger's, several triggers', one agent's triggers' or the tenant's deliveries, optionally by status. */
 export interface DeliveryQuery {
-  triggerId?: string;
+  /** An empty list fetches nothing. */
+  triggerId?: string | readonly string[];
   agentTypeId?: string;
   /** A `status` filter value; omitted or `all` for every status. */
   status?: string;
@@ -63,15 +64,17 @@ function normalize(query: DeliveryQuery | null): DeliveryQuery {
 
 /** What the rows answer; empty when nothing is open, which fetches nothing. */
 function queryKey(query: DeliveryQuery | null, q: DeliveryQuery): string {
-  if (query === null || q.triggerId === '' || q.agentTypeId === '') return '';
-  return `${q.triggerId ?? ''}/${q.agentTypeId ?? ''}/${q.status ?? ''}/${q.senderUser ?? ''}/${q.window ?? ''}`;
+  if (query === null || q.triggerId?.length === 0 || q.agentTypeId === '') return '';
+  return `${String(q.triggerId ?? '')}/${q.agentTypeId ?? ''}/${q.status ?? ''}/${q.senderUser ?? ''}/${q.window ?? ''}`;
 }
 
 /** `query` null, or naming an empty trigger or agent id, fetches nothing. */
 export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDeliveries {
   const normalized = normalize(query);
-  const { triggerId, agentTypeId, status, senderUser, window: range } = normalized;
+  const { agentTypeId, status, senderUser, window: range } = normalized;
   const key = queryKey(query, normalized);
+  // A list is a new object on every render, so the requests hang on what it says.
+  const triggers = normalized.triggerId === undefined ? undefined : String(normalized.triggerId);
   const [state, setState] = useState<State>({ key, ...EMPTY });
   const [attempt, setAttempt] = useState(0);
   // Bumped whenever the list starts over, so a response already on its way is dropped. `busy`
@@ -88,7 +91,9 @@ export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDelive
   const fetchPage = useCallback(
     (cursor?: string) =>
       listDeliveryPage({
-        ...(triggerId !== undefined && { triggerId }),
+        ...(triggers !== undefined && {
+          triggerId: triggers.includes(',') ? triggers.split(',') : triggers,
+        }),
         ...(agentTypeId !== undefined && { agentTypeId }),
         ...(status !== undefined && { status }),
         ...(senderUser !== undefined && { senderUser }),
@@ -96,7 +101,7 @@ export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDelive
         limit: DELIVERY_PAGE_SIZE,
         ...(cursor !== undefined && { cursor }),
       }),
-    [triggerId, agentTypeId, status, senderUser],
+    [triggers, agentTypeId, status, senderUser],
   );
 
   useEffect(() => {

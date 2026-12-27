@@ -422,7 +422,6 @@ type DeliveryFilter struct {
 	TriggerIDs []string
 	Kind       string
 	// SenderUserID matches deliveries whose sender was matched to this person.
-	// It does not combine with TriggerIDs.
 	SenderUserID string
 	// ReceivedAfter bounds received_at, inclusive. Zero means unbounded.
 	ReceivedAfter time.Time

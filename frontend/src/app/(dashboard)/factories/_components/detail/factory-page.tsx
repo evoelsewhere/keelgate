@@ -2,7 +2,7 @@
 
 /**
  * @tier 3: factories-scoped. One factory: its state and what can be done with it, and the tabs Flow, Tickets, Agents,
- * Triggers, People, Limits and Repository. The address holds the tab, the chosen step and the followed ticket.
+ * Triggers, Deliveries, People, Limits and Repository. The address holds the tab, the chosen step and the followed ticket.
  */
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -50,6 +50,7 @@ import { DeleteFactoryDialog } from '../delete-factory-dialog';
 import { FactoryDialog } from '../factory-dialog';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
+import { DeliveriesTab } from './deliveries-tab';
 import { ExportTab } from './export-tab';
 import { FlowTab, TicketsMissing } from './flow-tab';
 import { LimitsTab } from './limits-tab';
@@ -59,7 +60,16 @@ import { RepositoryTab } from './repository-tab';
 import { TicketList } from './ticket-list';
 import { TriggersTab } from './triggers-tab';
 
-const TABS = ['flow', 'tickets', 'agents', 'triggers', 'people', 'limits', 'repository'] as const;
+const TABS = [
+  'flow',
+  'tickets',
+  'agents',
+  'triggers',
+  'deliveries',
+  'people',
+  'limits',
+  'repository',
+] as const;
 type Tab = (typeof TABS)[number];
 
 /** The tab an address names. What the repository brings was once a tab of its own, `parts`. */
@@ -152,7 +162,8 @@ export function FactoryPage({ id }: { id: string }) {
       query ? `${pathname}?${query}` : pathname,
     );
   };
-  const setTab = (next: string) => go({ tab: next === 'flow' ? null : next }, true);
+  // A step chosen on one tab is not chosen on the next.
+  const setTab = (next: string) => go({ tab: next === 'flow' ? null : next, step: null }, true);
 
   const parts = useMemo(() => ({ agents, triggers, providers }), [agents, triggers, providers]);
   const model = useMemo(
@@ -328,6 +339,7 @@ export function FactoryPage({ id }: { id: string }) {
             Triggers
             <Count>{factory.triggers.length}</Count>
           </TabsTrigger>
+          <TabsTrigger value="deliveries">Deliveries</TabsTrigger>
           {people && <TabsTrigger value="people">People</TabsTrigger>}
           {!factory.general && <TabsTrigger value="limits">Limits</TabsTrigger>}
           {(repository || canExport) && (
@@ -356,6 +368,11 @@ export function FactoryPage({ id }: { id: string }) {
               followed={params.get('ticket')}
               onFollow={(ticket) => go({ ticket })}
               onAllTickets={() => setTab('tickets')}
+              actions={{
+                agents,
+                onSwitched: refreshTriggers,
+                onDeliveries: (step) => go({ tab: 'deliveries', step }, true),
+              }}
             />
           )}
         </TabsContent>
@@ -383,6 +400,16 @@ export function FactoryPage({ id }: { id: string }) {
         </TabsContent>
         <TabsContent value="triggers">
           <TriggersTab factory={factory} parts={parts} onChanged={refreshMembers} />
+        </TabsContent>
+        <TabsContent value="deliveries">
+          <DeliveriesTab
+            factory={factory}
+            parts={parts}
+            model={model}
+            step={params.get('step')}
+            onStep={(step) => go({ step })}
+            onChanged={refreshTriggers}
+          />
         </TabsContent>
         {people && (
           <TabsContent value="people">

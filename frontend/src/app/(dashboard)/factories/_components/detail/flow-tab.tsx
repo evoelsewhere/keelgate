@@ -33,6 +33,7 @@ import { FlowDiagram, fitFlow, useWidth, ZOOM, type Zoom } from './flow-diagram'
 import { FlowList, FlowText } from './flow-list';
 import { KindChip } from './flow-node';
 import { kindWords, StepPanel } from './step-panel';
+import type { StepActions } from './step-triggers';
 import { TicketList } from './ticket-list';
 import { KIND_LOOK } from './tones';
 
@@ -181,6 +182,7 @@ export interface FlowTabProps {
   followed: string | null;
   onFollow: (id: string | null) => void;
   onAllTickets: () => void;
+  actions: StepActions;
 }
 
 export function FlowTab({
@@ -193,6 +195,7 @@ export function FlowTab({
   followed: followedId,
   onFollow,
   onAllTickets,
+  actions,
 }: FlowTabProps) {
   const wide = useIsWide();
   // A sheet has its own entry in the browser's history, which its close goes back over. So on a phone the chosen step is
@@ -240,6 +243,7 @@ export function FlowTab({
       activity={activity}
       tickets={atWork.get(node.id) ?? []}
       onSelect={onSelect}
+      actions={actions}
       sheet={!wide}
     />
   );

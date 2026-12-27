@@ -564,10 +564,13 @@ func TestHandleListDeliveries_SenderUser(t *testing.T) {
 			t.Errorf("%s = %+v, want only %s", target, got.Deliveries, want)
 		}
 	}
-	for _, q := range []string{"sender_user=" + strings.Repeat("u", 256), "sender_user=me&trigger_id=t1"} {
+	for _, q := range []string{"sender_user=" + strings.Repeat("u", 256), "trigger_id=x" + strings.Repeat("&trigger_id=t", maxDeliveryTriggers), "trigger_id=t1&agent_type_id=at-1", "trigger_id=t1&kind=webhook"} {
 		if w := asAlice("/trigger-deliveries?" + q); w.Code != http.StatusBadRequest {
-			t.Errorf("%s: status %d, want 400", q[:20], w.Code)
+			t.Errorf("%s: status %d, want 400", q[:12], w.Code)
 		}
+	}
+	if w := asAlice("/trigger-deliveries?sender_user=me&trigger_id=t1&trigger_id=t2&status=started"); w.Code != http.StatusOK {
+		t.Errorf("what a person sent to some triggers: status %d %s", w.Code, w.Body)
 	}
 	w := call(t, c.handleListDeliveries, http.MethodGet, "/trigger-deliveries?sender_user=me", nil, nil)
 	if got := decode[page](t, w); w.Code != http.StatusOK || len(got.Deliveries) != 0 {

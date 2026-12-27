@@ -131,7 +131,7 @@ export async function listTriggers(
  */
 export async function listDeliveryPage(opts: {
   sourceId?: string;
-  triggerId?: string;
+  triggerId?: string | readonly string[];
   agentTypeId?: string;
   status?: string;
   senderUser?: string;
