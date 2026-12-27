@@ -77,6 +77,7 @@ The diagram of a factory is the second exception to the achromatic rule. A step'
 - **Kind, never status.** Whether something is at work is said by a badge in the accent with the ticket's number.
 - **Never colour alone.** Each kind has its icon, the legend shows both, and a return is also dashed.
 - **Even and still.** Nodes are equally wide, and equally high in a row. The gaps between the columns are even. A lane is a band with its triggers at the left edge. Choosing a step opens a modal and moves nothing in the diagram.
+- **Only work moves.** While an agent works on a ticket, the dot of its badge pulses, a light in the accent goes around the step, and another runs along the line on which the ticket came. A ticket that waits for a reply or in the queue stands still, and so does everything under `prefers-reduced-motion`.
 - **Lines, not fills.** A node is a tint of its colour with a thin border. Its icon stands on a tint in the dark theme and on the full colour in the light one. Lines run straight with rounded corners on a faint grid. Names are in the mono font.
 
 ### Color Philosophy

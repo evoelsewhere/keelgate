@@ -10,7 +10,14 @@ import {
   SUPPORT,
   ticketOf,
 } from '../_components/factories-mock-data';
-import { factoryState, factoryTriggers, placeWords, ticketName, ticketRef } from './factory-words';
+import {
+  factoryState,
+  factoryTriggers,
+  isMoving,
+  placeWords,
+  ticketName,
+  ticketRef,
+} from './factory-words';
 import { flowModel } from './flow-model';
 import { errorLines } from './repository-import';
 import { triggerWords } from './trigger-words';
@@ -95,6 +102,18 @@ describe('placeWords', () => {
     expect(words('failed', 'resting')).toBe('Last at Review, failed, 1h ago');
     expect(words('budget_exhausted', 'resting')).toBe('Last at Review, out of budget, 1h ago');
     expect(words('completed', 'resting', '')).toBe('Last at Product owner, ended, 1h ago');
+  });
+});
+
+describe('isMoving', () => {
+  it.each([
+    ['active', 'working', true],
+    ['starting', 'working', true],
+    ['pending', 'working', false],
+    ['idle', 'waiting', false],
+    ['completed', 'resting', false],
+  ] as const)('of a run that is %s in the group %s is %s', (state, group, moves) => {
+    expect(isMoving(ticketOf(8, 'A title', group, [['qa', 'qa', state, 1]]))).toBe(moves);
   });
 });
 

@@ -830,7 +830,7 @@ function touch([a, b]: Segment, [c, d]: Segment): Point | null {
   return within(entry, a[axis], b[axis]) && within(entry, lo, hi) ? { ...a, [axis]: entry } : null;
 }
 
-const lengthOf = (points: Point[]) =>
+export const lengthOf = (points: Point[]) =>
   segmentsOf(points).reduce((n, [a, b]) => n + Math.abs(a.x - b.x) + Math.abs(a.y - b.y), 0);
 
 /**

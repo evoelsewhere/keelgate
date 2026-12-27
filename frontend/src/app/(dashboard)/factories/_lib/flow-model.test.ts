@@ -14,6 +14,7 @@ import {
 } from '../_components/factories-mock-data';
 import { layoutFlow } from './flow-layout';
 import {
+  arrivals,
   edgesOfWay,
   flowModel,
   followers,
@@ -143,6 +144,13 @@ describe('the way of a ticket', () => {
     ]);
     // From Spec to Build there is no line, so none is claimed.
     expect(edgesOfWay(model, ['spec', 'build']).size).toBe(0);
+  });
+
+  it('names the line on which a ticket came to its step, and none for its first step', () => {
+    const model = flowModel(DESK, PARTS, null);
+    expect([...arrivals(model, [DESK_TICKETS()[1]!])]).toEqual(['build>build-check']);
+    const { path } = DESK_TICKETS()[1]!;
+    expect(arrivals(model, [{ path: path.slice(0, 1) }]).size).toBe(0);
   });
 
   it('leaves out runs whose step is not known', () => {

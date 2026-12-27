@@ -63,6 +63,10 @@ export const inWork = (activity: FactoryActivity) =>
 export const waitsForReply = (activity: FactoryActivity) =>
   activity.tickets.filter((t) => t.group === 'waiting').length;
 
+/** Whether an agent works on it now. One that waits for a reply or in the queue stands still. */
+export const isMoving = (ticket: Pick<FactoryTicket, 'group' | 'run'>) =>
+  ticket.group === 'working' && ticket.run.state !== 'pending';
+
 /** "50+" where the list was cut. */
 export const orMore = (n: number, capped: boolean) => (capped ? `${n}+` : String(n));
 

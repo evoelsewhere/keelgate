@@ -139,7 +139,7 @@ describe('FactoryPage', () => {
       '/triggers?trigger=tr-desk-build-check',
     );
     expect(panel.getByRole('group', { name: 'Last 7 days' })).toHaveTextContent(
-      'Runs41Sent back11Half takeunder 45mSpend$12.60',
+      'Runs41Sent back11Half take under45mSpend$12.60',
     );
     await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
     expect(query().get('step')).toBe('build');
@@ -171,6 +171,39 @@ describe('FactoryPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(query().get('step')).toBeNull();
     expect(places()).toEqual(before);
+  });
+
+  it('says in the modal what is at work, which start is off and what follows', async () => {
+    serve(DESK);
+    open(DESK, '?step=build');
+    const modal = within(await screen.findByRole('dialog', { name: 'Build' }));
+    expect(modal.getByText('Works')).toBeInTheDocument();
+    const work = await modal.findByRole('group', { name: 'In work here' });
+    expect(work).toHaveTextContent(
+      /PR .170Say which address a parcel goes towaits for a reply, 1h/,
+    );
+    // What waits for a person stands still beside what is at work.
+    expect(work.querySelectorAll('.animate-pulse')).toHaveLength(1);
+    await waitFor(() =>
+      expect(modal.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
+        'An issue is openedOffdesk-new',
+      ),
+    );
+    expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent('Builder');
+    await userEvent.click(modal.getByRole('link', { name: 'Build check' }));
+    expect(query().get('step')).toBe('build-check');
+  });
+
+  it('moves only where an agent is at work', async () => {
+    serve(DESK);
+    open(DESK);
+    const check = await node(/^Build check:/);
+    await waitFor(() => expect(check.querySelector('[data-at-work]')).not.toBeNull());
+    expect(check.querySelector('.animate-pulse')).not.toBeNull();
+    expect((await node(/^QA:/)).querySelector('[data-at-work], .animate-pulse')).toBeNull();
+    // PR #168 and PR #164 came from Build. PR #170 waits for a reply, so its line is still.
+    const lines = [...document.querySelectorAll('[data-moving]')];
+    expect(lines.map((l) => l.getAttribute('data-moving'))).toEqual(['build>build-check']);
   });
 
   it('shows the logo of the platform that a trigger comes from', async () => {
