@@ -139,6 +139,13 @@ describe('RunPage tabs', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('It is fixed.');
   });
 
+  it('holds the composer inside what scrolls, so that the wheel works over it and beside it', () => {
+    serve('active');
+    renderWithProviders(<RunPage />);
+    const scroller = screen.getByRole('tabpanel').closest<HTMLElement>('.overflow-y-auto');
+    expect(scroller).toContainElement(screen.getByRole('textbox', { name: 'Message' }));
+  });
+
   it('keeps the tab in the address beside what else is there, and reads it from a link', async () => {
     visit('?from=runs&runs=q%3Dfix');
     serve('completed');

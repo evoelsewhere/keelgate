@@ -58,9 +58,14 @@ export function useFollow(
       if (following.current) el.scrollTop = el.scrollHeight;
       else setAway(!isAtFoot());
     };
-    // Who opens a row wants to read it from its start, so what it adds does not move the page.
+    // Who opens a row wants to read it from its start, so what it adds does not move the page. The menus of the
+    // composer, which stands in the scroller too, open no row.
     const onClick = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('[aria-expanded]'))
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[aria-expanded]') &&
+        !event.target.closest('[data-composer]')
+      )
         following.current = false;
     };
     follow();
