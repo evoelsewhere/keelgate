@@ -189,6 +189,7 @@ export const listOf = (memories: Memory[], can_write = true): MemoryListResponse
   max_active: 40,
   max_start: 10,
   kept_for_repositories: 3,
+  reaches_runs: true,
 });
 
 /** Twelve in use: the last two come after the ten that a run starts with. */

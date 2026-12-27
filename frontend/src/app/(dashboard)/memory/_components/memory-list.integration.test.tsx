@@ -100,6 +100,18 @@ describe('MemoryList', () => {
     ).toBeInTheDocument();
   });
 
+  it('says that no run gets the memories of a repository on another host', async () => {
+    server.use(
+      http.get('/api/agents/memories', () =>
+        HttpResponse.json({ ...listOf([memory()]), reaches_runs: false }),
+      ),
+    );
+    render();
+    expect(await screen.findByText(/^No run gets these memories/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Retire:/ })).toBeInTheDocument();
+  });
+
   it('says how far a source is trusted, and warns of a run from outside', async () => {
     serve(() => [PROPOSED, OUTSIDE]);
     render();

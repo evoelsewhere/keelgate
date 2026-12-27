@@ -1660,6 +1660,8 @@ export interface MemoryListResponse {
   max_start: number;
   /** How many of those places the memories of repositories take first. */
   kept_for_repositories: number;
+  /** False for a repository on a host whose memories no run gets. They can only be retired. */
+  reaches_runs: boolean;
 }
 
 /** POST /api/agents/memories */

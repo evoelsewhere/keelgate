@@ -168,14 +168,9 @@ func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposa
 	if at.IsDelegated() {
 		return "", errProposalDelegated
 	}
-	owner := MemoryOwner{AgentTypeID: at.ID}
-	if p.Repository != "" {
-		if owner, err = cleanOwner(MemoryOwner{Repository: p.Repository}); err != nil {
-			return "", err
-		}
-		if !slices.Contains(repositories, owner.Repository) {
-			return "", errProposalRepository
-		}
+	owner, err := s.proposalOwner(at.ID, p.Repository, repositories)
+	if err != nil {
+		return "", err
 	}
 	body, err := p.clean()
 	if err != nil {
@@ -201,6 +196,25 @@ func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposa
 		return proposalWaiting, nil
 	}
 	return proposalKnown, nil
+}
+
+// proposalOwner is the agent, or one of the repositories whose notes the run may have.
+func (s *RunService) proposalOwner(agentTypeID, repository string, repositories []string) (MemoryOwner, error) {
+	if repository == "" {
+		return MemoryOwner{AgentTypeID: agentTypeID}, nil
+	}
+	host := gitHubHost("")
+	if s.repositories != nil {
+		host = s.repositories.host
+	}
+	o, err := cleanOwner(MemoryOwner{Repository: repository}, host)
+	if err == nil {
+		err = o.reachesRuns(host)
+	}
+	if err == nil && !slices.Contains(repositories, o.Repository) {
+		err = errProposalRepository
+	}
+	return o, err
 }
 
 // trustOf is how far the cause of a run is known. A run that another agent handed on takes the trust of the latest run

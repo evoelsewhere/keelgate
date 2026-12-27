@@ -204,6 +204,23 @@ func (s *memNotes) OwnerMemories(context.Context, string, MemoryOwner) ([]Memory
 	return s.listed, nil
 }
 
+func (s *memNotes) Memory(_ context.Context, _, id string) (*Memory, error) {
+	i := slices.IndexFunc(s.listed, func(m Memory) bool { return m.ID == id })
+	if i < 0 {
+		return nil, ErrNotFound
+	}
+	return &s.listed[i], nil
+}
+
+func (s *memNotes) ChangeMemory(ctx context.Context, tenantID, id string, _ int, _ string, change func(*Memory) error) (*Memory, error) {
+	m, err := s.Memory(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	changed := *m
+	return &changed, change(&changed)
+}
+
 func (s *memNotes) UsableMemories(_ context.Context, _, agentTypeID string, repositories []string) ([]Memory, error) {
 	s.asked = repositories
 	var out []Memory
@@ -486,5 +503,72 @@ func TestMemoryChange_Apply(t *testing.T) {
 				t.Errorf("got %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// Runs know the repositories of GitHub's host alone. A note for another one would look as if it works.
+func TestMemoryService_HostOfRepositories(t *testing.T) {
+	for name, tc := range map[string]struct {
+		webURL, repository string
+		want               string // where the note is stored, "" for refused
+	}{
+		"on github.com":                        {"https://github.com", "Acme/Web", "github.com/acme/web"},
+		"with the host":                        {"https://github.com", "https://github.com/acme/web.git", "github.com/acme/web"},
+		"on GitLab":                            {"https://github.com", "gitlab.com/acme/web", ""},
+		"in a group of GitLab":                 {"https://github.com", "gitlab.com/acme/tools/web", ""},
+		"on the own server of GitHub":          {"https://ghe.example.com", "acme/web", "ghe.example.com/acme/web"},
+		"github.com beside a server of GitHub": {"https://ghe.example.com", "github.com/acme/web", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			types, _ := newModeTestService(t, "agents:memories:write")
+			store := &memNotes{}
+			svc := NewMemoryService(store, types, types.authz, nil, types.logger)
+			svc.SetGitHubWebURL(tc.webURL)
+			_, err := svc.Create(withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1"),
+				MemoryWrite{MemoryOwner: MemoryOwner{Repository: tc.repository}, MemoryBody: MemoryBody{Text: "Lint first."}})
+			if tc.want == "" {
+				if !errors.Is(err, ErrInvalidMemory) || len(store.created) != 0 {
+					t.Errorf("got %v, stored %v", err, store.created)
+				}
+				return
+			}
+			if err != nil || store.created[0].Repository != tc.want {
+				t.Errorf("stored for %+v, %v, want %s", store.created, err, tc.want)
+			}
+		})
+	}
+}
+
+// A note that was written for another host before can still be read and retired, and does not come into use again.
+func TestMemoryService_NoteOnAnotherHost(t *testing.T) {
+	onGitLab := MemoryOwner{Repository: "gitlab.com/acme/web"}
+	types, _ := newModeTestService(t, "agents:memories:read", "agents:memories:write")
+	store := &memNotes{listed: []Memory{note("old", onGitLab, TrustPerson, 1, "Lint first.")}}
+	svc := NewMemoryService(store, types, types.authz, nil, types.logger)
+	ctx := withPrincipalCtx(t.Context(), "t-1", token.PrincipalTypeHuman, "user-1")
+	if list, err := svc.List(ctx, onGitLab); err != nil || len(list.Memories) != 1 || list.ReachesRuns {
+		t.Errorf("listed %+v, %v", list, err)
+	}
+	if list, err := svc.List(ctx, ofShop); err != nil || !list.ReachesRuns {
+		t.Errorf("a repository on GitHub: %+v, %v", list, err)
+	}
+	if _, err := svc.Change(ctx, "old", MemoryChange{Version: 1, ExpiresInDays: 90}); !errors.Is(err, ErrInvalidMemory) {
+		t.Errorf("it was kept in use: %v", err)
+	}
+	if m, err := svc.Change(ctx, "old", MemoryChange{Version: 1, Decision: "retire"}); err != nil || m.State != MemoryRetired {
+		t.Errorf("retired %+v, %v", m, err)
+	}
+}
+
+// A run on GitHub's own server names a repository as its tool asks, owner/name.
+func TestRemember_OnAServerOfGitHub(t *testing.T) {
+	f, _, _, _ := newTestService(t)
+	f.run.repositories = &repositoryContent{host: "ghe.example.com"}
+	known := []string{"ghe.example.com/acme/web"}
+	if o, err := f.run.proposalOwner("at-1", "acme/web", known); err != nil || o.Repository != known[0] {
+		t.Errorf("got %+v, %v", o, err)
+	}
+	if _, err := f.run.proposalOwner("at-1", "gitlab.com/acme/web", known); !errors.Is(err, ErrInvalidMemory) {
+		t.Errorf("a repository on GitLab: %v", err)
 	}
 }

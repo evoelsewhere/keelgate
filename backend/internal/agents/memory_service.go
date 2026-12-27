@@ -66,6 +66,8 @@ type OwnerMemoryList struct {
 	// KeptForRepositories how many of the places the notes of repositories take first.
 	MaxStart            int `json:"max_start"`
 	KeptForRepositories int `json:"kept_for_repositories"`
+	// ReachesRuns is false for a repository on a host that runs know no repositories of. Its notes can only be retired.
+	ReachesRuns bool `json:"reaches_runs"`
 }
 
 // Dreams returns the settings of the nightly tidying and its latest nights.
@@ -124,12 +126,17 @@ type MemoryService struct {
 	names  personNames
 	logger logging.Logger
 	now    func() time.Time
+	// gitHubHost is the host whose repositories have notes that reach runs.
+	gitHubHost string
 }
 
 // NewMemoryService builds the service.
 func NewMemoryService(store memoryStore, types *AgentTypeService, authz *Authz, names personNames, logger logging.Logger) *MemoryService {
-	return &MemoryService{store: store, types: types, authz: authz, names: names, logger: logger, now: time.Now}
+	return &MemoryService{store: store, types: types, authz: authz, names: names, logger: logger, now: time.Now, gitHubHost: gitHubHost("")}
 }
+
+// SetGitHubWebURL names GitHub's web address when it is not github.com.
+func (s *MemoryService) SetGitHubWebURL(webURL string) { s.gitHubHost = gitHubHost(webURL) }
 
 // SetDreamStore lets people turn the nightly tidying on.
 func (s *MemoryService) SetDreamStore(d dreamStore) { s.dreams = d }
@@ -172,8 +179,9 @@ func (s *MemoryService) checkOwner(ctx context.Context, o MemoryOwner, write boo
 	return s.authz.checkAgentWrite(ctx, *at)
 }
 
-// cleanOwner checks that o names one owner and brings a repository into its stored form.
-func cleanOwner(o MemoryOwner) (MemoryOwner, error) {
+// cleanOwner checks that o names one owner and brings a repository into its stored form. A name without a host is one on
+// gitHubHost.
+func cleanOwner(o MemoryOwner, gitHubHost string) (MemoryOwner, error) {
 	if (o.AgentTypeID == "") == (o.Repository == "") {
 		return o, fmt.Errorf("%w: name an agent_type_id or a repository", ErrInvalidMemory)
 	}
@@ -183,7 +191,7 @@ func cleanOwner(o MemoryOwner) (MemoryOwner, error) {
 	name := strings.ToLower(strings.TrimSuffix(strings.Trim(strings.TrimPrefix(strings.TrimSpace(o.Repository), "https://"), "/"), ".git"))
 	parts := strings.Split(name, "/")
 	if len(parts) == 2 {
-		parts = append([]string{"github.com"}, parts...)
+		parts = append([]string{gitHubHost}, parts...)
 	}
 	if len(parts) != 3 || parts[0] == "" || !validRepoPath(parts[1:]) {
 		return o, fmt.Errorf("%w: repository must be owner/name or host/owner/name", ErrInvalidMemory)
@@ -192,12 +200,20 @@ func cleanOwner(o MemoryOwner) (MemoryOwner, error) {
 	return o, nil
 }
 
+// reachesRuns refuses the repository of an owner on another host than gitHubHost: runs know no other repositories.
+func (o MemoryOwner) reachesRuns(gitHubHost string) error {
+	if o.Repository == "" || strings.HasPrefix(o.Repository, gitHubHost+"/") {
+		return nil
+	}
+	return fmt.Errorf("%w: runs get the memories of repositories on %s alone, so this one would reach no run", ErrInvalidMemory, gitHubHost)
+}
+
 // List returns the notes of one owner.
 func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryList, error) {
 	ctx, span := agentsTracer.Start(ctx, "agents.ListMemories")
 	defer span.End()
 
-	o, err := cleanOwner(o)
+	o, err := cleanOwner(o, s.gitHubHost)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +230,8 @@ func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryLi
 	}
 	markLeftOut(notes)
 	return &OwnerMemoryList{Memories: notes, CanWrite: isPerson(ctx) && s.checkOwner(ctx, o, true) == nil,
-		MaxText: maxMemoryText, MaxActive: maxActiveMemories, MaxStart: maxRunMemories, KeptForRepositories: keptRunMemories}, nil
+		MaxText: maxMemoryText, MaxActive: maxActiveMemories, MaxStart: maxRunMemories, KeptForRepositories: keptRunMemories,
+		ReachesRuns: o.reachesRuns(s.gitHubHost) == nil}, nil
 }
 
 // markLeftOut marks the notes in use of one owner that no run starts with, not even one with no other notes.
@@ -274,11 +291,14 @@ func (s *MemoryService) Create(ctx context.Context, w MemoryWrite) (*Memory, err
 	if !isPerson(ctx) {
 		return nil, ErrMemoryNeedsPerson
 	}
-	o, err := cleanOwner(w.MemoryOwner)
+	o, err := cleanOwner(w.MemoryOwner, s.gitHubHost)
 	if err != nil {
 		return nil, err
 	}
 	if err = s.checkOwner(ctx, o, true); err != nil {
+		return nil, err
+	}
+	if err = o.reachesRuns(s.gitHubHost); err != nil {
 		return nil, err
 	}
 	body, err := w.clean()
@@ -322,7 +342,12 @@ func (s *MemoryService) Change(ctx context.Context, id string, c MemoryChange) (
 	if err = s.checkOwner(ctx, before.owner(), true); err != nil {
 		return nil, err
 	}
-	m, err := s.store.ChangeMemory(ctx, tenantID, id, c.Version, callerSubject(ctx), func(m *Memory) error { return c.apply(m, s.now()) })
+	m, err := s.store.ChangeMemory(ctx, tenantID, id, c.Version, callerSubject(ctx), func(m *Memory) error {
+		if applyErr := c.apply(m, s.now()); applyErr != nil || m.State != MemoryActive {
+			return applyErr
+		}
+		return m.reachesRuns(s.gitHubHost)
+	})
 	if err != nil {
 		return nil, err
 	}

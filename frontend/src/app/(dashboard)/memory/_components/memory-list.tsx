@@ -152,7 +152,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
     </Card>
   );
 
-  const add = data.can_write && (
+  const add = data.can_write && data.reaches_runs && (
     <Button
       variant="outline"
       size="sm"
@@ -193,6 +193,14 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
       <Stack gap="relaxed" minWidth="none">
         {hidden && <Alert variant="error">{problem.message}</Alert>}
         {error && <Alert variant="error">{`This may be out of date. ${error}`}</Alert>}
+        {!data.reaches_runs && (
+          <Callout variant="warning">
+            <Text size="supporting">
+              No run gets these memories: runs know only repositories on the GitHub host of this
+              platform. You can retire them, and not add others or bring one back.
+            </Text>
+          </Callout>
+        )}
         {!data.can_write && (
           <Text size="caption" color="muted">
             You can read these memories. To change them you need {permission}.
