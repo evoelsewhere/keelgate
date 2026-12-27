@@ -6,6 +6,7 @@ import type {
   AgentType,
   Factory,
   FactoryActivity,
+  FactoryLimitState,
   FactoryPeople,
   FactoryRight,
   FactoryStepFigures,
@@ -757,6 +758,61 @@ export const PEOPLE: FactoryPeople = {
   names: { usr_9d51a3: 'Maya Chen', usr_b2c840: 'Tomas Lind', usr_42b7e9: 'Dev Operator' },
 };
 
+/** A limit with some of each kind, and one agent that is over it. */
+export const LIMIT: FactoryLimitState = {
+  limit: {
+    connections: ['github'],
+    tools: null,
+    models: ['anthropic/claude-haiku'],
+    skills: null,
+    internet: 'hosts',
+    hosts: ['*.example.com'],
+    monthly_usd: 200,
+  },
+  month_usd: 63.7,
+  stopped: [
+    {
+      id: 'at-writer',
+      slug: 'writer',
+      name: 'Writer',
+      over: ['the connection team-slack', 'the model anthropic/claude-opus'],
+    },
+  ],
+};
+
+/** What the lists of the tab Limits offer. */
+export const OFFERS: MockRoutes = {
+  'GET /api/agents/connectors': {
+    data: ['github', 'gitlab', 'jira', 'team-slack'].map((name) => ({
+      name,
+      adapter: name,
+      actions: [],
+      baseline: [],
+      ...(name === 'team-slack' && { integration: 'slack' }),
+    })),
+  },
+  'GET /api/agents/mcp-tools': {
+    servers: [
+      { name: 'docs', display_name: 'Docs' },
+      { name: 'tracker', display_name: 'Tracker' },
+    ],
+    catalog: [],
+  },
+  'GET /api/models': {
+    data: [
+      ['anthropic/claude-haiku', 'Claude Haiku'],
+      ['anthropic/claude-opus', 'Claude Opus'],
+      ['google/gemini-flash', 'Gemini Flash'],
+    ].map(([id, display_name]) => ({
+      id,
+      display_name,
+      status: 'available',
+      capabilities: ['chat'],
+    })),
+  },
+  'GET /api/skills/bundles': { data: [{ slug: 'house-style', name: 'House style' }] },
+};
+
 export function factoryRoutes(
   factories: [Factory, FactoryActivity][],
   {
@@ -770,6 +826,7 @@ export function factoryRoutes(
       factories.flatMap(([f, activity]) => [
         [`GET /api/agents/factories/${f.id}`, f],
         [`GET /api/agents/factories/${f.id}/activity`, activity],
+        [`GET /api/agents/factories/${f.id}/limit`, { limit: null, month_usd: 12.4, stopped: [] }],
         [`GET /api/policy/factories/${f.id}/people`, PEOPLE],
       ]),
     ),

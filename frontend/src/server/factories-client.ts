@@ -3,7 +3,13 @@ import 'server-only';
 
 import { agentsRequest } from '@keelgate/server/agents-write';
 import { segment } from '@keelgate/server/path-segment';
-import type { Factory, FactoryActivity, FactoryWrite } from '@keelgate/shared/api';
+import type {
+  Factory,
+  FactoryActivity,
+  FactoryLimit,
+  FactoryLimitState,
+  FactoryWrite,
+} from '@keelgate/shared/api';
 
 const FACTORIES = '/api/v1/factories';
 
@@ -29,3 +35,17 @@ export const deleteFactory = (accessToken: string, id: string, release: boolean)
     accessToken,
     { method: 'DELETE' },
   );
+
+export const getLimit = (accessToken: string, id: string) =>
+  agentsRequest<FactoryLimitState>(`${FACTORIES}/${segment(id)}/limit`, accessToken);
+
+/** A limit that stops agents is a 409 that names them, until `stop_agents` agrees. */
+export const setLimit = (
+  accessToken: string,
+  id: string,
+  body: { limit: FactoryLimit | null; stop_agents?: boolean },
+) =>
+  agentsRequest<FactoryLimitState>(`${FACTORIES}/${segment(id)}/limit`, accessToken, {
+    method: 'PUT',
+    body,
+  });

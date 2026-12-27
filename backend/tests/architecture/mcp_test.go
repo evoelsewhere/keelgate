@@ -469,6 +469,7 @@ var writeTools = map[string]struct {
 	"agents.environments.suggest": {"agents/suggestions.go", "SuggestionRequest", []string{"files"}},
 	"factories.create":            {file: "agents/factories.go", body: "FactoryWrite"},
 	"factories.update":            {file: "agents/factories.go", body: "FactoryChange"},
+	"factories.set_limit":         {"agents/factory_limit.go", "FactoryLimitWrite", []string{"limit"}}, // given field by field
 	"factories.set_role":          {file: "policyservice/api/handlers_factory_people.go", body: "setFactoryRoleRequest"},
 	"agents.imports.create":       {file: "agents/repository_imports.go", body: "RepositoryImportRequest"},
 	"agents.imports.preview": {"agents/repository_imports.go", "RepositoryImportRequest", []string{

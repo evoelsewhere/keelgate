@@ -3,7 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
-import type { Factory, FactoryActivity, Flow } from '@keelgate/shared/api';
+import type { Factory, FactoryActivity, FactoryLimitState, Flow } from '@keelgate/shared/api';
 import { FactoryPage } from './factory-page';
 import {
   ALERT_DESK,
@@ -13,6 +13,8 @@ import {
   DESK_AGENTS,
   DESK_TRIGGERS,
   DESK_WITHOUT_FLOW,
+  LIMIT,
+  OFFERS,
   NO_ACTIVITY,
   PLAIN_ACTIVITY,
   RELEASE_NOTES,
@@ -394,6 +396,40 @@ export const AddPerson: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add person' }));
     await within(document.body).findByText('Maya Chen', { selector: '[role=dialog] *' });
+  },
+};
+
+const limits = (state: FactoryLimitState, factory = SUPPORT, more: MockRoutes = {}): Story =>
+  story(factory, NO_ACTIVITY(factory), {
+    query: { tab: 'limits' },
+    routes: { ...OFFERS, [`GET /api/agents/factories/${SUPPORT.id}/limit`]: state, ...more },
+  });
+
+/** What its agents may use and cost. One is over it, and starts no run. */
+export const Limits: Story = limits(LIMIT);
+
+/** Nothing is limited yet. */
+export const LimitsOpen: Story = limits({ limit: null, month_usd: 12.4, stopped: [] });
+
+export const LimitsReadOnly: Story = limits(LIMIT, { ...SUPPORT, rights: ['read'] });
+
+/** A limit that some agents are over is saved once the person has seen which. */
+export const LimitStopsAgents: Story = {
+  ...limits({ ...LIMIT, stopped: [] }, SUPPORT, {
+    [`PUT /api/agents/factories/${SUPPORT.id}/limit`]: () =>
+      new Response(
+        JSON.stringify({
+          message: 'agents use more',
+          details: { reason: 'stops_agents', agents: LIMIT.stopped },
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+  }),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(await page.findByRole('radio', { name: /None/ }));
+    await userEvent.click(await page.findByRole('button', { name: 'Save limits' }));
+    await within(document.body).findByRole('dialog');
   },
 };
 

@@ -46,6 +46,8 @@ type triggerStore interface {
 // agentTypeReader reads an agent type as a given bearer. Asked with the caller's bearer, it answers can_run for the caller.
 type agentTypeReader interface {
 	GetAgentType(ctx context.Context, caller agentsclient.Caller, id string) (agentsclient.AgentType, error)
+	// GetFactoryLimit returns what the factory allows, nil for no limit.
+	GetFactoryLimit(ctx context.Context, caller agentsclient.Caller, factoryID string) (*policy.FactoryLimit, error)
 }
 
 // TriggerService owns a trigger's lifecycle: creating it with the identity and
@@ -403,9 +405,7 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 		}
 	}
 	if req.TargetKind == TargetKindMessage {
-		t.TargetKind, t.FactoryID = TargetKindMessage, factoryColumn(req.FactoryID)
-		t.Message, err = s.messages.resolve(tenantID, *req.Message)
-		return t, principal, nil, err
+		return t, principal, nil, s.buildMessage(ctx, t, req)
 	}
 	if req.TargetKind != TargetKindRouted {
 		var at *agentsclient.AgentType
@@ -413,23 +413,42 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 			return nil, "", nil, err
 		}
 		t.AgentTypeID, t.AgentSlug = at.ID, at.Slug
-		return t, principal, triggerRunScopes(at.Slug), nil
+		return t, principal, triggerRunScopes(at.Slug), s.checkLimits(ctx, t, at.FactoryLimit)
 	}
+	scopes, err = s.buildRouted(ctx, t, req, bind)
+	return t, principal, scopes, err
+}
+
+// buildMessage makes t send the message of the request, within the limit of its factory.
+func (s *TriggerService) buildMessage(ctx context.Context, t *Trigger, req CreateTriggerRequest) (err error) {
+	t.TargetKind, t.FactoryID = TargetKindMessage, factoryColumn(req.FactoryID)
+	if t.Message, err = s.messages.resolve(t.TenantID, *req.Message); err != nil {
+		return err
+	}
+	limit, err := s.messageLimit(ctx, t.FactoryID)
+	if err != nil {
+		return err
+	}
+	return s.checkLimits(ctx, t, limit)
+}
+
+// buildRouted makes t choose among the agents of the request, and returns the scopes of its grant.
+func (s *TriggerService) buildRouted(ctx context.Context, t *Trigger, req CreateTriggerRequest, bind binder) (scopes []string, err error) {
 	t.TargetKind = TargetKindRouted
 	if t.Routing, err = resolveRouting(ctx, req.Routing, bind); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
 	if err = t.Routing.oneFactory(nil); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
 	t.Routing.Router = t.Routing.routerKind()
 	if err = restrictRouting(t); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
 	if scopes, err = routedGrantScopes(t.Routing); err != nil {
-		return nil, "", nil, err
+		return nil, err
 	}
-	return t, principal, scopes, nil
+	return scopes, s.checkLimits(ctx, t, t.Routing.limits...)
 }
 
 // applyWebhookCreate copies a webhook trigger's source, matching and sender rules onto t, and returns the source's principal.
@@ -746,6 +765,9 @@ func (s *TriggerService) applyKindEdits(ctx context.Context, t *Trigger, claims 
 		return err
 	}
 	if err := s.applyKindUpdate(ctx, t, req); err != nil {
+		return err
+	}
+	if err := s.checkMessageLimit(ctx, t, req); err != nil {
 		return err
 	}
 	return s.authorizeCheckEdit(ctx, claims, &before, t, req)

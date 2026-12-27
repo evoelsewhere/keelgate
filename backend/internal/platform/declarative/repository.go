@@ -1,6 +1,10 @@
 package declarative
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+)
 
 // RepositoryUIDPrefix starts the UID of every item that an import from a repository created or took over.
 const RepositoryUIDPrefix = "repository:"
@@ -43,6 +47,8 @@ type ImportTerms struct {
 	TakeOver bool `json:"take_over,omitempty"`
 	// StartDisabled creates a trigger turned off. A trigger that exists keeps its state.
 	StartDisabled bool `json:"start_disabled,omitempty"`
+	// Limit is what the factory of the import allows, nil for no limit.
+	Limit *policy.FactoryLimit `json:"limit,omitempty"`
 }
 
 // Holding says who holds a name.

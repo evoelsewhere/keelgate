@@ -495,6 +495,8 @@ export const ApiRoute = {
       `${API_BASE}/agents/factories/${encodeURIComponent(id)}`,
     activity: (id: string): `${typeof API_BASE}/agents/factories/${string}/activity` =>
       `${API_BASE}/agents/factories/${encodeURIComponent(id)}/activity`,
+    limit: (id: string): `${typeof API_BASE}/agents/factories/${string}/limit` =>
+      `${API_BASE}/agents/factories/${encodeURIComponent(id)}/limit`,
     people: (id: string): `${typeof API_BASE}/policy/factories/${string}/people` =>
       `${API_BASE}/policy/factories/${encodeURIComponent(id)}/people`,
     person: (

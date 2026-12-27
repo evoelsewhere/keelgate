@@ -97,6 +97,7 @@ type RunService struct {
 	runtime    provisioner
 	pubsub     *PubSub
 	authz      *Authz
+	limits     factoryLimits // what a factory allows its runs; nil limits nothing
 	cfg        RunServiceConfig
 	logger     logging.Logger
 	resolver   *ScopeResolver    // resolves the runtime-environment brief; nil = no brief
@@ -316,6 +317,9 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, ask
 	chosen, err := s.authorizeRunModel(ctx, req, *at, startedBy)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanAuthorizeRunModel)
+		return nil, nil, runChain{}, nil, none, err
+	}
+	if err = s.checkFactoryLimits(ctx, *at, chosen.model); err != nil {
 		return nil, nil, runChain{}, nil, none, err
 	}
 	return at, startedBy, chain, sources, chosen, nil
@@ -1039,6 +1043,9 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		return err
 	}
 	if err = checkRunAcceptsMessage(ctx, at, run); err != nil {
+		return err
+	}
+	if err = s.checkFactoryLimits(ctx, *at, ""); err != nil {
 		return err
 	}
 	tagged, mentions, err := s.tagMessage(ctx, *at, run, req.Mentions)

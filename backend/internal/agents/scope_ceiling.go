@@ -29,9 +29,12 @@ type callerScopeSource interface {
 }
 
 // checkCeiling refuses an agent whose grant, resolved by r, would hold a scope
-// the caller does not. keelgate-agents provisions the grant as SYSTEM, which the
+// the caller does not, or use something its factory does not allow. keelgate-agents provisions the grant as SYSTEM, which the
 // policy service exempts from its own ceiling.
 func (s *AgentTypeService) checkCeiling(ctx context.Context, at AgentType, r *ScopeResolver) error {
+	if err := checkFactoryLimit(ctx, s.limits, at, r); err != nil {
+		return err
+	}
 	return s.checkCeilingWith(ctx, at, r, s.callers)
 }
 

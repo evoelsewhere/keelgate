@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 // RunOutcomes counts the runs that finished in a window.
@@ -278,6 +279,8 @@ type AgentType struct {
 	TrialOf string `json:"trial_of,omitempty"`
 	// untriedReason is why a person saves this version past the gate. It goes into the event of the update and is not stored.
 	untriedReason string
+	// FactoryLimit is what the factory allows its agents, nil for no limit. It is set on the read of one agent.
+	FactoryLimit *policy.FactoryLimit `json:"factory_limit,omitempty"`
 	// CanRun and CanEdit are the caller's own permissions on this agent, set per
 	// request on reads: CanRun by the run-start check, CanEdit by the mode write
 	// check. Triggers ask CanRun for a caller before binding. Absent means not

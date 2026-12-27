@@ -1142,6 +1142,8 @@ type agentsStub struct {
 	atSlugs map[string]string
 	// atFactories are the factories of single agents.
 	atFactories map[string]string
+	// limits are what factories allow, as JSON by factory id.
+	limits      map[string]string
 	atDelegated map[string]bool
 
 	// agentTypes is what GET /api/v1/agent-types lists.
@@ -1221,8 +1223,13 @@ func newAgentsStub() *agentsStub {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status < 300 {
-			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t,"can_edit":%t,"factory_id":%q}`, r.PathValue("id"), tenant, slug, identityMode, canRun, canEdit, factory)
+			fmt.Fprintf(w, `{"id":%q,"tenant_id":%q,"slug":%q,"identity_mode":%q,"can_run":%t,"can_edit":%t,"factory_id":%q,"factory_limit":%s}`, r.PathValue("id"), tenant, slug, identityMode, canRun, canEdit, factory, cmp.Or(as.limits[factory], "null"))
 		}
+	})
+	mux.HandleFunc("GET /api/v1/factories/{id}", func(w http.ResponseWriter, r *http.Request) {
+		as.mu.Lock()
+		defer as.mu.Unlock()
+		fmt.Fprintf(w, `{"id":%q,"limit":%s}`, r.PathValue("id"), cmp.Or(as.limits[r.PathValue("id")], "null"))
 	})
 	mux.HandleFunc("GET /api/v1/agent-types", func(w http.ResponseWriter, r *http.Request) {
 		as.mu.Lock()

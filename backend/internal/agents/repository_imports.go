@@ -200,6 +200,8 @@ type repositoryImportStore interface {
 	KeepFactory(ctx context.Context, i *RepositoryImport) error
 	// ClaimDueRepositoryImports locks up to limit imports that are due.
 	ClaimDueRepositoryImports(ctx context.Context, every, lease time.Duration, limit int) ([]RepositoryImport, error)
+	// FactoryLimit returns the limit of the import's factory, nil for none.
+	FactoryLimit(ctx context.Context, tenantID, factoryID string) (*policy.FactoryLimit, error)
 }
 
 // importTenants says which tenants may be written. Active is false for a tenant that is suspended or gone.
@@ -895,11 +897,15 @@ func (s *RepositoryImportService) applyItem(ctx context.Context, imp *Repository
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("encode spec: %w", err)
 	}
+	limit, err := s.store.FactoryLimit(ctx, imp.TenantID, imp.ID)
+	if err != nil {
+		return declarative.Result{}, err
+	}
 	return s.appliers[item.Kind].Apply(ctx, declarative.Item{
 		TenantID: imp.TenantID, Namespace: "repository/" + imp.ID, Name: item.Resource.Name,
 		UID: declarative.RepositoryUID(imp.ID, item.Kind, item.Resource.Name), Generation: item.Resource.Generation(),
 		Spec: spec, Repository: publicHost + "/" + imp.Repository, Refs: refs,
-		Import: &declarative.ImportTerms{Ceiling: imp.ceiling, TakeOver: takeOver, StartDisabled: imp.StartDisabled},
+		Import: &declarative.ImportTerms{Ceiling: imp.ceiling, TakeOver: takeOver, StartDisabled: imp.StartDisabled, Limit: limit},
 	})
 }
 

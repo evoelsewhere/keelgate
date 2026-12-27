@@ -28,6 +28,8 @@ type memFactories struct {
 	agents   []memberAgent
 	triggers []memberTrigger
 	err      error
+	limits   map[string]*policy.FactoryLimit
+	cost     float64
 }
 
 func (m *memFactories) ListRepositoryImports(_ context.Context, tenantID string) ([]RepositoryImport, error) {
@@ -55,6 +57,22 @@ func (m *memFactories) DeleteFactory(_ context.Context, _, id string, release bo
 	}
 	m.own = slices.DeleteFunc(m.own, func(f Factory) bool { return f.ID == id })
 	return nil
+}
+
+func (m *memFactories) FactoryLimitsOf(context.Context, string) (map[string]*policy.FactoryLimit, error) {
+	return m.limits, nil
+}
+
+func (m *memFactories) SetFactoryLimit(_ context.Context, f Factory, limit *policy.FactoryLimit, _ string) error {
+	if m.limits == nil {
+		m.limits = map[string]*policy.FactoryLimit{}
+	}
+	m.limits[f.ID] = limit
+	return nil
+}
+
+func (m *memFactories) FactoryMonthCost(context.Context, string, string) (float64, error) {
+	return m.cost, nil
 }
 
 func (m *memFactories) FactoryMembers(_ context.Context, tenantID string) ([]memberAgent, []memberTrigger, error) {
