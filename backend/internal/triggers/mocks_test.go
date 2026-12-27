@@ -1850,7 +1850,7 @@ func (m *mockRepository) EnqueueAlert(_ context.Context, p *PendingDelivery, pla
 	}
 	waiting := found.PendingDelivery
 	at := place(&waiting, running)
-	found.DeliveryID, found.Fields, found.AlertStarts, found.EnqueuedAt = at.row.DeliveryID, at.row.Fields, at.row.AlertStarts, now
+	found.DeliveryID, found.Fields, found.AlertStarts = at.row.DeliveryID, at.row.Fields, at.row.AlertStarts
 	if !at.keep {
 		found.dispatchAfter = now.Add(at.delay)
 	}

@@ -2128,8 +2128,8 @@ func (r *postgresRepository) EnqueueCoalescing(ctx context.Context, p *PendingDe
 // one row the caller is about to enqueue.
 //
 // Oldest rather than newest: when a trigger is behind, the freshest events are
-// the ones still worth acting on. A fire that a free slot takes is no backlog and
-// is never evicted.
+// the ones still worth acting on. An alert that repeats is as fresh as its last
+// message. A fire that a free slot takes is no backlog and is never evicted.
 //
 // depth is the ceiling INCLUDING the fire about to be added, so the offset is
 // depth-1. Trimming to depth and then inserting left the backlog one over its
@@ -2162,7 +2162,7 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		      AND  p.id IN (
 		        SELECT id FROM trigger_pending_deliveries
 		        WHERE  trigger_id = $1 AND claimed_at IS NULL
-		        ORDER  BY enqueued_at DESC
+		        ORDER  BY COALESCE(repeated_at, enqueued_at) DESC
 		        OFFSET $3
 		      )
 		      AND  p.id NOT IN (`+startingNextSQL+`)

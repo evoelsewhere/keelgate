@@ -47,7 +47,8 @@ func (r *postgresRepository) AlertKnown(ctx context.Context, triggerID, key stri
 }
 
 // EnqueueAlert locks the trigger first, as EnqueueCoalescing does, so that two
-// messages of one alert cannot both find that none waits.
+// messages of one alert cannot both find that none waits. The alert keeps its
+// place in the queue, however often it repeats.
 func (r *postgresRepository) EnqueueAlert(ctx context.Context, p *PendingDelivery, place func(waiting *PendingDelivery, running bool) alertPlace) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		var lockedID string
@@ -93,7 +94,7 @@ func (r *postgresRepository) EnqueueAlert(ctx context.Context, p *PendingDeliver
 			var tag pgconn.CommandTag
 			tag, err = tx.Exec(ctx, `
 				UPDATE trigger_pending_deliveries
-				SET    delivery_id = $2, fields = $3, alert_starts = $4, trace_parent = $5, enqueued_at = now(),
+				SET    delivery_id = $2, fields = $3, alert_starts = $4, trace_parent = $5, repeated_at = now(),
 				       dispatch_after = CASE WHEN $6 THEN dispatch_after ELSE now() + make_interval(secs => $7) END
 				WHERE  id = $1 AND claimed_at IS NULL
 			`, waiting.ID, at.row.DeliveryID, fields, at.row.AlertStarts, storage.NullIfZero(at.row.TraceParent), at.keep, at.delay.Seconds())

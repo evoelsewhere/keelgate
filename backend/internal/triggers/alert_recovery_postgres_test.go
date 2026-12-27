@@ -242,3 +242,26 @@ func TestPostgres_AlertRunsAreFoundByIndex(t *testing.T) {
 		t.Errorf("plan reads the keys without their index:\n%s", plan.String())
 	}
 }
+
+// An alert that repeats while it waits keeps its place, and is not the first that
+// a full backlog drops.
+func TestPostgres_ARepeatKeepsThePlaceOfItsAlert(t *testing.T) {
+	r, tenant := testRepo(t)
+	tr := seedAlertTrigger(t, r, tenant, 1)
+	admitAlertNews(t, r, tr, "firing", "first")
+	second := admitAlertNews(t, r, tr, "firing", "second")
+	third := admitAlertNews(t, r, tr, "firing", "third")
+	first := admitAlertNews(t, r, tr, "firing", "first") // it still fires
+	if got := claimedDeliveries(t, r, tenant); !slices.Equal(got, []string{first}) {
+		t.Fatalf("claimed %v, want the alert that waits longest, %s", got, first)
+	}
+	// Its start failed, and it waits again. No slot is free then.
+	if _, err := r.pool.Exec(t.Context(), `UPDATE trigger_pending_deliveries SET claimed_at = NULL WHERE delivery_id = $1`, first); err != nil {
+		t.Fatalf("return the fire: %v", err)
+	}
+	seedAlertRun(t, r, tr, "other", "active")
+	evicted, err := r.TrimPending(t.Context(), tr.ID, 3)
+	if err != nil || len(evicted) != 1 || evicted[0].DeliveryID != second {
+		t.Errorf("evicted %+v, %v, want the alert that is silent for longest, %s, and not %s or %s", evicted, err, second, first, third)
+	}
+}
