@@ -1,5 +1,6 @@
 // The look of each kind of node in a factory's diagram (DESIGN.md, Factory diagrams).
 
+import type { CSSProperties } from 'react';
 import type { IconName } from '@keelgate/hades';
 import type { EdgeKind } from '../../_lib/flow-layout';
 import type { NodeKind } from '../../_lib/flow-model';
@@ -35,6 +36,18 @@ export const fillOf = (color: string) =>
     tint(`oklch(from ${color} 0.82 c h)`, 26, 'var(--color-surface)'),
     tint(color, 11, 'var(--color-background)'),
   );
+
+/**
+ * Moves the one dash of a line with `pathLength` 100 along it, again and again. `from` is where the dash starts: its own
+ * length to come in from before the line, 0 on a closed one. Nobody sees it who asks for less motion, since the line is
+ * clear unless it moves.
+ */
+export const runAlong = (from: number, seconds: number): CSSProperties =>
+  ({
+    '--flow-from': from,
+    opacity: 0,
+    animation: `flow-run ${seconds}s linear infinite`,
+  }) as CSSProperties;
 
 /** A tint of a colour over what is behind it. */
 export const tint = (color: string, percent: number, on = 'transparent') =>

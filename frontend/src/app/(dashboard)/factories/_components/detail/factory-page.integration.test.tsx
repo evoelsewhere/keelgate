@@ -44,8 +44,10 @@ import {
   SOURCES,
   GENERAL,
   SUPPORT,
+  DESK_ENVIRONMENTS,
   agentOf,
   triggerOf,
+  withBudget,
 } from '../factories-mock-data';
 
 function serve(
@@ -57,6 +59,10 @@ function serve(
     http.get('/api/agents/factories/:id', () => HttpResponse.json(factory)),
     http.get('/api/agents/factories/:id/activity', () => HttpResponse.json(activity)),
     http.get('/api/agents/types', () => HttpResponse.json({ data: DESK_AGENTS })),
+    http.get('/api/agents/types/:id', ({ params }) =>
+      HttpResponse.json({ data: withBudget(DESK_AGENTS.find((a) => a.id === params['id'])!) }),
+    ),
+    http.get('/api/agents/environments', () => HttpResponse.json({ data: DESK_ENVIRONMENTS })),
     http.get('/api/trigger-sources', () => HttpResponse.json({ data: SOURCES })),
     http.get('/api/triggers', () => HttpResponse.json({ data: { triggers, stats: null } })),
     http.get('/api/agents/insights', () => HttpResponse.json(DESK_INSIGHTS)),
@@ -142,7 +148,7 @@ describe('FactoryPage', () => {
       '/triggers?trigger=tr-desk-build-check',
     );
     expect(panel.getByRole('group', { name: 'Last 7 days' })).toHaveTextContent(
-      'Runs41Sent back11Half takeunder 45mSpend$12.60',
+      'Runs41Sent back11Half take under45mSpend$12.60',
     );
     await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
     expect(query().get('step')).toBe('build');
@@ -174,6 +180,52 @@ describe('FactoryPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(query().get('step')).toBeNull();
     expect(places()).toEqual(before);
+  });
+
+  it('says in the modal what is at work, which start is off and what follows', async () => {
+    serve(DESK);
+    open(DESK, '?step=build');
+    const modal = within(await screen.findByRole('dialog', { name: 'Build' }));
+    expect(modal.getByText('Works')).toBeInTheDocument();
+    const work = await modal.findByRole('group', { name: 'In work here' });
+    expect(work).toHaveTextContent(
+      /PR .170Say which address a parcel goes towaits for a reply, 1h/,
+    );
+    // What waits for a person stands still beside what is at work.
+    expect(work.querySelectorAll('.animate-pulse')).toHaveLength(1);
+    await waitFor(() =>
+      expect(modal.getByRole('group', { name: 'Starts when' })).toHaveTextContent(
+        'An issue is openedOffdesk-new',
+      ),
+    );
+    await waitFor(() =>
+      expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent(
+        'BuilderModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildMay usegithub: issues:write, pulls:write, contents:write (limited to shop)Runs at once1Limits$10.00 a run, $100.00 a month',
+      ),
+    );
+    await userEvent.click(modal.getByRole('link', { name: 'Build check' }));
+    expect(query().get('step')).toBe('build-check');
+
+    // Two agents are folded to their names and models.
+    const two = within(await screen.findByRole('dialog', { name: 'Build check' }));
+    const agents = two.getByRole('group', { name: 'Agents' });
+    expect(agents).toHaveTextContent(
+      'Build verifierclaude-sonnet-5-6, high effortRisk reviewerclaude-sonnet-5-6, high effort',
+    );
+    await userEvent.click(two.getByRole('button', { name: 'Details of Risk reviewer' }));
+    await waitFor(() => expect(agents).toHaveTextContent('Limits$10.00 a run'));
+  });
+
+  it('moves only where an agent is at work', async () => {
+    serve(DESK);
+    open(DESK);
+    const check = await node(/^Build check:/);
+    await waitFor(() => expect(check.querySelector('[data-at-work]')).not.toBeNull());
+    expect(check.querySelector('.animate-pulse')).not.toBeNull();
+    expect((await node(/^QA:/)).querySelector('[data-at-work], .animate-pulse')).toBeNull();
+    // PR #168 and PR #164 came from Build. PR #170 waits for a reply, so its line is still.
+    const lines = [...document.querySelectorAll('[data-moving]')];
+    expect(lines.map((l) => l.getAttribute('data-moving'))).toEqual(['build>build-check']);
   });
 
   it('shows the logo of the platform that a trigger comes from', async () => {

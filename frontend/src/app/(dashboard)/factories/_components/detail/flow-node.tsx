@@ -2,12 +2,12 @@
 
 /** @tier 3: factories-scoped. One node of a factory's diagram: a button with its icon, name, lines and tickets. */
 
-import { Button, Icon, Stack, Text } from '@keelgate/hades';
+import { Button, Icon, Stack, StatusDot, Text } from '@keelgate/hades';
 import type { FactoryTicket } from '@keelgate/shared/api';
 import { LINE_SIZE, NODE_INSET, TITLE_SIZE, type PlacedNode } from '../../_lib/flow-layout';
 import { followers, type FlowModel, type FlowNode } from '../../_lib/flow-model';
-import { ticketName, ticketRef } from '../../_lib/factory-words';
-import { byTheme, fillOf, KIND_LOOK, tint } from './tones';
+import { isMoving, ticketName, ticketRef } from '../../_lib/factory-words';
+import { byTheme, fillOf, KIND_LOOK, runAlong, tint } from './tones';
 
 /** As long as a badge stays readable at the corner of a node. */
 const REF_MAX = 12;
@@ -74,11 +74,45 @@ function TicketBadge({ tickets }: { tickets: FactoryTicket[] }) {
         pointerEvents: 'none',
       }}
     >
-      <Stack style={{ width: 6, height: 6, borderRadius: 3, background: 'var(--color-accent)' }} />
+      <StatusDot status="accent" size="sm" pulse={tickets.some(isMoving)} />
       <Text as="span" mono style={{ fontSize: 11, lineHeight: 1, whiteSpace: 'nowrap' }}>
         {text}
       </Text>
     </Stack>
+  );
+}
+
+/** A light that goes around a step while an agent works there. */
+function WorkLight({ w, h }: { w: number; h: number }) {
+  return (
+    <svg
+      aria-hidden
+      data-at-work
+      width={w}
+      height={h}
+      style={{
+        position: 'absolute',
+        left: -1,
+        top: -1,
+        overflow: 'visible',
+        pointerEvents: 'none',
+      }}
+    >
+      <rect
+        x="1"
+        y="1"
+        width={w - 2}
+        height={h - 2}
+        rx="9"
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        pathLength={100}
+        strokeDasharray="22 78"
+        style={runAlong(0, 3.6)}
+      />
+    </svg>
   );
 }
 
@@ -186,6 +220,7 @@ export function FlowNodeButton({
           ))}
         </Stack>
       </Stack>
+      {tickets.some(isMoving) && <WorkLight w={placed.w} h={placed.h} />}
       {tickets.length > 0 && <TicketBadge tickets={tickets} />}
     </Button>
   );

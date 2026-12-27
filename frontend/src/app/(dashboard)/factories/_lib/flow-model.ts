@@ -318,6 +318,10 @@ export function edgesOfWay(model: FlowModel, way: string[]): Set<string> {
   return out;
 }
 
+/** The lines on which tickets came to the step they are at. How a ticket reached its first step is not recorded. */
+export const arrivals = (model: FlowModel, tickets: Pick<FactoryTicket, 'path'>[]): Set<string> =>
+  new Set(tickets.flatMap((t) => [...edgesOfWay(model, wayOf(t).slice(-2))]));
+
 /** What follows a step, for the panel, the list and screen readers. */
 export function followers(model: FlowModel, id: string) {
   const title = (node: string) => model.nodes.find((n) => n.id === node)?.title ?? node;

@@ -69,6 +69,9 @@ const inFrame = (base: Story, frame: typeof PHONE | typeof TABLET): Story => ({
 /** A step is chosen, tickets are in work, and one of them waits for a reply. */
 export const WithFlow: Story = story(DESK, DESK_ACTIVITY(), { query: { step: 'build-check' } });
 
+/** A step that many things start, one of them turned off, and that has two tickets in work. */
+export const BuildStep: Story = story(DESK, DESK_ACTIVITY(), { query: { step: 'build' } });
+
 export const NothingChosen: Story = story(DESK, DESK_ACTIVITY());
 
 /** The way of one ticket, which came back once. */

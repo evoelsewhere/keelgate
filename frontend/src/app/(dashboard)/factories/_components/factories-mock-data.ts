@@ -204,7 +204,41 @@ export const agentOf = (slug: string, name = AGENT_NAMES[slug] ?? slug): AgentTy
   updated_at: minutesAgo(2 * DAY),
 });
 
-export const DESK_AGENTS: AgentType[] = Object.keys(AGENT_NAMES).map((slug) => agentOf(slug));
+/** What an agent of the desk works with. Only the builder may change code. */
+const workOf = (slug: string): Partial<AgentType> => ({
+  reasoning_effort: 'high',
+  environments: [
+    { environment_id: slug === 'product-owner' ? 'env-light' : 'env-dev', is_default: true },
+  ],
+  bundles: ['desk-core', slug === 'builder' ? 'desk-build' : 'desk-checks'],
+  connectors: [
+    {
+      connection: 'github',
+      actions: [
+        'issues:write',
+        'pulls:write',
+        slug === 'builder' ? 'contents:write' : 'contents:read',
+      ],
+      resources: ['shop'],
+    },
+  ],
+});
+
+export const DESK_AGENTS: AgentType[] = Object.keys(AGENT_NAMES).map((slug) => ({
+  ...agentOf(slug),
+  ...workOf(slug),
+}));
+
+/** One agent as its own page reads it, with the budget that the list leaves out. */
+export const withBudget = (agent: AgentType): AgentType => ({
+  ...agent,
+  budget: { per_run_limit_usd: 10, limit_usd: 100, reset_cadence: 'monthly' },
+});
+
+export const DESK_ENVIRONMENTS = [
+  { id: 'env-dev', name: 'Desk dev' },
+  { id: 'env-light', name: 'Desk light' },
+];
 
 const firedAt = (last: string | null): NonNullable<Trigger['stats']> => ({
   last_fired_at: last,
@@ -725,6 +759,10 @@ export function factoryRoutes(
       ]),
     ),
     'GET /api/agents/types': { data: agents },
+    ...Object.fromEntries(
+      agents.map((a) => [`GET /api/agents/types/${a.id}`, { data: withBudget(a) }]),
+    ),
+    'GET /api/agents/environments': { data: DESK_ENVIRONMENTS },
     'GET /api/trigger-sources': { data: SOURCES },
     'GET /api/triggers': { data: { triggers, stats: null } },
     'GET /api/agents/insights': DESK_INSIGHTS,

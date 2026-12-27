@@ -418,6 +418,20 @@
   }
 }
 
+/* ─── Factory diagram keyframes ──────────────────────────────────────────── */
+
+/* A light that runs along a line or around a step at work. */
+@keyframes flow-run {
+  from {
+    opacity: 1;
+    stroke-dashoffset: var(--flow-from);
+  }
+  to {
+    opacity: 1;
+    stroke-dashoffset: -100;
+  }
+}
+
 /* ─── Collapsible keyframes ──────────────────────────────────────────────── */
 
 @keyframes collapsible-down {
