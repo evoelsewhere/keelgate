@@ -204,6 +204,10 @@ func TestClaudeProfile_Launch(t *testing.T) {
 		t.Errorf("env EXECUTABLE=%q MODEL=%q HOME=%q TOOL_SEARCH=%q TOKEN=%q", env["CLAUDE_CODE_EXECUTABLE"],
 			env["ANTHROPIC_MODEL"], env["HOME"], env["ENABLE_TOOL_SEARCH"], env["KEELGATE_RUN_TOKEN"])
 	}
+	// Above the 12 minutes that the tool gateway gives a call at most.
+	if env["MCP_TOOL_TIMEOUT"] != "780000" || env["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] != "780000" {
+		t.Errorf("env MCP_TOOL_TIMEOUT=%q IDLE=%q, want 13 minutes for both", env["MCP_TOOL_TIMEOUT"], env["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"])
+	}
 	if got, err := os.ReadFile(filepath.Join(runfs.HomeDir(workDir), ".claude", "settings.json")); err != nil || strings.TrimSpace(string(got)) != "{}" {
 		t.Errorf("settings.json = %q, %v", got, err)
 	}

@@ -295,6 +295,9 @@ func transportCause(err error) error {
 
 // failureReason classifies an upstream error for logs.
 func failureReason(err error) string {
+	if _, ok := errors.AsType[*ToolTimeoutError](err); ok {
+		return "timeout"
+	}
 	switch {
 	case errors.Is(err, ErrUpstreamAuthFailed):
 		return "auth_failed"

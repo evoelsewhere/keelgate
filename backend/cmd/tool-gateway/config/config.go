@@ -89,6 +89,12 @@ type Config struct {
 		ReintrospectIntervalSecs int `yaml:"reintrospectIntervalSecs"`
 	} `yaml:"introspection"`
 
+	Calls struct {
+		// TimeoutSecs is how long a tool of an MCP server may take, 10 minutes
+		// when unset. The gateway cuts it at 12: the harnesses wait 13.
+		TimeoutSecs int `yaml:"timeoutSecs"`
+	} `yaml:"calls"`
+
 	Observability struct {
 		ServiceName string `yaml:"serviceName"`
 	} `yaml:"observability"`
@@ -108,6 +114,14 @@ func (c *Config) ReintrospectInterval() time.Duration {
 		return 5 * time.Minute
 	}
 	return time.Duration(c.Introspection.ReintrospectIntervalSecs) * time.Second
+}
+
+// CallTimeout returns how long a tool may take, defaulting to 10 minutes.
+func (c *Config) CallTimeout() time.Duration {
+	if c.Calls.TimeoutSecs <= 0 {
+		return 10 * time.Minute
+	}
+	return time.Duration(c.Calls.TimeoutSecs) * time.Second
 }
 
 // BundlePollInterval returns the evaluator bundle-poll interval, default 30s.

@@ -118,7 +118,10 @@ func (p *codexProfile) Prepare(workDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	env := append([]string{"CODEX_HOME=" + home, "CODEX_PATH=" + codexPath, "KEELGATE_INFERENCE_KEY=keelgate-managed"}, p.cfg.ExtraEnv...)
+	env := append([]string{"CODEX_HOME=" + home, "CODEX_PATH=" + codexPath, "KEELGATE_INFERENCE_KEY=keelgate-managed",
+		// codex-acp leaves out a server of session/new that config.toml names, and
+		// codexGatewayMCPTOML names those of the gateway.
+		"DISABLE_MCP_CONFIG_FILTERING=true"}, p.cfg.ExtraEnv...)
 	// HOME and TMPDIR last: nothing earlier may move the agent off the only
 	// directory Landlock makes writable.
 	return append(env, homeEnv...), nil
@@ -134,7 +137,7 @@ func (p *codexProfile) ClientCapabilities() map[string]any {
 // review and adds the run's skills root, whose .agents/skills Codex reads.
 func (p *codexProfile) SessionParams(workDir string) acpSessionParams {
 	return acpSessionParams{
-		CWD: workDir, MCPServers: acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers), Mode: codexFullAccessMode,
+		CWD: workDir, MCPServers: codexGatewayServers(p.cfg), Mode: codexFullAccessMode,
 		AdditionalDirectories: []string{runfs.SkillsDir(workDir)},
 	}
 }
@@ -385,6 +388,24 @@ KEELGATE_RUN_ID              = %q
 `, codexToolTimeoutSecs, cfg.SessionManagerURL, cfg.RunID)
 }
 
+// codexGatewayServers are the gateway's MCP servers. One with the name of the
+// runtime server would take its table in config.toml, so it is left out.
+func codexGatewayServers(cfg CodexRunnerConfig) []acp.McpServer {
+	return slices.DeleteFunc(acpGatewayServers(cfg.ToolGatewayURL, cfg.MCPServers), func(s acp.McpServer) bool { return s.Http.Name == reservedServerName })
+}
+
+// codexGatewayMCPTOML gives the tools of the gateway's MCP servers their time,
+// which session/new has no field for. Codex waits 5 minutes otherwise. It merges
+// a server of session/new into the table of its name, and refuses a table
+// without a url.
+func codexGatewayMCPTOML(cfg CodexRunnerConfig) string {
+	var b strings.Builder
+	for _, s := range codexGatewayServers(cfg) {
+		fmt.Fprintf(&b, "\n[mcp_servers.%s]\nurl = %s\ntool_timeout_sec = %d\n", tomlString(s.Http.Name), tomlString(s.Http.Url), codexToolTimeoutSecs)
+	}
+	return b.String()
+}
+
 // codexPluginsTOML renders the roles of the plugins' agents and the plugins'
 // local MCP servers. A name is made of letters, digits, '.', '_' and '-' only,
 // so it is a quoted key that ends where it should.
@@ -420,8 +441,9 @@ WORKSPACE                    = %s
 	return b.String()
 }
 
-// codexToolTimeoutSecs is above the stand-in's own limits to start and call, and above provisionTimeout in
-// cmd/keelgate-runtime-mcp.
+// codexToolTimeoutSecs is above the stand-in's own limits to start and call, above provisionTimeout in
+// cmd/keelgate-runtime-mcp, and above the 12 minutes that the tool gateway gives a call at most. A run
+// without an event for 15 minutes is ended.
 const codexToolTimeoutSecs = 780
 
 // codexItem holds the App Server ThreadItem fields the profile rebuilds from a
@@ -689,7 +711,7 @@ goals = false
 # Without it Codex lists skills to the model by name alone.
 omit_skill_descriptions = false
 %s`, codexProvider, cfg.Model, effortTOML, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir,
-		codexRuntimeMCPTOML(cfg)+codexPluginsTOML(cfg, workDir))
+		codexRuntimeMCPTOML(cfg)+codexGatewayMCPTOML(cfg)+codexPluginsTOML(cfg, workDir))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)

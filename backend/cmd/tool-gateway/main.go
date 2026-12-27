@@ -124,7 +124,7 @@ func realMain() error {
 		}
 		defer func() { _ = redis.Close() }()
 		blocklist := storage.NewJTIBlocklist(redis)
-		proxy := toolgateway.NewProxy(creds, tgc.Current.App.Version, logger).WithConsoleEndpoints(console)
+		proxy := toolgateway.NewProxy(creds, tgc.Current.App.Version, logger).WithConsoleEndpoints(console).WithCallTimeout(tgc.Current.CallTimeout())
 		// MCP OAuth (RFC 9728): the MCP route challenges unauthenticated clients
 		// toward the protected-resource metadata, which the metadata controller
 		// serves and which points at the identity authorization server. All URLs
