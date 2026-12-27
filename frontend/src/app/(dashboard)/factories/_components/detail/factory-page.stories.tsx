@@ -13,6 +13,8 @@ import {
   DESK_AGENTS,
   DESK_TRIGGERS,
   DESK_WITHOUT_FLOW,
+  EXPORT,
+  FILES,
   LIMIT,
   OFFERS,
   NO_ACTIVITY,
@@ -430,6 +432,53 @@ export const LimitStopsAgents: Story = {
     await userEvent.click(await page.findByRole('radio', { name: /None/ }));
     await userEvent.click(await page.findByRole('button', { name: 'Save limits' }));
     await within(document.body).findByRole('dialog');
+  },
+};
+
+const REPOSITORIES: MockRoutes = {
+  [`GET /api/agents/factories/${SUPPORT.id}/export`]: FILES,
+  'GET /api/agents/connectors': {
+    data: [{ name: 'github-example-org', adapter: 'github_app' }],
+  },
+  'GET /api/agents/environment-suggestions': {
+    repositories: ['example-org/agents', 'example-org/shop'],
+  },
+  'GET /api/agents/repository-import-branches': { branches: ['live', 'main'], default: 'main' },
+};
+
+const intoRepository = (factory: Factory): Story =>
+  story(factory, NO_ACTIVITY(factory), { query: { tab: 'repository' }, routes: REPOSITORIES });
+
+/** A factory of the console can go into a repository. */
+export const NoRepository: Story = intoRepository(SUPPORT);
+
+export const ExportWaiting: Story = intoRepository({ ...SUPPORT, export: EXPORT });
+
+/** GitHub merged it, and the files cannot be read as they are now. */
+export const ExportTrouble: Story = intoRepository({
+  ...SUPPORT,
+  export: {
+    ...EXPORT,
+    error:
+      'the repository cannot be imported: keelgate/agents/helper.yaml: spec.model.name: must not be empty',
+  },
+});
+
+export const ExportClosed: Story = intoRepository({
+  ...SUPPORT,
+  export: { ...EXPORT, state: 'closed' },
+});
+
+export const Export: Story = {
+  ...NoRepository,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Export to a repository' }),
+    );
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    await dialog.findByRole('option', { name: 'example-org/agents' });
+    await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'example-org/agents');
+    await dialog.findByText(/go into the repository/);
   },
 };
 

@@ -393,6 +393,31 @@ manages the factory sets it, in the console on the tab **Limits** or with the MC
 - It does not bound the scopes of the platform, such as that to start runs of another agent. The maker's own scopes do.
 - General has no limit.
 
+### Into a repository
+
+A factory of the console can go into a repository. Who manages it does that on the tab **Repository**, or with the MCP tool
+`factories.export`.
+
+| Route | Does |
+|---|---|
+| `GET /api/v1/factories/{id}/export` | the files: `keelgate.yml`, and one for each agent, trigger and environment |
+| `GET .../export/archive` | the same as a ZIP |
+| `POST .../export` | opens a pull request with them |
+| `DELETE .../export` | stops waiting for the pull request, which stays open |
+
+- **The files are those that an import reads.** `folder` names where they go, `keelgate` when it is left out.
+- **`left_out` names what a file cannot hold**, with the reason: a trigger that starts agents of several factories, runs a
+  command or sends to a web address, and a name that a file does not allow. It stays in the console and goes on working. A
+  connection is named, and its credential is never in a file. Memory, evals and runs are not exported.
+- **The pull request takes** the scopes `contents:write` and `pulls:write` of the connection for that repository, beside those of
+  an import. The GitHub App needs the same permissions. The repository may have no `keelgate.yml`, and the folder no YAML file.
+- **Once it is merged**, which keelgate checks every minute, the factory follows the branch. It keeps its id, and so its people,
+  limit and history. The import takes over the agents, triggers and environments of the pull request and nothing else, and what
+  it brings is bounded by the scopes of the person who opened it.
+- An environment that another repository or a file holds cannot follow this one, so its agents are left out of a pull request. A
+  download has them.
+- Every field of a resource has to come back from an export. `TestExport_SaysEveryFieldOf...` fails for one that does not.
+
 ### From a repository: `keelgate.yml`
 
 A repository can hold the environments, agents and triggers of a factory. `keelgate.yml` at its root says where they are. A

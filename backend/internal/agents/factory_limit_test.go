@@ -32,8 +32,9 @@ func onlyModels(models ...string) *policy.FactoryLimit {
 
 // An agent is saved only within the limit of its factory, whoever saves it and whatever they hold.
 func TestAgents_StayWithinTheLimitOfTheirFactory(t *testing.T) {
-	svc, repo, _, _ := newTestServiceWithEval(t, allowAllEvaluator{})
-	svc.at.SetCallerScopes(heldScopes{"inference:use", "inference:invoke", "egress:connect", "connection:read"})
+	held := heldScopes{"inference:use", "inference:invoke", "egress:connect", "connection:read"}
+	svc, _, _, _ := newTestServiceWithEval(t, allowAllEvaluator{})
+	svc.at.SetCallerScopes(held)
 	limits := &fakeLimits{limits: map[string]*policy.FactoryLimit{"f-1": onlyModels("anthropic/haiku")}}
 	svc.at.SetFactoryLimits(limits)
 	ctx := WithCallerBearer(withRunCallerCtx(t.Context(), "t1", "ann"), "token")
@@ -57,6 +58,10 @@ func TestAgents_StayWithinTheLimitOfTheirFactory(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// Another service, since the first one still sets up the agents it created.
+	svc, repo, _, _ := newTestServiceWithEval(t, allowAllEvaluator{})
+	svc.at.SetCallerScopes(held)
+	svc.at.SetFactoryLimits(limits)
 	seedAgentType(t, repo, AgentType{ID: "a", TenantID: "t1", Slug: "a", FactoryID: "f-1", ModelID: new("anthropic/haiku"), GrantScopes: deriveInferenceScopes("anthropic/haiku"), State: AgentTypeStateActive})
 	seedAgentType(t, repo, AgentType{ID: "b", TenantID: "t1", Slug: "b", FactoryID: "f-2", ModelID: new("anthropic/opus"), GrantScopes: deriveInferenceScopes("anthropic/opus"), State: AgentTypeStateActive})
 	for name, tc := range map[string]struct {

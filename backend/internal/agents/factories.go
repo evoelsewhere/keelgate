@@ -66,6 +66,8 @@ type Factory struct {
 	// Import is the repository that holds the factory, nil for one of the console.
 	Import    *RepositoryImport `json:"import,omitempty"`
 	CreatedAt time.Time         `json:"created_at"`
+	// Export is the pull request that puts the factory into a repository, nil without one.
+	Export *FactoryExport `json:"export,omitempty"`
 	// Limit is what the agents of the factory may use and cost, nil for no limit.
 	Limit *policy.FactoryLimit `json:"limit,omitempty"`
 	// Rights are what the caller may do in the factory, by the names of policy.Factory*. They only drive the UI.
@@ -124,6 +126,8 @@ type factoryStore interface {
 	FactoryMembers(ctx context.Context, tenantID string) ([]memberAgent, []memberTrigger, error)
 	// FactoryLimitsOf returns the limits of the tenant's factories by their ids.
 	FactoryLimitsOf(ctx context.Context, tenantID string) (map[string]*policy.FactoryLimit, error)
+	// FactoryExportsOf returns the exports of the tenant's factories by their ids.
+	FactoryExportsOf(ctx context.Context, tenantID string) (map[string]*FactoryExport, error)
 	SetFactoryLimit(ctx context.Context, f Factory, limit *policy.FactoryLimit, by string) error
 	FactoryMonthCost(ctx context.Context, tenantID, factoryID string) (float64, error)
 }
@@ -261,8 +265,14 @@ func (s *FactoryService) all(ctx context.Context, tenantID string) ([]Factory, e
 	if err != nil {
 		return nil, err
 	}
+	exports, err := s.store.FactoryExportsOf(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
-		out[i].Limit = limits[out[i].ID]
+		if out[i].Limit = limits[out[i].ID]; out[i].Import == nil {
+			out[i].Export = exports[out[i].ID]
+		}
 	}
 	return out, nil
 }

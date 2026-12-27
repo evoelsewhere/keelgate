@@ -4141,6 +4141,35 @@ export interface FactoryLimitState {
   stopped: LimitedAgent[];
 }
 
+/** The files that hold a factory, as an import reads them. Mirrors Go: agents.FactoryFiles. */
+export interface FactoryFiles {
+  files: { path: string; content: string }[];
+  /** What a file cannot hold. It stays in the console as it is. */
+  left_out: { kind: 'agents' | 'triggers' | 'environments'; name: string; why: string }[];
+  notes: string[];
+}
+
+/** The pull request that puts a factory into a repository. Mirrors Go: agents.FactoryExport. */
+export interface FactoryExport {
+  connection: string;
+  repository: string;
+  branch: string;
+  number: number;
+  url: string;
+  /** Closed is closed without a merge. After a merge the factory has an import instead. */
+  state: 'open' | 'closed';
+  error?: string;
+  opened_by: { id: string; name: string };
+  opened_at: string;
+}
+
+export interface FactoryExportRequest {
+  connection: string;
+  repository: string;
+  branch: string;
+  folder?: string;
+}
+
 /** A team of agents with the triggers that start them. Mirrors Go: agents.Factory. */
 export interface Factory {
   id: string;
@@ -4155,6 +4184,8 @@ export interface Factory {
   /** The repository that holds the factory. Left out for one of the console. */
   import?: RepositoryImport;
   created_at: string;
+  /** The pull request that is to put it into a repository. */
+  export?: FactoryExport;
   /** Left out when nothing is limited. */
   limit?: FactoryLimit;
   /** What the caller may do there. Set on reads. */

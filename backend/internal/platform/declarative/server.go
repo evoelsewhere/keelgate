@@ -25,6 +25,7 @@ const ConfigComponent = "config"
 //	GET    /internal/declared/{kind}/{tenant}
 //	GET    /internal/declared/{kind}/{tenant}/{name}
 //	POST   /internal/declared/{kind}/{tenant}/release
+//	GET    /internal/declared/{kind}/{tenant}/{id}/export
 //
 // Paths sit under the service's base path. Only the config command may call them, and an importer the items of its
 // imports.
@@ -89,6 +90,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("DELETE /internal/declared/{kind}/{tenant}/{name}", c.handleDelete)
 	mux.Handle("GET /internal/declared/{kind}/{tenant}", c.handleList)
 	mux.Handle("GET /internal/declared/{kind}/{tenant}/{name}", c.handleHolder)
+	mux.Handle("GET /internal/declared/{kind}/{tenant}/{id}/export", c.handleExport)
 	mux.Handle("POST /internal/declared/{kind}/{tenant}/release", c.handleRelease)
 }
 
@@ -202,6 +204,28 @@ func (c *Controller) handleHolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, held)
+}
+
+func (c *Controller) handleExport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, ok := c.applier(w, r)
+	if !ok {
+		return
+	}
+	ia, holds := a.(ImportApplier)
+	if !holds {
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "a repository cannot hold this kind", nil), nil)
+		return
+	}
+	out, err := ia.Export(ctx, r.PathValue("tenant"), r.PathValue("id"))
+	switch {
+	case errors.Is(err, ErrNoItem):
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, ErrNoItem.Error(), nil), nil)
+	case err != nil:
+		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "export a declared item", nil), err)
+	default:
+		api.JSON(ctx, w, c.logger, http.StatusOK, out)
+	}
 }
 
 // ReleaseRequest is the body of the release endpoint.

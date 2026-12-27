@@ -64,6 +64,7 @@ var routesWithoutTool = map[string]string{
 	"POST /v1/catalog/providers":                                  takesCredential,
 	"POST /v1/catalog/providers/test":                             takesCredential,
 	"PUT /v1/catalog/providers/{name}/credential":                 takesCredential,
+	"GET /api/v1/factories/{id}/export/archive":                   "a ZIP for a browser; factories.files returns the same files",
 	"POST /api/v1/identity/tokens":                                "it returns a long-lived credential, which an agent must not mint",
 	"PUT /v1/plugins/{source}/{name}/programs":                    humanDecision,
 	"PUT /v1/plugins/{source}/{name}/servers/{server}":            humanDecision,
@@ -469,6 +470,7 @@ var writeTools = map[string]struct {
 	"agents.environments.suggest": {"agents/suggestions.go", "SuggestionRequest", []string{"files"}},
 	"factories.create":            {file: "agents/factories.go", body: "FactoryWrite"},
 	"factories.update":            {file: "agents/factories.go", body: "FactoryChange"},
+	"factories.export":            {file: "agents/factory_export.go", body: "FactoryExportRequest"},
 	"factories.set_limit":         {"agents/factory_limit.go", "FactoryLimitWrite", []string{"limit"}}, // given field by field
 	"factories.set_role":          {file: "policyservice/api/handlers_factory_people.go", body: "setFactoryRoleRequest"},
 	"agents.imports.create":       {file: "agents/repository_imports.go", body: "RepositoryImportRequest"},

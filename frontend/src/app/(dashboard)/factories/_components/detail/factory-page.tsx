@@ -50,6 +50,7 @@ import { DeleteFactoryDialog } from '../delete-factory-dialog';
 import { FactoryDialog } from '../factory-dialog';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
+import { ExportTab } from './export-tab';
 import { FlowTab, TicketsMissing } from './flow-tab';
 import { LimitsTab } from './limits-tab';
 import { PeopleTab } from './people-tab';
@@ -126,11 +127,12 @@ export function FactoryPage({ id }: { id: string }) {
 
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const named = tabOf(params.get('tab'));
-  // Without a repository there is no tab for it.
   // General has no people of its own: whoever may see every agent sees it.
   const people = !!factory && !factory.general && (readsGrants || mayIn(factory, 'manage'));
+  // Who manages a factory of the console can put it into a repository there.
+  const canExport = !!factory && !factory.general && !repository && canManage;
   const missing =
-    (named === 'repository' && factory && !repository) ||
+    (named === 'repository' && factory && !repository && !canExport) ||
     (named === 'people' && !people) ||
     (named === 'limits' && !!factory?.general);
   const tab = missing ? 'flow' : named;
@@ -328,7 +330,7 @@ export function FactoryPage({ id }: { id: string }) {
           </TabsTrigger>
           {people && <TabsTrigger value="people">People</TabsTrigger>}
           {!factory.general && <TabsTrigger value="limits">Limits</TabsTrigger>}
-          {repository && <TabsTrigger value="repository">Repository</TabsTrigger>}
+          {(repository || canExport) && <TabsTrigger value="repository">Repository</TabsTrigger>}
         </TabsList>
         <TabsContent value="flow">
           {model.nodes.length === 0 ? (
@@ -385,6 +387,11 @@ export function FactoryPage({ id }: { id: string }) {
         {!factory.general && (
           <TabsContent value="limits">
             <LimitsTab factory={factory} onSaved={read.refresh} />
+          </TabsContent>
+        )}
+        {canExport && (
+          <TabsContent value="repository">
+            <ExportTab factory={factory} onChanged={read.refresh} />
           </TabsContent>
         )}
         {repository && (

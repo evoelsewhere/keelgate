@@ -213,6 +213,10 @@ type importTenants interface {
 // RepositoryImportService imports from repositories and keeps the imports that follow their branch in step.
 type RepositoryImportService struct {
 	store repositoryImportStore
+	// factories, exports and writer let a factory go into a repository. They are nil when nothing may be written there.
+	factories *FactoryService
+	exports   exportStore
+	writer    repositoryWriter
 	// repos reads repositories, with the checks of what the person may read.
 	repos     *SuggestionService
 	appliers  map[string]declarative.ImportApplier
@@ -953,6 +957,7 @@ func (s *RepositoryImportService) Run(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
+		s.checkExports(ctx)
 		s.tick(ctx)
 		timer.Reset(importTick)
 	}
@@ -1067,7 +1072,7 @@ func (s *RepositoryImportService) forgetRead(id string) {
 
 // importProblem says for people why a repository could not be imported. What it does not know stays in the log.
 func importProblem(err error) string {
-	for _, known := range []error{repoimport.ErrInvalid, repoimport.ErrNoFile, errRepositoryNotFound, errNoBranch} {
+	for _, known := range []error{repoimport.ErrInvalid, repoimport.ErrNoFile, errRepositoryNotFound, errNoBranch, errRepositoryImported} {
 		if errors.Is(err, known) {
 			return problemText(err, known)
 		}

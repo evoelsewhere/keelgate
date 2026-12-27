@@ -5,6 +5,9 @@ import { writeRequest } from '@keelgate/lib/write-request';
 import type {
   Factory,
   FactoryActivity,
+  FactoryExport,
+  FactoryExportRequest,
+  FactoryFiles,
   FactoryLimit,
   FactoryLimitState,
   FactoryPeople,
@@ -45,6 +48,17 @@ export const saveLimit = (id: string, limit: FactoryLimit | null, stop = false) 
     limit,
     ...(stop && { stop_agents: true }),
   });
+
+/** The files of a pull request, and what they leave out. */
+export const readFiles = (id: string) =>
+  writeRequest<FactoryFiles>('GET', ApiRoute.factories.export(id));
+
+export const openExport = (id: string, body: FactoryExportRequest) =>
+  writeRequest<FactoryExport>('POST', ApiRoute.factories.export(id), body);
+
+/** The pull request stays open on GitHub. */
+export const cancelExport = (id: string) =>
+  writeRequest<void>('DELETE', ApiRoute.factories.export(id));
 
 export const readPeople = (id: string) =>
   writeRequest<FactoryPeople>('GET', ApiRoute.factories.people(id));

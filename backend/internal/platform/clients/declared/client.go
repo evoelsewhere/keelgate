@@ -83,6 +83,19 @@ func (c *Client) Release(ctx context.Context, kind, tenantID, uids string) error
 	return c.call(ctx, http.MethodPost, "/internal/declared/{kind}/{tenantID}/release", []string{kind, tenantID}, body, http.StatusNoContent, nil)
 }
 
+// errNotFound marks an answer of 404.
+var errNotFound = errors.New("not found")
+
+// Export returns the item with the id as a resource of a repository, or declarative.ErrNoItem.
+func (c *Client) Export(ctx context.Context, kind, tenantID, id string) (declarative.Exported, error) {
+	var out declarative.Exported
+	err := c.call(ctx, http.MethodGet, "/internal/declared/{kind}/{tenantID}/{id}/export", []string{kind, tenantID, id}, nil, http.StatusOK, &out)
+	if errors.Is(err, errNotFound) {
+		return out, declarative.ErrNoItem
+	}
+	return out, err
+}
+
 // ConsoleResources returns the resources created in the console, which
 // keelgate-agents holds. version is the one of the last answer, or "": the
 // answer is Unchanged, without resources, while it is current.
@@ -122,7 +135,11 @@ func (c *Client) send(ctx context.Context, r httpclient.Request, want int, dest 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != want {
-		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		err := c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		if resp.StatusCode == http.StatusNotFound {
+			err = fmt.Errorf("%w: %w", errNotFound, err)
+		}
+		return err
 	}
 	if dest == nil {
 		return nil
@@ -164,4 +181,9 @@ func (k *KindClient) Holder(ctx context.Context, tenantID, name string) (declara
 // Release implements declarative.ImportApplier.
 func (k *KindClient) Release(ctx context.Context, tenantID, uids string) error {
 	return k.client.Release(ctx, k.kind, tenantID, uids)
+}
+
+// Export implements declarative.ImportApplier.
+func (k *KindClient) Export(ctx context.Context, tenantID, id string) (declarative.Exported, error) {
+	return k.client.Export(ctx, k.kind, tenantID, id)
 }

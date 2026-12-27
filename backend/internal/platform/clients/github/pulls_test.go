@@ -1,0 +1,78 @@
+package github
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+)
+
+func TestProposeChange(t *testing.T) {
+	var calls []string
+	pullStatus := http.StatusCreated
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/repos/acme/shop"))
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		wrong := ""
+		answer := `{}`
+		switch strings.TrimPrefix(r.URL.Path, "/repos/acme/shop") {
+		case "/git/commits/base":
+			answer = `{"sha":"base","tree":{"sha":"base-tree"}}`
+		case "/git/trees":
+			tree, _ := body["tree"].([]any)
+			first, _ := tree[0].(map[string]any)
+			if body["base_tree"] != "base-tree" || len(tree) != 2 || first["path"] != "a.yaml" || first["content"] != "a: 1\n" || first["mode"] != "100644" {
+				wrong = string(raw)
+			}
+			answer = `{"sha":"new-tree"}`
+		case "/git/commits":
+			if body["tree"] != "new-tree" || body["message"] != "Add it" {
+				wrong = string(raw)
+			}
+			answer = `{"sha":"new-commit"}`
+		case "/git/refs":
+			if body["ref"] != "refs/heads/keelgate-x" || body["sha"] != "new-commit" {
+				wrong = string(raw)
+			}
+		case "/pulls":
+			if body["head"] != "keelgate-x" || body["base"] != "main" || body["body"] != "Why" {
+				wrong = string(raw)
+			}
+			answer = `{"number":7,"html_url":"https://github.com/acme/shop/pull/7","state":"open"}`
+			w.WriteHeader(pullStatus)
+		case "/pulls/7":
+			answer = `{"number":7,"state":"closed","merged":true}`
+		}
+		if wrong != "" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("%s %s sent %s", r.Method, r.URL.Path, wrong)
+		}
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+	change := Change{Base: "main", Commit: "base", Branch: "keelgate-x", Title: "Add it", Body: "Why", Files: map[string][]byte{"b.yaml": []byte("b: 1\n"), "a.yaml": []byte("a: 1\n")}}
+	pr, err := c.ProposeChange(t.Context(), "tok", "acme", "shop", change)
+	if err != nil || pr.Number != 7 || pr.URL != "https://github.com/acme/shop/pull/7" {
+		t.Fatalf("pull request = %+v, %v", pr, err)
+	}
+	if want := []string{"GET /git/commits/base", "POST /git/trees", "POST /git/commits", "POST /git/refs", "POST /pulls"}; !slices.Equal(calls, want) {
+		t.Errorf("calls = %v", calls)
+	}
+	if pr, err = c.GetPullRequest(t.Context(), "tok", "acme", "shop", 7); err != nil || !pr.Merged {
+		t.Errorf("read = %+v, %v", pr, err)
+	}
+	// A branch that nobody asked to merge does not stay.
+	calls, pullStatus = nil, http.StatusForbidden
+	_, err = c.ProposeChange(t.Context(), "tok", "acme", "shop", change)
+	if status, ok := errors.AsType[*StatusError](err); !ok || status.Code != http.StatusForbidden || calls[len(calls)-1] != "DELETE /git/refs/heads/keelgate-x" {
+		t.Errorf("refused = %v after %v", err, calls)
+	}
+}
