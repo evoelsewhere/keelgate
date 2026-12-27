@@ -597,10 +597,10 @@ func (r *Integration) Validate() error {
 	var c checker
 	c.label(r.Name, 52)
 	s := r.Spec
-	c.oneOf(s.Provider, "spec.provider", "github", "slack", "plane", "gitlab", "atlassian")
+	c.oneOf(s.Provider, "spec.provider", "github", "slack", "plane", "gitlab", "atlassian", "servicenow")
 	c.ok(len(s.DisplayName) <= 128, "spec.displayName", "must be at most 128 characters")
 	for provider, set := range map[string]bool{"github": s.GitHub != nil, "slack": s.Slack != nil, "plane": s.Plane != nil,
-		"gitlab": s.GitLab != nil, "atlassian": s.Atlassian != nil} {
+		"gitlab": s.GitLab != nil, "atlassian": s.Atlassian != nil, "servicenow": s.ServiceNow != nil} {
 		c.ok(set == (s.Provider == provider), "spec."+provider, "set spec.%s for the %s provider and for no other", provider, provider)
 	}
 	if t := s.Tools; t != nil && t.Auth != nil {

@@ -110,6 +110,10 @@ export const MissingScopes: Story = at(WARNED_GITLAB.integration.name, {
   'GET /api/trigger-sources': { data: [sourceOf(WARNED_GITLAB, NO_EVENTS)] },
 });
 
+/** Tools and no events: nothing waits for a first delivery. */
+const SERVICENOW = fromForm('servicenow');
+export const ServiceNow: Story = at(SERVICENOW.integration.name, detailRoutes(SERVICENOW));
+
 const ATLASSIAN = fromForm('atlassian');
 
 export const DeliveryRefused: Story = at(ATLASSIAN.integration.name, {

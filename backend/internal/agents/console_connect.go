@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
-// Connecting Slack, GitLab, Plane and Atlassian with a form. A setup reserves
+// Connecting Slack, GitLab, Plane, Atlassian and ServiceNow with a form. A setup reserves
 // the id, and so the webhook address, before the person has the values. A
 // credential is stored only after the provider accepted it.
 
@@ -170,11 +171,19 @@ func (p providerForm) read(req ProviderForm) (connectValues, error) {
 		return out, malformed(integrations.FieldToken)
 	}
 	out.credentials[fieldToken] = token
-	webhookSecret := strings.TrimSpace(req.WebhookSecret.Reveal())
-	if !p.webhookSecret(webhookSecret) {
-		return out, malformed(integrations.FieldWebhookSecret)
+	if p.webhookSecret != nil {
+		webhookSecret := strings.TrimSpace(req.WebhookSecret.Reveal())
+		if !p.webhookSecret(webhookSecret) {
+			return out, malformed(integrations.FieldWebhookSecret)
+		}
+		out.credentials[fieldWebhookSecret] = webhookSecret
 	}
-	out.credentials[fieldWebhookSecret] = webhookSecret
+	if p.setClient != nil {
+		if !printable(out.clientID, maxClientID) {
+			return out, malformed(integrations.FieldClientID)
+		}
+		return out, nil
+	}
 	clientSecret, err := clientCredential(out.clientID, req.ClientSecret)
 	if err != nil {
 		return out, err
@@ -236,7 +245,7 @@ func (s *IntegrationAuthoring) FinishProviderSetup(ctx context.Context, tenantID
 	// The provider is asked outside the transaction, which locks the setup row.
 	account, err := connector.CheckConsole(ctx, integrations.ConsoleInput{
 		Address: values.address, Account: values.account, Token: values.credentials[fieldToken],
-		Tools: values.tools, AccountLinking: values.clientID != "",
+		ClientID: values.clientID, Tools: values.tools, AccountLinking: form.setClient == nil && values.clientID != "",
 	})
 	if err != nil {
 		return none, err
@@ -319,7 +328,7 @@ func (s *IntegrationAuthoring) formResource(principalID string, form providerFor
 	if !v.feedback {
 		spec.Feedback = &v1.IntegrationFeedback{Enabled: &v.feedback}
 	}
-	if app.ClientID != "" {
+	if app.ClientID != "" && form.setClient == nil {
 		spec.AccountLinking = accountLinking(app.ClientID)
 	}
 	raw, err := s.encodeSpec(st.Name, spec)
@@ -399,11 +408,16 @@ func (s *IntegrationAuthoring) setFormCredentials(ctx context.Context, principal
 			if specErr != nil {
 				return before, nil, specErr
 			}
-			// A new client turns account linking on.
-			if next.AccountLinking == nil {
-				changed = append(changed, "account_linking")
+			after.Details.ClientID = r.clientID
+			if form.setClient != nil {
+				form.setClient(&next, r.clientID)
+			} else {
+				// A new client turns account linking on.
+				if next.AccountLinking == nil {
+					changed = append(changed, "account_linking")
+				}
+				next.AccountLinking = accountLinking(r.clientID)
 			}
-			next.AccountLinking, after.Details.ClientID = accountLinking(r.clientID), r.clientID
 			if after.Spec, specErr = s.encodeSpec(name, next); specErr != nil {
 				return before, nil, specErr
 			}
@@ -420,6 +434,9 @@ func (s *IntegrationAuthoring) setFormCredentials(ctx context.Context, principal
 func (s *IntegrationAuthoring) newFormCredentials(ctx context.Context, form providerForm, row consoleResource,
 	spec v1.IntegrationSpec, req CredentialUpdate,
 ) (replacement, error) {
+	if form.setClient != nil {
+		return s.newSignInClient(ctx, form, row, spec, req)
+	}
 	out := replacement{credentials: map[string]string{}, clientID: strings.TrimSpace(req.ClientID)}
 	token := strings.TrimSpace(req.Token.Reveal())
 	webhookSecret := strings.TrimSpace(req.WebhookSecret.Reveal())
@@ -447,7 +464,32 @@ func (s *IntegrationAuthoring) newFormCredentials(ctx context.Context, form prov
 	if !printable(token, check.MaxCredentialSize) {
 		return out, malformed(integrations.FieldToken)
 	}
-	account, err := s.checkSameAccount(ctx, form, row, spec, token)
+	account, err := s.checkSameAccount(ctx, form, row, spec, token, "")
+	if err != nil {
+		return out, err
+	}
+	out.credentials[fieldToken], out.account = token, &account
+	return out, nil
+}
+
+// newSignInClient reads the new secret of the client a provider signs in with,
+// and its new id when the client is another one.
+func (s *IntegrationAuthoring) newSignInClient(ctx context.Context, form providerForm, row consoleResource,
+	spec v1.IntegrationSpec, req CredentialUpdate,
+) (replacement, error) {
+	out := replacement{credentials: map[string]string{}, clientID: cmp.Or(strings.TrimSpace(req.ClientID), row.Details.ClientID)}
+	token := strings.TrimSpace(req.Token.Reveal())
+	switch {
+	case req.PrivateKey.Reveal() != "" || req.WebhookSecret.Reveal() != "" || req.ClientSecret.Reveal() != "":
+		return out, invalidf("this integration takes only token, with client_id for another client")
+	case req.Version <= 0 || token == "":
+		return out, invalidf("version and token are required")
+	case !printable(token, check.MaxCredentialSize):
+		return out, malformed(integrations.FieldToken)
+	case !printable(out.clientID, maxClientID):
+		return out, malformed(integrations.FieldClientID)
+	}
+	account, err := s.checkSameAccount(ctx, form, row, spec, token, out.clientID)
 	if err != nil {
 		return out, err
 	}
@@ -458,7 +500,7 @@ func (s *IntegrationAuthoring) newFormCredentials(ctx context.Context, form prov
 // checkSameAccount tests a new token and refuses one of another workspace,
 // group or site.
 func (s *IntegrationAuthoring) checkSameAccount(ctx context.Context, form providerForm, row consoleResource,
-	spec v1.IntegrationSpec, token string,
+	spec v1.IntegrationSpec, token, clientID string,
 ) (integrations.ConsoleAccount, error) {
 	var none integrations.ConsoleAccount
 	connector := s.connectors[spec.Provider]
@@ -467,7 +509,7 @@ func (s *IntegrationAuthoring) checkSameAccount(ctx context.Context, form provid
 	}
 	different := &integrations.CheckError{Field: integrations.FieldToken, Reason: integrations.ReasonDifferentAccount}
 	in := integrations.ConsoleInput{
-		Address: row.Details.Address, Token: token, Tools: toolsEnabled(spec), AccountLinking: spec.AccountLinking != nil,
+		Address: row.Details.Address, Token: token, ClientID: clientID, Tools: toolsEnabled(spec), AccountLinking: spec.AccountLinking != nil,
 	}
 	if form.account != nil {
 		in.Account = row.Details.Account

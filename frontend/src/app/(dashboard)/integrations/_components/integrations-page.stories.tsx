@@ -99,6 +99,7 @@ export const SlackForm: Story = form('slack');
 export const GitLabForm: Story = form('gitlab');
 export const PlaneForm: Story = form('plane');
 export const AtlassianForm: Story = form('atlassian');
+export const ServiceNowForm: Story = form('servicenow');
 
 /** A refused token, at its field. */
 export const RefusedToken: Story = {

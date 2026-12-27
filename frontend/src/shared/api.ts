@@ -3440,7 +3440,8 @@ export interface EventPage {
 // Integrations domain  (keelgate-agents read API, identity account links)
 // ---------------------------------------------------------------------------
 
-export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab' | 'atlassian';
+export type IntegrationProvider =
+  'github' | 'slack' | 'plane' | 'gitlab' | 'atlassian' | 'servicenow';
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {
@@ -3501,7 +3502,7 @@ export interface IntegrationConsole {
   installation_url: string;
   /** The GitHub account that posts comments. Absent when the App posts them. */
   comment_account?: string;
-  /** The Slack team id, GitLab group, Plane workspace or Atlassian site. Not for GitHub. */
+  /** The Slack team id, GitLab group, Plane workspace, Atlassian site or ServiceNow instance. Not for GitHub. */
   account?: string;
   /** The origin of a self-hosted GitLab or Plane. */
   address?: string;
@@ -3576,7 +3577,7 @@ export interface ProviderSetupForm {
   workspace?: string;
   site?: string;
   token: string;
-  webhook_secret: string;
+  webhook_secret?: string;
   client_id?: string;
   client_secret?: string;
   tools?: boolean;

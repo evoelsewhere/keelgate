@@ -3,6 +3,7 @@ import type { FormProvider, IntegrationProvider } from '@keelgate/shared/api';
 import { ATLASSIAN_GUIDE } from './atlassian';
 import { GITLAB_GUIDE } from './gitlab';
 import { PLANE_GUIDE } from './plane';
+import { SERVICENOW_GUIDE } from './servicenow';
 import { SLACK_GUIDE } from './slack';
 import type { ProviderGuide } from './types';
 
@@ -13,6 +14,7 @@ export const PROVIDER_GUIDES: Record<FormProvider, ProviderGuide> = {
   gitlab: GITLAB_GUIDE,
   plane: PLANE_GUIDE,
   atlassian: ATLASSIAN_GUIDE,
+  servicenow: SERVICENOW_GUIDE,
 };
 
 export const isFormProvider = (provider: IntegrationProvider): provider is FormProvider =>

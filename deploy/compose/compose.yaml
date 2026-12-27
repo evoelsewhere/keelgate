@@ -453,7 +453,7 @@ services:
       # A second copy of the platform settings, for keelgate-mcp, which must not read the registry.
       KEELGATE_CONFIG_PLATFORM_OUT: /var/lib/keelgate/platform
       # The same address as in the config service below.
-      KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp
+      KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp,servicenow=http://slack-mcp:8100/servicenow/mcp
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
       KEELGATE_COMPONENT_NAME: config
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/config_credential
@@ -532,7 +532,7 @@ services:
     image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}slack-mcp:${KEELGATE_TAG:-latest}
     <<: *hardened
     stop_grace_period: 40s
-    # Slack's API is on the internet.
+    # Slack's API and the ServiceNow instances are on the internet.
     networks: [keelgate-control, keelgate-egress]
     environment:
       <<: *service-env
@@ -614,7 +614,7 @@ services:
       # The MCP servers of this bundle: keelgate's own, and the one behind each Slack integration. The Slack address is
       # also in registry.platformEndpoints of config/cmd.tool-gateway.yaml, and the two must be equal.
       KEELGATE_CONFIG_KEELGATE_MCP: http://mcp:8095/mcp
-      KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp
+      KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp,servicenow=http://slack-mcp:8100/servicenow/mcp
       KEELGATE_COMPONENT_NAME: config
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/config_credential
     secrets: [config_credential]

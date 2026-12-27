@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 — integrations-scoped. Connects Slack, GitLab, Plane or Atlassian: a name first, which
- * reserves the webhook address, then the steps in the other system and the values to bring back.
+ * @tier 3 — integrations-scoped. Connects a provider with a form: a name first, which reserves
+ * the webhook address, then the steps in the other system and the values to bring back.
  * A credential typed here lives in this form only, until the provider check passes and it is saved.
  */
 
@@ -151,7 +151,9 @@ function Steps({ steps, setup }: { steps: SetupStep[]; setup: ProviderSetup }) {
     <Stack gap="comfortable" role="list" aria-label="Steps">
       {steps.map((step) => (
         <Stack key={step.text} gap="tight" role="listitem" minWidth="none">
-          <Text size="supporting">{step.text}</Text>
+          <Text size="supporting" style={{ overflowWrap: 'anywhere' }}>
+            {step.text}
+          </Text>
           {step.copy && (
             <CopyField label={step.copy.label} value={setup[step.copy.value]} mono wrap />
           )}
@@ -230,7 +232,8 @@ function ValuesForm({
 
   const typed = (name: FieldName | 'display_name') => (values[name] ?? '').trim();
   const account = guide.account;
-  const linking = typed('client_id') !== '' || typed('client_secret') !== '';
+  const signsIn = guide.clientSignsIn === true;
+  const linking = !signsIn && (typed('client_id') !== '' || typed('client_secret') !== '');
 
   const problems: Partial<Record<FieldName, string | null>> = {
     ...(account && {
@@ -238,8 +241,14 @@ function ValuesForm({
     }),
     address: guide.selfHosted ? addressProblem(typed('address')) : null,
     token: /^[\x21-\x7e]+$/.test(typed('token')) ? null : `Paste the ${guide.token.label}.`,
-    webhook_secret: guide.secret.problem(typed('webhook_secret')),
-    client_id: linking && !typed('client_id') ? `Enter the ${guide.client.id} too.` : null,
+    webhook_secret: guide.secret?.problem(typed('webhook_secret')) ?? null,
+    client_id: signsIn
+      ? /^[\x21-\x7e]+$/.test(typed('client_id'))
+        ? null
+        : `Paste the ${guide.client.id}.`
+      : linking && !typed('client_id')
+        ? `Enter the ${guide.client.id} too.`
+        : null,
     client_secret:
       linking && !typed('client_secret') ? `Enter the ${guide.client.secret} too.` : null,
   };
@@ -273,7 +282,8 @@ function ValuesForm({
     setRefusal(null);
     const body: ProviderSetupForm = {
       token: typed('token'),
-      webhook_secret: typed('webhook_secret'),
+      ...(guide.secret && { webhook_secret: typed('webhook_secret') }),
+      ...(signsIn && { client_id: typed('client_id') }),
       tools,
       ...(typed('display_name') && { display_name: typed('display_name') }),
       ...(account && { [account.name]: account.read(typed(account.name)) }),
@@ -300,6 +310,12 @@ function ValuesForm({
         : res.message,
     );
   }
+
+  const clientId = (
+    <FormField id={`${formId}-client_id`} label={guide.client.id} {...errorOf('client_id')}>
+      <Input mono {...field('client_id')} />
+    </FormField>
+  );
 
   return (
     <>
@@ -336,6 +352,7 @@ function ValuesForm({
               <Input mono inputMode="url" {...field('address')} />
             </FormField>
           )}
+          {signsIn && clientId}
           <FormField
             id={`${formId}-token`}
             label={guide.token.label}
@@ -344,34 +361,38 @@ function ValuesForm({
           >
             <Input type="password" mono {...field('token')} />
           </FormField>
-          <FormField
-            id={`${formId}-webhook_secret`}
-            label={guide.secret.label}
-            hint={guide.secret.hint}
-            {...errorOf('webhook_secret')}
-          >
-            <Input type="password" mono {...field('webhook_secret')} />
-          </FormField>
+          {guide.secret && (
+            <FormField
+              id={`${formId}-webhook_secret`}
+              label={guide.secret.label}
+              hint={guide.secret.hint}
+              {...errorOf('webhook_secret')}
+            >
+              <Input type="password" mono {...field('webhook_secret')} />
+            </FormField>
+          )}
 
-          <Stack gap="tight">
-            <Text size="supporting" weight="emphasis">
-              Account linking (optional)
-            </Text>
-            <Text size="supporting" color="muted">
-              People link their {label} account, so that runs they start count as theirs. Leave both
-              empty to skip it.
-            </Text>
-          </Stack>
-          <FormField id={`${formId}-client_id`} label={guide.client.id} {...errorOf('client_id')}>
-            <Input mono {...field('client_id')} />
-          </FormField>
-          <FormField
-            id={`${formId}-client_secret`}
-            label={guide.client.secret}
-            {...errorOf('client_secret')}
-          >
-            <Input type="password" mono {...field('client_secret')} />
-          </FormField>
+          {!signsIn && (
+            <>
+              <Stack gap="tight">
+                <Text size="supporting" weight="emphasis">
+                  Account linking (optional)
+                </Text>
+                <Text size="supporting" color="muted">
+                  People link their {label} account, so that runs they start count as theirs. Leave
+                  both empty to skip it.
+                </Text>
+              </Stack>
+              {clientId}
+              <FormField
+                id={`${formId}-client_secret`}
+                label={guide.client.secret}
+                {...errorOf('client_secret')}
+              >
+                <Input type="password" mono {...field('client_secret')} />
+              </FormField>
+            </>
+          )}
 
           <MoreSettings>
             <FormField label="Display name" hint={`Leave empty to use the name ${label} gives.`}>

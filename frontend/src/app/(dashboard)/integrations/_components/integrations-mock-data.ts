@@ -1,5 +1,6 @@
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import type {
+  FormProvider,
   Integration,
   IntegrationFault,
   IntegrationLinkCounts,
@@ -39,6 +40,7 @@ const USED_BY: Record<IntegrationProvider, { triggers: number; agents: number }>
   plane: { triggers: 3, agents: 2 },
   gitlab: { triggers: 4, agents: 3 },
   atlassian: { triggers: 3, agents: 3 },
+  servicenow: { triggers: 0, agents: 2 },
 };
 
 function faultOf(kind: IntegrationFault['kind'], name: string): IntegrationFault {
@@ -301,11 +303,12 @@ const SETTINGS: Partial<Record<IntegrationProvider, { url: string; account: stri
   },
   plane: { url: 'https://app.plane.so/example/settings', account: 'example' },
   atlassian: { url: 'https://admin.atlassian.com', account: 'example-org.atlassian.net' },
+  servicenow: { url: 'https://example.service-now.com', account: 'example.service-now.com' },
 };
 
 /** A console integration of a provider with a form. */
 export function fromForm(
-  provider: 'slack' | 'gitlab' | 'plane' | 'atlassian',
+  provider: FormProvider,
   settings: Partial<NonNullable<Integration['console']>> = {},
   overrides: Partial<Integration> = {},
 ): MockIntegration {
@@ -318,8 +321,17 @@ export function fromForm(
     ...mock,
     integration: {
       ...mock.integration,
+      // ServiceNow has tools alone.
+      ...(provider === 'servicenow' && {
+        trigger_source: '',
+        connection: '',
+        mcp_server: mock.integration.name,
+        webhook_path: '',
+        account_linking: { enabled: false, email_matching: false },
+      }),
       console: {
         ...mock.integration.console!,
+        ...(provider === 'servicenow' && { account_linking: false }),
         settings_url: url,
         installation_url: '',
         account,

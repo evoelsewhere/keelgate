@@ -115,7 +115,7 @@ export async function startGithubSetup(
 }
 
 /** The providers with a form. A segment that is none of them never reaches keelgate-agents. */
-const FORM_PROVIDERS = ['slack', 'gitlab', 'plane', 'atlassian'];
+const FORM_PROVIDERS = ['slack', 'gitlab', 'plane', 'atlassian', 'servicenow'];
 
 function formProvider(provider: string): string {
   if (!FORM_PROVIDERS.includes(provider)) throw new ApiError(404, 'not_found', 'unknown provider');

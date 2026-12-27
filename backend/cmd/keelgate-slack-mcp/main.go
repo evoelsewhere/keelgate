@@ -1,6 +1,9 @@
 // keelgate-slack-mcp is the Slack MCP server: Slack tools for every tenant over
 // Streamable HTTP, behind the tool gateway. It holds no token. Each call
 // carries the Slack token the tool gateway sends for the integration.
+//
+// The ServiceNow MCP server runs in the same process, on a route of its own: it
+// is as small, and a small host has one container less.
 package main
 
 import (
@@ -16,12 +19,14 @@ import (
 
 	smc "github.com/evoelsewhere/keelgate/backend/cmd/keelgate-slack-mcp/config"
 	platformapi "github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	servicenowclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/servicenow"
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/servicenowmcp"
 	"github.com/evoelsewhere/keelgate/backend/internal/slackmcp"
 )
 
@@ -64,6 +69,7 @@ func realMain() error {
 		smc.Current.Server.BasePath,
 		mw.MiddlewareChain(mw.TracingMiddleware(), mw.LoggingMiddleware(logger)),
 		slackmcp.NewController(srv, logger),
+		servicenowmcp.NewController(servicenowmcp.NewServer(servicenowclient.NewClient(logger)), logger),
 	)
 
 	serverErr := make(chan error, 1)

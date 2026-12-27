@@ -88,6 +88,8 @@ type ConsoleInput struct {
 	// provider that names the account of the token itself.
 	Account string
 	Token   string
+	// ClientID is the OAuth client that Token is the secret of, for a provider that signs in with one.
+	ClientID string
 	// Tools and AccountLinking say which features need their scopes.
 	Tools          bool
 	AccountLinking bool
@@ -97,7 +99,7 @@ type ConsoleInput struct {
 // provider reports it.
 type ConsoleAccount struct {
 	// ID is the Slack team id, the GitLab group path, the Plane workspace slug
-	// or the Atlassian site host.
+	// or the host of the Atlassian site or ServiceNow instance.
 	ID   string
 	Name string
 	// CloudID is set for Atlassian only.

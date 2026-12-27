@@ -17,7 +17,7 @@ registry:
   serversPath: /etc/keelgate/registry/mcp-servers/servers.json
   secretsDir: /etc/keelgate/registry/mcp-server-secrets
   # Equal to the address in KEELGATE_CONFIG_PLATFORM_MCP of the config service in compose.yaml.
-  platformEndpoints: ["http://slack-mcp:8100/mcp"]
+  platformEndpoints: ["http://slack-mcp:8100/mcp", "http://slack-mcp:8100/servicenow/mcp"]
 policy:
   policyServiceInternalURL: http://policy-service:8083
   bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles

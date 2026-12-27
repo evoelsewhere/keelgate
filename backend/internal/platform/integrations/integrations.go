@@ -40,6 +40,9 @@ type Spec struct {
 	Plane       *PlaneSpec
 	GitLab      *GitLabSpec
 	Atlassian   *AtlassianSpec
+	ServiceNow  *ServiceNowSpec
+	// AccountLinking reports whether the resource declares a sign-in client.
+	AccountLinking bool
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
@@ -92,6 +95,15 @@ type AtlassianSpec struct {
 	CloudID          string
 	APIKeyRef        SecretKeyRef
 	WebhookSecretRef SecretKeyRef
+}
+
+// ServiceNowSpec is the servicenow block of an Integration.
+type ServiceNowSpec struct {
+	// Instance is the instance's host, such as example.service-now.com.
+	Instance string
+	// ClientID is the OAuth client that signs in as one ServiceNow user.
+	ClientID        string
+	ClientSecretRef SecretKeyRef
 }
 
 // SecretKeyRef names one key of a Secret in the integration's namespace.

@@ -97,13 +97,14 @@ function wordsFor(provider: IntegrationProvider, kind: CredentialKind): Words {
       problem: () => null,
     };
   }
+  const secret = guide.secret;
   return {
-    title: guide.secret.replace,
-    label: `New ${guide.secret.label}`,
+    title: secret?.replace ?? '',
+    label: `New ${secret?.label ?? ''}`,
     help: `Set the same value in ${name}. Events are refused while the two differ.`,
     save: 'Save',
     link,
-    problem: guide.secret.problem,
+    problem: secret?.problem ?? (() => null),
   };
 }
 
@@ -143,14 +144,16 @@ export function ReplaceCredentialDialog({
   const words = wordsFor(provider, kind);
   const linkUrl = kind === 'comment_token' ? NEW_TOKEN_URL : settingsUrl;
   const field = kind === 'client' ? 'client_secret' : kind;
+  const guide = isFormProvider(provider) ? PROVIDER_GUIDES[provider] : undefined;
+  // The token of such a provider is the secret of a client, which may be another one now.
+  const withClient = kind === 'client' || (kind === 'token' && guide?.clientSignsIn === true);
   const refused = (at: string) =>
     refusal?.field === at && isFormProvider(provider)
       ? refusalWords(PROVIDER_GUIDES[provider], refusal)
       : null;
   const problem = value.trim() ? words.problem(value.trim()) : null;
   const shown = problem ?? refused(field);
-  const ready =
-    value.trim() !== '' && problem === null && (kind !== 'client' || clientId.trim() !== '');
+  const ready = value.trim() !== '' && problem === null && (!withClient || clientId.trim() !== '');
 
   async function save() {
     if (busy || !ready) return;
@@ -161,7 +164,7 @@ export function ReplaceCredentialDialog({
       name,
       kind === 'client'
         ? { version, client_id: clientId.trim(), client_secret: value.trim() }
-        : { version, [kind]: value },
+        : { version, [kind]: value, ...(withClient && { client_id: clientId.trim() }) },
     );
     if (res.ok) {
       setValue('');
@@ -170,7 +173,7 @@ export function ReplaceCredentialDialog({
     setBusy(false);
     if (res.refusal && isFormProvider(provider)) {
       // A refusal of another field than the ones here is said below them.
-      if (res.refusal.field === field || (kind === 'client' && res.refusal.field === 'client_id')) {
+      if (res.refusal.field === field || (withClient && res.refusal.field === 'client_id')) {
         return setRefusal(res.refusal);
       }
       return setError(refusalWords(PROVIDER_GUIDES[provider], res.refusal));
@@ -214,11 +217,8 @@ export function ReplaceCredentialDialog({
             void save();
           }}
         >
-          {kind === 'client' && isFormProvider(provider) && (
-            <FormField
-              label={PROVIDER_GUIDES[provider].client.id}
-              {...(clientIdError && { error: clientIdError })}
-            >
+          {withClient && guide && (
+            <FormField label={guide.client.id} {...(clientIdError && { error: clientIdError })}>
               <Input
                 mono
                 autoComplete="off"

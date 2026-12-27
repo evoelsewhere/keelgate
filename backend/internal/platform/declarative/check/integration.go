@@ -9,10 +9,11 @@ import (
 // caller sets PlatformMCP.
 func ContractSpec(name, namespace string, s v1.IntegrationSpec) integrations.Spec {
 	spec := integrations.Spec{
-		Name:          name,
-		Namespace:     namespace,
-		DisplayName:   s.DisplayName,
-		EmailMatching: s.AccountLinking != nil && s.AccountLinking.EmailMatching,
+		Name:           name,
+		Namespace:      namespace,
+		DisplayName:    s.DisplayName,
+		AccountLinking: s.AccountLinking != nil,
+		EmailMatching:  s.AccountLinking != nil && s.AccountLinking.EmailMatching,
 		Endpoints: integrations.Endpoints{
 			API: s.Endpoints.API, OAuthAuthorize: s.Endpoints.OAuthAuthorize,
 			OAuthToken: s.Endpoints.OAuthToken, MCP: s.Endpoints.MCP,
@@ -54,6 +55,9 @@ func ContractSpec(name, namespace string, s v1.IntegrationSpec) integrations.Spe
 		spec.Atlassian = &integrations.AtlassianSpec{
 			Site: a.Site, CloudID: a.CloudID, APIKeyRef: ref(a.APIKeyRef), WebhookSecretRef: ref(a.WebhookSecretRef),
 		}
+	}
+	if n := s.ServiceNow; n != nil {
+		spec.ServiceNow = &integrations.ServiceNowSpec{Instance: n.Instance, ClientID: n.ClientID, ClientSecretRef: ref(n.ClientSecretRef)}
 	}
 	return spec
 }

@@ -27,6 +27,7 @@ import (
 	planeclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/plane"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
+	servicenowclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/servicenow"
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
@@ -36,6 +37,7 @@ import (
 	atlassianint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/atlassian"
 	gitlabint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/gitlab"
 	planeint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/plane"
+	servicenowint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/servicenow"
 	slackint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
@@ -597,10 +599,11 @@ func consoleConnectors(logger logging.Logger, allowPrivate bool) map[string]inte
 	public := &httpclient.EndpointGuard{}
 	operator := &httpclient.EndpointGuard{AllowPrivate: allowPrivate}
 	return map[string]integrations.ConsoleConnector{
-		slackint.Provider:     slackint.NewConnector(slackclient.NewGuardedClient(logger, public)),
-		gitlabint.Provider:    gitlabint.NewConnector(gitlabclient.NewGuardedClient(logger, operator)),
-		planeint.Provider:     planeint.NewConnector(planeclient.NewGuardedClient(logger, operator)),
-		atlassianint.Provider: atlassianint.NewConnector(atlassianclient.NewGuardedClient(logger, public)),
+		slackint.Provider:      slackint.NewConnector(slackclient.NewGuardedClient(logger, public)),
+		gitlabint.Provider:     gitlabint.NewConnector(gitlabclient.NewGuardedClient(logger, operator)),
+		planeint.Provider:      planeint.NewConnector(planeclient.NewGuardedClient(logger, operator)),
+		atlassianint.Provider:  atlassianint.NewConnector(atlassianclient.NewGuardedClient(logger, public)),
+		servicenowint.Provider: servicenowint.NewConnector(servicenowclient.NewGuardedClient(logger, public)),
 	}
 }
 

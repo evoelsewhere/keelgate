@@ -323,8 +323,14 @@ func (s *IntegrationService) integration(ctx context.Context, tenantID string, m
 	}
 	e := m.entry
 	if m.connecting {
-		e.Provider, e.TriggerSource, e.Connection = spec.Provider, m.row.Name, m.row.Name
-		e.WebhookPath = "/api/v1/webhooks/" + m.row.ID
+		e.Provider = spec.Provider
+		def, _ := integrations.ByProvider(spec.Provider)
+		if def.Events != nil {
+			e.TriggerSource, e.WebhookPath = m.row.Name, "/api/v1/webhooks/"+m.row.ID
+		}
+		if def.Credentials != nil {
+			e.Connection = m.row.Name
+		}
 		if toolsEnabled(spec) && projectsTools(spec) {
 			e.MCPServer = m.row.Name
 		}

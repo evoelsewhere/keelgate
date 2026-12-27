@@ -37,13 +37,16 @@ export interface ProviderGuide {
   /** A self-hosted system is named by its address. */
   selfHosted?: boolean;
   token: { label: string; hint: string; replace: string };
-  secret: {
+  /** The webhook secret. Absent for a provider that sends no events through its integration. */
+  secret?: {
     label: string;
     hint: string;
     replace: string;
     problem: (value: string) => string | null;
   };
   client: { id: string; secret: string };
+  /** The integration itself signs in with the client, whose secret is the token. No accounts are linked. */
+  clientSignsIn?: boolean;
   /** Said under the tools switch, when not every edition has tools. */
   toolsNote?: string;
   /** A run shows how it went on the item that started it. */
