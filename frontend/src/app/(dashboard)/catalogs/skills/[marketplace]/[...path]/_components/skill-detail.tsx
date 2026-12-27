@@ -193,7 +193,7 @@ export function SkillDetail({
                 maxWidth={{ base: 'full', md: 'compact' }}
                 minWidth={{ base: 'full', md: 'compact' }}
               >
-                <SkillBundlesCard bundles={holding} error={bundlesError} />
+                <SkillBundlesCard skill={skill} bundles={holding} error={bundlesError} />
                 <SkillDetailsCard skill={skill} marketplace={marketplace} stored={!!stored} />
                 <SkillToolsCard tools={skill.tools} />
                 {!!skill.omitted?.length && <SkillOmittedCard omitted={skill.omitted} />}

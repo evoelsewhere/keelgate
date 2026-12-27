@@ -3,10 +3,11 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { BundleSkill } from '@keelgate/shared/api';
 import { updateBundle } from '../../../../_services/skills-api';
+import { pluginOf } from '../../../../_utils/library';
 import { bundleRefs, skillKey, type BundleRow } from '../../../../_types';
 
 interface SkillBundlesState {
-  /** The bundles that hold the skill. */
+  /** The bundles that bring the skill, by itself or with its plugin. */
   holding: BundleRow[];
   /** The bundles it could be added to, declared ones included so the picker can show them disabled. */
   candidates: BundleRow[];
@@ -44,9 +45,10 @@ export function useSkillBundles(skill: BundleSkill, initial: BundleRow[]): Skill
   );
 
   const [holding, candidates] = useMemo(() => {
-    const holds = (b: BundleRow) => b.skills.some((s) => skillKey(s) === key);
+    const holds = (b: BundleRow) =>
+      b.skills.some((s) => skillKey(s) === key) || !!pluginOf(b, skill);
     return [bundles.filter(holds), bundles.filter((b) => !holds(b))];
-  }, [bundles, key]);
+  }, [bundles, key, skill]);
 
   return { holding, candidates, add, pending, error };
 }
