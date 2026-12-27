@@ -129,7 +129,7 @@ func (t *streamTally) responses(r ResponsesStreamResult) {
 // streamStatus is how a stream that reached a provider ended. A client that
 // leaves after the answer and its counts arrived had a finished call.
 func streamStatus(ctx context.Context, tally *streamTally, streamErr error) UsageStatus {
-	gone := ctx.Err() != nil || errors.Is(streamErr, errClientDisconnected)
+	gone := streamErr == nil && ctx.Err() != nil || errors.Is(streamErr, errClientDisconnected)
 	switch {
 	case tally.complete() && (gone || streamErr == nil):
 		return UsageStatusSuccess

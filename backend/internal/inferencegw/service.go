@@ -520,6 +520,16 @@ func (s *Service) ChatCompletionStream(
 // as canceled rather than as a provider failure.
 var errClientDisconnected = errors.New("client disconnected")
 
+// endedBy is why a stream ended with err. A client that left before is the cause
+// of what follows. Ask before the client is told: it leaves then, and the end of
+// its request ends ctx too.
+func endedBy(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return errClientDisconnected
+	}
+	return err
+}
+
 // drainOpenAIStream forwards chunks from upstream to out and returns the token
 // counts of the call. Both the outer receive and inner forward check ctx so a
 // client disconnect is detected promptly even when upstream is idle.
@@ -540,7 +550,7 @@ func drainOpenAIStream(
 				see(result)
 			}
 			if result.Err != nil {
-				streamErr = result.Err
+				streamErr = endedBy(ctx, result.Err)
 				select {
 				case out <- result:
 				case <-ctx.Done():
@@ -594,7 +604,7 @@ func drainAnthropicStream(
 				see(ev)
 			}
 			if ev.Err != nil {
-				streamErr = ev.Err
+				streamErr = endedBy(ctx, ev.Err)
 				select {
 				case out <- ev:
 				case <-ctx.Done():
@@ -2459,7 +2469,7 @@ func drainResponsesStream(
 				see(result)
 			}
 			if result.Err != nil {
-				streamErr = result.Err
+				streamErr = endedBy(ctx, result.Err)
 				responsesStreamTrySend(ctx, out, result)
 				return
 			}
