@@ -1,12 +1,14 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -29,12 +31,19 @@ import (
 const (
 	exportOpen   = "open"
 	exportClosed = "closed"
-	// exportCheckEvery is how often an open export looks at its pull request.
+	// exportCheckEvery is how often an open export looks at its pull request, and closedCheckEvery a closed one, which can be
+	// opened again and merged. After closedCheckFor nobody expects that.
 	exportCheckEvery = time.Minute
+	closedCheckEvery = 10 * time.Minute
+	closedCheckFor   = 28 * 24 * time.Hour
+	// exportLease is how long one request may take to open a pull request. The next one can try after it, so a process that
+	// died is not in the way.
+	exportLease = importTimeout + time.Minute
 )
 
 var (
 	errExportOpen       = errors.New("this factory has an open pull request already. Merge it, or stop waiting for it first")
+	errExportOpening    = errors.New("a pull request of this factory is being opened now. Look at it again in a moment")
 	errExportEmpty      = errors.New("nothing of this factory can be written into a repository")
 	errExportBranch     = errors.New("choose the branch to merge into")
 	errExportWrite      = errors.New("you may not write to this repository through this connection. It takes contents:write and pulls:write")
@@ -73,6 +82,8 @@ type FactoryFiles struct {
 	Notes []string `json:"notes"`
 
 	bundle *repoimport.Bundle
+	// held are the items of the files as they are here, by key.
+	held map[string]declarative.TakeOver
 }
 
 // FactoryExport is the pull request that puts a factory into a repository.
@@ -92,9 +103,14 @@ type FactoryExport struct {
 	OpenedBy ImportApprover `json:"opened_by"`
 	OpenedAt time.Time      `json:"opened_at"`
 
-	items   []string
+	held    map[string]declarative.TakeOver
 	ceiling []string
 }
+
+// errExportRefused is what GitHub says against the pull request, such as a rule for the names of branches.
+type errExportRefused string
+
+func (e errExportRefused) Error() string { return "GitHub refused the pull request: " + string(e) }
 
 // FactoryExportRequest says where a factory goes.
 type FactoryExportRequest struct {
@@ -108,13 +124,18 @@ type FactoryExportRequest struct {
 
 // exportStore keeps the exports. A factory has one at most.
 type exportStore interface {
-	// PutFactoryExport adds the export in the place of a closed one, or is errExportOpen.
+	// ReserveFactoryExport keeps others from opening a pull request of the factory for the lease. It is errExportOpen when one is
+	// open, and errExportOpening while another request has it.
+	ReserveFactoryExport(ctx context.Context, tenantID, factoryID string, lease time.Duration) error
+	// FreeFactoryExport ends a reservation that came to nothing.
+	FreeFactoryExport(ctx context.Context, tenantID, factoryID string) error
+	// PutFactoryExport adds the export in the place of a closed one and ends the reservation, or is errExportOpen.
 	PutFactoryExport(ctx context.Context, e FactoryExport) error
 	DeleteFactoryExport(ctx context.Context, tenantID, factoryID string) error
 	// SetFactoryExportState notes what became of the pull request.
 	SetFactoryExportState(ctx context.Context, e FactoryExport) error
-	// ClaimDueFactoryExports returns up to limit open exports that are due, and makes them due again after every.
-	ClaimDueFactoryExports(ctx context.Context, every time.Duration, limit int) ([]FactoryExport, error)
+	// ClaimDueFactoryExports returns up to limit exports that are due, and makes them due again.
+	ClaimDueFactoryExports(ctx context.Context, limit int) ([]FactoryExport, error)
 }
 
 // repositoryWriter opens pull requests on GitHub.com.
@@ -145,7 +166,7 @@ func (s *RepositoryImportService) Files(ctx context.Context, tenantID, factoryID
 	if err != nil {
 		return nil, err
 	}
-	w := exportWriter{service: s, factory: f, connect: connect, resources: map[string]repoimport.Resource{}, out: map[string]string{}, files: &FactoryFiles{Files: []ExportFile{}, LeftOut: []LeftOut{}, Notes: []string{}}}
+	w := exportWriter{service: s, factory: f, connect: connect, resources: map[string]repoimport.Resource{}, out: map[string]string{}, files: &FactoryFiles{Files: []ExportFile{}, LeftOut: []LeftOut{}, Notes: []string{}, held: map[string]declarative.TakeOver{}}}
 	if err := w.collect(ctx); err != nil {
 		return nil, err
 	}
@@ -167,8 +188,8 @@ func (w *exportWriter) leaveOut(kind, name, why string) {
 	w.files.LeftOut = append(w.files.LeftOut, LeftOut{Kind: kind, Name: name, Why: why})
 }
 
-// add keeps the item when a file can hold it.
-func (w *exportWriter) add(kind string, item declarative.Exported) error {
+// add keeps the item with the id when a file can hold it.
+func (w *exportWriter) add(kind, id string, item declarative.Exported) error {
 	if item.Unsaid != "" {
 		w.leaveOut(kind, item.Name, item.Unsaid)
 		return nil
@@ -189,7 +210,7 @@ func (w *exportWriter) add(kind string, item declarative.Exported) error {
 	case problem != "":
 		w.leaveOut(kind, item.Name, "A file cannot hold it: "+problem)
 	default:
-		w.resources[key] = r
+		w.resources[key], w.files.held[key] = r, declarative.TakeOver{ID: id, State: item.State}
 	}
 	return nil
 }
@@ -215,7 +236,7 @@ func (w *exportWriter) collect(ctx context.Context) error {
 		if item.Unsaid == "" {
 			item.Unsaid = w.startsNothing(item.Spec)
 		}
-		if err = w.add(declarative.KindTriggers, item); err != nil {
+		if err = w.add(declarative.KindTriggers, member.ID, item); err != nil {
 			return err
 		}
 	}
@@ -272,11 +293,11 @@ func (w *exportWriter) agent(ctx context.Context, member FactoryMember) error {
 		environments = append(environments, env)
 	}
 	if item.Unsaid == "" {
-		for _, env := range environments {
+		for i, env := range environments {
 			if _, known := w.resources[repoimport.Key(declarative.KindEnvironments, env.Name)]; known {
 				continue
 			}
-			if err = w.add(declarative.KindEnvironments, env); err != nil {
+			if err = w.add(declarative.KindEnvironments, item.Environments[i], env); err != nil {
 				return err
 			}
 			if why := w.out[repoimport.Key(declarative.KindEnvironments, env.Name)]; why != "" {
@@ -284,7 +305,7 @@ func (w *exportWriter) agent(ctx context.Context, member FactoryMember) error {
 			}
 		}
 	}
-	return w.add(declarative.KindAgents, item)
+	return w.add(declarative.KindAgents, member.ID, item)
 }
 
 // write makes the files, and drops a flow that names what is left out.
@@ -365,16 +386,16 @@ func (s *RepositoryImportService) OpenExport(ctx context.Context, tenantID, fact
 	for _, file := range files.Files {
 		change.Files[file.Path] = []byte(file.Content)
 	}
+	if err = s.exports.ReserveFactoryExport(ctx, tenantID, factoryID, exportLease); err != nil {
+		return nil, err
+	}
 	pr, err := s.propose(ctx, tenantID, req.Connection, owner, repo, change)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, s.exports.FreeFactoryExport(context.WithoutCancel(ctx), tenantID, factoryID))
 	}
 	out := FactoryExport{
 		FactoryID: factoryID, TenantID: tenantID, Connection: req.Connection, Repository: owner + "/" + repo, Branch: req.Branch, Number: pr.Number,
-		URL: pr.URL, State: exportOpen, OpenedBy: by, OpenedAt: time.Now().UTC(), ceiling: ceiling, items: []string{},
-	}
-	for _, item := range files.bundle.Items {
-		out.items = append(out.items, repoimport.Key(item.Kind, item.Resource.Name))
+		URL: pr.URL, State: exportOpen, OpenedBy: by, OpenedAt: time.Now().UTC(), ceiling: ceiling, held: files.held,
 	}
 	return &out, s.exports.PutFactoryExport(context.WithoutCancel(ctx), out)
 }
@@ -416,10 +437,25 @@ func (s *RepositoryImportService) propose(ctx context.Context, tenantID, connect
 		return ghclient.PullRequest{}, fmt.Errorf("%w: %w", errExportPermission, err)
 	}
 	pr, err := s.writer.ProposeChange(ctx, minted.Token, owner, repo, change)
-	if status, ok := errors.AsType[*ghclient.StatusError](err); ok && (status.Code == 403 || status.Code == 404) && !errors.Is(err, ghclient.ErrRateLimited) {
-		return pr, fmt.Errorf("%w: %w", errExportPermission, err)
+	return pr, proposeError(err)
+}
+
+// proposeError says what a person can do about an answer of GitHub that is no pull request.
+func proposeError(err error) error {
+	status, ok := errors.AsType[*ghclient.StatusError](err)
+	if !ok || errors.Is(err, ghclient.ErrUnavailable) {
+		return err
 	}
-	return pr, err
+	switch status.Code {
+	case http.StatusForbidden, http.StatusNotFound:
+		if !strings.Contains(status.Message, "archived") {
+			return fmt.Errorf("%w: %w", errExportPermission, err)
+		}
+	case http.StatusConflict, http.StatusUnprocessableEntity:
+	default:
+		return err
+	}
+	return errors.Join(errExportRefused(cmp.Or(status.Message, "it gives no reason")), err)
 }
 
 func exportBody(files *FactoryFiles, by ImportApprover) string {
@@ -453,7 +489,7 @@ func (s *RepositoryImportService) checkExports(ctx context.Context) {
 	if s.exports == nil || s.writer == nil {
 		return
 	}
-	due, err := s.exports.ClaimDueFactoryExports(ctx, exportCheckEvery, importsAtOnce)
+	due, err := s.exports.ClaimDueFactoryExports(ctx, importsAtOnce)
 	if err != nil {
 		s.logger.Warn(ctx, "claim the factory exports to check failed", logging.Field{Key: "error", Value: err.Error()})
 		return
@@ -473,12 +509,14 @@ func (s *RepositoryImportService) checkExport(ctx context.Context, e FactoryExpo
 	was := e
 	pr, err := s.pullRequest(readCtx, e.TenantID, e.Connection, e.Repository, e.Number)
 	switch {
-	case err == nil && pr.Merged:
+	case err != nil:
+	case pr.Merged:
 		if err = s.connect(ctx, e); err == nil {
 			return
 		}
-	case err == nil && pr.State == exportClosed:
-		e.State = exportClosed
+		e.State = exportOpen
+	default:
+		e.State = pr.State
 	}
 	e.Error = ""
 	if err != nil {
@@ -502,8 +540,9 @@ func (s *RepositoryImportService) pullRequest(ctx context.Context, tenantID, con
 	return s.writer.GetPullRequest(ctx, minted.Token, owner, repo, number)
 }
 
-// connect makes the factory an import with its id. The import may take over what the pull request held, and nothing else that
-// happens to have a name of the repository. Its bounds are the scopes of the person who opened the pull request.
+// connect makes the factory an import with its id. The import may take over what the pull request held while it is still here
+// and unchanged, and nothing else that happens to have a name of the repository. Its bounds are the scopes of the person who
+// opened the pull request.
 func (s *RepositoryImportService) connect(ctx context.Context, e FactoryExport) error {
 	readCtx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
@@ -526,8 +565,9 @@ func (s *RepositoryImportService) connect(ctx context.Context, e FactoryExport) 
 	}
 	for _, item := range b.Items {
 		next := newImportItem(item)
-		if slices.Contains(e.items, next.key()) {
-			next.Outcome, next.TakeOver = declarative.OutcomePending, true
+		if held, ok := e.held[next.key()]; ok {
+			next.Outcome = declarative.OutcomePending
+			next.mayReplace(&held)
 			imp.Items = append(imp.Items, next)
 		}
 	}

@@ -123,7 +123,12 @@ func (c *Controller) exportRefused(ctx context.Context, w http.ResponseWriter, e
 	var occupied errExportOccupied
 	var invalid errProposalInvalid
 	var moved *errFileMoved
+	var refused errExportRefused
 	switch {
+	case errors.As(err, &refused):
+		err = unprocessable("github_refused", refused.Error(), map[string]any{"field": "repository"})
+	case errors.Is(err, repoimport.ErrNotWritten):
+		err = unprocessable("file_not_changed", repoimport.ErrNotWritten.Error(), nil)
 	case errors.As(err, &moved):
 		err = api.ConflictError(api.ErrCodeConflict, moved.Error(), map[string]any{"reason": "file_moved", "url": moved.url})
 	case errors.As(err, &invalid):
@@ -133,7 +138,7 @@ func (c *Controller) exportRefused(ctx context.Context, w http.ResponseWriter, e
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, errFactoryGeneral), errors.Is(err, errFactoryImported):
 		c.factoryRefused(ctx, w, err)
 		return
-	case errors.Is(err, errExportOpen), errors.Is(err, errExportEmpty), errors.Is(err, errExportOff), errors.Is(err, ErrUnknownFactory),
+	case errors.Is(err, errExportOpen), errors.Is(err, errExportOpening), errors.Is(err, errExportEmpty), errors.Is(err, errExportOff), errors.Is(err, ErrUnknownFactory),
 		errors.Is(err, errProposalsFull), errors.Is(err, errProposalGone), errors.Is(err, repoimport.ErrSame):
 		err = api.ConflictError(api.ErrCodeConflict, err.Error(), nil)
 	case errors.As(err, &occupied):

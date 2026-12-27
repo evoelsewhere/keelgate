@@ -46,10 +46,15 @@ func (s *TriggerService) exported(ctx context.Context, t *Trigger) (declarative.
 			spec.Source = src.Name
 		}
 	}
-	var err error
-	if out.Spec, err = json.Marshal(spec); err != nil {
+	// A file that said that the trigger is off would turn it off again with each sync. Whether it is on is up to the console.
+	raw, err := json.Marshal(struct {
+		v1alpha1.TriggerSpec
+		Enabled *bool `json:"enabled,omitempty"`
+	}{TriggerSpec: spec})
+	if err != nil {
 		return declarative.Exported{}, fmt.Errorf("encode the spec of trigger %q: %w", t.Name, err)
 	}
+	out.Spec, out.State = raw, declarative.StateOf(t.Name, raw)
 	return out, nil
 }
 
@@ -151,11 +156,11 @@ func unsaidOf(t *Trigger) string {
 	return ""
 }
 
-// triggerSpec is the way back from triggerRequest, without the source. What has its default is left out.
+// triggerSpec is the way back from triggerRequest, without the source and whether it is on. What has its default is left out.
 func triggerSpec(t *Trigger) v1alpha1.TriggerSpec {
 	spec := v1alpha1.TriggerSpec{
 		Kind: t.Kind, EventType: t.EventType, Match: t.MatchCondition, MatchContains: t.MatchContains, AlertOver: t.AlertOver,
-		IgnoreOwnRuns: t.IgnoreOwnRuns, Agent: t.AgentSlug, PromptTemplate: t.PromptTemplate, IdleTimeoutSecs: t.IdleTimeout, Enabled: t.Enabled,
+		IgnoreOwnRuns: t.IgnoreOwnRuns, Agent: t.AgentSlug, PromptTemplate: t.PromptTemplate, IdleTimeoutSecs: t.IdleTimeout,
 		MaxParallel:      unlessDefault(t.MaxParallel, defaultMaxParallel),
 		Overflow:         unlessDefault(t.Overflow, DefaultOverflowForKind(t.Kind)),
 		MaxQueueDepth:    unlessDefault(t.MaxQueueDepth, defaultMaxQueueDepth),

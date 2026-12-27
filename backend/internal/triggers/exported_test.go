@@ -100,11 +100,15 @@ func TestExport_SaysEveryFieldOfATrigger(t *testing.T) {
 			t.Errorf("%s = %+v, %v", name, out, err)
 			continue
 		}
+		if strings.Contains(string(out.Spec), `"enabled"`) {
+			t.Errorf("%s says whether it is on: %s", name, out.Spec)
+		}
+		said(reflect.ValueOf(want), "", set)
 		var got v1alpha1.TriggerSpec
+		want.Enabled = false
 		if err = json.Unmarshal(out.Spec, &got); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s came back as %s, %v", name, out.Spec, err)
 		}
-		said(reflect.ValueOf(want), "", set)
 	}
 	all := map[string]bool{}
 	names(reflect.TypeFor[v1alpha1.TriggerSpec](), "", all)
@@ -171,6 +175,7 @@ func TestChange_OfATrigger(t *testing.T) {
 		if tc.change == nil {
 			continue
 		}
+		spec.Enabled = false
 		want := spec
 		tc.change(&want)
 		var before, after v1alpha1.TriggerSpec

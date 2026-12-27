@@ -427,7 +427,8 @@ func (r *postgresRepository) publishUpdated(ctx context.Context, before *Trigger
 
 // claimTriggerName serializes writes of one trigger name in a tenant and
 // refuses a name a trigger of the other source holds. API triggers may share a
-// name with each other.
+// name with each other. An import can take over one of them, and the others keep
+// the name that they have.
 func claimTriggerName(ctx context.Context, tx pgx.Tx, t *Trigger) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1 || '/' || $2))`, t.TenantID, t.Name); err != nil {
 		return fmt.Errorf("lock trigger name: %w", err)
@@ -435,7 +436,8 @@ func claimTriggerName(ctx context.Context, tx pgx.Tx, t *Trigger) error {
 	source := cmp.Or(t.Source, declarative.SourceAPI)
 	var held bool
 	if err := tx.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM triggers WHERE tenant_id = $1 AND name = $2 AND source <> $3 AND id <> $4)`,
+		`SELECT EXISTS (SELECT 1 FROM triggers WHERE tenant_id = $1 AND name = $2 AND source <> $3 AND id <> $4)
+			AND NOT EXISTS (SELECT 1 FROM triggers WHERE tenant_id = $1 AND name = $2 AND id = $4)`,
 		t.TenantID, t.Name, source, t.ID).Scan(&held); err != nil {
 		return fmt.Errorf("check trigger name: %w", err)
 	}
@@ -608,18 +610,24 @@ func (r *postgresRepository) TriggerNameTaken(ctx context.Context, tenantID, nam
 	return taken, nil
 }
 
-func (r *postgresRepository) TakeOverTrigger(ctx context.Context, tenantID, name, uid string) error {
-	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE triggers SET source = 'declared', resource_uid = $3, updated_at = now()
-			WHERE tenant_id = $1 AND name = $2 AND source = 'api'`, tenantID, name, uid)
-		if err != nil {
-			return fmt.Errorf("take over a trigger: %w", err)
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrTriggerConflict
-		}
-		return nil
-	})
+func (r *postgresRepository) APITriggersNamed(ctx context.Context, tenantID, name string) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id FROM triggers WHERE tenant_id = $1 AND name = $2 AND source = 'api' ORDER BY id`, tenantID, name)
+	if err != nil {
+		return nil, fmt.Errorf("query triggers by name: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (r *postgresRepository) TakeOverTrigger(ctx context.Context, t *Trigger, uid string) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE triggers SET source = 'declared', resource_uid = $4, updated_at = now()
+		WHERE tenant_id = $1 AND id = $2 AND source = 'api' AND updated_at = $3`, t.TenantID, t.ID, t.UpdatedAt, uid)
+	if err != nil {
+		return fmt.Errorf("take over a trigger: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrTriggerConflict
+	}
+	return nil
 }
 
 func (r *postgresRepository) ReleaseTriggers(ctx context.Context, tenantID, uids string) error {

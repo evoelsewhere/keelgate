@@ -110,7 +110,7 @@ func Read(open Open, tenant string) (*Bundle, error) {
 func parse(raw []byte, file File, files map[string][]byte, tenant string) (*Bundle, error) {
 	set, err := manifest.LoadRepository(files, tenant, kinds[0].manifest, kinds[1].manifest, kinds[2].manifest)
 	if err != nil {
-		return nil, invalid("%s", err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	b := &Bundle{Name: file.Name, Description: file.Description, Flow: file.Flow, Fingerprint: fingerprint(raw, files)}
 	for _, k := range kinds {
@@ -165,7 +165,7 @@ func parseFile(raw []byte) (File, error) {
 		return File{}, invalid("%s has version %d, and only version %d can be read", FileName, f.Version, Version)
 	}
 	f.Name = strings.TrimSpace(f.Name)
-	if len(f.Name) > maxName {
+	if utf8.RuneCountInString(f.Name) > maxName {
 		return File{}, invalid("%s: name has more than %d characters", FileName, maxName)
 	}
 	tidy(&f.Description)

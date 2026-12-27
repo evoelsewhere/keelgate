@@ -111,7 +111,11 @@ func TestPostgres_Factories(t *testing.T) {
 	}
 
 	// A take-over that is given back leaves the agent where it was.
-	if err := errors.Join(r.TakeOverRow(ctx, declarative.KindAgents, tenant, "helper", "repository:other:agents/helper"),
+	row, err := r.GetAgentTypeBySlug(ctx, tenant, "helper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(r.TakeOverRow(ctx, declarative.KindAgents, tenant, heldAgent(*row), "repository:other:agents/helper"),
 		r.ReleaseRows(ctx, declarative.KindAgents, tenant, "repository:other:agents/helper")); err != nil {
 		t.Fatal(err)
 	}

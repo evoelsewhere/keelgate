@@ -241,7 +241,7 @@ func (s *RepositoryImportService) fileChange(ctx context.Context, imp *Repositor
 	if err != nil {
 		return nil, err
 	}
-	if generation != item.Generation && !onTop {
+	if generation != item.applied() && !onTop {
 		return nil, &errFileMoved{path: path, url: "https://" + publicHost + "/" + owner + "/" + repo + "/commits/" + branch + "/" + path}
 	}
 	return &ghclient.Change{Base: branch, Commit: head, Files: map[string][]byte{path: content}}, nil

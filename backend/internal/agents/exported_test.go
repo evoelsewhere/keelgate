@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,5 +166,39 @@ func TestChange_OfAnAgent(t *testing.T) {
 	}
 	if _, err = a.Change(ctx, "another", res.ID, declarative.Change{Request: json.RawMessage(`{}`)}); !errors.Is(err, declarative.ErrNoItem) {
 		t.Errorf("of another tenant = %v", err)
+	}
+}
+
+// Every field that an update of an agent can have reaches the file, or is refused with a reason. One that is added to the update
+// and forgotten in ApplyForFile fails here.
+func TestChange_HasEveryFieldOfAnUpdate(t *testing.T) {
+	values := map[string]string{
+		"name": `"New"`, "description": `"New"`, "system_prompt": `"New"`, "framework": `"codex"`, "max_concurrent_runs": `9`, "idle_timeout_secs": `900`,
+		"model_id": `"anthropic/haiku"`, "reasoning_effort": `"high"`, "run_model_choice": `"fixed"`, "guardrails": `{"repeated_call_warn":3}`, "grant_scopes": `["usage:read"]`,
+		"budget": `{"limit_usd":5}`, "connectivity": `{"mode":"whitelist","hosts":["example.com"]}`, "connectors": `[{"connection":"github","actions":["contents:read"]}]`,
+		"mcp_tools": `["mcp:github:list_prs:use"]`, "environments": `[{"environment_id":"env-go-2","is_default":true}]`, "bundles": `["go-style"]`, "repository_content": `false`,
+		"factory_id": `"f-2"`, "identity_mode": `"delegated"`,
+	}
+	// Why a version is saved past the gate says nothing of the agent.
+	noChange := []string{"untried_reason"}
+	for field := range reflect.TypeFor[UpdateAgentTypeRequest]().Fields() {
+		key := field.Tag.Get("json")
+		if !field.IsExported() || key == "-" || slices.Contains(noChange, key) {
+			continue
+		}
+		_, repo, writer := newAgentApplier()
+		for id, env := range repo.envs {
+			env.Slug = id
+		}
+		a := NewAgentApplier(slugStore{repo}, writer)
+		res, err := a.Apply(t.Context(), item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitActive(t, repo, res.ID)
+		out, err := a.Change(t.Context(), applierTenant, res.ID, declarative.Change{Request: json.RawMessage(`{"` + key + `":` + values[key] + `}`)})
+		if err != nil || out.Problem == "" && string(out.Before.Spec) == string(out.After.Spec) {
+			t.Errorf("a change of %s to %s is lost: %v", key, values[key], err)
+		}
 	}
 }

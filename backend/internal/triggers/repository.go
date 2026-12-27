@@ -158,9 +158,11 @@ type TriggerStore interface {
 	GetDeclaredTrigger(ctx context.Context, tenantID, name string) (*Trigger, error)
 	// TriggerNameTaken reports whether a trigger with the name and source exists in the tenant.
 	TriggerNameTaken(ctx context.Context, tenantID, name, source string) (bool, error)
-	// TakeOverTrigger makes the API-built trigger with the name a declared one with the UID. It returns
-	// ErrTriggerConflict when the tenant has not exactly one.
-	TakeOverTrigger(ctx context.Context, tenantID, name, uid string) error
+	// APITriggersNamed returns the ids of the API-built triggers with the name, of which there may be several.
+	APITriggersNamed(ctx context.Context, tenantID, name string) ([]string, error)
+	// TakeOverTrigger makes the API-built trigger a declared one with the UID. It returns ErrTriggerConflict when the row is no
+	// longer the one that was read.
+	TakeOverTrigger(ctx context.Context, t *Trigger, uid string) error
 	// ReleaseTriggers makes the trigger with the UID API-built, or every trigger of an import when uids is its
 	// declarative.RepositoryUIDs.
 	ReleaseTriggers(ctx context.Context, tenantID, uids string) error

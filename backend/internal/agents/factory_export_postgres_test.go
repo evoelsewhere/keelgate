@@ -3,11 +3,14 @@ package agents
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 )
 
 func TestPostgres_FactoryExports(t *testing.T) {
@@ -25,13 +28,27 @@ func TestPostgres_FactoryExports(t *testing.T) {
 	}
 	e := FactoryExport{
 		FactoryID: f.ID, TenantID: tenant, Connection: "gh", Repository: "acme/shop", Branch: "main", Number: 7, URL: "https://github.com/acme/shop/pull/7", State: exportOpen,
-		OpenedBy: ImportApprover{ID: "u", Name: "An"}, OpenedAt: time.Now().UTC().Truncate(time.Microsecond), items: []string{"agents/po"}, ceiling: []string{"triggers:write"},
+		OpenedBy: ImportApprover{ID: "u", Name: "An"}, OpenedAt: time.Now().UTC().Truncate(time.Microsecond), held: map[string]declarative.TakeOver{"agents/po": {ID: "a-1", State: "s-1"}}, ceiling: []string{"triggers:write"},
+	}
+	reserve := func(lease time.Duration) error { return store.ReserveFactoryExport(ctx, tenant, f.ID, lease) }
+	// One request opens the pull request. When that fails, or the process dies, the next one may.
+	if first, second := reserve(time.Hour), reserve(time.Hour); first != nil || !errors.Is(second, errExportOpening) {
+		t.Errorf("two reservations = %v, %v", first, second)
+	}
+	if err := errors.Join(store.FreeFactoryExport(ctx, tenant, f.ID), reserve(0), reserve(time.Hour)); err != nil {
+		t.Errorf("after one that was freed and one that ended = %v", err)
 	}
 	if err := store.PutFactoryExport(ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.PutFactoryExport(ctx, e); !errors.Is(err, errExportOpen) {
 		t.Errorf("a second one = %v", err)
+	}
+	if err := reserve(time.Hour); !errors.Is(err, errExportOpen) {
+		t.Errorf("a reservation beside an open one = %v", err)
+	}
+	if err := store.ReserveFactoryExport(ctx, tenant, uuid.NewString(), time.Hour); !errors.Is(err, ErrUnknownFactory) {
+		t.Errorf("a reservation for no factory = %v", err)
 	}
 	gone := e
 	gone.FactoryID = uuid.NewString()
@@ -40,23 +57,27 @@ func TestPostgres_FactoryExports(t *testing.T) {
 	}
 	claim := func() []FactoryExport {
 		t.Helper()
-		due, err := store.ClaimDueFactoryExports(ctx, time.Hour, 100)
+		due, err := store.ClaimDueFactoryExports(ctx, 100)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return slices.DeleteFunc(due, func(d FactoryExport) bool { return d.TenantID != tenant })
 	}
-	if due := claim(); len(due) != 0 {
-		t.Errorf("due at once = %+v", due)
+	if found := claim(); len(found) != 0 {
+		t.Errorf("due at once = %+v", found)
 	}
-	if _, err := r.pool.Exec(ctx, `UPDATE factory_exports SET next_check_at = now() WHERE tenant_id = $1`, tenant); err != nil {
-		t.Fatal(err)
+	due := func(set string) {
+		t.Helper()
+		if _, err := r.pool.Exec(ctx, `UPDATE factory_exports SET next_check_at = now()`+set+` WHERE tenant_id = $1`, tenant); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if due := claim(); len(due) != 1 || !slices.Equal(due[0].items, e.items) || !slices.Equal(due[0].ceiling, e.ceiling) || due[0].OpenedBy != e.OpenedBy {
-		t.Errorf("due = %+v", due)
+	due("")
+	if found := claim(); len(found) != 1 || !maps.Equal(found[0].held, e.held) || !slices.Equal(found[0].ceiling, e.ceiling) || found[0].OpenedBy != e.OpenedBy {
+		t.Errorf("due = %+v", found)
 	}
-	if due := claim(); len(due) != 0 {
-		t.Errorf("claimed twice = %+v", due)
+	if found := claim(); len(found) != 0 {
+		t.Errorf("claimed twice = %+v", found)
 	}
 
 	// Closed, it gives way to another one, which a late answer about the old one does not change.
@@ -64,6 +85,21 @@ func TestPostgres_FactoryExports(t *testing.T) {
 	closed.State, closed.Error = exportClosed, "x"
 	if err := store.SetFactoryExportState(ctx, closed); err != nil {
 		t.Fatal(err)
+	}
+	// It can be opened again, so it is looked at for some weeks more.
+	if found := claim(); len(found) != 0 {
+		t.Errorf("due right after it was closed = %+v", found)
+	}
+	due("")
+	if found := claim(); len(found) != 1 || found[0].State != exportClosed {
+		t.Errorf("closed and due = %+v", found)
+	}
+	due(", closed_at = now() - interval '60 days'")
+	if found := claim(); len(found) != 0 {
+		t.Errorf("closed long ago = %+v", found)
+	}
+	if err := reserve(time.Hour); err != nil {
+		t.Errorf("a reservation after a closed one = %v", err)
 	}
 	next := e
 	next.Number, next.URL = 8, "https://github.com/acme/shop/pull/8"

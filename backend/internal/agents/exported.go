@@ -33,7 +33,7 @@ func exported(name string, spec any) (declarative.Exported, error) {
 	if err != nil {
 		return declarative.Exported{}, fmt.Errorf("encode the spec of %q: %w", name, err)
 	}
-	return declarative.Exported{Name: name, Spec: raw}, nil
+	return declarative.Exported{Name: name, Spec: raw, State: declarative.StateOf(name, raw)}, nil
 }
 
 // environmentAsSpec is the way back from environmentRequest.
@@ -162,6 +162,9 @@ func withField(raw json.RawMessage, key string, value any) (json.RawMessage, err
 // ApplyForFile applies the update to at as an edit would, and saves nothing.
 func (s *AgentTypeService) ApplyForFile(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
 	if err := s.validateAgentTypeUpdate(ctx, at, req); err != nil {
+		return err
+	}
+	if err := s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
 		return err
 	}
 	applyAgentTypeUpdates(at, req)

@@ -112,3 +112,13 @@ func TestOccupied(t *testing.T) {
 		t.Error("an export would not be read")
 	}
 }
+
+// A name is as long as the console allows, in characters.
+func TestWrite_ALongNameWithAccents(t *testing.T) {
+	raw := json.RawMessage(`{"displayName":"PO","framework":"claude-code","identityMode":"autonomous","model":{"family":"anthropic","name":"sonnet"}}`)
+	for name, ok := range map[string]bool{strings.Repeat("ử", maxName): true, strings.Repeat("ử", maxName+1): false} {
+		if _, _, err := Write(File{Name: name}, "", []Resource{{declarative.KindAgents, "po", raw}}); (err == nil) != ok {
+			t.Errorf("%d characters = %v", len([]rune(name)), err)
+		}
+	}
+}

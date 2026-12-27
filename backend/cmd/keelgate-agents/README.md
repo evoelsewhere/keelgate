@@ -381,6 +381,8 @@ trigger or run is deleted with a factory.
 - **To move an agent** takes the right to write it in both factories, since the people of the new one get to it.
 - **A trigger that starts agents of several factories** is seen with the right in one of them. To fire, switch or change it
   takes the right in all.
+- **An import takes the place of an item of the console** only when the person who agrees may write that item where it is now:
+  every one of its kind, or those of the factory it is in. A trigger takes the right for each agent it starts.
 - An import is synced and disconnected by who may write what it holds. Its environments belong to no factory and take
   `agents:environments:write`.
 - `/api/v1/policy/factories/{id}/people` of the policy service says who has access, and gives and takes the roles viewer,
@@ -439,12 +441,18 @@ A factory of the console can go into a repository. Who manages it does that on t
 - **The files are those that an import reads.** `folder` names where they go, `keelgate` when it is left out.
 - **`left_out` names what a file cannot hold**, with the reason: a trigger that starts agents of several factories, runs a
   command or sends to a web address, and a name that a file does not allow. It stays in the console and goes on working. A
-  connection is named, and its credential is never in a file. Memory, evals and runs are not exported.
+  connection is named, and its credential is never in a file. Memory, evals and runs are not exported. Whether a trigger is on
+  is not in a file either: it stays as it is here, and is turned on and off here afterwards.
 - **The pull request takes** the scopes `contents:write` and `pulls:write` of the connection for that repository, beside those of
   an import. The GitHub App needs the same permissions. The repository may have no `keelgate.yml`, and the folder no YAML file.
+  A factory has one open pull request at a time. When GitHub refuses it, the answer is a 422 with `github_refused` and its reason.
 - **Once it is merged**, which keelgate checks every minute, the factory follows the branch. It keeps its id, and so its people,
   limit and history. The import takes over the agents, triggers and environments of the pull request and nothing else, and what
-  it brings is bounded by the scopes of the person who opened it.
+  it brings is bounded by the scopes of the person who opened it. One that is closed and opened again is followed too, for four
+  weeks after it was closed.
+- **What changed here while the pull request was open stays as it is**, and so does what was moved to another factory, deleted or
+  made again. Its item says so. **Replace** then takes what the repository says, and a sync that a person starts creates what was
+  deleted. A run, or turning a trigger on or off, is no change.
 - An environment that another repository or a file holds cannot follow this one, so its agents are left out of a pull request. A
   download has them.
 - Every field of a resource has to come back from an export. `TestExport_SaysEveryFieldOf...` fails for one that does not.
@@ -463,7 +471,11 @@ the console, does that by a pull request:
 - **Only the lines of a field that changes are written anew.** Comments and the order of the file stay. A resource that is
   written in one line, or in another way that cannot be changed line by line, is written anew.
 - **When the item moved on in the branch** since it was applied here, the answer is a 409 with `reason: file_moved` and the
-  history of the file. With `on_top` the change is made on top of it, and what changed there stays.
+  history of the file. A change that was refused here counts as one that moved on. With `on_top` the change is made on top of
+  it, and what changed there stays: a list is merged item by item. For a value that changed on both sides, that of the proposal
+  counts.
+- A file that is written in a way that cannot be changed from here is a 422 with `file_not_changed`, and a pull request that
+  GitHub refuses one with `github_refused`.
 - It takes the right to write the item in its factory, and `contents:write` and `pulls:write` of the connection.
 - A name, the switch of a trigger and the factory are not changed this way. A trigger is turned on and off here.
 - `proposals` of the factory are the pull requests that are open. keelgate looks every two minutes, and forgets those that were

@@ -214,9 +214,15 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	if refused := s.importCeiling(item, req, slugs); refused != "" {
 		return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: refused}, nil
 	}
-	taken, conflict, err := s.takeName(ctx, item, req.Name)
-	if err != nil || conflict != "" {
-		return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: conflict}, err
+	taken, err := s.takeName(ctx, item, req.Name)
+	if refused, ok := errors.AsType[declarative.TakeOverRefused](err); ok {
+		return refused.Refused(), nil
+	}
+	if errors.Is(err, ErrAPINameTaken) {
+		return nameConflict, nil
+	}
+	if err != nil {
+		return declarative.Result{}, err
 	}
 	t, err := s.applyDeclared(ctx, item, req, spec.Enabled, taken, refsBinder(item, slugs))
 	if err != nil && taken {
@@ -225,21 +231,90 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	return appliedResult(t, spec.Source, err)
 }
 
-// takeName makes a trigger of the console that has the item's name the item's, when its import may take it over. conflict
-// says why the name is not free.
-func (s *TriggerService) takeName(ctx context.Context, item declarative.Item, name string) (taken bool, conflict string, err error) {
-	held, err := s.repo.TriggerNameTaken(ctx, item.TenantID, name, declarative.SourceAPI)
-	if err != nil || !held {
-		return false, "", err
+// takeName makes a trigger of the console the item's, when its import may take it over. It is ErrAPINameTaken when the console
+// holds the name and nobody agreed, or says why the trigger stays.
+func (s *TriggerService) takeName(ctx context.Context, item declarative.Item, name string) (taken bool, err error) {
+	// Another trigger of the console may share the name of one that was taken over.
+	if _, err = s.repo.GetDeclaredTrigger(ctx, item.TenantID, name); !errors.Is(err, ErrTriggerNotFound) {
+		return false, err
 	}
-	if item.Import == nil || !item.Import.TakeOver {
-		return false, nameConflict.Message, nil
+	held, err := s.repo.APITriggersNamed(ctx, item.TenantID, name)
+	if err != nil {
+		return false, err
 	}
-	err = s.repo.TakeOverTrigger(ctx, item.TenantID, name, item.UID)
-	if errors.Is(err, ErrTriggerConflict) {
-		return false, "more than one trigger has this name, so none was taken over", nil
+	if item.Import == nil || item.Import.TakeOver == nil {
+		if len(held) > 0 {
+			return false, ErrAPINameTaken
+		}
+		return false, nil
 	}
-	return err == nil, "", err
+	over := *item.Import.TakeOver
+	if !slices.Contains(held, over.ID) {
+		return false, notHeld(over, len(held))
+	}
+	t, err := s.repo.GetTrigger(ctx, item.TenantID, over.ID)
+	if err != nil {
+		return false, err
+	}
+	if err = s.checkTakeOver(ctx, item, t); err != nil {
+		return false, err
+	}
+	err = s.repo.TakeOverTrigger(ctx, t, item.UID)
+	return err == nil, err
+}
+
+// notHeld says why there is nothing to take over, nil when the item is to be made. held is how many others have the name.
+func notHeld(over declarative.TakeOver, held int) error {
+	switch {
+	case over.ID == "" && held > 1:
+		return declarative.TakeOverTwins
+	case held > 0:
+		return declarative.TakeOverOther
+	case over.State != "":
+		return declarative.TakeOverGone
+	}
+	return nil
+}
+
+// checkTakeOver holds the item to the trigger as it was when it went into a repository, and to the rights of the person who
+// approved the import where the trigger is now.
+func (s *TriggerService) checkTakeOver(ctx context.Context, item declarative.Item, t *Trigger) error {
+	state := item.Import.TakeOver.State
+	if state != "" && t.TargetKind == TargetKindMessage && t.FactoryID != declarative.ImportOf(item.UID) {
+		return declarative.TakeOverMoved
+	}
+	if !mayTakeOver(item, t) {
+		return declarative.TakeOverForeign
+	}
+	if state == "" {
+		return nil
+	}
+	now, err := s.exported(ctx, t)
+	if err == nil && now.State != state {
+		err = declarative.TakeOverChanged
+	}
+	return err
+}
+
+// mayTakeOver reports whether the person who approved the import may write the trigger where it is: every trigger, or those of
+// each agent that it starts. Their right in the factory of the import covers what starts only agents of the import.
+func mayTakeOver(item declarative.Item, t *Trigger) bool {
+	ceiling, id := item.Import.Ceiling, declarative.ImportOf(item.UID)
+	if policy.AnyScopeCovers(ceiling, "triggers:write") {
+		return true
+	}
+	own := id != "" && policy.AnyScopeCovers(ceiling, policy.FactoryScope(id, policy.FactoryTriggersWrite))
+	paths := t.scopePaths()
+	for _, path := range paths {
+		ours := path[0] == "factories" && path[1] == id || path[0] == "agents" && item.Refs[declarative.RefAgent(path[1])] != ""
+		if own && ours {
+			continue
+		}
+		if !policy.AnyScopeCovers(ceiling, "triggers:"+strings.Join(path, ":")+":write") {
+			return false
+		}
+	}
+	return len(paths) > 0
 }
 
 func appliedResult(t *Trigger, source string, err error) (declarative.Result, error) {
@@ -478,16 +553,20 @@ func (s *TriggerService) Delete(ctx context.Context, tenantID, name string) erro
 func (s *TriggerService) Holder(ctx context.Context, tenantID, name string) (declarative.Holding, error) {
 	stored, err := s.repo.GetDeclaredTrigger(ctx, tenantID, name)
 	if err == nil {
-		return declarative.Holding{Exists: true, Source: declarative.SourceDeclared, UID: stored.ResourceUID}, nil
+		return declarative.Holding{Exists: true, ID: stored.ID, Source: declarative.SourceDeclared, UID: stored.ResourceUID}, nil
 	}
 	if !errors.Is(err, ErrTriggerNotFound) {
 		return declarative.Holding{}, err
 	}
-	taken, err := s.repo.TriggerNameTaken(ctx, tenantID, name, declarative.SourceAPI)
-	if err != nil || !taken {
+	ids, err := s.repo.APITriggersNamed(ctx, tenantID, name)
+	if err != nil || len(ids) == 0 {
 		return declarative.Holding{}, err
 	}
-	return declarative.Holding{Exists: true, Source: declarative.SourceAPI}, nil
+	held := declarative.Holding{Exists: true, Source: declarative.SourceAPI}
+	if len(ids) == 1 {
+		held.ID = ids[0]
+	}
+	return held, nil
 }
 
 // Release makes the import's triggers API-built.

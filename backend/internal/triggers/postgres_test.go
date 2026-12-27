@@ -3391,11 +3391,35 @@ func TestPostgres_TakeOverAndReleaseTrigger(t *testing.T) {
 	src := seedSource(t, r, tenant)
 	tr := seedPendingTrigger(t, r, tenant, src.ID, "nightly", 1)
 	uid := declarative.RepositoryUID("imp-1", declarative.KindTriggers, tr.Name)
-	if err := r.TakeOverTrigger(ctx, tenant, tr.Name, uid); err != nil {
+	// Another factory has a trigger with the same name.
+	twin := seedPendingTrigger(t, r, tenant, src.ID, "nightly", 1)
+	if ids, err := r.APITriggersNamed(ctx, tenant, tr.Name); err != nil || len(ids) != 2 {
+		t.Errorf("triggers of the name = %v, %v", ids, err)
+	}
+	stale := *asRead(ctx, t, r, tr)
+	stale.UpdatedAt = stale.UpdatedAt.Add(-time.Second)
+	if err := r.TakeOverTrigger(ctx, &stale, uid); !errors.Is(err, ErrTriggerConflict) {
+		t.Errorf("a trigger that changed since it was read = %v", err)
+	}
+	if err := r.TakeOverTrigger(ctx, tr, uid); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.TakeOverTrigger(ctx, tenant, tr.Name, "other"); !errors.Is(err, ErrTriggerConflict) {
+	if err := r.TakeOverTrigger(ctx, asRead(ctx, t, r, tr), "other"); !errors.Is(err, ErrTriggerConflict) {
 		t.Errorf("taken over twice = %v", err)
+	}
+	// The other one can still be changed, and nobody new gets the name.
+	twin = asRead(ctx, t, r, twin)
+	twin.PromptTemplate = "other"
+	if err := r.UpdateTrigger(ctx, twin, false, false); err != nil {
+		t.Errorf("an edit of the other trigger = %v", err)
+	}
+	third := *twin
+	third.ID = uuid.NewString()
+	if err := r.CreateTrigger(ctx, &third); !errors.Is(err, ErrDeclaredNameTaken) {
+		t.Errorf("a new trigger with the name = %v", err)
+	}
+	if err := r.DeleteTrigger(ctx, tenant, twin.ID); err != nil {
+		t.Fatal(err)
 	}
 	got, err := r.GetDeclaredTrigger(ctx, tenant, tr.Name)
 	if err != nil || got.ID != tr.ID || got.ResourceUID != uid {
@@ -3422,7 +3446,7 @@ func TestPostgres_TakeOverAndReleaseTrigger(t *testing.T) {
 		t.Errorf("the released trigger names factory %q, %v", factory, err)
 	}
 	// One trigger that is given back keeps what it had.
-	if err := errors.Join(r.TakeOverTrigger(ctx, tenant, tr.Name, "repository:imp-2:triggers/x"), r.ReleaseTriggers(ctx, tenant, "repository:imp-2:triggers/x")); err != nil {
+	if err := errors.Join(r.TakeOverTrigger(ctx, asRead(ctx, t, r, tr), "repository:imp-2:triggers/x"), r.ReleaseTriggers(ctx, tenant, "repository:imp-2:triggers/x")); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(factory_id, '') FROM triggers WHERE id = $1`, tr.ID).Scan(&factory); err != nil || factory != "imp-1" {

@@ -95,7 +95,9 @@ var (
 // Only the errors of the feedback writes in feedback.go (send) match it with errors.As.
 type StatusError struct {
 	Code int
-	Err  error
+	// Message is the reason GitHub gives for people, "" for none.
+	Message string
+	Err     error
 }
 
 func (e *StatusError) Error() string { return e.Err.Error() }

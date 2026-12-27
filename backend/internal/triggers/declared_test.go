@@ -478,7 +478,7 @@ func TestImportedTriggerDoesNotReplaceAnotherKind(t *testing.T) {
 	projectedSource(t, deps, "uid-1")
 	old := &Trigger{ID: "t-old", TenantID: testTenant, Name: "review-on-pr", Kind: KindManual, TargetKind: TargetKindAgent, AgentTypeID: "at-1", Source: declarative.SourceAPI, Enabled: true}
 	deps.repo.triggers[old.ID] = old
-	terms := declarative.ImportTerms{Ceiling: []string{"triggers:write", "agents:runs:write"}, TakeOver: true}
+	terms := declarative.ImportTerms{Ceiling: []string{"triggers:write", "agents:runs:write"}, TakeOver: &declarative.TakeOver{ID: "t-old"}}
 	mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), terms), declarative.OutcomeInvalid)
 	got, err := deps.repo.GetTrigger(context.Background(), testTenant, old.ID)
 	if err != nil || got.Source != declarative.SourceAPI || got.Kind != KindManual {
@@ -493,6 +493,113 @@ func TestImportedTriggerDoesNotReplaceAnotherKind(t *testing.T) {
 	mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), terms), declarative.OutcomeProjected)
 	if !deps.repo.triggers[res.ID].UpdatedAt.Equal(before) {
 		t.Error("an unchanged trigger was written again")
+	}
+}
+
+// A trigger of the console is taken over by its id: as it was when it went into the repository, and only by who may write it
+// where it is. The others with its name stay.
+func TestImportedTriggerTakesOver(t *testing.T) {
+	uid := declarative.RepositoryUID("imp-1", declarative.KindTriggers, "review-on-pr")
+	own := []string{"factories:imp-1:triggers:write", "agents:runs:write"}
+	for name, tc := range map[string]struct {
+		ceiling []string
+		// change is what happens after the export.
+		change func(*Trigger, *mockRepository)
+		over   declarative.TakeOver
+		want   declarative.TakeOverRefused
+	}{
+		"who writes every trigger":      {[]string{"triggers:write", "agents:runs:write"}, nil, declarative.TakeOver{ID: "t-1"}, ""},
+		"one of the factory":            {own, nil, declarative.TakeOver{ID: "t-1"}, ""},
+		"as it was exported":            {own, nil, declarative.TakeOver{ID: "t-1", State: "now"}, ""},
+		"beside one with its name":      {own, func(tr *Trigger, r *mockRepository) { twin := *tr; twin.ID, r.triggers["t-2"] = "t-2", &twin }, declarative.TakeOver{ID: "t-1", State: "now"}, ""},
+		"turned on after the export":    {own, func(tr *Trigger, _ *mockRepository) { tr.Enabled = true }, declarative.TakeOver{ID: "t-1", State: "now"}, ""},
+		"changed after the export":      {own, func(tr *Trigger, _ *mockRepository) { tr.PromptTemplate = "Other" }, declarative.TakeOver{ID: "t-1", State: "now"}, declarative.TakeOverChanged},
+		"deleted after the export":      {own, func(_ *Trigger, r *mockRepository) { delete(r.triggers, "t-1") }, declarative.TakeOver{ID: "t-1", State: "now"}, declarative.TakeOverGone},
+		"made again after the export":   {own, func(tr *Trigger, r *mockRepository) { delete(r.triggers, "t-1"); tr.ID, r.triggers["t-3"] = "t-3", tr }, declarative.TakeOver{ID: "t-1", State: "now"}, declarative.TakeOverOther},
+		"one of another factory":        {own, func(tr *Trigger, _ *mockRepository) { tr.AgentTypeID, tr.AgentSlug = "at-9", "theirs" }, declarative.TakeOver{ID: "t-1"}, declarative.TakeOverForeign},
+		"one of two factories he holds": {append([]string{"triggers:agents:theirs:write"}, own...), func(tr *Trigger, _ *mockRepository) { tr.AgentTypeID, tr.AgentSlug = "at-9", "theirs" }, declarative.TakeOver{ID: "t-1"}, ""},
+		"nobody knows which one":        {own, func(tr *Trigger, r *mockRepository) { twin := *tr; twin.ID, r.triggers["t-2"] = "t-2", &twin }, declarative.TakeOver{}, declarative.TakeOverTwins},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, deps := newTestService(t)
+			src := projectedSource(t, deps, "uid-1")
+			tr := &Trigger{ID: "t-1", TenantID: testTenant, Name: "review-on-pr", Kind: KindWebhook, TargetKind: TargetKindAgent, SourceID: src.ID, AgentTypeID: "at-1", AgentSlug: "code-reviewer", EventType: "issues", PromptTemplate: "Old", Source: declarative.SourceAPI}
+			admissionDefaults(tr)
+			deps.repo.triggers[tr.ID] = tr
+			if tc.over.State != "" {
+				was, err := deps.triggers.Export(t.Context(), testTenant, tr.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.over.State = was.State
+			}
+			if tc.change != nil {
+				tc.change(tr, deps.repo)
+			}
+			res, err := deps.triggers.Apply(t.Context(), importedTrigger(t, webhookSpec("code-reviewer"), declarative.ImportTerms{Ceiling: tc.ceiling, TakeOver: &tc.over, StartDisabled: true}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want != "" {
+				if res != tc.want.Refused() {
+					t.Errorf("result = %+v, want %q", res, tc.want)
+				}
+				for _, stored := range deps.repo.triggers {
+					if stored.Source == declarative.SourceDeclared {
+						t.Errorf("%s was taken over", stored.ID)
+					}
+				}
+				return
+			}
+			stored := deps.repo.triggers["t-1"]
+			if res.Outcome != declarative.OutcomeProjected || res.ID != "t-1" || stored.ResourceUID != uid || stored.PromptTemplate == "Old" {
+				t.Errorf("result = %+v, trigger %+v", res, stored)
+			}
+			// The next sync finds it, whoever else has the name.
+			if again := mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), declarative.ImportTerms{Ceiling: tc.ceiling}), declarative.OutcomeProjected); again.ID != "t-1" {
+				t.Errorf("the next sync = %+v", again)
+			}
+		})
+	}
+}
+
+// A trigger that is off when it is exported stays off after the merge, and on once a person turned it on.
+func TestImportedTriggerKeepsWhetherItIsOn(t *testing.T) {
+	_, deps := newTestService(t)
+	src := projectedSource(t, deps, "uid-1")
+	tr := &Trigger{ID: "t-1", TenantID: testTenant, Name: "review-on-pr", Kind: KindWebhook, TargetKind: TargetKindAgent, SourceID: src.ID, AgentTypeID: "at-1", AgentSlug: "code-reviewer", EventType: "issues", PromptTemplate: "Old", Source: declarative.SourceAPI}
+	admissionDefaults(tr)
+	deps.repo.triggers[tr.ID] = tr
+	out, err := deps.triggers.Export(t.Context(), testTenant, tr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What an import reads from the file of the export.
+	file := map[string]any{}
+	if err = json.Unmarshal(out.Spec, &file); err != nil {
+		t.Fatal(err)
+	}
+	v1alpha1.ApplyDefaults(v1alpha1.KindTrigger, file)
+	raw, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sync := func(terms declarative.ImportTerms) bool {
+		t.Helper()
+		terms.Ceiling = []string{"triggers:write", "agents:runs:write"}
+		item := importedTrigger(t, v1alpha1.TriggerSpec{}, terms)
+		item.Spec = raw
+		mustApply(t, deps.triggers, item, declarative.OutcomeProjected)
+		return deps.repo.triggers["t-1"].Enabled
+	}
+	if sync(declarative.ImportTerms{TakeOver: &declarative.TakeOver{ID: "t-1", State: out.State}, StartDisabled: true}) || sync(declarative.ImportTerms{StartDisabled: true}) {
+		t.Error("a trigger that was off is on after the merge")
+	}
+	if _, err = deps.triggers.UpdateTrigger(t.Context(), testTenant, "t-1", nil, UpdateTriggerRequest{Enabled: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if !sync(declarative.ImportTerms{StartDisabled: true}) {
+		t.Error("a sync turned off what a person turned on")
 	}
 }
 

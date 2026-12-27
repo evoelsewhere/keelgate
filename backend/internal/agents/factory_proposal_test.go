@@ -11,6 +11,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -98,6 +99,15 @@ func TestPropose_OnAFileThatMovedOn(t *testing.T) {
 	if got := string(h.pulls.change.Files["keelgate/po.yaml"]); !strings.Contains(got, "name: opus") || !strings.Contains(got, "displayName: Owner") {
 		t.Errorf("on top = %s", got)
 	}
+	// A change that was refused here is one that moved on too: the form shows what is applied, and not what the branch says.
+	h, id = newProposals(t)
+	h.kinds[declarative.KindAgents].answers["po"] = declarative.Result{Outcome: declarative.OutcomeInvalid, Message: "too much"}
+	h.push(map[string]string{"keelgate/po.yaml": strings.Replace(deskAgent, "name: sonnet", "name: opus", 1)})
+	h.tick(t.Context())
+	req.OnTop = false
+	if _, err = h.propose(id, req); !errors.As(err, &moved) {
+		t.Errorf("on top of a refused change = %v", err)
+	}
 	// Another file of the branch may move on.
 	h, id = newProposals(t)
 	h.push(map[string]string{"keelgate/t.yaml": strings.Replace(importTrigger, "promptTemplate: go", "promptTemplate: now", 1)})
@@ -170,6 +180,14 @@ func TestPropose_Handler(t *testing.T) {
 	}
 	if status, says := do(body + `,"on_top":true}`); status != 201 || !strings.Contains(says, `"title":"Call it Owner"`) || !strings.Contains(says, `"number":7`) {
 		t.Errorf("proposed = %d %s", status, says)
+	}
+	h.pulls.err = &ghclient.StatusError{Code: 422, Message: "Validation Failed: base invalid", Err: errors.New("status 422")}
+	if status, says := do(body + `,"on_top":true}`); status != 422 || !strings.Contains(says, `"code":"github_refused"`) || !strings.Contains(says, "base invalid") {
+		t.Errorf("refused by GitHub = %d %s", status, says)
+	}
+	h.push(map[string]string{"keelgate/po.yaml": strings.Replace(deskAgent, "displayName: PO", "displayName: &n PO\n  description: *n", 1)})
+	if status, says := do(body + `,"on_top":true}`); status != 422 || !strings.Contains(says, `"code":"file_not_changed"`) {
+		t.Errorf("a file that cannot be changed = %d %s", status, says)
 	}
 	if status, says := do(`{"kind":"environments","item_id":"id-dev"}`); status != 400 {
 		t.Errorf("an environment = %d %s", status, says)

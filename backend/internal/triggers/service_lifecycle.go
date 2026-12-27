@@ -38,7 +38,8 @@ type triggerStore interface {
 	TriggerNameTaken(ctx context.Context, tenantID, name, source string) (bool, error)
 	ListDeclaredTriggers(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 	UpdateDeclaredTrigger(ctx context.Context, t *Trigger) error
-	TakeOverTrigger(ctx context.Context, tenantID, name, uid string) error
+	APITriggersNamed(ctx context.Context, tenantID, name string) ([]string, error)
+	TakeOverTrigger(ctx context.Context, t *Trigger, uid string) error
 	ReleaseTriggers(ctx context.Context, tenantID, uids string) error
 	ListSources(ctx context.Context, tenantID string) ([]WebhookSource, error)
 }
