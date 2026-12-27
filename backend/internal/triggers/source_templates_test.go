@@ -1,10 +1,15 @@
 package triggers
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"net/http"
+	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,7 +38,7 @@ func templatePayload(t *testing.T, tmpl sourceTemplateFile, body string, values 
 			out := c.Text
 			for _, name := range names {
 				quoted, _ := json.Marshal(values[name])
-				out = strings.ReplaceAll(out, name, strings.Trim(string(quoted), `"`))
+				out = strings.ReplaceAll(out, name, string(quoted[1:len(quoted)-1]))
 			}
 			return out
 		}
@@ -43,8 +48,8 @@ func templatePayload(t *testing.T, tmpl sourceTemplateFile, body string, values 
 }
 
 // templateHeaders are the headers of a delivery of the tool, for the methods
-// whose secret stands in one. A template that signs needs its case here.
-func templateHeaders(t *testing.T, tmpl sourceTemplateFile, secret string) http.Header {
+// a template uses. One that signs in another way needs its case here.
+func templateHeaders(t *testing.T, tmpl sourceTemplateFile, secret, body string) http.Header {
 	t.Helper()
 	verification, _ := tmpl.Source.Config["verification"].(map[string]any)
 	text := func(key, otherwise string) string {
@@ -58,6 +63,10 @@ func templateHeaders(t *testing.T, tmpl sourceTemplateFile, secret string) http.
 		return http.Header{http.CanonicalHeaderKey(text("header", authorizationHeader)): {text("prefix", "Bearer ") + secret}}
 	case genericBasic:
 		return http.Header{authorizationHeader: {"Basic " + base64.StdEncoding.EncodeToString([]byte(text("username", "")+":"+secret))}}
+	case genericHMACSHA256:
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(body))
+		return http.Header{http.CanonicalHeaderKey(text("header", "")): {text("prefix", "") + hex.EncodeToString(mac.Sum(nil))}}
 	default:
 		t.Fatalf("no headers for a source with %s", method)
 		return nil
@@ -81,11 +90,22 @@ func TestSourceTemplates_EachWorksAsWritten(t *testing.T) {
 			if err != nil {
 				t.Fatalf("create the source: %v", err)
 			}
-			if _, err = deps.triggers.CreateTrigger(t.Context(), testTenant, nil, CreateTriggerRequest{
-				Name: tmpl.ID, SourceID: src.ID, AgentTypeID: "at-1", EventType: tmpl.Trigger.EventType,
-				AlertOver: tmpl.Trigger.AlertOver, PromptTemplate: tmpl.Trigger.Prompt,
-			}); err != nil {
-				t.Fatalf("create the trigger: %v", err)
+			secret, triggers := src.Secret, map[string]string{}
+			if slices.ContainsFunc(tmpl.Steps, func(s SourceTemplateStep) bool { return s.TakesSecret }) {
+				secret = "the-secret-of-the-tool"
+				if _, err = deps.sources.UpdateSource(t.Context(), testTenant, src.ID, UpdateSourceRequest{RotateSecret: true, SigningSecret: secret}); err != nil {
+					t.Fatalf("take the secret of the tool: %v", err)
+				}
+			}
+			for _, trigger := range tmpl.Triggers {
+				tr, err := deps.triggers.CreateTrigger(t.Context(), testTenant, nil, CreateTriggerRequest{
+					Name: trigger.Name, SourceID: src.ID, AgentTypeID: "at-1", EventType: trigger.EventType, MatchCondition: trigger.MatchCondition,
+					AlertOver: trigger.AlertOver, PromptTemplate: trigger.Prompt, AdmissionSettings: AdmissionSettings{MaxParallel: trigger.MaxParallel},
+				})
+				if err != nil {
+					t.Fatalf("create the trigger %q: %v", trigger.Name, err)
+				}
+				triggers[tr.ID] = trigger.Name
 			}
 			var pasted strings.Builder
 			for _, step := range tmpl.Steps {
@@ -93,19 +113,23 @@ func TestSourceTemplates_EachWorksAsWritten(t *testing.T) {
 					pasted.WriteString(fillTemplate(c.Text, src) + "\n")
 				}
 			}
-			if !strings.Contains(pasted.String(), src.WebhookPath) || !strings.Contains(pasted.String(), src.Secret) || strings.Contains(pasted.String(), "[[") {
-				t.Errorf("what is pasted lacks the address or the secret, or has an open slot:\n%s", pasted.String())
+			if !strings.Contains(pasted.String(), src.WebhookPath) || secret == src.Secret && !strings.Contains(pasted.String(), secret) {
+				t.Errorf("what is pasted lacks the address or the secret:\n%s", pasted.String())
 			}
 			if len(tmpl.Examples) == 0 {
 				t.Fatal("no examples")
 			}
 
-			headers, values := templateHeaders(t, tmpl, src.Secret), map[string]string{}
+			values := map[string]string{}
 			for _, ex := range tmpl.Examples {
 				maps.Copy(values, ex.Values)
 				body := templatePayload(t, tmpl, ex.Body, values)
-				if left := regexp.MustCompile(`\$[A-Z][A-Z_]+`).FindString(body); left != "" || !json.Valid([]byte(body)) {
+				if left := regexp.MustCompile(`\$[A-Z][A-Z_]+|\{\{[^}]*\}\}`).FindString(body); left != "" || !json.Valid([]byte(body)) {
 					t.Fatalf("%s: %q is left open, or the body is no JSON:\n%s", ex.Name, left, body)
+				}
+				headers := templateHeaders(t, tmpl, secret, body)
+				for name, value := range ex.Headers {
+					headers.Set(name, value)
 				}
 				started, told := deps.agents.callCount(), len(deps.agents.messages)
 				out, err := svc.Ingest(t.Context(), src.ID, headers, []byte(body))
@@ -115,15 +139,19 @@ func TestSourceTemplates_EachWorksAsWritten(t *testing.T) {
 				drainPending(t, svc, deps.repo)
 				all := deps.repo.allDeliveries()
 				got := all[len(all)-1]
-				if got.EventType != ex.EventType || got.Reason != nil {
-					t.Errorf("%s: event type %q with the reason %q, want %q and none", ex.Name, got.EventType, deref(got.Reason), ex.EventType)
+				if got.EventType != ex.EventType || (got.Reason != nil) != ex.Unread {
+					t.Errorf("%s: event type %q with the reason %q, want %q and unread %t", ex.Name, got.EventType, deref(got.Reason), ex.EventType, ex.Unread)
 				}
-				if starts, tells := deps.agents.callCount() > started, len(deps.agents.messages) > told; starts != ex.Starts || tells != ex.Tells {
-					t.Errorf("%s: started a run %t, told one %t, want %t and %t", ex.Name, starts, tells, ex.Starts, ex.Tells)
+				var starts []string
+				for _, call := range deps.agents.calls[started:] {
+					starts = append(starts, triggers[call.triggerID])
+					i := slices.IndexFunc(tmpl.Triggers, func(tr SourceTemplateTrigger) bool { return tr.Name == triggers[call.triggerID] })
+					checkTemplatePrompt(t, ex.Name, tmpl.Triggers[i].Prompt, call.initialMessage)
 				}
-				if ex.Starts {
-					call, _ := deps.agents.lastCall()
-					checkTemplatePrompt(t, ex.Name, tmpl.Trigger.Prompt, call.initialMessage)
+				// Triggers of one source start in any order.
+				slices.Sort(starts)
+				if tells := len(deps.agents.messages) > told; strings.Join(starts, ", ") != ex.Starts || tells != ex.Tells {
+					t.Errorf("%s: started %q, told a run %t, want %q and %t", ex.Name, starts, tells, ex.Starts, ex.Tells)
 				}
 				// The tool sends the same event again when it got no answer.
 				if out, err := svc.Ingest(t.Context(), src.ID, headers, []byte(body)); err != nil || out.Outcome != IngestDuplicate {
@@ -164,8 +192,8 @@ func TestSourceTemplates_ATemplateThatDoesNotHoldFailsStartup(t *testing.T) {
 		"unknown provider":   {"provider: alert", "provider: datadog", "no sources to create"},
 		"of an integration":  {"provider: alert", "provider: github", "no sources to create"},
 		"unknown slot":       {"[[address]]", "[[url]]", "[[url]] stands for nothing"},
-		"secret never shown": {"[[secret]]", "x", "must use [[address]] and [[secret]]"},
-		"unknown event":      {"event_type: alert.firing\n  alert_over", "event_type: alert.fired\n  alert_over", "no event of alert"},
+		"secret never shown": {"[[secret]]", "x", "must use [[secret]], or ask"},
+		"unknown event":      {"event_type: alert.firing\n    alert_over", "event_type: alert.fired\n    alert_over", "no event of alert"},
 		"alert_over":         {"alert_over: tell", "alert_over: close", "alert_over must be"},
 	} {
 		file := strings.Replace(string(good), c.old, c.new, 1)
@@ -230,5 +258,30 @@ func TestSourceTemplates_Served(t *testing.T) {
 	raw, err := json.Marshal(got[i])
 	if err != nil || strings.Contains(string(raw), "examples") {
 		t.Errorf("served = %s, %v, want no examples", raw, err)
+	}
+}
+
+// consoleTemplates is what the stories and tests of the console show.
+const consoleTemplates = "../../../frontend/src/app/(dashboard)/triggers/_components/trigger-wizard/source-templates.json"
+
+// The console's copy is the templates as they are served. After a change of a
+// template, UPDATE_CONSOLE_TEMPLATES=1 writes it again, and prettier lays it out.
+func TestSourceTemplates_TheConsoleTestsWithTheseTemplates(t *testing.T) {
+	served, err := json.MarshalIndent(mustRegistry().templates, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("UPDATE_CONSOLE_TEMPLATES") != "" {
+		if err := os.WriteFile(consoleTemplates, append(served, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(consoleTemplates)
+	if err != nil {
+		t.Fatalf("read the console's templates: %v", err)
+	}
+	var copied, want any
+	if json.Unmarshal(raw, &copied) != nil || json.Unmarshal(served, &want) != nil || !reflect.DeepEqual(copied, want) {
+		t.Error("the console's templates are out of step: run this test with UPDATE_CONSOLE_TEMPLATES=1")
 	}
 }

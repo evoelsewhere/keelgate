@@ -561,6 +561,30 @@
             }
           }
         },
+        "--hades-raw-mark-datadog": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
+        "--hades-raw-mark-sentry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
         "--hades-raw-overlay": {
           "type": "object",
           "additionalProperties": false,

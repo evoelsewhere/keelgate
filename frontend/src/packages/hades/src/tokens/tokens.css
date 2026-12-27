@@ -50,6 +50,9 @@
 :root {
   /* Neutral scale — background, three surface steps, then a border-to-text ramp. */
   --hades-raw-black: #090a0d;
+  /* Marks of other products whose own colour is too dark for this surface. */
+  --hades-raw-mark-datadog: #9b6bdf;
+  --hades-raw-mark-sentry: #7553ff;
   --hades-raw-950: #0f1115;
   --hades-raw-900: #15171b;
   --hades-raw-800: #1c1f26;
@@ -174,6 +177,8 @@
 
   --hades-raw-black: #f9fafc;
 
+  --hades-raw-mark-datadog: #632ca6;
+  --hades-raw-mark-sentry: #362d59;
   --hades-raw-950: #ffffff;
 
   --hades-raw-900: #ffffff;

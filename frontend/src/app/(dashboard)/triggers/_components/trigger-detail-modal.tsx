@@ -1379,6 +1379,7 @@ function TriggerDetailModalBody({
                         value={prompt.value}
                         onChange={prompt.setValue}
                         catalog={promptCatalog}
+                        openCatalog={schemaless}
                         disabled={!runEditable}
                         placeholder={
                           trigger.message

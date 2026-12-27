@@ -1,0 +1,89 @@
+# How to connect Dynatrace. source_templates.go describes the fields.
+name: Dynatrace
+icon: dynatrace
+description: Problems and their likely cause, through a workflow.
+docs: https://docs.dynatrace.com/latest/operate/default-workflow-actions/http-request-workflow-action
+checked: "2026-12-27"
+mcp_docs: https://docs.dynatrace.com/docs/dynatrace-intelligence/dynatrace-mcp
+
+source:
+  provider: alert
+  config:
+    verification:
+      method: bearer
+    # A second attempt of the workflow is a repeat, and a problem that opens again is not.
+    event_id:
+      path: id
+    status_words:
+      ACTIVE: firing
+      CLOSED: resolved
+
+steps:
+  - text: In Dynatrace, open the Credential Vault and add a credential of the type Token with the scope AppEngine and this value. Give the Workflows app access to it. Every reader of a workflow sees its headers, so the secret does not belong there.
+    copy:
+      - label: Name
+        text: agents
+      - label: Token
+        text: "[[secret]]"
+  - text: Open Workflows and add a workflow with the Problem trigger. Set Problem state to "active or closed", so that the agent hears when the problem is over, and leave "Wait for root cause analysis" on. Choose the categories and entities that should start the agent.
+  - text: Add a task with the action HTTP request, the method POST and this URL. Under Authentication, choose Token and the credential "agents".
+    copy:
+      - label: URL
+        text: "[[address]]"
+  - text: Add this header.
+    copy:
+      - label: Header name
+        text: Content-Type
+      - label: Header value
+        text: application/json
+  - text: Paste this payload.
+    copy:
+      - label: Payload
+        payload: true
+        text: |
+          {
+            "id": {{ (event().get('event.id', '') ~ ' ' ~ event().get('event.status', '') ~ ' ' ~ event().get('dt.davis.last_reopen_timestamp', '')) | to_json }},
+            "alert": {
+              "status": {{ event().get('event.status', '') | to_json }},
+              "key": {{ event().get('event.id', '') | to_json }},
+              "title": {{ (event().get('display_id', '') ~ ' ' ~ event().get('event.name', '')) | to_json }},
+              "text": {{ event().get('event.description', '') | to_json }},
+              "resource": {{ event().get('root_cause_entity_name', '') | to_json }},
+              "url": {{ problem_link() | to_json }},
+              "started_at": {{ event().get('event.start', '') | string | to_json }},
+              "tool": "Dynatrace"
+            },
+            "category": {{ event().get('event.category', '') | to_json }},
+            "root_cause_entity_id": {{ event().get('root_cause_entity_id', '') | to_json }},
+            "affected_entity_ids": {{ event().get('affected_entity_ids', []) | to_json }}
+          }
+  - text: Dynatrace calls only hosts on its allowlist, so add the host of the URL there. If it cannot reach that host, because it stands in a closed network, connect it with an EdgeConnect.
+  - text: Save the workflow and deploy it. A workflow that is not deployed does not start by itself.
+
+triggers:
+  - name: A problem opens
+    event_type: alert.firing
+    alert_over: tell
+    prompt: |
+      Dynatrace opened a problem: {{ alert.title }}
+
+      Likely cause: {{ alert.resource }} ({{ root_cause_entity_id }})
+      Category: {{ category }}
+      Affected: {{ affected_entity_ids }}
+      Details: {{ alert.text }}
+      Link: {{ alert.url }}
+
+      Start at the likely cause that Dynatrace names, and check whether it holds: look at what changed there last. Say what is wrong, what proves it, and what to do next.
+
+# Written after the documentation: what the pasted payload becomes for a problem that opens and closes.
+examples:
+  - name: A problem opens
+    body: |
+      {"id":"problem-2612345-V2 ACTIVE ","alert":{"status":"ACTIVE","key":"problem-2612345-V2","title":"P-2612345 Response time degradation","text":"# Response time degradation\nThe response time of 1.8 s is over the baseline of 220 ms.","resource":"checkout-service","url":"https://abc12345.apps.dynatrace.com/ui/apps/dynatrace.davis.problems/problem/problem-2612345-V2","started_at":"2026-12-27T05:00:00.000000000Z","tool":"Dynatrace"},"category":"SLOWDOWN","root_cause_entity_id":"SERVICE-1234567890ABCDEF","affected_entity_ids":["SERVICE-1234567890ABCDEF"]}
+    event_type: alert.firing
+    starts: A problem opens
+  - name: It closes
+    body: |
+      {"id":"problem-2612345-V2 CLOSED ","alert":{"status":"CLOSED","key":"problem-2612345-V2","title":"P-2612345 Response time degradation","text":"# Response time degradation\nThe response time is back to normal.","resource":"checkout-service","url":"https://abc12345.apps.dynatrace.com/ui/apps/dynatrace.davis.problems/problem/problem-2612345-V2","started_at":"2026-12-27T05:00:00.000000000Z","tool":"Dynatrace"},"category":"SLOWDOWN","root_cause_entity_id":"SERVICE-1234567890ABCDEF","affected_entity_ids":["SERVICE-1234567890ABCDEF"]}
+    event_type: alert.resolved
+    tells: true

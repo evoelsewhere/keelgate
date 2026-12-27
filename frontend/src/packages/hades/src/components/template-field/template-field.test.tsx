@@ -77,6 +77,27 @@ describe('TemplateField', () => {
     expect(pill?.getAttribute('class')).toContain('text-status-error');
   });
 
+  it('does not call a token wrong when the catalog is open', () => {
+    const field = (openCatalog: boolean) => (
+      <TemplateField
+        value="{{ pr.title }} {{ record.number }}"
+        onChange={vi.fn()}
+        catalog={CATALOG}
+        openCatalog={openCatalog}
+        aria-label="Prompt"
+      />
+    );
+    const { container, rerender } = render(field(true));
+    const pill = () => editorOf(container).querySelectorAll('[data-slot="template-token"]')[1];
+    expect(pill()).toHaveAttribute(
+      'title',
+      'Read from what arrives: renders empty when it is not there',
+    );
+    expect(pill()?.className).not.toContain('status-error');
+    rerender(field(false));
+    expect(pill()?.className).toContain('status-error');
+  });
+
   it('treats a listed pattern family as unknown, since it never resolves', () => {
     const { container } = render(
       <TemplateField value="{{ group.labels }}" onChange={vi.fn()} catalog={CATALOG} />,

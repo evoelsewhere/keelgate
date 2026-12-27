@@ -97,6 +97,8 @@ export const TOKENS: Readonly<Record<string, TokenDeclaration>> = {
   '--hades-raw-provider-bedrock': raw('color', 'providers', 'bedrock'),
   '--hades-raw-provider-vertexai': raw('color', 'providers', 'vertex ai'),
   '--hades-raw-provider-azure': raw('color', 'providers', 'azure'),
+  '--hades-raw-mark-datadog': raw('color', 'providers', 'datadog'),
+  '--hades-raw-mark-sentry': raw('color', 'providers', 'sentry'),
   '--hades-raw-strategy-weighted': raw('color', 'strategies', 'weighted'),
 
   // Chart series

@@ -279,6 +279,8 @@ export interface WizardState {
   newSourceGeneric: GenericSourceDraft;
   /** The tool a new source is made for by its template; null for a source set up by hand. */
   newSourceTemplate: SourceTemplate | null;
+  /** The name of the template's trigger to start from. */
+  newSourceTemplateTrigger: string;
   eventType: string;
   /**
    * The chosen event's field paths, for a kind that checks placeholders

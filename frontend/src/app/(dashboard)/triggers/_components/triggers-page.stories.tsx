@@ -440,11 +440,11 @@ export const WizardTemplate: Story = {
 };
 
 /** Goes through the wizard with the Datadog template to the page after the trigger is created. */
-async function createFromTemplate(canvasElement: HTMLElement) {
+async function createFromTemplate(canvasElement: HTMLElement, tool = 'Datadog') {
   await openKind(canvasElement, /Webhook/);
   const body = within(document.body);
   await userEvent.click(await body.findByRole('radio', { name: /New source/ }));
-  await userEvent.click(await body.findByRole('radio', { name: 'Datadog' }));
+  await userEvent.click(await body.findByRole('radio', { name: tool }));
   const next = async (name: RegExp) => {
     const button = await body.findByRole('button', { name });
     await waitFor(() => {
@@ -457,13 +457,36 @@ async function createFromTemplate(canvasElement: HTMLElement) {
   await next(/Continue/);
   await next(/Continue/);
   await next(/Create trigger/);
-  await body.findByText('Now connect Datadog');
+  await body.findByText(`Now connect ${tool}`);
 }
 
 /** What to paste into the tool, with the address and the secret filled in, waiting for its first delivery. */
 export const WizardTemplateSetup: Story = {
   decorators: frame,
   play: ({ canvasElement }) => createFromTemplate(canvasElement),
+};
+
+/** A tool that makes its own secret, which is pasted into the page. */
+export const WizardTemplateToolSecret: Story = {
+  decorators: frame,
+  play: ({ canvasElement }) => createFromTemplate(canvasElement, 'PagerDuty'),
+};
+
+/** A tool that imports a file. */
+export const WizardTemplateFile: Story = {
+  decorators: frame,
+  play: ({ canvasElement }) => createFromTemplate(canvasElement, 'Zabbix'),
+};
+
+/** A tool with more than one trigger to start from. */
+export const WizardTemplateTriggers: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /New source/ }));
+    await userEvent.click(await body.findByRole('radio', { name: 'Sentry issues' }));
+  },
 };
 
 /** The same page once the tool sent with a wrong secret. */

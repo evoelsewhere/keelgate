@@ -27,6 +27,7 @@ import { useIntegrationSummaries } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { ListeningCategory, SourceCategory } from '../../../_types';
 import {
+  DEFAULT_MAX_PARALLEL,
   describeMatchCondition,
   matchConditionFrom,
   matchContainsFrom,
@@ -68,7 +69,9 @@ import {
   VERIFICATION_METHODS,
 } from '../../../_lib/generic-source';
 import { ALERT_PROVIDER, alertDraftOf, takesVerification } from '../../../_lib/alert-source';
-import { refill, templateIcon, templateValue } from '../../../_lib/source-template';
+import { chosenTemplate, refill, templateIcon, templateValue } from '../../../_lib/source-template';
+import { filtersFromMatchCondition } from '../../trigger-edit';
+import type { SourceTemplate } from '@keelgate/shared/api';
 import { listeningCategoryOf } from '../../../_types';
 import { GenericSourceSetup } from './generic-source-setup';
 import { DeleteSource } from './delete-source';
@@ -246,21 +249,30 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
     })),
     ...NEW_SOURCE_PROVIDERS.map((p) => ({ ...p, value: p.id })),
   ];
-  const chooseProvider = (value: string) => {
-    const template = templates.find((t) => templateValue(t.id) === value) ?? null;
-    const provider = template?.source.provider ?? value;
+  // What a card or one of a template's triggers changes, and what a person typed stays.
+  const startFrom = (template: SourceTemplate | null, triggerName: string, provider: string) => {
+    const from = chosenTemplate(state.newSourceTemplate, state.newSourceTemplateTrigger);
+    const to = chosenTemplate(template, triggerName);
     patch({
       newSourceProvider: provider,
       newSourceTemplate: template,
+      newSourceTemplateTrigger: to?.trigger.name ?? '',
       newSourceSecret: '',
       ...RESET_EVENT,
-      ...refill(state, state.newSourceTemplate, template),
-      eventType:
-        template?.trigger.event_type ?? startingEventType(state, sources, NEW_SOURCE, provider),
-      ...(template?.trigger.alert_over !== undefined && {
-        alertOver: template.trigger.alert_over,
-      }),
+      ...refill(state, from, to),
+      eventType: to?.trigger.event_type ?? startingEventType(state, sources, NEW_SOURCE, provider),
+      filters: filtersFromMatchCondition(to?.trigger.match_condition),
+      ...(to?.trigger.alert_over !== undefined && { alertOver: to.trigger.alert_over }),
+      ...(to?.trigger.max_parallel !== undefined
+        ? { maxParallel: to.trigger.max_parallel }
+        : state.maxParallel === from?.trigger.max_parallel && {
+            maxParallel: DEFAULT_MAX_PARALLEL,
+          }),
     });
+  };
+  const chooseProvider = (value: string) => {
+    const template = templates.find((t) => templateValue(t.id) === value) ?? null;
+    startFrom(template, '', template?.source.provider ?? value);
   };
   const loadedPaths = catalog.fieldsReady ? catalog.fields.map((f) => f.path).join('\n') : null;
 
@@ -431,10 +443,36 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 connected by hand.
               </Text>
             )}
+            {state.newSourceTemplate !== null && state.newSourceTemplate.triggers.length > 1 && (
+              <Stack gap="snug">
+                <SectionLabel>Start from</SectionLabel>
+                <RadioGroup
+                  value={state.newSourceTemplateTrigger}
+                  onValueChange={(name) =>
+                    startFrom(state.newSourceTemplate, name, state.newSourceProvider)
+                  }
+                  aria-label="Start from"
+                >
+                  <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+                    {state.newSourceTemplate.triggers.map((t) => (
+                      <RadioCard
+                        key={t.name}
+                        value={t.name}
+                        selected={state.newSourceTemplateTrigger === t.name}
+                        onSelect={(name) =>
+                          startFrom(state.newSourceTemplate, name, state.newSourceProvider)
+                        }
+                        title={t.name}
+                      />
+                    ))}
+                  </Grid>
+                </RadioGroup>
+              </Stack>
+            )}
             {state.newSourceTemplate !== null && (
               <Text size="caption" color="subtle">
                 Once the trigger is created, you see what to paste into{' '}
-                {state.newSourceTemplate.name}, with the address and the secret filled in.
+                {state.newSourceTemplate.name}, with the address filled in.
               </Text>
             )}
           </Stack>
@@ -507,6 +545,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
         onChange={(next) => patch({ promptTemplate: next })}
         hint="What the run starts with. Delivery values follow it in a block marked as untrusted data."
         catalog={fields}
+        openCatalog={schemaless}
         catalogLabel={
           schemaless
             ? 'Delivery metadata. Type any payload path, such as {{ data.issue.title }}.'
@@ -655,7 +694,7 @@ function WebhookDoneContent({ state, context, sourceId, endpoint, secret }: Done
         minWidth={{ base: 'full', md: 'document' }}
         maxWidth={{ base: 'full', md: 'document' }}
       >
-        <TemplateSetup template={template} address={endpoint} secret={secret} />
+        <TemplateSetup template={template} sourceId={sourceId} address={endpoint} secret={secret} />
         <FirstDelivery sourceId={sourceId} sender={template.name} />
       </Stack>
     );

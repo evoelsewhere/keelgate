@@ -94,7 +94,7 @@ const RadioCard = React.forwardRef<HTMLDivElement, RadioCardProps>(
             <Stack direction="horizontal" align="start">
               <Icon
                 name={icon}
-                size="sm"
+                size="md"
                 color="muted"
                 container
                 containerVariant="surface-subtle"

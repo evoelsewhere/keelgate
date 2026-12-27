@@ -2226,6 +2226,19 @@ export interface SourceTemplateCopy {
   text: string;
   /** The text that the tool fills in and sends. */
   payload?: boolean;
+  /** The name of a text that the tool imports as a file. */
+  file?: string;
+}
+
+/** A trigger to start from, with a template. */
+export interface SourceTemplateTrigger {
+  /** What it starts on, such as "A new incident". */
+  name: string;
+  event_type: string;
+  match_condition?: Record<string, string[]>;
+  alert_over?: TriggerAlertOver;
+  max_parallel?: number;
+  prompt: string;
 }
 
 /** GET /trigger-providers/templates: how to connect one tool, from the source to a trigger to start from. */
@@ -2239,9 +2252,14 @@ export interface SourceTemplate {
   checked: string;
   /** The day it last ran against a real account. Absent, it never did. */
   tried?: string;
+  /** The version of the tool it ran against, for one that people host themselves. */
+  tried_with?: string;
   source: { provider: string; config?: Record<string, unknown> };
-  steps: { text: string; copy?: SourceTemplateCopy[] }[];
-  trigger: { event_type: string; alert_over?: TriggerAlertOver; prompt: string };
+  /** `takes_secret` asks for the secret that the tool made; it replaces the one of the new source. */
+  steps: { text: string; copy?: SourceTemplateCopy[]; takes_secret?: boolean }[];
+  triggers: SourceTemplateTrigger[];
+  /** The page about the tool's own MCP server. */
+  mcp_docs?: string;
 }
 
 /**
