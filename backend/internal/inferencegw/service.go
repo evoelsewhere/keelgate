@@ -260,7 +260,7 @@ func (s *Service) ChatCompletion(
 	cacheReadTokens := int(resp.Usage.PromptTokensDetails.CachedTokens)
 	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.PromptTokensDetails.CacheWriteTokens)
 
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -451,7 +451,7 @@ func (s *Service) ChatCompletionStream(
 
 		span.SetStatus(codes.Ok, "")
 
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(promptTokens)
 		uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -1631,6 +1631,7 @@ type resolvedPricing struct {
 	cacheReadCostPer1M  float64
 	cacheWriteCostPer1M float64
 	priceUnknown        bool
+	tiers               []PriceTier
 }
 
 // resolvePricing looks up the effective price for a provider+model pair from
@@ -1646,6 +1647,7 @@ func (s *Service) resolvePricing(provider ProviderName, modelID string) resolved
 		outputCostPer1M:     p.OutputCostPerMillion,
 		cacheReadCostPer1M:  p.CacheReadCostPerMillion,
 		cacheWriteCostPer1M: p.CacheWriteCostPerMillion,
+		tiers:               p.PriceTiers,
 	}
 }
 
@@ -1986,7 +1988,7 @@ func (s *Service) Embeddings(
 	}
 
 	promptTokens := int(resp.Usage.PromptTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens)
 	estimatedCost := pricing.estimatedCostUSD(promptTokens, 0, 0, 0)
 
 	rec := InferenceUsageRecord{
@@ -2092,7 +2094,7 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 
 	inputTokens := int(result.InputTokens)
 	outputTokens := int(result.OutputTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(inputTokens)
 	estimatedCost := pricing.estimatedCostUSD(inputTokens, outputTokens, 0, 0)
 
 	recordSpanUsage(span, usedTarget.ModelID, inputTokens, outputTokens, 0, 0)
@@ -2217,7 +2219,7 @@ func (s *Service) Responses(
 	}
 	cacheReadTokens := int(resp.Usage.InputTokensDetails.CachedTokens)
 	cacheCreationTokens := cacheWriteTokens(result.CacheCreationTokens, resp.Usage.InputTokensDetails.CacheWriteTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens)
 	uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(uncachedPromptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2374,7 +2376,7 @@ func (s *Service) ResponsesStream(
 			inputTokens, outputTokens = c.prompt, c.completion
 		}
 		totalTokens := inputTokens + outputTokens
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(inputTokens)
 		uncachedInputTokens := disjointPromptTokens(inputTokens, cacheReadTokens, cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(uncachedInputTokens, outputTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2579,7 +2581,7 @@ func (s *Service) AnthropicMessages(
 	completionTokens := int(msg.Usage.OutputTokens)
 	cacheReadTokens := int(msg.Usage.CacheReadInputTokens)
 	cacheCreationTokens := int(msg.Usage.CacheCreationInputTokens)
-	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID)
+	pricing := s.resolvePricing(usedTarget.Provider, usedTarget.ModelID).forPrompt(promptTokens + cacheReadTokens + cacheCreationTokens)
 	estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
 	recordSpanUsage(span, usedTarget.ModelID, promptTokens+cacheReadTokens+cacheCreationTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
@@ -2752,7 +2754,7 @@ func (s *Service) AnthropicMessagesStream(
 			c := tally.settle(params, tokenCounts{prompt: promptTokens, cacheRead: cacheReadTokens, cacheWrite: cacheCreationTokens})
 			promptTokens, completionTokens = c.prompt, c.completion
 		}
-		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
+		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID).forPrompt(promptTokens + cacheReadTokens + cacheCreationTokens)
 		estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
 		recordSpanUsage(span, capturedTarget.ModelID, promptTokens+cacheReadTokens+cacheCreationTokens, completionTokens, cacheReadTokens, cacheCreationTokens)

@@ -404,10 +404,11 @@ func (e ConnectorError) Unwrap() error {
 type ModelPricing struct {
 	Provider                 ProviderName
 	ModelID                  string
-	InputCostPerMillion      float64 // USD per 1,000,000 input tokens
-	OutputCostPerMillion     float64 // USD per 1,000,000 output tokens
-	CacheReadCostPerMillion  float64 // USD per 1,000,000 cache-read tokens (0 → use 10% of input)
-	CacheWriteCostPerMillion float64 // USD per 1,000,000 cache-write tokens (0 → use 125% of input)
+	InputCostPerMillion      float64     // USD per 1,000,000 input tokens
+	OutputCostPerMillion     float64     // USD per 1,000,000 output tokens
+	CacheReadCostPerMillion  float64     // USD per 1,000,000 cache-read tokens (0 → use 10% of input)
+	CacheWriteCostPerMillion float64     // USD per 1,000,000 cache-write tokens (0 → use 125% of input)
+	PriceTiers               []PriceTier // the prices of longer prompts, none for most models
 	// Non-token dimensions — 0 when not applicable for this model:
 	ImageInputCost       float64 // USD per image input (per-unit, not scaled)
 	ImageOutputCost      float64 // USD per image output (per-unit, not scaled)

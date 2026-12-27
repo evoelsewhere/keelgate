@@ -306,6 +306,34 @@ func TestPostgres_ReplaceSyncedDropsUnlistedPrices(t *testing.T) {
 	}
 }
 
+func TestPostgres_PriceTiersAreSyncedAndDropped(t *testing.T) {
+	repo, provider := testPricingRepo(t)
+	ctx := context.Background()
+	tiers := []PriceTier{{AbovePromptTokens: 32000, InputCostPer1M: 3, OutputCostPer1M: 9, CacheReadCostPer1M: 0.3}, {AbovePromptTokens: 256000, InputCostPer1M: 4, OutputCostPer1M: 12}}
+	entry := func(id string, tiers []PriceTier) ModelPriceEntry {
+		return ModelPriceEntry{Provider: provider, ModelID: id, InputCostPer1M: 2, OutputCostPer1M: 8, PriceTiers: tiers}
+	}
+	sync := func(entries ...ModelPriceEntry) map[string]PricingCatalogEntry {
+		t.Helper()
+		if err := repo.ReplaceSynced(ctx, provider, entries); err != nil {
+			t.Fatal(err)
+		}
+		return providerRows(t, repo, provider)
+	}
+
+	rows := sync(entry("tiered", tiers), entry("flat", nil), entry("unlisted", tiers))
+	if !slices.Equal(rows["tiered"].SyncedPriceTiers, tiers) || rows["flat"].SyncedPriceTiers != nil {
+		t.Fatalf("tiers = %+v and %+v, want those synced and none", rows["tiered"].SyncedPriceTiers, rows["flat"].SyncedPriceTiers)
+	}
+	if err := repo.SetOverride(ctx, provider, "unlisted", PricingOverrideChange{Input: setTo(5)}); err != nil {
+		t.Fatal(err)
+	}
+	rows = sync(entry("tiered", nil), entry("flat", tiers[:1]))
+	if rows["tiered"].SyncedPriceTiers != nil || len(rows["flat"].SyncedPriceTiers) != 1 || rows["unlisted"].SyncedPriceTiers != nil {
+		t.Errorf("rows = %+v, want the tiers of the last sync only", rows)
+	}
+}
+
 func TestPostgres_ReplaceSyncedIsAllOrNothing(t *testing.T) {
 	repo, provider := testPricingRepo(t)
 	ctx := context.Background()

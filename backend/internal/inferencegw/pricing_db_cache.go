@@ -181,6 +181,7 @@ func (c *DatabasePricingCache) Refresh(ctx context.Context) error {
 			OutputCostPerMillion:     e.EffectiveOutput(),
 			CacheReadCostPerMillion:  e.EffectiveCacheRead(),
 			CacheWriteCostPerMillion: e.EffectiveCacheWrite(),
+			PriceTiers:               e.effectiveTiers(),
 			ImageInputCost:           e.SyncedImageInputCostPerImage,
 			ImageOutputCost:          e.SyncedImageOutputCostPerImage,
 			RequestInputCost:         e.SyncedRequestInputCost,

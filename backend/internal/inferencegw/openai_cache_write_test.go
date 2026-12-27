@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	anthropic "github.com/anthropics/anthropic-sdk-go"
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 )
@@ -15,6 +16,7 @@ type answers struct {
 	scriptedConnector
 	completion openai.ChatCompletion
 	response   responses.Response
+	message    anthropic.Message
 }
 
 func (a *answers) ChatCompletion(context.Context, openai.ChatCompletionNewParams) (*OpenAIResult, error) {
@@ -23,6 +25,10 @@ func (a *answers) ChatCompletion(context.Context, openai.ChatCompletionNewParams
 
 func (a *answers) Responses(context.Context, responses.ResponseNewParams) (*ResponsesResult, error) {
 	return &ResponsesResult{Response: &a.response}, nil
+}
+
+func (a *answers) AnthropicMessages(context.Context, anthropic.MessageNewParams) (*anthropic.Message, error) {
+	return &a.message, nil
 }
 
 // The counts of the example in OpenAI's guide to prompt caching: 12000 tokens

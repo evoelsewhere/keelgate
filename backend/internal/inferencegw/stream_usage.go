@@ -228,8 +228,8 @@ type unfinishedStream struct {
 // recordUnfinished records a stream that ended early and charges the tokens it
 // used up to there.
 func (s *Service) recordUnfinished(ctx context.Context, span trace.Span, u unfinishedStream) {
-	pricing := s.resolvePricing(u.target.Provider, u.target.ModelID)
 	c := u.counts
+	pricing := s.resolvePricing(u.target.Provider, u.target.ModelID).forPrompt(c.prompt + c.cacheRead + c.cacheWrite)
 	rec := InferenceUsageRecord{
 		ID:                           uuid.NewString(),
 		TenantID:                     u.principal.TenantID,
