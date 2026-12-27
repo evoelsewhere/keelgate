@@ -200,7 +200,8 @@ type ContainerSpec struct {
 	// Init runs a minimal init as PID 1 to reap children.
 	Init bool
 
-	// LogBytes bounds the log the engine keeps of the container's output on the host. Zero leaves the engine's own setting.
+	// LogBytes bounds the log the engine keeps of the container's output on the host, unless the engine's default driver
+	// sends logs elsewhere. Zero leaves the engine's own setting.
 	LogBytes int64
 
 	Healthcheck *Healthcheck

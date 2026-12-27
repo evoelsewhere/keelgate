@@ -28,6 +28,10 @@ const (
 	sandboxPrefix   = "sandbox-"
 )
 
+// instanceLogBytes bounds what the host keeps of the log of an agent's container, and of a sandbox's, which the agent's
+// commands can write to.
+const instanceLogBytes = 20 << 20
+
 // workspaceVolume is the workspace volume of the session-manager container with this name.
 func workspaceVolume(containerName string) string {
 	return workspacePrefix + strings.TrimPrefix(containerName, instancePrefix)
@@ -54,7 +58,7 @@ func (d *Driver) sessionManagerSpec(key string) ContainerSpec {
 		Name: instancePrefix + key, Image: w.Image, Env: slices.Clone(w.Env), User: w.User,
 		Mounts: mounts, Memory: w.Memory, MemoryReservation: w.Reservation, NanoCPUs: w.NanoCPUs, PidsLimit: w.PidsLimit,
 		ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, Init: true,
-		StopTimeout: d.cfg.DrainGrace,
+		StopTimeout: d.cfg.DrainGrace, LogBytes: instanceLogBytes,
 	}
 }
 

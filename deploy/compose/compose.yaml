@@ -10,6 +10,11 @@
 #                     sandbox containers live only there, with no route out; the proxy is their way out.
 name: keelgate
 
+# What Docker keeps of a container's log. Its default has no limit, and the logs share the disk with Postgres.
+x-log: &log
+  driver: json-file
+  options: {max-size: 20m, max-file: "3"}
+
 # Every service runs the same way: not root, no capabilities, no privilege gain.
 x-hardened: &hardened
   user: "65532:65532"
@@ -17,6 +22,7 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
   networks: [keelgate-control]
+  logging: *log
 
 x-env: &service-env
   APP_ENV: ${KEELGATE_APP_ENV:-production}
@@ -41,6 +47,7 @@ services:
   # ---------------------------------------------------------------------------
   postgres:
     image: postgres:18-alpine
+    logging: *log
     restart: unless-stopped
     networks: [keelgate-control]
     environment:
@@ -58,6 +65,7 @@ services:
 
   redis:
     image: redis:8-alpine
+    logging: *log
     restart: unless-stopped
     networks: [keelgate-control]
     environment:
@@ -73,6 +81,7 @@ services:
   # Substitutes the host names, image prefix and tag into the config templates, once per start.
   render-config:
     image: busybox:1.37
+    logging: *log
     restart: "no"
     network_mode: none
     environment:
@@ -416,6 +425,7 @@ services:
   # (exec, build, swarm, secrets, plugins, system).
   socket-proxy:
     image: tecnativa/docker-socket-proxy:0.3.0
+    logging: *log
     restart: unless-stopped
     networks: [keelgate-engine]
     environment:
@@ -571,6 +581,7 @@ services:
   # ---------------------------------------------------------------------------
   ingress:
     image: haproxy:3.2-alpine
+    logging: *log
     restart: unless-stopped
     # Reads the TLS key as root, then runs as `haproxy` (haproxy.cfg, global).
     user: root
@@ -599,6 +610,7 @@ services:
   # agents, models and roles. The binary is cmd/keelgate-config (`keelgate apply`).
   config:
     image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}config:${KEELGATE_TAG:-latest}
+    logging: *log
     profiles: [tools]
     user: "65532:65532"
     cap_drop: [ALL]

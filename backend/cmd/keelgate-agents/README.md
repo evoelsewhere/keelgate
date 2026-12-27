@@ -105,6 +105,9 @@ forge a source address nor rewrite its interface), a read-only root filesystem w
 directory, memory and process limits, and no engine socket. The images must own `/workspaces` as that user, so a new
 workspace volume starts writable by it.
 
+The engine keeps 20 MB of the log of an agent or sandbox container and 10 MB of a service's, in two files, when its default
+log driver is `json-file` or `local`. With another driver the logs go where that one sends them.
+
 ## Placement and the host memory budget
 
 `agents.scheduling.hostMemoryBudget` is the sum of the hard memory limits the runtime may hold, or `auto` for the

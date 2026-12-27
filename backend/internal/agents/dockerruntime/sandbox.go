@@ -405,7 +405,7 @@ func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec 
 		Name: SandboxContainerName(req.RunID), Image: req.Image, Command: req.Command, Env: req.Env, User: req.User,
 		Labels: labels, Mounts: mounts, Memory: req.Memory, MemoryReservation: req.Memory, NanoCPUs: req.NanoCPUs, PidsLimit: req.PidsLimit,
 		ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, Init: true,
-		StopTimeout: 10 * time.Second,
+		StopTimeout: 10 * time.Second, LogBytes: instanceLogBytes,
 	}
 }
 

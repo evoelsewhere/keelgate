@@ -77,6 +77,27 @@ The pause is a row in Postgres, so it holds while the services restart, and it e
 come. `runs_at_work` counts the runs of every organization that are starting, work a turn or finish one. A run that waits for
 a reply does not count. A pause cannot be declared in a file, which would pause again each time it is applied.
 
+## Logs
+
+Docker keeps at most 3 files of 20 MB of the log of each service, and 2 files of 10 MB for each agent and sandbox
+container. The oldest lines go first. The limit of a service counts from the time its container is created again, which
+`docker compose up -d` does once after an update to a release that has it.
+
+The services of the bundle name the driver `json-file`, also where the engine has another default. To send their logs
+elsewhere, name that driver for each service in a file `compose.override.yaml` next to `compose.yaml`, which
+`docker compose` reads by itself:
+
+```yaml
+x-log: &log
+  logging: {driver: journald}
+services:
+  identity: *log
+  postgres: *log
+```
+
+Agent and sandbox containers follow the engine: with a default driver other than `json-file` or `local` they get no limit
+of their own.
+
 ## Back up and restore
 
 ```bash
