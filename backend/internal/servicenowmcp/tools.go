@@ -103,6 +103,7 @@ func (t tools) find(ctx context.Context, in recordIn, fields []string) (servicen
 }
 
 // update sets fields of the record that in names, and returns them as they are afterwards.
+// With ErrAnswerUnread the change was taken, and the record holds its sys_id alone.
 func (t tools) update(ctx context.Context, in recordIn, set map[string]string, asShown bool) (servicenowclient.Record, error) {
 	record, err := t.find(ctx, in, []string{"sys_id"})
 	if err != nil {
@@ -118,6 +119,9 @@ func (t tools) update(ctx context.Context, in recordIn, set map[string]string, a
 		}
 	}
 	after, err := t.client.UpdateRecord(ctx, loginOf(ctx), in.Table, record["sys_id"], set, asShown, fields)
+	if errors.Is(err, servicenowclient.ErrAnswerUnread) {
+		return record, err
+	}
 	if err != nil {
 		return nil, explained(err)
 	}
@@ -214,7 +218,7 @@ func (t tools) note(ctx context.Context, _ *sdk.CallToolRequest, in noteIn) (*sd
 		return nil, noteOut{}, fmt.Errorf("%w: text has 1 to %d bytes", ErrInvalidInput, maxNote)
 	}
 	after, err := t.update(ctx, in.recordIn, map[string]string{"work_notes": text}, false)
-	if err != nil {
+	if err != nil && !errors.Is(err, servicenowclient.ErrAnswerUnread) {
 		return nil, noteOut{}, err
 	}
 	// A field that the user may not write is left out without a word, so the record is asked. It is no
@@ -223,7 +227,7 @@ func (t tools) note(ctx context.Context, _ *sdk.CallToolRequest, in noteIn) (*sd
 	delete(after, "work_notes")
 	out.recordOut = recordOf(ctx, in.Table, after)
 	if !out.Confirmed {
-		out.Hint = "ServiceNow took the request and does not show the note. The user of the integration may have no right to write or read work notes. Do not add it again."
+		out.Hint = "ServiceNow took the request and does not show the note. The user of the integration may have no right to write or read work notes, or the record is too long to read. Do not add it again."
 	}
 	return nil, out, nil
 }

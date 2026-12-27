@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -8,7 +9,8 @@ import (
 	"strings"
 )
 
-// maxProviderBody bounds an answer from an endpoint an Integration declares.
+// maxProviderBody bounds an answer from an endpoint an Integration declares,
+// unless the request names a bound of its own.
 const maxProviderBody = 1 << 20
 
 // ProviderErrors are the sentinels a provider's typed client reports.
@@ -29,7 +31,7 @@ func BearerHeader(token string) http.Header {
 }
 
 // CallJSON sends one request to a provider and decodes a 200 answer into
-// dest, reading at most 1 MiB. It returns the status the provider answered
+// dest, reading at most 1 MiB or what the request names. It returns the status the provider answered
 // with, or 0 when no answer came. The body of a refusal is left unread: an
 // endpoint that echoes the request would put a secret in the span and the log.
 func (b *Base) CallJSON(ctx context.Context, req Request, dest any, errs ProviderErrors) (int, error) {
@@ -46,7 +48,7 @@ func (b *Base) CallJSON(ctx context.Context, req Request, dest any, errs Provide
 	default:
 		return resp.StatusCode, fmt.Errorf("%w: status %d", b.RecordError(span, errs.Unexpected), resp.StatusCode)
 	}
-	resp.Body = http.MaxBytesReader(nil, resp.Body, maxProviderBody)
+	resp.Body = http.MaxBytesReader(nil, resp.Body, cmp.Or(req.MaxAnswer, maxProviderBody))
 	return resp.StatusCode, b.DecodeJSON(span, resp, dest)
 }
 

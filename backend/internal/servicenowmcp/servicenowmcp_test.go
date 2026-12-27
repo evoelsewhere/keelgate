@@ -267,6 +267,38 @@ func TestTools_SayWhatWasDoneInPart(t *testing.T) {
 	}
 }
 
+// A record that is worked on for months has more work notes than other answers have
+// bytes. Its note is added once and confirmed, and it is read with the oldest notes cut.
+func TestTools_ARecordWithALongHistory(t *testing.T) {
+	endpoint, f := newServer(t)
+	entry := "2026-12-27 10:00:00 - Monitoring (Work notes)\r\n" + strings.Repeat("checkout p95 is 1.4 s, over the limit of 1 s\r\n", 20) + "\r\n"
+	in := func(more map[string]any) map[string]any {
+		maps.Copy(more, map[string]any{"table": "incident", "record": "INC0010023"})
+		return more
+	}
+	f.incident["work_notes"] = strings.Repeat(entry, 1200) // 1.1 MiB
+	got, refused := call(t, endpoint, login(), toolNote, in(map[string]any{"text": "Found it."}))
+	if refused != "" || got["confirmed"] != true {
+		t.Errorf("the note is in the record, and the answer is %v, %q", got, refused)
+	}
+	got, refused = call(t, endpoint, login(), toolGet, in(map[string]any{}))
+	fields, _ := got["fields"].(map[string]any)
+	if notes := fmt.Sprint(fields["work_notes"]); refused != "" || !strings.Contains(notes, "Found it.") || !strings.Contains(notes, "[cut") || len(notes) > maxField+100 {
+		t.Errorf("the record is read as %d bytes of notes, %q", len(notes), refused)
+	}
+
+	// Past every bound the note is there all the same, and must not be added again.
+	f.incident["work_notes"] = strings.Repeat(entry, 9000) // 8.4 MiB
+	before := len(f.patches)
+	got, refused = call(t, endpoint, login(), toolNote, in(map[string]any{"text": "Fixed it."}))
+	if refused != "" || got["confirmed"] != false || !strings.Contains(fmt.Sprint(got["hint"]), "Do not add it again") || !strings.Contains(fmt.Sprint(got["url"]), incidentID) {
+		t.Errorf("the note is in the record, and the answer is %v, %q", got, refused)
+	}
+	if n := len(f.patches) - before; n != 1 {
+		t.Errorf("the note was sent %d times", n)
+	}
+}
+
 func TestTools_Refuse(t *testing.T) {
 	endpoint, f := newServer(t)
 	for name, c := range map[string]struct {
