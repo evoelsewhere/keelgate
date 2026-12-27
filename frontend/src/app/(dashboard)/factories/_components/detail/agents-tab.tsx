@@ -2,7 +2,7 @@
 
 /** @tier 3: factories-scoped. The agents of a factory: the list of the Agents page, for these alone. */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { EmptyState, SegmentedControl, Stack, Text } from '@keelgate/hades';
 import type { AgentRunStats, Factory } from '@keelgate/shared/api';
 import { AgentList } from '../../../agents/_components/agent-list';
@@ -38,7 +38,15 @@ function useLiveRuns(): Record<string, number> | null {
   return stats?.current?.live_by_agent_type ?? null;
 }
 
-export function AgentsTab({ factory, parts }: { factory: Factory; parts: FactoryParts }) {
+export interface AgentsTabProps {
+  factory: Factory;
+  parts: FactoryParts;
+  /** Opens the builder for an agent of this factory. Left out where none can be made here. */
+  newAgent?: ReactNode;
+  onMoved: () => void;
+}
+
+export function AgentsTab({ factory, parts, newAgent, onMoved }: AgentsTabProps) {
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
   const rows = useMemo(() => {
     const ids = memberIds(factory.agents);
@@ -79,8 +87,9 @@ export function AgentsTab({ factory, parts }: { factory: Factory; parts: Factory
             ? 'Ask an admin for access.'
             : factory.import
               ? 'The repository has brought none that was applied.'
-              : 'Nobody works here.'
+              : 'Make one here, or move one here from the list of all agents.'
         }
+        action={hidden > 0 ? undefined : newAgent}
       />
     );
   }
@@ -92,14 +101,17 @@ export function AgentsTab({ factory, parts }: { factory: Factory; parts: Factory
             ? 'Spend is unavailable right now'
             : `Spend in the ${PERIOD_TEXT[period].text}`}
         </Text>
-        <SegmentedControl
-          aria-label="Period"
-          value={period}
-          onChange={(value) => isPeriod(value) && setPeriod(value)}
-          options={PERIOD_OPTIONS}
-        />
+        <Stack direction="horizontal" align="center" gap="snug" wrap>
+          <SegmentedControl
+            aria-label="Period"
+            value={period}
+            onChange={(value) => isPeriod(value) && setPeriod(value)}
+            options={PERIOD_OPTIONS}
+          />
+          {newAgent}
+        </Stack>
       </Stack>
-      <AgentList agents={rows} period={period} live={live} spend={spend} />
+      <AgentList agents={rows} period={period} live={live} spend={spend} onMoved={onMoved} />
       {hidden > 0 && (
         <Text size="caption" color="subtle">
           {hidden === 1 ? 'One more agent is' : `${hidden} more agents are`} not shared with you.

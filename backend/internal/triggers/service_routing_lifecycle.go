@@ -39,7 +39,9 @@ type RoutingCandidate struct {
 	Description  string `json:"description"`
 	IdentityMode string `json:"identity_mode,omitempty"`
 	Runnable     bool   `json:"runnable"`
-	Reason       string `json:"reason,omitempty"`
+	// FactoryID is the factory the agent is in, "" for General. The candidates of a trigger are of one factory.
+	FactoryID string `json:"factory_id"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // delegatedCandidateReason is shown for a delegated agent, which no trigger may start (ADR Decision 18).
@@ -58,7 +60,7 @@ func (s *TriggerService) RoutingCandidates(ctx context.Context) ([]RoutingCandid
 	}
 	out := make([]RoutingCandidate, 0, len(types))
 	for _, at := range types {
-		c := RoutingCandidate{ID: at.ID, Slug: at.Slug, Name: at.Name, Description: at.Description, IdentityMode: at.IdentityMode}
+		c := RoutingCandidate{ID: at.ID, Slug: at.Slug, Name: at.Name, Description: at.Description, IdentityMode: at.IdentityMode, FactoryID: at.FactoryID}
 		switch {
 		case at.IdentityMode == agentsclient.IdentityModeDelegated:
 			c.Reason = delegatedCandidateReason

@@ -7,6 +7,7 @@ import {
   initialState,
   routingRowOf,
   toDraft,
+  inAnotherFactory,
   toRoutingAgent,
   validateDelivery,
   validateRouting,
@@ -56,6 +57,24 @@ const CHOSEN: RoutingDraft = {
   modelId: 'liquid/d1',
   fallbackId: 'a1',
 };
+
+describe('inAnotherFactory', () => {
+  const agent = (id: string, factory_id: string) =>
+    toRoutingAgent({ id, slug: id, name: id, description: '', runnable: true, factory_id });
+  const [here, beside, there] = [agent('a', ''), agent('b', ''), agent('c', 'f-1')];
+
+  it('keeps the candidates in the factory of the first one', () => {
+    expect(inAnotherFactory(there, [])).toBe(false);
+    expect(inAnotherFactory(beside, [here])).toBe(false);
+    expect(inAnotherFactory(there, [here])).toBe(true);
+  });
+
+  it('lets a trigger that crosses factories already drop any of its agents, and take none', () => {
+    expect(inAnotherFactory(there, [here, there])).toBe(false);
+    expect(inAnotherFactory(here, [here, there])).toBe(false);
+    expect(inAnotherFactory(beside, [here, there])).toBe(true);
+  });
+});
 
 describe('decisionModelsOf', () => {
   it('keeps only available models with the decision capability', () => {

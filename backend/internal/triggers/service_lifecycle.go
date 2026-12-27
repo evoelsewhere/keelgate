@@ -718,10 +718,13 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	return withSigningKey(s.readBackTrigger(ctx, t), key), replaced, nil
 }
 
-// applyKindEdits applies what belongs to the trigger's kind. The command of a schedule needs a right of its own.
+// applyKindEdits applies what belongs to the trigger's kind, and the factory of one that starts no agent. The command of a schedule needs a right of its own.
 func (s *TriggerService) applyKindEdits(ctx context.Context, t *Trigger, claims *token.PlatformClaims, req UpdateTriggerRequest) error {
 	before := *t
 	if err := applyKindConfigUpdate(t, req); err != nil {
+		return err
+	}
+	if err := applyFactory(t, req.FactoryID); err != nil {
 		return err
 	}
 	if err := s.applyKindUpdate(ctx, t, req); err != nil {
@@ -943,9 +946,6 @@ func applyKindConfigUpdate(t *Trigger, req UpdateTriggerRequest) error {
 func (s *TriggerService) applyKindUpdate(ctx context.Context, t *Trigger, req UpdateTriggerRequest) error {
 	if req.IgnoreOwnRuns != nil && t.Kind != KindEvent {
 		return errIgnoreOwnRunsEventOnly
-	}
-	if err := applyFactory(t, req.FactoryID); err != nil {
-		return err
 	}
 	if err := applyAlertOver(t, req.AlertOver); err != nil {
 		return err

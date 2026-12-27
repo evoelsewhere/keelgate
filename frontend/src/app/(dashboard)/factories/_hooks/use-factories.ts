@@ -37,10 +37,10 @@ export interface FactoryRef {
 }
 
 /**
- * The factory each agent is in, by the agent's id. It is read only when `needed`, and stays empty
- * when it cannot be read: the pages that use it are about something else.
+ * The factory each agent is in, by the agent's id, without those in General. It is read only when `needed` and again when
+ * `version` changes, and stays empty when it cannot be read: the pages that use it are about something else.
  */
-export function useFactoryOfAgents(needed: boolean): ReadonlyMap<string, FactoryRef> {
+export function useFactoryOfAgents(needed: boolean, version = 0): ReadonlyMap<string, FactoryRef> {
   const [factories, setFactories] = useState<Factory[]>([]);
   useEffect(() => {
     if (!needed) return;
@@ -51,13 +51,15 @@ export function useFactoryOfAgents(needed: boolean): ReadonlyMap<string, Factory
     return () => {
       open = false;
     };
-  }, [needed]);
+  }, [needed, version]);
   return useMemo(
     () =>
       new Map(
-        factories.flatMap(({ id, name, agents }) =>
-          agents.map((agent): [string, FactoryRef] => [agent.id, { id, name }]),
-        ),
+        factories
+          .filter((f) => !f.general)
+          .flatMap(({ id, name, agents }) =>
+            agents.map((agent): [string, FactoryRef] => [agent.id, { id, name }]),
+          ),
       ),
     [factories],
   );

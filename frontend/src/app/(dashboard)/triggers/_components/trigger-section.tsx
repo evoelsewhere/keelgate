@@ -71,6 +71,8 @@ export interface TriggerSectionProps {
   canRunAgent: (agentTypeId: string) => boolean;
   /** The agents a new trigger may start. Without it none can be made here. */
   createFor?: TriggerWizardAgent[];
+  /** The factory a new trigger is made in, where a model may choose among its agents. */
+  factoryId?: string;
   words: TriggerSectionWords;
   /** Says what to tell the person when an edit takes the trigger out of this list, else null. */
   leaves?: (trigger: TriggerRow, target: TargetPatch) => string | null;
@@ -85,6 +87,7 @@ export function TriggerSection({
   agents,
   canRunAgent,
   createFor,
+  factoryId,
   words,
   leaves,
   onChanged,
@@ -342,6 +345,7 @@ export function TriggerSection({
       {wizardOpen && createFor && (
         <TriggerWizard
           agents={createFor}
+          {...(factoryId && { factoryId, allowRouting: true })}
           sources={sources}
           ingestHost={ingestHost}
           onCreate={create}

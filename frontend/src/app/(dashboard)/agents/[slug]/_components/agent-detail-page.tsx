@@ -12,6 +12,10 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Button,
   Callout,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Icon,
   Stack,
   Tabs,
@@ -40,7 +44,7 @@ import type { Period } from '../../_lib/spend';
 import { AgentRunsTab } from './agent-runs-tab';
 import { AgentConfigureModal } from './agent-configure-modal';
 import { AgentTriggersTab } from './agent-triggers-tab';
-import { useHasScope } from '../../../_components/permissions-provider';
+import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { AgentGradesTab } from './agent-grades';
 import { AgentVersionsTab } from './agent-versions';
 import { AgentEvalsTab, type EvalsView } from './agent-evals';
@@ -48,7 +52,8 @@ import { MemoryList } from '../../../memory/_components/memory-list';
 import { fetchAgentDetail } from '../_services/agent-detail-api';
 import { gradeFilterOf } from '../../_lib/grades';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../_types';
-import { canStartRun } from '../../_components/agent-actions';
+import { canMove, canStartRun } from '../../_components/agent-actions';
+import { MoveAgentDialog } from '../../_components/move-agent-dialog';
 import { OriginBadge } from '../../../factories/_components/factory-badge';
 import { useFactoryOfAgents } from '../../../factories/_hooks/use-factories';
 
@@ -93,7 +98,10 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
 
   const startRun = () => agent && router.push(APP_ROUTES.chatWith(agent.slug));
   const canReadTriggers = useHasScope('triggers:read');
-  const factoryOf = useFactoryOfAgents(agent?.declared ?? false);
+  const [moving, setMoving] = useState(false);
+  const [moves, setMoves] = useState(0);
+  const factoryOf = useFactoryOfAgents(agent !== null, moves);
+  const locked = useTenantLocked();
   // The URL holds the tab, the open Grader and the runs' grade filter.
   const { tab, grader, gradeFilter, evals } = useMemo(
     () => viewOf(new URLSearchParams(search), canReadTriggers),
@@ -209,7 +217,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
               status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
               label={AGENT_STATE_LABEL[agent.state]}
             />
-            {agent.declared && (
+            {(agent.declared || factoryOf.has(agent.id)) && (
               <OriginBadge factory={factoryOf.get(agent.id)} repository={agent.repository} />
             )}
           </Stack>
@@ -241,10 +249,26 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
           </PermissionHint>
         }
         actions={
-          <Button variant="secondary" onClick={() => openConfigure()}>
-            <Icon name="sliders-horizontal" size="xs" />
-            Configure
-          </Button>
+          <>
+            <Button variant="secondary" onClick={() => openConfigure()}>
+              <Icon name="sliders-horizontal" size="xs" />
+              Configure
+            </Button>
+            {canMove(agent) && !locked && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={`More actions for ${agent.name}`}>
+                    <Icon name="more-horizontal" size="xs" label="" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setMoving(true)}>
+                    Move to a factory
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </>
         }
       />
 
@@ -311,6 +335,17 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
           />
         </TabsContent>
       </Tabs>
+
+      {moving && (
+        <MoveAgentDialog
+          agent={agent}
+          onClose={() => setMoving(false)}
+          onMoved={() => {
+            setMoving(false);
+            setMoves((n) => n + 1);
+          }}
+        />
+      )}
 
       <AgentConfigureModal
         open={configureOpen}

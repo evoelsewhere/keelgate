@@ -63,6 +63,8 @@ export interface RoutingAgent extends TriggerWizardAgent {
   description: string;
   runnable: boolean;
   reason?: string;
+  /** The factory it is in, empty for General. The candidates of a trigger are of one factory. */
+  factoryId?: string;
 }
 
 /** A model the decision model picker offers. */
@@ -190,6 +192,8 @@ export interface TriggerDraft {
   }[];
   /** "routed" sends `routing` and leaves `agentTypeId` empty. */
   targetKind: TriggerTargetKind;
+  /** The factory of a message. Any other trigger is in the factory of its agents. */
+  factoryId?: string;
   agentTypeId: string;
   /** Set when `targetKind` is "routed". */
   routing?: TriggerRoutingRow;
@@ -244,6 +248,8 @@ export interface TriggerWizardProps {
    * surface that creates triggers for one agent.
    */
   allowRouting?: boolean;
+  /** The factory the trigger is made in: the agents to choose among are its own, and a message belongs to it. */
+  factoryId?: string;
   /**
    * Executes creation. The parent creates the source first when requested and
    * then the trigger; resolves with what the done screen needs.

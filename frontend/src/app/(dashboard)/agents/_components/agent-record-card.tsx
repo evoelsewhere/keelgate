@@ -39,7 +39,8 @@ export function AgentRecordCard({
 }: AgentRecordCardProps) {
   // A phone has room for the icon alone, under the status; wider, the button stands beside it.
   const wide = useIsWide();
-  const marked = agent.identityMode === 'delegated' || (origin && agent.declared);
+  const marked =
+    agent.identityMode === 'delegated' || (origin && (agent.declared || factory !== undefined));
   return (
     <RecordCard
       leading={<AgentAvatar slug={agent.slug} size={32} />}
@@ -77,7 +78,7 @@ export function AgentRecordCard({
                 Delegated
               </Badge>
             )}
-            {origin && agent.declared && (
+            {origin && (agent.declared || factory) && (
               <OriginBadge factory={factory} repository={agent.repository} />
             )}
           </Stack>

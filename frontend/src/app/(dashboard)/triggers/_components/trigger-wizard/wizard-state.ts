@@ -346,8 +346,20 @@ export function toRoutingAgent(c: TriggerRoutingCandidate): RoutingAgent {
     description: c.description,
     identityMode: c.identity_mode ?? 'autonomous',
     runnable: c.runnable,
+    factoryId: c.factory_id ?? '',
     ...(c.reason !== undefined && c.reason !== '' && { reason: c.reason }),
   };
+}
+
+/**
+ * Whether the agent is in another factory than the candidates chosen so far. A trigger that crosses factories already keeps
+ * its candidates and takes no further one.
+ */
+export function inAnotherFactory(agent: RoutingAgent, chosen: readonly RoutingAgent[]): boolean {
+  return (
+    !chosen.some((c) => c.id === agent.id) &&
+    chosen.some((c) => (c.factoryId ?? '') !== (agent.factoryId ?? ''))
+  );
 }
 
 /** Below this many characters a description is too thin to route on. */

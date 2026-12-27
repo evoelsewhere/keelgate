@@ -38,7 +38,8 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
   const { drafts, refresh: refreshDrafts } = useDrafts();
 
   const [draftsOpen, setDraftsOpen] = useState(false);
-  const factoryOf = useFactoryOfAgents(agentTypes.some((a) => a.declared));
+  const [moves, setMoves] = useState(0);
+  const factoryOf = useFactoryOfAgents(agentTypes.length > 0, moves);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
 
   const canCreateDelegated = useHasScope('agents:types:delegated:write');
@@ -94,7 +95,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
   const newAgent = (
     <PermissionHint allowed={canCreate} action="create agents">
       <Button fullWidth={!wide} disabled={!canCreate} onClick={() => openBuilder()}>
-        <Icon name="plus" size="xs" />
+        {wide && <Icon name="plus" size="xs" />}
         New agent
       </Button>
     </PermissionHint>
@@ -135,7 +136,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
         {...(!locked && !noAgents && { primaryAction: newAgent })}
         actions={
           <>
-            <AgentDefaultsButton />
+            <AgentDefaultsButton narrow={!wide} />
             {!locked && (
               <DraftsButton
                 count={drafts.length}
@@ -209,6 +210,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
             live={live?.live_by_agent_type ?? null}
             spend={spend}
             factoryOf={factoryOf}
+            onMoved={() => setMoves((n) => n + 1)}
             failure={failure}
           />
           {!failure && (

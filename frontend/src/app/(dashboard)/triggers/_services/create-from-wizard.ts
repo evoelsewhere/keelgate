@@ -58,7 +58,11 @@ export async function createFromWizardDraft(
     ...(draft.targetKind === 'routed' && draft.routing !== undefined
       ? { target_kind: 'routed' as const, routing: toRoutingRequest(draft.routing) }
       : draft.message !== undefined
-        ? { target_kind: 'message' as const, message: draft.message }
+        ? {
+            target_kind: 'message' as const,
+            message: draft.message,
+            ...(draft.factoryId && { factory_id: draft.factoryId }),
+          }
         : { agent_type_id: draft.agentTypeId }),
     prompt_template: draft.promptTemplate,
     ...(sourceId !== undefined && { source_id: sourceId }),

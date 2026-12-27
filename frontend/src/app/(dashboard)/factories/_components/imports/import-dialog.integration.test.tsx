@@ -26,7 +26,7 @@ const imports = (...list: Factory[]) =>
   http.get('/api/agents/factories', () => HttpResponse.json({ factories: list }));
 
 async function preview() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Import factory' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
   const dialog = within(await screen.findByRole('dialog'));
   await dialog.findByRole('option', { name: 'example-org/agents' });
   await userEvent.selectOptions(dialog.getByLabelText('Repository'), 'example-org/agents');
@@ -164,7 +164,7 @@ describe('the import of a factory', () => {
       }),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Import factory' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }));
     const dialog = within(await screen.findByRole('dialog'));
     await dialog.findByRole('option', { name: 'example-org/agents' });
     expect(dialog.getByLabelText('Branch')).toBeDisabled();
@@ -231,12 +231,12 @@ describe('the import of a factory', () => {
 
   it('says to whom the import belongs, and leaves it out of a locked tenant', async () => {
     const view = renderPage({ scopes: ['agents:types:read'] });
-    expect(await screen.findByRole('button', { name: 'Import factory' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Import' })).toBeDisabled();
     view.unmount();
 
     renderPage({ apiAuthoring: false });
     await screen.findByText(/Agents in this tenant are managed in git/);
     expect(await screen.findByText('No factories yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Import factory' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
   });
 });

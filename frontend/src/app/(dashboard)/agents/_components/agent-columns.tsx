@@ -9,7 +9,7 @@ import { fmtUsd } from '@keelgate/utils';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, formatRelativeTime } from '../_types';
 import type { AgentListRow } from '../_types';
 import type { Period } from '../_lib/spend';
-import { AgentRowActions } from './agent-actions';
+import { AgentRowActions, canMove } from './agent-actions';
 import { OriginBadge } from '../../factories/_components/factory-badge';
 import type { FactoryRef } from '../../factories/_hooks/use-factories';
 
@@ -23,6 +23,7 @@ export interface AgentColumnData {
   /** The factories the agents came from, by the agent's id. Without it the rows do not say where an agent comes from. */
   factoryOf?: ReadonlyMap<string, FactoryRef> | undefined;
   onRun: (agent: AgentListRow) => void;
+  onMove?: ((agent: AgentListRow) => void) | undefined;
 }
 
 /** The agent's share of all spend, as a thin bar under its amount. The amount says it in figures. */
@@ -52,6 +53,7 @@ export function agentColumns({
   spend,
   factoryOf,
   onRun,
+  onMove,
 }: AgentColumnData): DataTableColumn<AgentListRow>[] {
   const costOf = (row: AgentListRow) => spend?.byAgent[row.slug] ?? 0;
   return [
@@ -102,7 +104,7 @@ export function agentColumns({
             </Badge>
           )}
           {/* The column is too narrow for a repository, so the tooltip names it. */}
-          {row.declared && factoryOf && (
+          {factoryOf && (row.declared || factoryOf.has(row.id)) && (
             <Stack
               maxWidth="full"
               {...(row.repository && { title: `Managed by ${row.repository}` })}
@@ -179,7 +181,9 @@ export function agentColumns({
       pinEnd: true,
       locked: true,
       gridWidth: '6rem',
-      cell: (row) => <AgentRowActions agent={row} onRun={onRun} />,
+      cell: (row) => (
+        <AgentRowActions agent={row} onRun={onRun} {...(canMove(row) && { onMove })} />
+      ),
     },
   ];
 }

@@ -7,12 +7,17 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Alert,
   Button,
   Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
+  Icon,
   Skeleton,
   Stack,
   Tabs,
@@ -31,6 +36,9 @@ import { useFactoryActions } from '../../_hooks/use-factory-actions';
 import { flowModel } from '../../_lib/flow-model';
 import { factoryState, factoryTriggers, inWork, isOff, orMore } from '../../_lib/factory-words';
 import { errorLines, refusedItems } from '../../_lib/repository-import';
+import { openBuilder } from '../../../agents/_lib/builder-url';
+import { DeleteFactoryDialog } from '../delete-factory-dialog';
+import { FactoryDialog } from '../factory-dialog';
 import { useCanImport } from '../use-can-import';
 import { FactoryState } from '../factory-state';
 import { AgentsTab } from './agents-tab';
@@ -78,6 +86,7 @@ function Count({ children }: { children: ReactNode }) {
 }
 
 export function FactoryPage({ id }: { id: string }) {
+  const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? '';
   const {
@@ -87,6 +96,7 @@ export function FactoryPage({ id }: { id: string }) {
     triggers,
     providers,
     partsAnswered,
+    refreshMembers,
     refreshTriggers,
   } = useFactory(id);
   const factory = read.data;
@@ -101,6 +111,7 @@ export function FactoryPage({ id }: { id: string }) {
   const mayTrigger = useHasScope('triggers:write');
   const locked = useTenantLocked();
   const [power, setPower] = useState<'on' | 'off' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
 
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const named = tabOf(params.get('tab'));
@@ -158,6 +169,15 @@ export function FactoryPage({ id }: { id: string }) {
   const refused = repository ? refusedItems(repository) : [];
   const tickets = activity.data?.tickets ?? [];
   const working = activity.data ? inWork(activity.data) : null;
+
+  // What comes from a repository is added there.
+  const newAgent =
+    canWrite && !repository ? (
+      <Button variant="outline" size="sm" onClick={() => openBuilder('new', factory.id)}>
+        <Icon name="plus" size="xs" />
+        New agent
+      </Button>
+    ) : undefined;
 
   const synced = repository?.checked_at ? (
     <>
@@ -217,6 +237,23 @@ export function FactoryPage({ id }: { id: string }) {
               <Button variant="outline" onClick={() => setPower(isOff(mine) ? 'on' : 'off')}>
                 {isOff(mine) ? 'Turn on' : 'Pause'}
               </Button>
+            )}
+            {canWrite && !repository && !factory.general && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`More actions for ${factory.name}`}
+                  >
+                    <Icon name="more-horizontal" size="xs" label="" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setDialog('edit')}>Edit</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setDialog('delete')}>Delete</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </>
         }
@@ -280,6 +317,7 @@ export function FactoryPage({ id }: { id: string }) {
               icon="place-factories"
               title="Nobody works here yet"
               description="The diagram shows the agents of the factory, what starts them and how they hand work over."
+              action={newAgent}
             />
           ) : (
             <FlowTab
@@ -315,10 +353,10 @@ export function FactoryPage({ id }: { id: string }) {
           )}
         </TabsContent>
         <TabsContent value="agents">
-          <AgentsTab factory={factory} parts={parts} />
+          <AgentsTab factory={factory} parts={parts} newAgent={newAgent} onMoved={refreshMembers} />
         </TabsContent>
         <TabsContent value="triggers">
-          <TriggersTab factory={factory} parts={parts} onChanged={refreshTriggers} />
+          <TriggersTab factory={factory} parts={parts} onChanged={refreshMembers} />
         </TabsContent>
         {repository && (
           <TabsContent value="repository">
@@ -337,6 +375,23 @@ export function FactoryPage({ id }: { id: string }) {
         )}
       </Tabs>
 
+      {dialog === 'edit' && (
+        <FactoryDialog
+          factory={factory}
+          onClose={() => setDialog(null)}
+          onSaved={(saved) => {
+            setDialog(null);
+            read.replace(saved);
+          }}
+        />
+      )}
+      {dialog === 'delete' && (
+        <DeleteFactoryDialog
+          factory={factory}
+          onClose={() => setDialog(null)}
+          onDeleted={() => router.push(APP_ROUTES.factories.list)}
+        />
+      )}
       {power && (
         <PowerDialog
           name={factory.name}

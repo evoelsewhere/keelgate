@@ -5,6 +5,7 @@ import { writeRequest } from '@keelgate/lib/write-request';
 import type {
   Factory,
   FactoryActivity,
+  FactoryWrite,
   RepositoryBranches,
   RepositoryImport,
   RepositoryImportPreview,
@@ -16,6 +17,16 @@ export const listFactories = () =>
 
 export const readFactory = (id: string) =>
   writeRequest<Factory>('GET', ApiRoute.factories.detail(id));
+
+export const createFactory = (body: FactoryWrite) =>
+  writeRequest<Factory>('POST', ApiRoute.factories.list(), body);
+
+export const updateFactory = (id: string, body: Partial<FactoryWrite>) =>
+  writeRequest<Factory>('PATCH', ApiRoute.factories.detail(id), body);
+
+/** Its agents go to General. */
+export const deleteFactory = (id: string) =>
+  writeRequest<void>('DELETE', `${ApiRoute.factories.detail(id)}?agents=general`);
 
 export const readActivity = (id: string) =>
   writeRequest<FactoryActivity>('GET', ApiRoute.factories.activity(id));
