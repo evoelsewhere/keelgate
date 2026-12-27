@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -263,5 +264,92 @@ func TestPostgres_ARepeatKeepsThePlaceOfItsAlert(t *testing.T) {
 	evicted, err := r.TrimPending(t.Context(), tr.ID, 3)
 	if err != nil || len(evicted) != 1 || evicted[0].DeliveryID != second {
 		t.Errorf("evicted %+v, %v, want the alert that is silent for longest, %s, and not %s or %s", evicted, err, second, first, third)
+	}
+}
+
+// A recovery that came while its fire was being started waits for that fire,
+// whichever way the fire goes back to the queue.
+func TestPostgres_ARecoveryWaitsForItsFire(t *testing.T) {
+	for name, giveBack := range map[string]func(r *postgresRepository, p PendingDelivery) error{
+		"a fault that passes": func(r *postgresRepository, p PendingDelivery) error {
+			return r.RetryPending(t.Context(), p.ID, p.DeliveryID, time.Minute, "waiting")
+		},
+		"a run that starts": func(r *postgresRepository, p PendingDelivery) error {
+			return r.HoldPending(t.Context(), p.ID, p.DeliveryID, time.Minute, "waiting")
+		},
+		"a worker that stops": func(r *postgresRepository, p PendingDelivery) error {
+			return r.ReturnPending(t.Context(), []string{p.ID}, time.Minute)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, tenant := testRepo(t)
+			tr := seedAlertTrigger(t, r, tenant, 4)
+			fire := admitAlertNews(t, r, tr, "firing", "a")
+			claimed, err := r.ClaimPending(t.Context(), 100)
+			i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == fire })
+			if err != nil || i < 0 {
+				t.Fatalf("claim = %v, %v", claimed, err)
+			}
+			if waiting, err := r.WaitingAlert(t.Context(), tr.ID, "a"); err != nil || waiting != nil {
+				t.Errorf("waiting = %+v, %v, want none", waiting, err)
+			}
+			over := admitAlertNews(t, r, tr, "resolved", "a")
+			if waiting, err := r.WaitingAlert(t.Context(), tr.ID, "a"); err != nil || waiting == nil || waiting.DeliveryID != over || deref(waiting.AlertStarts) {
+				t.Errorf("waiting = %+v, %v, want the recovery %s", waiting, err, over)
+			}
+			if err := giveBack(r, claimed[i]); err != nil {
+				t.Fatalf("give back: %v", err)
+			}
+			if got := claimedDeliveries(t, r, tenant); len(got) != 0 {
+				t.Fatalf("claimed %v before the fire of the alert, which waits", got)
+			}
+			if _, err := r.pool.Exec(t.Context(), `UPDATE trigger_pending_deliveries SET dispatch_after = NULL WHERE tenant_id = $1`, tenant); err != nil {
+				t.Fatalf("pass time: %v", err)
+			}
+			for _, want := range []string{fire, over} {
+				if got := claimedDeliveries(t, r, tenant); !slices.Equal(got, []string{want}) {
+					t.Fatalf("claimed %v, want %s", got, want)
+				}
+				if _, err := r.pool.Exec(t.Context(), `DELETE FROM trigger_pending_deliveries WHERE delivery_id = $1`, want); err != nil {
+					t.Fatalf("release: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// A recovery at a worker is put together with the fire it overtook, on the row of
+// that fire, and its own row goes when the worker releases it.
+func TestPostgres_ARecoveryJoinsTheFireBehindIt(t *testing.T) {
+	r, tenant := testRepo(t)
+	tr := seedAlertTrigger(t, r, tenant, 4)
+	over := admitAlertNews(t, r, tr, "resolved", "a")
+	if _, err := r.pool.Exec(t.Context(), `UPDATE trigger_pending_deliveries SET dispatch_after = NULL WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatalf("pass time: %v", err)
+	}
+	claimed, err := r.ClaimPending(t.Context(), 100)
+	i := slices.IndexFunc(claimed, func(p PendingDelivery) bool { return p.DeliveryID == over })
+	if err != nil || i < 0 {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	fire := admitAlertNews(t, r, tr, "firing", "a")
+	again := claimed[i]
+	again.ID = uuid.NewString()
+	news, _ := readAlertNews(again.Fields)
+	if result, err := NewAdmission(r, silentLogger()).admitAlert(t.Context(), *tr, &again, news); err != nil || result != AdmitSettled {
+		t.Fatalf("admit = %v, %v", result, err)
+	}
+	if err := r.ReleasePending(t.Context(), claimed[i].ID); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	behind, err := r.WaitingAlert(t.Context(), tr.ID, "a")
+	if err != nil || behind == nil || behind.DeliveryID != fire || !deref(behind.AlertStarts) {
+		t.Fatalf("waiting = %+v, %v, want the fire", behind, err)
+	}
+	if n, _ := readAlertNews(behind.Fields); !n.over() || len(n.Events) != 2 {
+		t.Errorf("the fire carries %+v, want both messages", n)
+	}
+	if waiting := pgCount(t, r, countPending, tenant); waiting != 1 {
+		t.Errorf("%d messages wait, want 1", waiting)
 	}
 }

@@ -93,6 +93,7 @@ type pipelineStore interface {
 	RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
 	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
+	WaitingAlert(ctx context.Context, triggerID, key string) (*PendingDelivery, error)
 	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
 	BumpConsecutiveFailures(ctx context.Context, triggerID string) (int, error)
 	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (known string, err error)

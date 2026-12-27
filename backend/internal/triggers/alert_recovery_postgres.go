@@ -37,6 +37,26 @@ func (r *postgresRepository) OpenAlertRuns(ctx context.Context, triggerID, key, 
 	return runs, nil
 }
 
+// waitingAlertSQL is the message of the alert $2 of the trigger $1 that waits.
+const waitingAlertSQL = `
+	SELECT ` + pendingColumns + ` FROM trigger_pending_deliveries
+	WHERE  trigger_id = $1 AND coalesce_key = $2 AND alert_starts IS NOT NULL AND claimed_at IS NULL
+	ORDER  BY enqueued_at DESC
+	LIMIT  1`
+
+func (r *postgresRepository) WaitingAlert(ctx context.Context, triggerID, key string) (*PendingDelivery, error) {
+	rows, err := r.pool.Query(ctx, waitingAlertSQL, triggerID, key)
+	if err != nil {
+		return nil, fmt.Errorf("find the waiting message of an alert: %w", err)
+	}
+	defer rows.Close()
+	found, err := scanPending(rows)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
 func (r *postgresRepository) AlertKnown(ctx context.Context, triggerID, key string) (known bool, err error) {
 	if err = r.pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM trigger_delivery_keys WHERE trigger_id = $1 AND coalesce_key = $2)
@@ -55,13 +75,7 @@ func (r *postgresRepository) EnqueueAlert(ctx context.Context, p *PendingDeliver
 		if err := tx.QueryRow(ctx, `SELECT id FROM triggers WHERE id = $1 FOR UPDATE`, p.TriggerID).Scan(&lockedID); err != nil {
 			return fmt.Errorf("lock trigger for an alert: %w", err)
 		}
-		rows, err := tx.Query(ctx, `
-			SELECT `+pendingColumns+` FROM trigger_pending_deliveries
-			WHERE  trigger_id = $1 AND coalesce_key = $2 AND alert_starts IS NOT NULL AND claimed_at IS NULL
-			ORDER  BY enqueued_at DESC
-			LIMIT  1
-			FOR UPDATE
-		`, p.TriggerID, p.CoalesceKey)
+		rows, err := tx.Query(ctx, waitingAlertSQL+` FOR UPDATE`, p.TriggerID, p.CoalesceKey)
 		if err != nil {
 			return fmt.Errorf("find the waiting message of an alert: %w", err)
 		}

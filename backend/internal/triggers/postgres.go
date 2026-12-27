@@ -1806,8 +1806,9 @@ func (r *postgresRepository) EnqueuePending(ctx context.Context, p *PendingDeliv
 // write is what makes a double claim impossible rather than merely unlikely.
 //
 // A message for the open run of an alert starts nothing, so it needs no slot:
-// the run it is for may hold the last one. Two messages of one alert are not
-// dispatched at once, or both could find no run and start one.
+// the run it is for may hold the last one. The messages of one alert are
+// dispatched one at a time and in their order, also when an earlier one is back
+// in the queue: a recovery that overtook its fire would find no run to tell.
 func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]PendingDelivery, error) {
 	// in_flight counts the started runs that hold a slot plus already-claimed
 	// pendings. This runs every second, so it starts from the live runs and from
@@ -1864,7 +1865,7 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		      AND  (p.alert_starts IS NULL OR NOT EXISTS (
 		               SELECT 1 FROM trigger_pending_deliveries c
 		               WHERE  c.trigger_id = p.trigger_id AND c.coalesce_key = p.coalesce_key AND c.alert_starts IS NOT NULL
-		                 AND  c.claimed_at > now() - make_interval(secs => $2)))
+		                 AND  (c.claimed_at > now() - make_interval(secs => $2) OR (c.enqueued_at, c.id) < (p.enqueued_at, p.id))))
 		),
 		claimable AS (
 		    SELECT p.id

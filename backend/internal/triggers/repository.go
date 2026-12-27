@@ -308,8 +308,10 @@ type PendingQueue interface {
 	// none; running says that a run of the alert is open or about to start.
 	EnqueueAlert(ctx context.Context, p *PendingDelivery, place func(waiting *PendingDelivery, running bool) alertPlace) error
 	// OpenAlertRuns returns the runs that other deliveries with this alert key
-	// started and that still take a message.
+	// started or joined and that still take a message.
 	OpenAlertRuns(ctx context.Context, triggerID, key, deliveryID string) ([]string, error)
+	// WaitingAlert returns the message of the alert that no worker has claimed, nil for none.
+	WaitingAlert(ctx context.Context, triggerID, key string) (*PendingDelivery, error)
 	// AlertKnown reports whether the trigger took a message of this alert before.
 	AlertKnown(ctx context.Context, triggerID, key string) (bool, error)
 	// ReturnPending puts claimed fires that were not started back in the queue,

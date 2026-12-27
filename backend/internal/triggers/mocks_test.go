@@ -1120,6 +1120,8 @@ type agentsStub struct {
 	// statusOnce, when set, applies to the next run-start only and is then
 	// cleared: a refusal that resolves on retry, as a young grant does.
 	statusOnce int
+	// onStart, when set, runs while a start is being asked for, before the answer.
+	onStart func()
 	// statusFor answers the run start of one agent type with a status.
 	statusFor map[string]int
 
@@ -1372,7 +1374,11 @@ func newAgentsStub() *agentsStub {
 		if s, ok := as.statusFor[req.AgentTypeID]; ok {
 			status = s
 		}
+		onStart := as.onStart
 		as.mu.Unlock()
+		if onStart != nil {
+			onStart()
+		}
 		if status == 0 {
 			status = http.StatusCreated
 		}
@@ -1748,11 +1754,17 @@ func (m *mockRepository) ClaimPending(_ context.Context, limit int) ([]PendingDe
 	defer m.mu.Unlock()
 
 	var out []PendingDelivery
-	for _, p := range m.pending {
+	for i, p := range m.pending {
 		if len(out) >= limit {
 			break
 		}
 		if p.claimed || time.Now().Before(p.dispatchAfter) {
+			continue
+		}
+		// The messages of one alert go one at a time and in their order.
+		if p.AlertStarts != nil && slices.ContainsFunc(m.pending[:i], func(c *pendingRow) bool {
+			return c.AlertStarts != nil && c.TriggerID == p.TriggerID && c.CoalesceKey == p.CoalesceKey
+		}) {
 			continue
 		}
 		p.claimed = true
@@ -1877,6 +1889,17 @@ func (m *mockRepository) openAlertRunsLocked(triggerID, key, deliveryID string) 
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+func (m *mockRepository) WaitingAlert(_ context.Context, triggerID, key string) (*PendingDelivery, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, p := range slices.Backward(m.pending) {
+		if p.TriggerID == triggerID && p.CoalesceKey == key && p.AlertStarts != nil && !p.claimed {
+			return &p.PendingDelivery, nil
+		}
+	}
+	return nil, nil
 }
 
 func (m *mockRepository) AlertKnown(_ context.Context, triggerID, key string) (bool, error) {

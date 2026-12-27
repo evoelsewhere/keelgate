@@ -197,6 +197,12 @@ func (n alertNews) precededBy(next alertNews) bool {
 	return n.First && n.over() && !next.over() && n.Alert.StartedAt != "" && n.Alert.StartedAt == next.Alert.StartedAt
 }
 
+// overtook is precededBy for the fields of a queued message.
+func (n alertNews) overtook(fields map[string]string) bool {
+	next, ok := readAlertNews(fields)
+	return ok && n.precededBy(next)
+}
+
 // history lists what was reported, in the order it happened.
 func (n alertNews) history() string {
 	var b strings.Builder
@@ -397,27 +403,23 @@ func (a *Admission) admitAlert(ctx context.Context, t Trigger, p *PendingDeliver
 // dispatchAlert sends a message of an alert to the runs of it that are open.
 // settled is false when there is none and the message starts one.
 func (s *Service) dispatchAlert(ctx context.Context, t Trigger, p PendingDelivery) (settled, held bool, err error) {
-	starts := deref(p.AlertStarts)
-	nothing := func(reason string) (bool, bool, error) {
-		if starts {
-			return false, false, nil
-		}
-		s.outcomes.record(ctx, refusedOutcome(t, p.DeliveryID, RunStatusAlertOver, reason))
-		return true, false, nil
-	}
 	if p.HoldCount > 0 {
 		s.clearHoldReason(ctx, t, p.DeliveryID)
 	}
 	news, ok := readAlertNews(p.Fields)
 	if !ok || !t.followsAlerts() {
-		return nothing(reasonAlertUnheard)
+		if deref(p.AlertStarts) {
+			return false, false, nil
+		}
+		s.outcomes.record(ctx, refusedOutcome(t, p.DeliveryID, RunStatusAlertOver, reasonAlertUnheard))
+		return true, false, nil
 	}
 	runs, err := s.repo.OpenAlertRuns(ctx, t.ID, p.CoalesceKey, p.DeliveryID)
 	if err != nil {
 		return s.alertNotSent(ctx, t, p, fmt.Errorf("find the runs of the alert: %w", err))
 	}
 	if len(runs) == 0 {
-		return nothing(reasonAlertNoRun)
+		return s.alertWithoutRun(ctx, t, p, news)
 	}
 
 	ctxCall, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
@@ -451,7 +453,39 @@ func (s *Service) dispatchAlert(ctx context.Context, t Trigger, p PendingDeliver
 	if told {
 		return true, false, nil
 	}
-	return nothing(reasonAlertNoRun)
+	return s.alertWithoutRun(ctx, t, p, news)
+}
+
+// alertWithoutRun settles a message of an alert that no run is open for. A fire
+// starts one, unless another message of the alert came while this one was at a
+// worker, and the two together say something else.
+func (s *Service) alertWithoutRun(ctx context.Context, t Trigger, p PendingDelivery, news alertNews) (settled, held bool, err error) {
+	behind, err := s.repo.WaitingAlert(ctx, t.ID, p.CoalesceKey)
+	if err != nil {
+		return s.alertNotSent(ctx, t, p, err)
+	}
+	starts := deref(p.AlertStarts)
+	switch {
+	case starts && behind != nil && !deref(behind.AlertStarts) && t.AlertOver == AlertOverCancel:
+		// It ended while an earlier start failed. The recovery goes on by itself.
+		s.outcomes.record(ctx, supersededOutcome(t, p.DeliveryID, behind.DeliveryID, reasonAlertRecovered))
+	case starts:
+		return false, false, nil
+	case behind != nil && news.overtook(behind.Fields):
+		// The fire that this recovery overtook is here now, so the two are put together as if they had waited.
+		again := p
+		again.ID = newID()
+		result, err := s.admission.admitAlert(ctx, t, &again, news)
+		if err != nil {
+			return s.alertNotSent(ctx, t, p, err)
+		}
+		if result == AdmitSettled {
+			s.outcomes.derive(ctx, p.DeliveryID)
+		}
+	default:
+		s.outcomes.record(ctx, refusedOutcome(t, p.DeliveryID, RunStatusAlertOver, reasonAlertNoRun))
+	}
+	return true, false, nil
 }
 
 // alertNotSent puts a message back after a fault that passes, and records any
