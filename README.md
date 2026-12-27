@@ -40,7 +40,7 @@ For these tools, the console has a template: the trigger, its prompt and the ste
   </picture>
 </p>
 
-An alert that repeats goes to the run it started, and so does the news that it is over. In ServiceNow, an agent can also write its findings into the record. The templates for Grafana and Zabbix were tried with the real tools. The others follow the documentation of their tool and wait for a trial on a real account.
+An alert that repeats goes to the run it started, and so does the news that it is over. In ServiceNow, an agent can also write its findings into the record. The template for Zabbix was tried with the real tool. The others follow the documentation of their tool and wait for a trial on a real account.
 
 Any other system can start an agent through a webhook.
 

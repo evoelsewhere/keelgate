@@ -285,8 +285,6 @@
     "description": "Grafana Alerting, through a webhook contact point.",
     "docs": "https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/",
     "checked": "2026-12-27",
-    "tried": "2026-12-27",
-    "tried_with": "Grafana 13.1.13",
     "source": {
       "provider": "alert",
       "config": {
@@ -314,7 +312,11 @@
         "verification": {
           "encoding": "hex",
           "header": "X-Grafana-Alerting-Signature",
-          "method": "hmac_sha256"
+          "method": "hmac_sha256",
+          "timestamp": {
+            "header": "X-Grafana-Timestamp",
+            "signed_text": "{timestamp}:{body}"
+          }
         }
       }
     },
@@ -329,7 +331,7 @@
         ]
       },
       {
-        "text": "Open its optional settings. Under HMAC Signature, fill in the secret and the header. Leave Timestamp header empty.",
+        "text": "Open its optional settings. Under HMAC Signature, fill in the secret and both headers.",
         "copy": [
           {
             "label": "Secret",
@@ -338,6 +340,10 @@
           {
             "label": "Header",
             "text": "X-Grafana-Alerting-Signature"
+          },
+          {
+            "label": "Timestamp header",
+            "text": "X-Grafana-Timestamp"
           }
         ]
       },

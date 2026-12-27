@@ -358,7 +358,7 @@ export function GenericSourceSetup({
             <SectionLabel>Event id location</SectionLabel>
             <Text size="caption" color="subtle">
               Where the sender puts the id that names each event, such as id or X-Webhook-Id.{' '}
-              {eventIdNote(draft.method)}
+              {eventIdNote(draft)}
             </Text>
           </Stack>
           <SegmentedControl

@@ -730,9 +730,16 @@ func (a *genericAdapter) EventIDUnsigned() bool {
 // a longer window would protect nothing.
 const bearerRepeatWindow = 30 * time.Second
 
+// signedTimeRepeatWindow covers every moment at which one signed time is taken,
+// from early to late, with a minute for clocks that differ. After it the time
+// itself refuses a captured request, so the same body is a new event. The time is
+// no part of the event: a sender that tries again may sign a new one.
+const signedTimeRepeatWindow = 2*signedTimestampWindow + time.Minute
+
 // RepeatWindow is how long the same body counts as the same event, or 0 when
 // the sender names its events. A signed body can be captured and sent again
-// without the secret, so there it is the window of the replay defense. A source
+// without the secret, so there it is the window of the replay defense, unless the
+// signature covers a time that is checked. A source
 // that says where the id of an event is names its events, so the window is 0
 // however it is verified. What counts as a repeat then is the delivery id, held
 // for good by the unique index on the delivery row.
@@ -740,11 +747,13 @@ func (a *genericAdapter) RepeatWindow() time.Duration {
 	if a.cfg.EventID != nil {
 		return 0
 	}
-	switch a.cfg.Verification.Method {
-	case genericStandardWebhooks:
+	switch {
+	case a.cfg.Verification.Method == genericStandardWebhooks:
 		return 0
-	case genericBearer, genericBasic:
+	case a.cfg.Verification.Method == genericBearer, a.cfg.Verification.Method == genericBasic:
 		return bearerRepeatWindow
+	case a.cfg.Verification.Timestamp != nil:
+		return signedTimeRepeatWindow
 	default:
 		return replayWindow
 	}
