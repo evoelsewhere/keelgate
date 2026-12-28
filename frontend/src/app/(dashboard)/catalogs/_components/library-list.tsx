@@ -22,7 +22,7 @@ import {
   useCopy,
   type DataTableColumn,
 } from '@keelgate/hades';
-import { RecordCard, RecordCardList, useFitsTable } from '@keelgate/components';
+import { RecordCard, RecordCardList, useFitsTable, useMinWidth } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useLibraryContext } from '../_context/library-context';
 import { WHOLE_LIBRARY, itemHref, skillKey, type LibraryItem } from '../_types';
@@ -94,7 +94,7 @@ function From({ source }: { source: NamedSource }) {
 }
 
 /** What it is for, what a plugin brings, and what of the plugin waits for a person. */
-function About({ item }: { item: LibraryItem }) {
+function About({ item, lines }: { item: LibraryItem; lines: number }) {
   const holds = item.kind === 'plugin' && holdsLine(item.plugin.counts);
   return (
     <Stack gap="tight" minWidth="none">
@@ -103,7 +103,7 @@ function About({ item }: { item: LibraryItem }) {
           size="caption"
           color="muted"
           title={item.description}
-          style={{ ...clampLines(2), overflowWrap: 'anywhere' }}
+          style={{ ...clampLines(lines), overflowWrap: 'anywhere' }}
         >
           {item.description}
         </Text>
@@ -178,6 +178,8 @@ export function LibraryList({ sources }: { sources: NamedSource[] }) {
   const { page, browse } = useLibraryContext();
   const router = useRouter();
   const wide = useFitsTable();
+  // A second line of description where one line would be too short to say anything.
+  const lines = useMinWidth(1440) ? 1 : 2;
   const open = (item: LibraryItem) => router.push(itemHref(item, browse));
 
   const columns = useMemo<DataTableColumn<LibraryItem>[]>(
@@ -194,7 +196,7 @@ export function LibraryList({ sources }: { sources: NamedSource[] }) {
             <Text size="supporting" weight="emphasis" style={{ overflowWrap: 'anywhere' }}>
               {item.title}
             </Text>
-            <About item={item} />
+            <About item={item} lines={lines} />
           </Stack>
         ),
       },
@@ -228,7 +230,7 @@ export function LibraryList({ sources }: { sources: NamedSource[] }) {
         cell: (item) => <RowActions item={item} />,
       },
     ],
-    [sources],
+    [sources, lines],
   );
 
   if (wide) {
@@ -255,7 +257,7 @@ export function LibraryList({ sources }: { sources: NamedSource[] }) {
           trailing={<RowActions item={item} />}
           subtitle={
             <Stack gap="snug" minWidth="none">
-              <About item={item} />
+              <About item={item} lines={2} />
               <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
                 <TypeBadge kind={item.kind} />
                 <From source={sourceNamed(sources, item.source)} />

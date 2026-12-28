@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @tier 3 — catalogs/drafts-scoped. One plugin of a preview: a card to choose it, and below it, when
+ * @tier 3 — catalogs/drafts-scoped. One plugin of a preview: a row to choose it, and below it, when
  * opened, what it holds.
  */
 
@@ -127,15 +127,15 @@ export function PluginRow({
   );
 
   return (
-    <Stack gap="comfortable" align="stretch" minWidth="none" data-slot="plugin-row">
-      <Card>
-        <Stack
-          direction="horizontal"
-          align="start"
-          gap="cozy"
-          paddingInline="comfortable"
-          paddingBlock="cozy"
-        >
+    <Stack
+      gap="comfortable"
+      align="stretch"
+      minWidth="none"
+      data-slot="plugin-row"
+      style={{ borderTop: '1px solid var(--color-border-subtle)' }}
+    >
+      <Stack gap="none" minWidth="none">
+        <Stack direction="horizontal" align="start" gap="cozy" paddingBlock="cozy">
           <Checkbox
             aria-label={`Import ${name}`}
             checked={!!choice?.whole}
@@ -189,12 +189,8 @@ export function PluginRow({
           )}
         </Stack>
         {hasNotes && (
-          <Stack
-            gap="snug"
-            paddingInline="comfortable"
-            paddingBlock="cozy"
-            style={{ boxShadow: '0 -1px 0 var(--color-border-subtle)' }}
-          >
+          // Under the words of the row, past its checkbox.
+          <Stack gap="snug" paddingBottom="cozy" style={{ paddingInlineStart: '1.75rem' }}>
             {plugin.repository && plugin.commit && (
               <Text size="caption" color="muted">
                 <Anchor
@@ -229,7 +225,7 @@ export function PluginRow({
             )}
           </Stack>
         )}
-      </Card>
+      </Stack>
 
       {open && !plugin.reason && (
         // A rail down the side ties what is opened to the plugin's row above it.

@@ -7,6 +7,7 @@ import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-uti
 import type { SkillDraft } from '@keelgate/shared/api';
 import { uploadFiles } from '../_services/sources-api';
 import { SKILLS_WRITE_SCOPE } from '../_types';
+import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
 import { AddSkillsDialog } from './add-skills-dialog';
 import { CatalogsShell } from './catalogs-shell';
 import { storyLibrary } from './library-story-fixtures';
@@ -177,6 +178,18 @@ describe('the ways into the dialog', () => {
     expect(screen.getByPlaceholderText('owner/repo')).toHaveValue('acme/market');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(window.location.search).toBe('?type=skills');
+  });
+
+  it('sets the sources in columns where a table fits', () => {
+    setViewportWidth(VIEWPORT.desktop);
+    renderWithProviders(<SourcesPage sources={SOURCE_LIST} error={null} />);
+
+    expect(screen.getAllByRole('columnheader').map((c) => c.textContent)).toEqual([
+      'Source',
+      'From',
+      'Holds',
+      '',
+    ]);
   });
 
   it('opens from the list of sources, which has a way back to the library', async () => {
