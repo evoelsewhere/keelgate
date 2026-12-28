@@ -110,9 +110,15 @@ function Group({
   // A search shows what it found, whatever was folded.
   const shown = open || searching;
   return (
-    <Card column>
+    <Stack gap="none" minWidth="none">
       <Collapsible open={shown} onOpenChange={setOpen}>
-        <Stack direction="horizontal" align="center" gap="tight" paddingInline="snug">
+        <Stack
+          direction="horizontal"
+          align="center"
+          gap="tight"
+          paddingInline="snug"
+          paddingBlock="tight"
+        >
           <Stack grow minWidth="none">
             <CollapsibleTrigger asChild>
               <Button variant="ghost" style={ROW}>
@@ -153,7 +159,7 @@ function Group({
           </Stack>
         </CollapsibleContent>
       </Collapsible>
-    </Card>
+    </Stack>
   );
 }
 
@@ -199,14 +205,17 @@ export function ToolList({
       ) : found.length === 0 ? (
         <EmptyState icon="search-x" title="No tools match" description="Try a different search." />
       ) : (
-        found.map((group) => (
-          <Group
-            key={group.domain}
-            group={group}
-            startsOpen={groups.length <= OPEN_UP_TO}
-            searching={q !== ''}
-          />
-        ))
+        // One card for the list, with a hairline between the groups.
+        <Card column divide>
+          {found.map((group) => (
+            <Group
+              key={group.domain}
+              group={group}
+              startsOpen={groups.length <= OPEN_UP_TO}
+              searching={q !== ''}
+            />
+          ))}
+        </Card>
       )}
     </Stack>
   );
