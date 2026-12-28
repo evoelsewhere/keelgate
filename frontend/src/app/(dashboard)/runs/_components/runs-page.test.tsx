@@ -412,17 +412,14 @@ describe('RunsPage', () => {
     expect(screen.getByText('Waiting for a reply')).toBeInTheDocument();
   });
 
-  it('lists the filters beside the timeline on a wide screen', () => {
+  it('keeps the filters in the toolbar on a wide screen too', () => {
     setViewportWidth(VIEWPORT.desktop);
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
-    expect(screen.queryByLabelText('Filter by source')).not.toBeInstanceOf(HTMLSelectElement);
-    const sources = within(screen.getByRole('group', { name: 'Filter by source' }));
-    fireEvent.click(sources.getByRole('button', { name: 'Schedules' }));
-    expect(sources.getByRole('button', { name: 'Schedules' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    fireEvent.change(screen.getByLabelText('Filter by source'), {
+      target: { value: 'scheduled' },
+    });
+    expect(screen.getByLabelText('Filter by source')).toHaveValue('scheduled');
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?trigger_kind=scheduled');
     vi.restoreAllMocks();
   });

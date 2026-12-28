@@ -1,23 +1,13 @@
 'use client';
 
 /**
- * @tier 3 — runs-scoped. The filters of the Runs page. The states with their counts and the search
- * stand above the timeline. Whose runs, the agent and the source stand beside it as lists on a wide
- * screen, and under the search as selects on a narrow one.
+ * @tier 3 — runs-scoped. The filters of the Runs page, in one toolbar above the timeline: the search,
+ * whose runs, the agent, the source and the states with their counts.
  */
 
-import { useState, type ReactNode } from 'react';
-import {
-  Button,
-  Heading,
-  Icon,
-  Input,
-  NativeSelect,
-  SegmentedControl,
-  Stack,
-  Text,
-} from '@keelgate/hades';
-import { AgentAvatar, ScrollRow, useIsWide, useTimeZone } from '@keelgate/components';
+import type { ReactNode } from 'react';
+import { Button, Icon, Input, NativeSelect, SegmentedControl, Stack, Text } from '@keelgate/hades';
+import { ScrollRow, useIsWide, useTimeZone } from '@keelgate/components';
 import { runErrorWords } from '@keelgate/lib/run-errors';
 import type { AgentTypeRow } from '../../agents/_types';
 import type { RunCounts } from '../_hooks/use-run-counts';
@@ -151,7 +141,7 @@ function AgentsError() {
   );
 }
 
-/** Below the width of the list beside the timeline: one row that scrolls inside itself. */
+/** Whose runs, the agent and the source: one row that scrolls inside itself. */
 export function ScopeSelects({ filters, onChange, agents, agentsError }: ScopeFiltersProps) {
   return (
     <ScrollRow>
@@ -190,120 +180,16 @@ export function ScopeSelects({ filters, onChange, agents, agentsError }: ScopeFi
   );
 }
 
-function Choice({
-  selected,
-  onSelect,
-  icon,
-  children,
+/** The search and the filters, then the states at the far end. Each goes to a new line when it does not fit. */
+export function Toolbar({
+  search,
+  filters,
+  states,
 }: {
-  selected: boolean;
-  onSelect: () => void;
-  icon?: ReactNode;
-  children: string;
+  search: ReactNode;
+  filters: ReactNode;
+  states: ReactNode;
 }) {
-  return (
-    <Button
-      variant={selected ? 'outline' : 'ghost'}
-      size="sm"
-      aria-pressed={selected}
-      onClick={onSelect}
-      title={children}
-      style={{
-        width: '100%',
-        justifyContent: 'flex-start',
-        // Without a border the unselected ones would shift by its width.
-        ...(!selected && { border: '1px solid transparent' }),
-      }}
-    >
-      {icon}
-      <Text as="span" size="caption" color={selected ? 'foreground' : 'muted'} truncate>
-        {children}
-      </Text>
-    </Button>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Stack gap="tight" role="group" aria-label={`Filter by ${title.toLowerCase()}`} align="stretch">
-      <Stack paddingInline="cozy" paddingBottom="tight">
-        <Heading variant="label">{title}</Heading>
-      </Stack>
-      {children}
-    </Stack>
-  );
-}
-
-const SOURCE_ICON = {
-  none: 'user',
-  webhook: 'zap',
-  scheduled: 'clock',
-  event: 'activity',
-} as const;
-
-/** Agents beyond this many wait behind a button. */
-const AGENTS_SHOWN = 8;
-
-/** The lists beside the timeline. */
-export function ScopeLists({ filters, onChange, agents, agentsError }: ScopeFiltersProps) {
-  const [all, setAll] = useState(false);
-  // The picked agent stays in view.
-  const shown = agents.filter((a, i) => all || i < AGENTS_SHOWN || a.id === filters.agentTypeId);
-  return (
-    <Stack gap="relaxed" align="stretch" style={{ width: '13rem' }} shrink>
-      <Whose mine={filters.mine} onChange={onChange} />
-      <Group title="Agent">
-        {agentsError ? (
-          <Stack paddingInline="cozy">
-            <AgentsError />
-          </Stack>
-        ) : (
-          <>
-            <Choice
-              selected={filters.agentTypeId === null}
-              onSelect={() => onChange({ agentTypeId: null })}
-            >
-              All agents
-            </Choice>
-            {shown.map((a) => (
-              <Choice
-                key={a.id}
-                selected={filters.agentTypeId === a.id}
-                onSelect={() => onChange({ agentTypeId: a.id })}
-                icon={<AgentAvatar slug={a.slug} size={20} />}
-              >
-                {a.name}
-              </Choice>
-            ))}
-            {shown.length < agents.length && (
-              <Button size="sm" variant="muted" onClick={() => setAll(true)}>
-                {`Show ${agents.length - shown.length} more`}
-              </Button>
-            )}
-          </>
-        )}
-      </Group>
-      <Group title="Source">
-        <Choice selected={filters.source === null} onSelect={() => onChange({ source: null })}>
-          All sources
-        </Choice>
-        {RUN_SOURCES.map((s) => (
-          <Choice
-            key={s.value}
-            selected={filters.source === s.value}
-            onSelect={() => onChange({ source: s.value })}
-            icon={<Icon name={SOURCE_ICON[s.value]} size="xs" color="muted" />}
-          >
-            {s.label}
-          </Choice>
-        ))}
-      </Group>
-    </Stack>
-  );
-}
-
-/** The search and the states: one row, or two on a phone. */
-export function Toolbar({ search, states }: { search: ReactNode; states: ReactNode }) {
   const wide = useIsWide();
   return (
     <Stack
@@ -311,10 +197,20 @@ export function Toolbar({ search, states }: { search: ReactNode; states: ReactNo
       align={wide ? 'center' : 'stretch'}
       justify="between"
       gap="snug"
+      wrap={wide}
       minWidth="none"
     >
-      <Stack minWidth="none" {...(wide && { style: { width: '20rem' } })}>
-        {search}
+      <Stack
+        direction={wide ? 'horizontal' : 'vertical'}
+        align={wide ? 'center' : 'stretch'}
+        gap="snug"
+        wrap={wide}
+        minWidth="none"
+      >
+        <Stack minWidth="none" {...(wide && { style: { width: '16rem' } })}>
+          {search}
+        </Stack>
+        {filters}
       </Stack>
       {states}
     </Stack>
