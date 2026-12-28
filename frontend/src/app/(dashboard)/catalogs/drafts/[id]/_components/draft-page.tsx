@@ -377,7 +377,11 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
           }
         />
       ) : (
-        <Stack gap="snug" align="stretch">
+        <Stack
+          gap="none"
+          align="stretch"
+          style={{ borderBottom: '1px solid var(--color-border-subtle)' }}
+        >
           {shown.map((plugin) => (
             <PluginRow
               key={plugin.name}
