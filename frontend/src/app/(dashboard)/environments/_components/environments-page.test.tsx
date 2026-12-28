@@ -72,6 +72,20 @@ describe('EnvironmentsPage', () => {
     expect(screen.getAllByText('2 CPU, 4 GB, 10 GB disk')).toHaveLength(3);
   });
 
+  it('says in a few words that an environment does not fit, with the reason on hover', () => {
+    const reason = 'Needs 14 GB of memory with its software, and the largest size is 13 GB.';
+    renderWithProviders(
+      <EnvironmentsPage
+        rows={[{ ...row('a', 'Go services', 'acme-go'), fit: { ok: false, reason } }]}
+        connections={[]}
+        images={IMAGES}
+        sizes={null}
+        error={null}
+      />,
+    );
+    expect(screen.getByTitle(`Does not fit. ${reason}`)).toHaveTextContent(/^Does not fit$/);
+  });
+
   it('says "Any host" for a wildcard, and names the first host and the rest one press away', async () => {
     renderWithProviders(
       <EnvironmentsPage

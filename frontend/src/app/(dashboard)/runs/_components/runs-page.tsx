@@ -2,15 +2,14 @@
 
 /**
  * @tier 3 — runs-scoped. The Runs page: the runs that wait or run as cards, then every run the
- * viewer can see as a timeline by day, filtered on the server and kept live by the run stream. From
- * 1100 px the person, agent and source filters stand beside the timeline.
+ * viewer can see as a timeline by day, filtered on the server and kept live by the run stream.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Alert, Button, Callout, EmptyState, Icon, Skeleton, Stack, Text } from '@keelgate/hades';
-import { PageHeader, useFitsTable, useRunQueue } from '@keelgate/components';
+import { PageHeader, useRunQueue } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import { fetchAgentTypes } from '../../agents/_services/agents-api';
@@ -27,7 +26,7 @@ import {
   runFiltersToUrl,
   type RunFilters,
 } from '../_types';
-import { PastOnly, RunSearch, ScopeLists, ScopeSelects, StateFilter, Toolbar } from './run-filters';
+import { PastOnly, RunSearch, ScopeSelects, StateFilter, Toolbar } from './run-filters';
 import { OpenRuns, Timeline, type Row } from './run-parts';
 
 /** How long typing pauses before the search goes to the server. */
@@ -111,7 +110,6 @@ function RunsEmpty({
 
 /** `initialPage` is a first page the server read for the URL's filters, or null. */
 export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage | null }) {
-  const roomy = useFitsTable();
   const params = useSearchParams();
   const [filters, setFilters] = useState<RunFilters>(() => runFiltersFromUrl(params));
   const [search, setSearch] = useState(filters.query);
@@ -254,63 +252,60 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
             expanded={expanded}
             onExpand={() => setExpanded(true)}
           />
-          <Stack direction="horizontal" align="start" gap="loose" minWidth="none">
-            <Stack gap="comfortable" grow minWidth="none" align="stretch">
-              <Toolbar
-                search={<RunSearch value={search} onChange={setSearch} />}
-                states={<StateFilter counts={counts} value={filters.quick} onChange={change} />}
+          <Stack gap="comfortable" minWidth="none" align="stretch">
+            <Toolbar
+              search={<RunSearch value={search} onChange={setSearch} />}
+              filters={<ScopeSelects {...scope} />}
+              states={<StateFilter counts={counts} value={filters.quick} onChange={change} />}
+            />
+            {pastOnly && <PastOnly filters={filters} onChange={change} />}
+            {feed.freshCount > 0 && (
+              <Stack direction="horizontal" justify="center">
+                <Button size="xs" variant="outline" shape="pill" onClick={feed.showFresh}>
+                  <Icon name="arrow-up" size="2xs" />
+                  {feed.freshCount} new {feed.freshCount === 1 ? 'run' : 'runs'}
+                </Button>
+              </Stack>
+            )}
+            {feed.loading ? (
+              <RunsLoading />
+            ) : feed.runs.length === 0 && open.length === 0 ? (
+              <RunsEmpty
+                error={feed.error}
+                onRetry={feed.retry}
+                onClearFilters={() => {
+                  setSearch('');
+                  setFilters(DEFAULT_RUN_FILTERS);
+                }}
               />
-              {!roomy && <ScopeSelects {...scope} />}
-              {pastOnly && <PastOnly filters={filters} onChange={change} />}
-              {feed.freshCount > 0 && (
-                <Stack direction="horizontal" justify="center">
-                  <Button size="xs" variant="outline" shape="pill" onClick={feed.showFresh}>
-                    <Icon name="arrow-up" size="2xs" />
-                    {feed.freshCount} new {feed.freshCount === 1 ? 'run' : 'runs'}
-                  </Button>
-                </Stack>
-              )}
-              {feed.loading ? (
-                <RunsLoading />
-              ) : feed.runs.length === 0 && open.length === 0 ? (
-                <RunsEmpty
-                  error={feed.error}
-                  onRetry={feed.retry}
-                  onClearFilters={() => {
-                    setSearch('');
-                    setFilters(DEFAULT_RUN_FILTERS);
-                  }}
-                />
-              ) : (
-                <Timeline runs={rows} query={urlQuery} />
-              )}
-              {showPager && (
-                <Stack direction="horizontal" align="center" gap="tight" justify="end">
-                  {feed.pageError !== null && (
-                    <Text size="caption" color="status-error">
-                      {feed.pageError}
-                    </Text>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={feed.newer}
-                    disabled={!feed.hasNewer || feed.pageLoading}
-                  >
-                    Newer
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={feed.older}
-                    disabled={!feed.hasOlder || feed.pageLoading || feed.provisional}
-                  >
-                    Older
-                  </Button>
-                </Stack>
-              )}
-            </Stack>
-            {roomy && <ScopeLists {...scope} />}
+            ) : (
+              <Timeline runs={rows} query={urlQuery} />
+            )}
+            {showPager && (
+              <Stack direction="horizontal" align="center" gap="tight" justify="end">
+                {feed.pageError !== null && (
+                  <Text size="caption" color="status-error">
+                    {feed.pageError}
+                  </Text>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={feed.newer}
+                  disabled={!feed.hasNewer || feed.pageLoading}
+                >
+                  Newer
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={feed.older}
+                  disabled={!feed.hasOlder || feed.pageLoading || feed.provisional}
+                >
+                  Older
+                </Button>
+              </Stack>
+            )}
           </Stack>
         </>
       )}

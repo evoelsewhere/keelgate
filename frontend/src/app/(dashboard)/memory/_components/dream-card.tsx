@@ -141,7 +141,15 @@ export function DreamCard() {
           </Stack>
         </Alert>
       )}
-      {data && settings && (
+      {/* A card around the one word says nothing more than the word. */}
+      {data && settings && !settings.enabled && data.dreams.length === 0 && (
+        <Stack direction="horizontal">
+          <Badge variant="muted" size="sm">
+            Off
+          </Badge>
+        </Stack>
+      )}
+      {data && settings && (settings.enabled || data.dreams.length > 0) && (
         <Card divide>
           <Stack gap="snug" padding="comfortable">
             <Stack direction="horizontal">

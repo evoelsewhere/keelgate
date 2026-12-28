@@ -140,26 +140,28 @@ function Title({ run, query, lines }: { run: Row; query: string; lines: 1 | 2 })
 }
 
 function OpenRunCard({ run, query }: { run: Row; query: string }) {
+  const wide = useIsWide();
   return (
     <Card style={{ position: 'relative' }}>
-      <Stack gap="cozy" padding="comfortable" height="full" minWidth="none">
-        <Stack direction="horizontal" align="start" gap="cozy" minWidth="none">
-          <AgentAvatar slug={run.agentTypeSlug} size={36} state={RUN_AVATAR_STATE[run.state]} />
-          <Stack gap="tight" grow minWidth="none">
-            <Title run={run} query={query} lines={2} />
+      <Stack
+        direction="horizontal"
+        align="center"
+        gap="cozy"
+        paddingBlock="cozy"
+        paddingInline="comfortable"
+        height="full"
+        minWidth="none"
+      >
+        <AgentAvatar slug={run.agentTypeSlug} size={32} state={RUN_AVATAR_STATE[run.state]} />
+        <Stack gap="tight" grow minWidth="none">
+          <Title run={run} query={query} lines={wide ? 1 : 2} />
+          <Stack direction="horizontal" align="center" gap="cozy" wrap minWidth="none">
+            <State run={run} />
             <Agents run={run} query={query} />
           </Stack>
+          <Wait run={run} />
         </Stack>
-        <Wait run={run} />
-        <Stack
-          direction="horizontal"
-          align="center"
-          justify="between"
-          gap="snug"
-          minWidth="none"
-          style={{ marginTop: 'auto' }}
-        >
-          <State run={run} />
+        <Stack shrink>
           <AboveRowLink>
             <RunSourceChips sources={run.sources} max={1} />
             <StarterMark row={run} />
@@ -203,7 +205,7 @@ export function OpenRuns({
           </Button>
         )}
       </Stack>
-      <Grid cols={{ base: 1, md: 2, xl: 3 }} gap="cozy">
+      <Grid cols={{ base: 1, lg: 2 }} gap="snug">
         {runs.slice(0, runs.length - hidden).map((run) => (
           <OpenRunCard key={run.id} run={run} query={query} />
         ))}
