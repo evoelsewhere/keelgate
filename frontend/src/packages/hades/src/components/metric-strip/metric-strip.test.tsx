@@ -17,6 +17,13 @@ describe('MetricStrip', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('stands between two hairlines, with no fill', () => {
+    render(<MetricStrip aria-label="Run figures" metrics={FIGURES} />);
+    const strip = screen.getByLabelText('Run figures');
+    expect(strip).toHaveClass('border-y', 'border-border-subtle');
+    expect(strip.className).not.toContain('bg-');
+  });
+
   it('gives a hint that may be cut its full text as title', () => {
     render(<MetricStrip aria-label="Run figures" metrics={FIGURES} />);
     expect(screen.getByTitle('38 triggered, 8 manual')).toHaveTextContent('38 triggered, 8 manual');
