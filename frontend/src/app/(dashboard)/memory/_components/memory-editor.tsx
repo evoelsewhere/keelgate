@@ -16,6 +16,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   NativeSelect,
@@ -130,7 +131,7 @@ export function MemoryEditor({
     <Modal
       open
       onClose={busy ? () => undefined : requestClose}
-      size="lg"
+      size="wide"
       dismissOnOutsideClick={false}
     >
       <ModalHeader title={words.title} />
@@ -197,57 +198,59 @@ export function MemoryEditor({
               />
             </FormField>
           )}
-          <FormField
-            label="What runs should know"
-            hint={`${length} of ${maxText} characters`}
-            {...(length > maxText
-              ? { error: `${length} of ${maxText} characters` }
-              : problems.text && { error: problems.text })}
-          >
-            <Textarea
-              resize="vertical"
-              rows={5}
-              value={draft.text}
-              onChange={(e) => set({ text: e.target.value })}
-            />
-          </FormField>
-          <FormField
-            label="Why"
-            hint="Optional. How you know it, so that the next person can check it."
-            {...(problems.reason && { error: problems.reason })}
-          >
-            <Textarea
-              resize="vertical"
-              rows={3}
-              value={draft.reason}
-              onChange={(e) => set({ reason: e.target.value })}
-            />
-          </FormField>
-          <FormField
-            label="Sources"
-            hint={`Optional. One on each line, ${MAX_SOURCES} at most, such as a link or a file.`}
-            {...(problems.sources && { error: problems.sources })}
-          >
-            <Textarea
-              resize="vertical"
-              rows={4}
-              value={draft.sources}
-              onChange={(e) => set({ sources: e.target.value })}
-            />
-          </FormField>
-          <FormField
-            label="Ends"
-            hint="Runs no longer get it then, unless somebody says that it is still true."
-          >
-            <NativeSelect value={draft.days} onChange={(e) => set({ days: e.target.value })}>
-              {keepsEnd && <option value="">Keep {fmtDate(seen.expires_at, timeZone)}</option>}
-              {DAYS.map((days) => (
-                <option key={days} value={days}>
-                  In {days} days
-                </option>
-              ))}
-            </NativeSelect>
-          </FormField>
+          <ModalColumns>
+            <FormField
+              label="What runs should know"
+              hint={`${length} of ${maxText} characters`}
+              {...(length > maxText
+                ? { error: `${length} of ${maxText} characters` }
+                : problems.text && { error: problems.text })}
+            >
+              <Textarea
+                resize="vertical"
+                rows={5}
+                value={draft.text}
+                onChange={(e) => set({ text: e.target.value })}
+              />
+            </FormField>
+            <FormField
+              label="Why"
+              hint="Optional. How you know it, so that the next person can check it."
+              {...(problems.reason && { error: problems.reason })}
+            >
+              <Textarea
+                resize="vertical"
+                rows={3}
+                value={draft.reason}
+                onChange={(e) => set({ reason: e.target.value })}
+              />
+            </FormField>
+            <FormField
+              label="Sources"
+              hint={`Optional. One on each line, ${MAX_SOURCES} at most, such as a link or a file.`}
+              {...(problems.sources && { error: problems.sources })}
+            >
+              <Textarea
+                resize="vertical"
+                rows={4}
+                value={draft.sources}
+                onChange={(e) => set({ sources: e.target.value })}
+              />
+            </FormField>
+            <FormField
+              label="Ends"
+              hint="Runs no longer get it then, unless somebody says that it is still true."
+            >
+              <NativeSelect value={draft.days} onChange={(e) => set({ days: e.target.value })}>
+                {keepsEnd && <option value="">Keep {fmtDate(seen.expires_at, timeZone)}</option>}
+                {DAYS.map((days) => (
+                  <option key={days} value={days}>
+                    In {days} days
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+          </ModalColumns>
           {seen?.state === 'proposed' && seen.replaces && seen.replaces.length > 0 && (
             <Text size="caption" color="muted">
               Accepting it retires the memories it replaces.

@@ -23,6 +23,8 @@ const MODAL_SIZE: Record<Required<ModalProps>['size'], string> = {
   md: `max-w-md ${CENTRED}`,
   lg: `max-w-lg ${CENTRED}`,
   xl: `max-w-xl ${CENTRED}`,
+  // As wide as the wizard, for two columns (ModalColumns).
+  wide: `max-w-[880px] ${CENTRED}`,
   // Full workspace modal (agent builder): explicit height so children can
   // fill it (the root is already `flex flex-col`), `overflow-hidden` so the
   // panel never scrolls — scrolling happens inside the step content instead.
@@ -49,7 +51,7 @@ export interface ModalProps {
   onClose: () => void;
   /**
    * Maximum width of the modal panel, and how it sits on small screens.
-   * `sm`, `md`, `lg` and `xl` are centred at every width with a 1rem gutter and a
+   * `sm`, `md`, `lg`, `xl` and `wide` are centred at every width with a 1rem gutter and a
    * height cap of the viewport minus 2rem. Content taller than that scrolls
    * inside `ModalBody`, so give the panel a `ModalBody` (and optionally a
    * `ModalFooter`) as direct children; wrapping them in another element, such
@@ -58,13 +60,15 @@ export interface ModalProps {
    * - `'md'` — `max-w-md`  (448 px) — default
    * - `'lg'` — `max-w-lg`  (512 px)
    * - `'xl'` — `max-w-xl`  (576 px)
+   * - `'wide'` — 880 px, for content that would be taller than wide in one column.
+   *   Lay it out with `ModalColumns`.
    * - `'builder'` — full workspace modal (1200 × 840 px, clamped to the
    *   viewport minus a 2 rem margin; full-screen below `lg`). Unlike the
    *   width-only sizes, `builder` gives the panel an explicit height, so
    *   children can `flex-1` to fill it and manage their own internal scrolling.
    * - `'wizard'` — the shell of `Wizard` (880 × 760 px), otherwise like `builder`.
    */
-  size?: 'sm' | 'md' | 'lg' | 'xl' | 'builder' | 'wizard';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'wide' | 'builder' | 'wizard';
   /**
    * When `false`, clicking outside the modal panel will NOT close it.
    * Use for modals that require an explicit action (e.g. copy-once token display).
@@ -345,6 +349,41 @@ const ModalBody = React.forwardRef<HTMLDivElement, ModalBodyProps>(
 );
 ModalBody.displayName = 'ModalBody';
 
+// ── ModalColumns ─────────────────────────────────────────────────────────────
+
+export interface ModalColumnsProps {
+  /** One element for each cell. They fill the two columns row by row. */
+  children?: React.ReactNode;
+}
+
+/**
+ * ModalColumns
+ *
+ * Two equal columns in a `wide` modal, and one below `md`, where the cells follow each other in
+ * reading order. Use it for the two halves of a dialog, or for a pair of short fields.
+ *
+ * ```tsx
+ * <Modal open onClose={onClose} size="wide">
+ *   <ModalHeader title="Request" />
+ *   <ModalBody>
+ *     <ModalColumns>
+ *       <FactList facts={request} />
+ *       <FactList facts={caller} />
+ *     </ModalColumns>
+ *   </ModalBody>
+ * </Modal>
+ * ```
+ */
+const ModalColumns = ({ children }: ModalColumnsProps) => (
+  <div
+    data-slot="modal-columns"
+    className="grid grid-cols-1 items-start gap-x-8 gap-y-5 *:min-w-0 md:grid-cols-2"
+  >
+    {children}
+  </div>
+);
+ModalColumns.displayName = 'ModalColumns';
+
 // ── ModalFooter ──────────────────────────────────────────────────────────────
 
 export interface ModalFooterProps {
@@ -418,4 +457,4 @@ const ModalAccessibleTitle = React.forwardRef<
 ));
 ModalAccessibleTitle.displayName = 'ModalAccessibleTitle';
 
-export { Modal, ModalHeader, ModalBody, ModalFooter, ModalAccessibleTitle };
+export { Modal, ModalHeader, ModalBody, ModalColumns, ModalFooter, ModalAccessibleTitle };

@@ -22,6 +22,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   NativeSelect,
@@ -243,11 +244,17 @@ export function GraderEditor({
   const rest = own.filter((p) => !shownFields.includes(p.field));
   const title = grader ? 'Edit Grader' : 'New Grader';
 
+  const description = (
+    <FormField label="What it checks" hint="One line, shown as its title." {...at('description')}>
+      <Input value={draft.description} onChange={(e) => set({ description: e.target.value })} />
+    </FormField>
+  );
+
   return (
     <Modal
       open
       onClose={busy ? () => undefined : requestClose}
-      size="xl"
+      size="wide"
       dismissOnOutsideClick={false}
     >
       <ModalHeader title={title} {...(grader && { description: grader.name })} />
@@ -262,44 +269,45 @@ export function GraderEditor({
             void save();
           }}
         >
-          <FormField
-            label="What it checks"
-            hint="One line, shown as its title."
-            {...at('description')}
-          >
-            <Input
-              value={draft.description}
-              onChange={(e) => set({ description: e.target.value })}
+          {grader ? (
+            description
+          ) : (
+            <ModalColumns>
+              {description}
+              <FormField
+                label="Name"
+                hint="Lower case. It cannot be changed later."
+                {...at('name')}
+              >
+                <Input
+                  mono
+                  value={draft.name}
+                  placeholder="tests-run"
+                  onChange={(e) => set({ name: slugInput(e.target.value) })}
+                />
+              </FormField>
+            </ModalColumns>
+          )}
+          <ModalColumns>
+            <ModelField
+              models={models}
+              value={draft.model}
+              onChange={(model) => set({ model })}
+              onRetry={retryModels}
+              {...at('model')}
             />
-          </FormField>
-          {!grader && (
-            <FormField label="Name" hint="Lower case. It cannot be changed later." {...at('name')}>
+            <FormField
+              label="Minimum pass rate (%)"
+              hint="Optional. The Grader shows as failing when fewer of its last 30 graded runs pass."
+              {...at('min_pass_rate')}
+            >
               <Input
-                mono
-                value={draft.name}
-                placeholder="tests-run"
-                onChange={(e) => set({ name: slugInput(e.target.value) })}
+                inputMode="numeric"
+                value={draft.minPassRate}
+                onChange={(e) => set({ minPassRate: e.target.value })}
               />
             </FormField>
-          )}
-          <ModelField
-            models={models}
-            value={draft.model}
-            onChange={(model) => set({ model })}
-            onRetry={retryModels}
-            {...at('model')}
-          />
-          <FormField
-            label="Minimum pass rate (%)"
-            hint="Optional. The Grader shows as failing when fewer of its last 30 graded runs pass."
-            {...at('min_pass_rate')}
-          >
-            <Input
-              inputMode="numeric"
-              value={draft.minPassRate}
-              onChange={(e) => set({ minPassRate: e.target.value })}
-            />
-          </FormField>
+          </ModalColumns>
 
           <Separator />
           <Text size="caption" color="muted">

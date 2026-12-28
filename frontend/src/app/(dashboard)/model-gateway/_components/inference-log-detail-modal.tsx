@@ -1,7 +1,16 @@
 'use client';
 
 /** @tier 3 — logs-scoped. One request: what happened first, then what it was and who made it. */
-import { Alert, FactList, Modal, ModalBody, ModalHeader, Stack, Text } from '@keelgate/hades';
+import {
+  Alert,
+  FactList,
+  Modal,
+  ModalBody,
+  ModalColumns,
+  ModalHeader,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import type { Fact } from '@keelgate/hades';
 import { useTimeZone } from '@keelgate/components';
 import { fmtCost, fmtDate, fmtNum } from '@keelgate/utils';
@@ -68,7 +77,7 @@ export function InferenceLogDetailModal({
 }: InferenceLogDetailModalProps) {
   const timeZone = useTimeZone();
   return (
-    <Modal open={!!record} onClose={onClose} size="xl">
+    <Modal open={!!record} onClose={onClose} size="wide">
       {record && (
         <>
           <ModalHeader
@@ -80,46 +89,50 @@ export function InferenceLogDetailModal({
             <Stack gap="spacious">
               {record.status !== 'success' && <Failure record={record} />}
 
-              <Group
-                title="Request"
-                facts={[
-                  idFact('Request id', record.id),
-                  { label: 'API format', value: record.api_dialect },
-                  { label: 'Retries', value: fmtNum(record.retry_count) },
-                  { label: 'Latency', value: durationWords(record.latency_ms) },
-                ]}
-              />
-              <Group
-                title="Cost and tokens"
-                facts={[
-                  { label: 'Input', value: fmtNum(record.prompt_tokens) },
-                  { label: 'Output', value: fmtNum(record.completion_tokens) },
-                  { label: 'Cache read', value: fmtNum(record.cache_read_input_tokens) },
-                  { label: 'Cache write', value: fmtNum(record.cache_creation_input_tokens) },
-                  { label: 'Cost', value: fmtCost(record.estimated_cost_usd) },
-                ]}
-              />
-              <Group
-                title="Who and how"
-                facts={[
-                  idFact('Caller', record.principal_id),
-                  {
-                    label: 'Caller type',
-                    value:
-                      record.principal_type === 'human' ? 'Person' : words(record.principal_type),
-                  },
-                  ...(record.agent_slug ? [{ label: 'Agent', value: record.agent_slug }] : []),
-                  record.token_id
-                    ? { label: 'Key', value: keyName ?? 'Unknown key', copy: record.token_id }
-                    : { label: 'Key', value: 'None' },
-                  { label: 'Provider', value: record.provider ?? 'None' },
-                  idFact('Provider model', record.model_id),
-                  {
-                    label: 'Routing',
-                    value: record.routing_strategy ? words(record.routing_strategy) : 'None',
-                  },
-                ]}
-              />
+              <ModalColumns>
+                <Stack gap="spacious">
+                  <Group
+                    title="Request"
+                    facts={[
+                      idFact('Request id', record.id),
+                      { label: 'API format', value: record.api_dialect },
+                      { label: 'Retries', value: fmtNum(record.retry_count) },
+                      { label: 'Latency', value: durationWords(record.latency_ms) },
+                    ]}
+                  />
+                  <Group
+                    title="Cost and tokens"
+                    facts={[
+                      { label: 'Input', value: fmtNum(record.prompt_tokens) },
+                      { label: 'Output', value: fmtNum(record.completion_tokens) },
+                      { label: 'Cache read', value: fmtNum(record.cache_read_input_tokens) },
+                      { label: 'Cache write', value: fmtNum(record.cache_creation_input_tokens) },
+                      { label: 'Cost', value: fmtCost(record.estimated_cost_usd) },
+                    ]}
+                  />
+                </Stack>
+                <Group
+                  title="Who and how"
+                  facts={[
+                    idFact('Caller', record.principal_id),
+                    {
+                      label: 'Caller type',
+                      value:
+                        record.principal_type === 'human' ? 'Person' : words(record.principal_type),
+                    },
+                    ...(record.agent_slug ? [{ label: 'Agent', value: record.agent_slug }] : []),
+                    record.token_id
+                      ? { label: 'Key', value: keyName ?? 'Unknown key', copy: record.token_id }
+                      : { label: 'Key', value: 'None' },
+                    { label: 'Provider', value: record.provider ?? 'None' },
+                    idFact('Provider model', record.model_id),
+                    {
+                      label: 'Routing',
+                      value: record.routing_strategy ? words(record.routing_strategy) : 'None',
+                    },
+                  ]}
+                />
+              </ModalColumns>
             </Stack>
           </ModalBody>
         </>

@@ -115,7 +115,7 @@ export function ImportDialog({ onClose, onImported, onUnanswered }: ImportDialog
     <Modal
       open
       onClose={importing ? () => undefined : onClose}
-      size="xl"
+      size={preview && preview.import_id === undefined ? 'wide' : 'xl'}
       dismissOnOutsideClick={false}
     >
       <ModalHeader

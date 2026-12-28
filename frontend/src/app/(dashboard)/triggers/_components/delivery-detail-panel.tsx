@@ -15,6 +15,7 @@ import {
   FactList,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalHeader,
   Separator,
   Stack,
@@ -201,7 +202,7 @@ export function DeliveryDetailPanel({
   const hasMore = outcome.routed.length > 0 || hasPayload(delivery) || canRedeliver;
 
   return (
-    <Modal open onClose={onClose} size="xl">
+    <Modal open onClose={onClose} size={hasMore ? 'wide' : 'xl'}>
       <ModalHeader
         title={deliverySourceTitle(delivery, sourceName)}
         description={`Delivery ${delivery.id}`}
@@ -225,36 +226,36 @@ export function DeliveryDetailPanel({
         </Stack>
         <Separator />
 
-        <Stack paddingInline="comfortable" paddingBlock="snug">
-          <FactList facts={facts} />
+        {/* The routing decision and the payload stand beside the facts. With nothing to say they
+            are left out, so no empty column stays. */}
+        <Stack padding="comfortable">
+          {hasMore ? (
+            <ModalColumns>
+              <FactList facts={facts} />
+              <Stack gap="cozy">
+                <DeliveryRoutings routed={outcome.routed} agents={agents} />
+                <DeliveryPayload
+                  delivery={delivery}
+                  heading={
+                    <Text size="caption" color="muted">
+                      Request payload
+                    </Text>
+                  }
+                />
+                {canRedeliver && (
+                  <Stack direction="horizontal" justify="end">
+                    <RedeliverButton
+                      redeliver={redeliver}
+                      allowed={(canWrite || mayWriteTrigger) && redeliverAllowed}
+                    />
+                  </Stack>
+                )}
+              </Stack>
+            </ModalColumns>
+          ) : (
+            <FactList facts={facts} />
+          )}
         </Stack>
-
-        {/* The routing decision and the payload. Left out entirely when there is nothing to
-            say, so no empty block follows the facts. */}
-        {hasMore && (
-          <>
-            <Separator />
-            <Stack padding="comfortable" gap="cozy">
-              <DeliveryRoutings routed={outcome.routed} agents={agents} />
-              <DeliveryPayload
-                delivery={delivery}
-                heading={
-                  <Text size="caption" color="muted">
-                    Request payload
-                  </Text>
-                }
-              />
-              {canRedeliver && (
-                <Stack direction="horizontal" justify="end">
-                  <RedeliverButton
-                    redeliver={redeliver}
-                    allowed={(canWrite || mayWriteTrigger) && redeliverAllowed}
-                  />
-                </Stack>
-              )}
-            </Stack>
-          </>
-        )}
       </ModalBody>
     </Modal>
   );

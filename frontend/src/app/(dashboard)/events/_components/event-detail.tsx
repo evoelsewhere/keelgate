@@ -5,7 +5,6 @@
  * update changed, the facts with their links, and the raw event on request.
  */
 
-import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Anchor,
@@ -16,7 +15,9 @@ import {
   CollapsibleTrigger,
   CopyButton,
   FactList,
+  type Fact,
   Icon,
+  ModalColumns,
   SectionLabel,
   Stack,
   StatusDot,
@@ -158,7 +159,7 @@ export function EventDetail({
   const changed = (event.data.changed ?? []).filter((f) => event.data.entity[f] !== undefined);
   const raw = JSON.stringify(event, null, 2);
 
-  const facts: { label: string; value: ReactNode; mono?: boolean; copy?: string }[] = [
+  const happened: Fact[] = [
     {
       label: 'Time',
       value: (
@@ -250,6 +251,9 @@ export function EventDetail({
             ),
           },
         ]),
+  ];
+  // Where the event stands in its chain, and what names it.
+  const record: Fact[] = [
     ...(event.keelgatecausedby === undefined
       ? []
       : [
@@ -328,7 +332,10 @@ export function EventDetail({
         </Stack>
       )}
 
-      <FactList facts={facts} />
+      <ModalColumns>
+        <FactList facts={happened} />
+        <FactList facts={record} />
+      </ModalColumns>
 
       <Collapsible>
         <Stack gap="snug">

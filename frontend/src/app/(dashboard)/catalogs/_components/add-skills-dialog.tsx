@@ -16,6 +16,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   NativeSelect,
@@ -124,16 +125,25 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
     router.push(APP_ROUTES.catalogs.draft(res.data.id, 'upload=1'));
   }
 
+  const dropArea = (
+    <Stack gap="snug">
+      {!uploadOnly && <SectionLabel>Or upload a skill or a plugin</SectionLabel>}
+      <DropArea disabled={!!reading} onFiles={(files) => void upload(files)} />
+    </Stack>
+  );
+
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size={uploadOnly ? 'lg' : 'wide'} dismissOnOutsideClick={false}>
       <ModalHeader
         title={uploadOnly ? 'Upload skills and plugins' : 'Add skills and plugins'}
         description="Plugins come whole, with their commands, hooks and servers. You see it all before anything is saved."
       />
       <ModalBody>
-        <Stack gap="comfortable">
-          {!uploadOnly && (
-            <>
+        {uploadOnly ? (
+          dropArea
+        ) : (
+          <ModalColumns>
+            <Stack gap="relaxed">
               <Form
                 id={formId}
                 aria-label="Repository"
@@ -179,56 +189,51 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
                   </Button>
                 </Stack>
               </Form>
-
-              <Stack gap="snug">
-                <SectionLabel>Well-known marketplaces</SectionLabel>
-                <Stack gap="none">
-                  {KNOWN_MARKETPLACES.map((m) => (
-                    <Button
-                      key={m.address}
-                      variant="ghost"
-                      size="tile"
-                      disabled={!!reading}
-                      aria-label={`${m.title}, ${m.address}`}
-                      onClick={() => void preview(m.address)}
+              {dropArea}
+            </Stack>
+            <Stack gap="snug">
+              <SectionLabel>Well-known marketplaces</SectionLabel>
+              <Stack gap="none">
+                {KNOWN_MARKETPLACES.map((m) => (
+                  <Button
+                    key={m.address}
+                    variant="ghost"
+                    size="tile"
+                    disabled={!!reading}
+                    aria-label={`${m.title}, ${m.address}`}
+                    onClick={() => void preview(m.address)}
+                  >
+                    <Stack
+                      direction="horizontal"
+                      align="center"
+                      gap="cozy"
+                      padding="snug"
+                      grow
+                      minWidth="none"
                     >
-                      <Stack
-                        direction="horizontal"
-                        align="center"
-                        gap="cozy"
-                        padding="snug"
-                        grow
-                        minWidth="none"
-                      >
-                        <Icon name={m.icon} size="sm" />
-                        <Stack gap="tight" grow minWidth="none" textAlign="start">
-                          <Text as="span" size="supporting">
-                            {m.title}
-                          </Text>
-                          <Text
-                            as="span"
-                            size="caption"
-                            color="subtle"
-                            mono
-                            style={{ overflowWrap: 'anywhere' }}
-                          >
-                            {m.address}
-                          </Text>
-                        </Stack>
-                        <Icon name="chevron-right" size="xs" color="subtle" label="" />
+                      <Icon name={m.icon} size="sm" />
+                      <Stack gap="tight" grow minWidth="none" textAlign="start">
+                        <Text as="span" size="supporting">
+                          {m.title}
+                        </Text>
+                        <Text
+                          as="span"
+                          size="caption"
+                          color="subtle"
+                          mono
+                          style={{ overflowWrap: 'anywhere' }}
+                        >
+                          {m.address}
+                        </Text>
                       </Stack>
-                    </Button>
-                  ))}
-                </Stack>
+                      <Icon name="chevron-right" size="xs" color="subtle" label="" />
+                    </Stack>
+                  </Button>
+                ))}
               </Stack>
-            </>
-          )}
-
-          <Stack gap="snug">
-            {!uploadOnly && <SectionLabel>Or upload a skill or a plugin</SectionLabel>}
-            <DropArea disabled={!!reading} onFiles={(files) => void upload(files)} />
-          </Stack>
-        </Stack>
+            </Stack>
+          </ModalColumns>
+        )}
       </ModalBody>
       {/* What is read and what failed stay in view, wherever the body is scrolled to. */}
       <ModalFooter justify="between">

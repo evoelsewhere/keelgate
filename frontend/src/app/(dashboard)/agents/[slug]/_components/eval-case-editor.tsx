@@ -16,6 +16,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   NativeSelect,
@@ -157,7 +158,7 @@ export function EvalCaseEditor({
     <Modal
       open
       onClose={busy ? () => undefined : requestClose}
-      size="xl"
+      size="wide"
       dismissOnOutsideClick={false}
     >
       <ModalHeader title={title} />
@@ -202,48 +203,52 @@ export function EvalCaseEditor({
               onChange={(e) => set({ name: e.target.value })}
             />
           </FormField>
-          <FormField
-            label="First message"
-            hint="It must hold everything the agent needs, such as the text of an issue, since a trial reaches nothing outside."
-            {...at('message')}
-          >
-            <Textarea
-              resize="vertical"
-              rows={8}
-              value={draft.message}
-              onChange={(e) => set({ message: e.target.value })}
-            />
-          </FormField>
-          <FormField
-            label="Prepare command"
-            hint="Optional. It runs once with the agent's own access and fills the current folder, which each trial then starts with."
-            {...at('prepare_command')}
-          >
-            <Textarea
-              mono
-              resize="vertical"
-              rows={3}
-              spellCheck={false}
-              value={draft.prepare_command}
-              placeholder="gh repo clone example-org/geo-utils . -- --branch before-fix"
-              onChange={(e) => set({ prepare_command: e.target.value })}
-            />
-          </FormField>
-          <FormField
-            label="Check command"
-            hint="It runs in the workspace when the agent is done. The case passes with exit code 0."
-            {...at('check_command')}
-          >
-            <Textarea
-              mono
-              resize="vertical"
-              rows={3}
-              spellCheck={false}
-              value={draft.check_command}
-              placeholder="go test ./geo/..."
-              onChange={(e) => set({ check_command: e.target.value })}
-            />
-          </FormField>
+          <ModalColumns>
+            <FormField
+              label="First message"
+              hint="It must hold everything the agent needs, such as the text of an issue, since a trial reaches nothing outside."
+              {...at('message')}
+            >
+              <Textarea
+                resize="vertical"
+                rows={8}
+                value={draft.message}
+                onChange={(e) => set({ message: e.target.value })}
+              />
+            </FormField>
+            <Stack gap="comfortable">
+              <FormField
+                label="Prepare command"
+                hint="Optional. It runs once with the agent's own access and fills the current folder, which each trial then starts with."
+                {...at('prepare_command')}
+              >
+                <Textarea
+                  mono
+                  resize="vertical"
+                  rows={3}
+                  spellCheck={false}
+                  value={draft.prepare_command}
+                  placeholder="gh repo clone example-org/geo-utils . -- --branch before-fix"
+                  onChange={(e) => set({ prepare_command: e.target.value })}
+                />
+              </FormField>
+              <FormField
+                label="Check command"
+                hint="It runs in the workspace when the agent is done. The case passes with exit code 0."
+                {...at('check_command')}
+              >
+                <Textarea
+                  mono
+                  resize="vertical"
+                  rows={3}
+                  spellCheck={false}
+                  value={draft.check_command}
+                  placeholder="go test ./geo/..."
+                  onChange={(e) => set({ check_command: e.target.value })}
+                />
+              </FormField>
+            </Stack>
+          </ModalColumns>
           <Stack gap="cozy" role="group" aria-label="Questions">
             <Stack gap="tight">
               <Text size="supporting" weight="emphasis">

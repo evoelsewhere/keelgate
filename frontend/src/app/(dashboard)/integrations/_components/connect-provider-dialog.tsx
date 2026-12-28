@@ -18,9 +18,9 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
-  Separator,
   Stack,
   Text,
   ToggleRow,
@@ -56,7 +56,7 @@ const hasValues = (setup: IntegrationSetup): setup is ProviderSetup =>
 export function ConnectProviderDialog({ provider, setup, onClose }: ConnectProviderDialogProps) {
   const [started, setStarted] = useState(setup && hasValues(setup) ? setup : null);
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size={started ? 'wide' : 'lg'} dismissOnOutsideClick={false}>
       <ModalHeader
         title={`Connect ${PROVIDER_LABEL[provider]}`}
         {...(started && { description: started.name })}
@@ -320,109 +320,110 @@ function ValuesForm({
   return (
     <>
       <ModalBody flushY>
-        <Steps steps={guide.steps} setup={setup} />
-        <Separator />
-        <Form
-          id={formId}
-          aria-label={`Values from ${label}`}
-          gap="comfortable"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            void connect();
-          }}
-        >
-          {account && (
-            <FormField
-              id={`${formId}-${account.name}`}
-              label={account.label}
-              hint={account.hint}
-              {...errorOf(account.name)}
-            >
-              <Input mono {...field(account.name)} />
-            </FormField>
-          )}
-          {guide.selfHosted && (
-            <FormField
-              id={`${formId}-address`}
-              label={`Address of a self-hosted ${label}`}
-              hint={`Leave empty for the hosted ${label}.`}
-              {...errorOf('address')}
-            >
-              <Input mono inputMode="url" {...field('address')} />
-            </FormField>
-          )}
-          {signsIn && clientId}
-          <FormField
-            id={`${formId}-token`}
-            label={guide.token.label}
-            hint={`${guide.token.hint} Stored encrypted and never shown again.`}
-            {...errorOf('token')}
+        <ModalColumns>
+          <Steps steps={guide.steps} setup={setup} />
+          <Form
+            id={formId}
+            aria-label={`Values from ${label}`}
+            gap="comfortable"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              void connect();
+            }}
           >
-            <Input type="password" mono {...field('token')} />
-          </FormField>
-          {guide.secret && (
-            <FormField
-              id={`${formId}-webhook_secret`}
-              label={guide.secret.label}
-              hint={guide.secret.hint}
-              {...errorOf('webhook_secret')}
-            >
-              <Input type="password" mono {...field('webhook_secret')} />
-            </FormField>
-          )}
-
-          {!signsIn && (
-            <>
-              <Stack gap="tight">
-                <Text size="supporting" weight="emphasis">
-                  Account linking (optional)
-                </Text>
-                <Text size="supporting" color="muted">
-                  People link their {label} account, so that runs they start count as theirs. Leave
-                  both empty to skip it.
-                </Text>
-              </Stack>
-              {clientId}
+            {account && (
               <FormField
-                id={`${formId}-client_secret`}
-                label={guide.client.secret}
-                {...errorOf('client_secret')}
+                id={`${formId}-${account.name}`}
+                label={account.label}
+                hint={account.hint}
+                {...errorOf(account.name)}
               >
-                <Input type="password" mono {...field('client_secret')} />
+                <Input mono {...field(account.name)} />
               </FormField>
-            </>
-          )}
-
-          <MoreSettings>
-            <FormField label="Display name" hint={`Leave empty to use the name ${label} gives.`}>
-              <Input maxLength={128} {...field('display_name')} />
+            )}
+            {guide.selfHosted && (
+              <FormField
+                id={`${formId}-address`}
+                label={`Address of a self-hosted ${label}`}
+                hint={`Leave empty for the hosted ${label}.`}
+                {...errorOf('address')}
+              >
+                <Input mono inputMode="url" {...field('address')} />
+              </FormField>
+            )}
+            {signsIn && clientId}
+            <FormField
+              id={`${formId}-token`}
+              label={guide.token.label}
+              hint={`${guide.token.hint} Stored encrypted and never shown again.`}
+              {...errorOf('token')}
+            >
+              <Input type="password" mono {...field('token')} />
             </FormField>
-            <Stack gap="none">
-              <ToggleRow
-                label={`${label} tools for agents`}
-                description={
-                  guide.toolsNote ?? `Agents that are allowed to can use ${label} tools.`
-                }
-                checked={tools}
-                onChange={setTools}
-              />
-              {guide.feedback && (
+            {guide.secret && (
+              <FormField
+                id={`${formId}-webhook_secret`}
+                label={guide.secret.label}
+                hint={guide.secret.hint}
+                {...errorOf('webhook_secret')}
+              >
+                <Input type="password" mono {...field('webhook_secret')} />
+              </FormField>
+            )}
+
+            {!signsIn && (
+              <>
+                <Stack gap="tight">
+                  <Text size="supporting" weight="emphasis">
+                    Account linking (optional)
+                  </Text>
+                  <Text size="supporting" color="muted">
+                    People link their {label} account, so that runs they start count as theirs.
+                    Leave both empty to skip it.
+                  </Text>
+                </Stack>
+                {clientId}
+                <FormField
+                  id={`${formId}-client_secret`}
+                  label={guide.client.secret}
+                  {...errorOf('client_secret')}
+                >
+                  <Input type="password" mono {...field('client_secret')} />
+                </FormField>
+              </>
+            )}
+
+            <MoreSettings>
+              <FormField label="Display name" hint={`Leave empty to use the name ${label} gives.`}>
+                <Input maxLength={128} {...field('display_name')} />
+              </FormField>
+              <Stack gap="none">
                 <ToggleRow
-                  label={`Write results back to ${label}`}
-                  description="A run shows how it went on the message that started it."
-                  checked={feedback}
-                  onChange={setFeedback}
+                  label={`${label} tools for agents`}
+                  description={
+                    guide.toolsNote ?? `Agents that are allowed to can use ${label} tools.`
+                  }
+                  checked={tools}
+                  onChange={setTools}
                 />
-              )}
-            </Stack>
-          </MoreSettings>
-          {error && <Alert variant="error">{error}</Alert>}
-          <Text size="supporting" color="muted">
-            {productName} tests these values with {label} before it saves them. If you close this
-            window, the setup stays under Unfinished setups, and what you typed is not kept.
-          </Text>
-        </Form>
+                {guide.feedback && (
+                  <ToggleRow
+                    label={`Write results back to ${label}`}
+                    description="A run shows how it went on the message that started it."
+                    checked={feedback}
+                    onChange={setFeedback}
+                  />
+                )}
+              </Stack>
+            </MoreSettings>
+            {error && <Alert variant="error">{error}</Alert>}
+            <Text size="supporting" color="muted">
+              {productName} tests these values with {label} before it saves them. If you close this
+              window, the setup stays under Unfinished setups, and what you typed is not kept.
+            </Text>
+          </Form>
+        </ModalColumns>
       </ModalBody>
       <ModalFooter>
         <Button variant="ghost" size={size} onClick={onClose} disabled={busy}>

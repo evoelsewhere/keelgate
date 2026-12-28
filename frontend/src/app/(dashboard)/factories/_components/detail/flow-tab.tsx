@@ -32,7 +32,7 @@ import { isMoving, ticketName } from '../../_lib/factory-words';
 import { FlowDiagram, fitFlow, useWidth, ZOOM, type Zoom } from './flow-diagram';
 import { FlowList, FlowText } from './flow-list';
 import { KindChip } from './flow-node';
-import { kindWords, StepPanel } from './step-panel';
+import { hasSides, kindWords, StepPanel } from './step-panel';
 import type { StepActions } from './step-triggers';
 import { TicketList } from './ticket-list';
 import { KIND_LOOK } from './tones';
@@ -339,7 +339,7 @@ export function FlowTab({
 
       {/* Until the page is measured nobody knows which of the two it is. */}
       {wide && width > 0 && node && (
-        <Modal open onClose={() => onSelect(null)} size="xl">
+        <Modal open onClose={() => onSelect(null)} size={hasSides(node) ? 'wide' : 'xl'}>
           <ModalHeader
             title={node.title}
             titleAccessory={

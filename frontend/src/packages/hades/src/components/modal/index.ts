@@ -1,2 +1,15 @@
-export { Modal, ModalHeader, ModalBody, ModalFooter, ModalAccessibleTitle } from './modal';
-export type { ModalProps, ModalHeaderProps, ModalBodyProps, ModalFooterProps } from './modal';
+export {
+  Modal,
+  ModalHeader,
+  ModalBody,
+  ModalColumns,
+  ModalFooter,
+  ModalAccessibleTitle,
+} from './modal';
+export type {
+  ModalProps,
+  ModalHeaderProps,
+  ModalBodyProps,
+  ModalColumnsProps,
+  ModalFooterProps,
+} from './modal';

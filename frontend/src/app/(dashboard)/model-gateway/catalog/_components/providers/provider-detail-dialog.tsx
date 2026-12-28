@@ -12,6 +12,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   SegmentedControl,
@@ -263,7 +264,12 @@ export function ProviderDetailDialog({
 
   return (
     <>
-      <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={view === 'facts'}>
+      <Modal
+        open
+        onClose={onClose}
+        size={view === 'edit' ? 'wide' : 'lg'}
+        dismissOnOutsideClick={view === 'facts'}
+      >
         <ModalHeader
           title={titles[view]}
           {...(titles[view] !== fullName && { description: fullName })}
@@ -457,11 +463,11 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
             void save();
           }}
         >
-          <FormField label="Display name">
-            <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          </FormField>
-          {compatible && (
-            <>
+          <ModalColumns>
+            <FormField label="Display name">
+              <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+            </FormField>
+            {compatible && (
               <FormField
                 label="Address"
                 {...(submitted && problems.address && { error: problems.address })}
@@ -473,6 +479,10 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
                   onChange={(e) => setAddress(e.target.value)}
                 />
               </FormField>
+            )}
+          </ModalColumns>
+          {compatible && (
+            <>
               <ProviderApisField value={apis} onChange={setApis} />
               {submitted && problems.apis && <Alert variant="error">{problems.apis}</Alert>}
               <DecisionModelsField
@@ -488,21 +498,23 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
             onChange={(next) => setSettings((s) => ({ ...s, ...next }))}
             problems={submitted ? settingsIssues : {}}
           />
-          {needsKey && (
-            <CredentialFields
-              preset={preset}
-              value={{ ...EMPTY_CREDENTIAL, apiKey }}
-              onChange={(next) => setApiKey(next.apiKey ?? '')}
-              problems={submitted && problems.key ? { apiKey: problems.key } : {}}
-              keyHint="A new address needs the key again. A stored key is only sent to the address it was saved with."
-            />
-          )}
-          <FormField
-            label="Listed models, one id per line"
-            hint="Leave empty to offer every model the provider lists."
-          >
-            <Textarea mono rows={3} value={models} onChange={(e) => setModels(e.target.value)} />
-          </FormField>
+          <ModalColumns>
+            {needsKey && (
+              <CredentialFields
+                preset={preset}
+                value={{ ...EMPTY_CREDENTIAL, apiKey }}
+                onChange={(next) => setApiKey(next.apiKey ?? '')}
+                problems={submitted && problems.key ? { apiKey: problems.key } : {}}
+                keyHint="A new address needs the key again. A stored key is only sent to the address it was saved with."
+              />
+            )}
+            <FormField
+              label="Listed models, one id per line"
+              hint="Leave empty to offer every model the provider lists."
+            >
+              <Textarea mono rows={3} value={models} onChange={(e) => setModels(e.target.value)} />
+            </FormField>
+          </ModalColumns>
           <MoreSettings
             forceOpen={submitted && (hasMoreProblems(settingsIssues) || Boolean(problems.headers))}
           >

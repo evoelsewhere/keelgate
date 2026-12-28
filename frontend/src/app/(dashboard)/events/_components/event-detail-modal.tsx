@@ -49,7 +49,7 @@ export function EventDetailModal({
   }, [newer, older, onOpen]);
 
   return (
-    <Modal open onClose={onClose} size="xl">
+    <Modal open onClose={onClose} size="wide">
       <ModalHeader
         title={eventSummary(event)}
         actions={

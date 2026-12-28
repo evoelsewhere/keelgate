@@ -14,6 +14,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
 } from '@keelgate/hades';
@@ -102,8 +103,27 @@ export function ServerFormDialog({ server, prefill, onClose, onSaved }: ServerFo
 
   const asked = submitted || testAsked;
 
+  const address = (
+    <FormField
+      label="Address"
+      {...(editing && {
+        hint: 'A new host, port or scheme needs the credential again. A stored credential is only sent where it was saved for.',
+      })}
+      {...shown(problems.endpoint, asked || !!unfilled(form.endpoint))}
+    >
+      <Input
+        type="url"
+        mono
+        spellCheck={false}
+        placeholder="https://mcp.example.com/mcp"
+        value={form.endpoint}
+        onChange={(e) => set({ endpoint: e.target.value })}
+      />
+    </FormField>
+  );
+
   return (
-    <Modal open onClose={onClose} size="xl" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size="wide" dismissOnOutsideClick={false}>
       <ModalHeader
         title={title}
         description={
@@ -122,41 +142,30 @@ export function ServerFormDialog({ server, prefill, onClose, onSaved }: ServerFo
           }}
         >
           {prefill && <Alert variant="info">{prefill.note}</Alert>}
-          <FormField label="Display name">
-            <Input
-              value={form.displayName}
-              onChange={(e) => set({ displayName: e.target.value })}
-            />
-          </FormField>
-          {!editing && (
-            <FormField
-              label="Name"
-              hint="Used in the scopes of its tools. It cannot be changed later."
-              {...shown(problems.name)}
-            >
+          <ModalColumns>
+            <FormField label="Display name">
               <Input
-                mono
-                value={serverName(form)}
-                onChange={(e) => set({ name: e.target.value })}
+                value={form.displayName}
+                onChange={(e) => set({ displayName: e.target.value })}
               />
             </FormField>
-          )}
-          <FormField
-            label="Address"
-            {...(editing && {
-              hint: 'A new host, port or scheme needs the credential again. A stored credential is only sent where it was saved for.',
-            })}
-            {...shown(problems.endpoint, asked || !!unfilled(form.endpoint))}
-          >
-            <Input
-              type="url"
-              mono
-              spellCheck={false}
-              placeholder="https://mcp.example.com/mcp"
-              value={form.endpoint}
-              onChange={(e) => set({ endpoint: e.target.value })}
-            />
-          </FormField>
+            {editing ? (
+              address
+            ) : (
+              <FormField
+                label="Name"
+                hint="Used in the scopes of its tools. It cannot be changed later."
+                {...shown(problems.name)}
+              >
+                <Input
+                  mono
+                  value={serverName(form)}
+                  onChange={(e) => set({ name: e.target.value })}
+                />
+              </FormField>
+            )}
+          </ModalColumns>
+          {!editing && address}
           <HeaderRows
             label="Credential header"
             hint={

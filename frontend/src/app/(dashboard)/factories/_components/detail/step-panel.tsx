@@ -9,6 +9,7 @@ import {
   Code,
   Icon,
   MetricStrip,
+  ModalColumns,
   SectionLabel,
   Stack,
   StatusDot,
@@ -167,7 +168,7 @@ function Starts({
                 as="span"
                 size="supporting"
                 {...(quiet && { color: 'muted' as const })}
-                style={{ flex: '1 1 250px', minWidth: 0, overflowWrap: 'anywhere' }}
+                style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}
               >
                 {g.text}
                 {g.value && (
@@ -319,6 +320,9 @@ function Figures({ node, activity }: { node: FlowNode; activity: FactoryActivity
   );
 }
 
+/** Whether the step fills two columns: what starts it, and who works there. */
+export const hasSides = (node: FlowNode) => node.agents.length > 0 && node.triggers.length > 0;
+
 export interface StepPanelProps {
   model: FlowModel;
   node: FlowNode;
@@ -340,6 +344,13 @@ export function StepPanel({
   actions,
   sheet,
 }: StepPanelProps) {
+  const starts = node.triggers.length > 0 && <Starts node={node} sheet={sheet} actions={actions} />;
+  const follows = (
+    <>
+      <Then model={model} node={node} onSelect={onSelect} />
+      {node.agents.length > 0 && <Agents node={node} />}
+    </>
+  );
   return (
     <Stack gap="relaxed" minWidth="none">
       {sheet && (
@@ -372,9 +383,17 @@ export function StepPanel({
       {activity && !isStart(node) && node.kind !== 'person' && (
         <Figures node={node} activity={activity} />
       )}
-      {node.triggers.length > 0 && <Starts node={node} sheet={sheet} actions={actions} />}
-      <Then model={model} node={node} onSelect={onSelect} />
-      {node.agents.length > 0 && <Agents node={node} />}
+      {!sheet && hasSides(node) ? (
+        <ModalColumns>
+          {starts}
+          <Stack gap="relaxed">{follows}</Stack>
+        </ModalColumns>
+      ) : (
+        <>
+          {starts}
+          {follows}
+        </>
+      )}
     </Stack>
   );
 }
