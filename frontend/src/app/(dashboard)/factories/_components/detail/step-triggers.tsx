@@ -84,29 +84,53 @@ export function StepTrigger({
   });
   // The panel shows what the person may do and nothing else.
   const switches = state.allowed && !state.disabled;
+  // A switch says itself that the trigger is off.
+  const badge = !trigger.enabled && (trigger.autoPausedAt || !switches) && (
+    <Badge variant="dim" size="sm">
+      {trigger.autoPausedAt ? 'Paused after failures' : 'Off'}
+    </Badge>
+  );
+  const link = (
+    <Text as="span" size="caption" color="accent" style={{ overflowWrap: 'anywhere' }}>
+      <Link href={APP_ROUTES.trigger(trigger.id)}>{name}</Link>
+    </Text>
+  );
+  const fired = (
+    <Text as="span" size="caption" color="subtle">
+      {last === null ? (
+        'Never fired'
+      ) : (
+        <>
+          Fired <TimeAgo at={last} />
+        </>
+      )}
+    </Text>
+  );
+  if (sheet) {
+    return (
+      <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
+        <Stack gap="none" minWidth="none" align="start" grow>
+          {link}
+          {fired}
+        </Stack>
+        {badge}
+        {switches && <Switch trigger={trigger} actions={actions} />}
+      </Stack>
+    );
+  }
+  // One line, in columns that line up from trigger to trigger.
   return (
     <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-      <Stack gap="none" minWidth="none" align={sheet ? 'start' : 'end'} grow={sheet}>
-        <Text as="span" size="caption" color="accent" style={{ overflowWrap: 'anywhere' }}>
-          <Link href={APP_ROUTES.trigger(trigger.id)}>{name}</Link>
-        </Text>
-        <Text as="span" size="caption" color="subtle">
-          {last === null ? (
-            'Never fired'
-          ) : (
-            <>
-              Fired <TimeAgo at={last} />
-            </>
-          )}
-        </Text>
+      <Stack grow minWidth="none">
+        {link}
       </Stack>
-      {/* A switch says itself that the trigger is off. */}
-      {!trigger.enabled && (trigger.autoPausedAt || !switches) && (
-        <Badge variant="dim" size="sm">
-          {trigger.autoPausedAt ? 'Paused after failures' : 'Off'}
-        </Badge>
-      )}
-      {switches && <Switch trigger={trigger} actions={actions} />}
+      {badge}
+      <Stack shrink={false} style={{ width: 96 }}>
+        {fired}
+      </Stack>
+      <Stack shrink={false} align="end" style={{ minWidth: 40 }}>
+        {switches && <Switch trigger={trigger} actions={actions} />}
+      </Stack>
     </Stack>
   );
 }

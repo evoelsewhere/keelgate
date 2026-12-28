@@ -4,18 +4,7 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import {
-  Button,
-  Code,
-  Icon,
-  MetricStrip,
-  ModalColumns,
-  SectionLabel,
-  Stack,
-  StatusDot,
-  Text,
-  type Metric,
-} from '@keelgate/hades';
+import { Button, Code, Icon, SectionLabel, Stack, StatusDot, Text } from '@keelgate/hades';
 import { useNow } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtUsd } from '@keelgate/utils';
@@ -28,46 +17,53 @@ import { StepAgents } from './step-agents';
 import { StepTrigger, type StepActions } from './step-triggers';
 import { EDGE_COLOR, KIND_LOOK, tint } from './tones';
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Stack gap="snug" minWidth="none" role="group" aria-label={title}>
-      <SectionLabel>{title}</SectionLabel>
-      {children}
-    </Stack>
-  );
-}
-
-/** Rows that belong together on one quiet fill, as the figures are. */
-function Rows({
-  color = 'var(--color-foreground)',
+/** A part of the step, parted from the one above by a hairline. */
+function Part({
+  title,
+  action,
+  inline = false,
   children,
 }: {
-  color?: string;
+  title: string;
+  action?: ReactNode;
+  /** Short content stands beside the title. */
+  inline?: boolean;
   children: ReactNode;
 }) {
   return (
     <Stack
-      gap="none"
+      direction={inline ? 'horizontal' : 'vertical'}
+      {...(inline && { align: 'center' as const, wrap: true })}
+      gap={inline ? 'relaxed' : 'snug'}
       minWidth="none"
-      style={{
-        borderRadius: 8,
-        paddingBlock: 4,
-        background: tint(color, color === 'var(--color-accent)' ? 9 : 3),
-      }}
+      role="group"
+      aria-label={title}
+      style={{ borderTop: '1px solid var(--color-border-subtle)', paddingTop: 12 }}
     >
-      {children}
+      <Stack direction="horizontal" align="center" justify="between" minWidth="none">
+        <SectionLabel>{title}</SectionLabel>
+        {action}
+      </Stack>
+      <Stack
+        direction={inline ? 'horizontal' : 'vertical'}
+        {...(inline && { wrap: true, grow: true })}
+        gap={inline ? 'relaxed' : 'none'}
+        minWidth="none"
+      >
+        {children}
+      </Stack>
     </Stack>
   );
 }
 
-function Row({ children }: { children: ReactNode }) {
+function Row({ children, inset = 0 }: { children: ReactNode; inset?: number }) {
   return (
     <Stack
       direction="horizontal"
       align="center"
       gap="none"
       minWidth="none"
-      style={{ padding: '7px 12px', columnGap: 10 }}
+      style={{ paddingBlock: 6, paddingInline: inset, columnGap: 10 }}
     >
       {children}
     </Stack>
@@ -83,12 +79,16 @@ function InWork({ model, tickets }: { model: FlowModel; tickets: FactoryTicket[]
   const now = useNow();
   return (
     <Part title="In work here">
-      <Rows color="var(--color-accent)">
+      <Stack
+        gap="none"
+        minWidth="none"
+        style={{ borderRadius: 8, paddingBlock: 4, background: tint('var(--color-accent)', 9) }}
+      >
         {tickets.map((t) => {
           const place = placeWords(t, model, now);
           const name = ticketName(t);
           return (
-            <Row key={t.id}>
+            <Row key={t.id} inset={12}>
               <StatusDot
                 status={place.waits ? 'degraded' : 'accent'}
                 size="sm"
@@ -121,7 +121,7 @@ function InWork({ model, tickets }: { model: FlowModel; tickets: FactoryTicket[]
             </Row>
           );
         })}
-      </Rows>
+      </Stack>
     </Part>
   );
 }
@@ -150,57 +150,57 @@ function Starts({
     groups.set(key, group);
   }
   return (
-    <Part title="Starts when">
-      <Rows>
-        {[...groups.values()].map((g) => {
-          const quiet = g.triggers.every((t) => t.trigger && !t.trigger.enabled);
-          return (
-            <Stack
-              key={`${g.text}${g.value}`}
-              direction="horizontal"
-              align="baseline"
-              gap="none"
-              wrap
-              minWidth="none"
-              style={{ padding: '7px 12px', columnGap: 16, rowGap: 2 }}
-            >
-              <Text
-                as="span"
-                size="supporting"
-                {...(quiet && { color: 'muted' as const })}
-                style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}
-              >
-                {g.text}
-                {g.value && (
-                  <>
-                    {' '}
-                    {/* Goes to the next line whole, and breaks only when it is longer than one. */}
-                    <Code style={{ display: 'inline-block', maxWidth: '100%' }}>{g.value}</Code>
-                  </>
-                )}
-              </Text>
-              <Stack
-                gap="tight"
-                align={sheet ? 'stretch' : 'end'}
-                minWidth="none"
-                style={sheet ? { flex: '1 1 100%' } : { maxWidth: '100%' }}
-              >
-                {g.triggers.map((t) => (
-                  <StepTrigger key={t.name} of={t} sheet={sheet} actions={actions} />
-                ))}
-              </Stack>
-            </Stack>
-          );
-        })}
-      </Rows>
-      {node.triggers.some((t) => t.trigger) && (
-        <Stack align="start">
+    <Part
+      title="Starts when"
+      action={
+        node.triggers.some((t) => t.trigger) && (
           <Button variant="ghost" size="sm" onClick={() => actions.onDeliveries(node.id)}>
             Last deliveries
             <Icon name="chevron-right" size="2xs" />
           </Button>
-        </Stack>
-      )}
+        )
+      }
+    >
+      {[...groups.values()].map((g) => {
+        const quiet = g.triggers.every((t) => t.trigger && !t.trigger.enabled);
+        return (
+          <Stack
+            key={`${g.text}${g.value}`}
+            direction="horizontal"
+            align="center"
+            gap="none"
+            wrap
+            minWidth="none"
+            style={{ paddingBlock: 6, columnGap: 24, rowGap: 4 }}
+          >
+            <Text
+              as="span"
+              size="supporting"
+              {...(quiet && { color: 'muted' as const })}
+              style={{ flex: '1 1 260px', minWidth: 0, overflowWrap: 'anywhere' }}
+            >
+              {g.text}
+              {g.value && (
+                <>
+                  {' '}
+                  {/* Goes to the next line whole, and breaks only when it is longer than one. */}
+                  <Code style={{ display: 'inline-block', maxWidth: '100%' }}>{g.value}</Code>
+                </>
+              )}
+            </Text>
+            <Stack
+              gap={sheet ? 'tight' : 'snug'}
+              align="stretch"
+              minWidth="none"
+              style={{ flex: sheet ? '1 1 100%' : '1 1 300px' }}
+            >
+              {g.triggers.map((t) => (
+                <StepTrigger key={t.name} of={t} sheet={sheet} actions={actions} />
+              ))}
+            </Stack>
+          </Stack>
+        );
+      })}
     </Part>
   );
 }
@@ -208,9 +208,7 @@ function Starts({
 function Agents({ node }: { node: FlowNode }) {
   return (
     <Part title={node.agents.length === 1 ? 'Agent' : 'Agents'}>
-      <Rows>
-        <StepAgents agents={node.agents} />
-      </Rows>
+      <StepAgents agents={node.agents} />
     </Part>
   );
 }
@@ -227,101 +225,92 @@ function Then({
   const next = followers(model, node.id);
   if (next.length === 0) return null;
   return (
-    <Part title={isStart(node) ? 'Leads to' : 'Then'}>
-      <Rows>
-        {next.map((f) => {
-          const to = model.nodes.find((n) => n.id === f.id);
-          return (
-            <Row key={`${f.id}/${f.back}`}>
-              {/* As wide as an avatar, so the names of both lists stand in line. */}
-              <Stack align="center" shrink style={{ width: 28 }}>
-                {f.back ? (
-                  <Stack
-                    align="center"
-                    justify="center"
-                    style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 7,
-                      color: EDGE_COLOR.back,
-                      background: tint(EDGE_COLOR.back, 14),
-                    }}
-                  >
-                    <Icon name="arrow-left" size="xs" label="" />
-                  </Stack>
-                ) : (
-                  to && <KindChip kind={to.kind} />
-                )}
-              </Stack>
-              <Stack gap="none" minWidth="none">
-                <Text
-                  as="span"
-                  size="supporting"
-                  weight="emphasis"
-                  style={{ overflowWrap: 'anywhere' }}
+    <Part title={isStart(node) ? 'Leads to' : 'Then'} inline>
+      {next.map((f) => {
+        const to = model.nodes.find((n) => n.id === f.id);
+        return (
+          <Row key={`${f.id}/${f.back}`}>
+            {/* As wide as an avatar, so the names of both lists stand in line. */}
+            <Stack align="center" shrink style={{ width: 28 }}>
+              {f.back ? (
+                <Stack
+                  align="center"
+                  justify="center"
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: 7,
+                    color: EDGE_COLOR.back,
+                    background: tint(EDGE_COLOR.back, 14),
+                  }}
                 >
-                  <Link
-                    href={`?step=${encodeURIComponent(f.id)}`}
-                    prefetch={false}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      onSelect(f.id);
-                    }}
-                  >
-                    {f.back ? `back to ${f.title}` : f.title}
-                  </Link>
+                  <Icon name="arrow-left" size="xs" label="" />
+                </Stack>
+              ) : (
+                to && <KindChip kind={to.kind} />
+              )}
+            </Stack>
+            <Stack gap="none" minWidth="none">
+              <Text
+                as="span"
+                size="supporting"
+                weight="emphasis"
+                style={{ overflowWrap: 'anywhere' }}
+              >
+                <Link
+                  href={`?step=${encodeURIComponent(f.id)}`}
+                  prefetch={false}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onSelect(f.id);
+                  }}
+                >
+                  {f.back ? `back to ${f.title}` : f.title}
+                </Link>
+              </Text>
+              {f.note && (
+                <Text as="span" size="caption" color="subtle" style={{ overflowWrap: 'anywhere' }}>
+                  {f.note}
                 </Text>
-                {f.note && (
-                  <Text
-                    as="span"
-                    size="caption"
-                    color="subtle"
-                    style={{ overflowWrap: 'anywhere' }}
-                  >
-                    {f.note}
-                  </Text>
-                )}
-              </Stack>
-            </Row>
-          );
-        })}
-      </Rows>
+              )}
+            </Stack>
+          </Row>
+        );
+      })}
     </Part>
   );
 }
 
+/** How the step did, in one line: a figure here is read in passing and takes little room. */
 function Figures({ node, activity }: { node: FlowNode; activity: FactoryActivity }) {
   const f = activity.steps.find((s) => s.step === node.id);
   if (!f) return null;
-  const metrics: Metric[] = [
-    { id: 'runs', label: 'Runs', value: orMore(f.runs, activity.capped) },
-    ...(f.sent_back === null ? [] : [{ id: 'back', label: 'Sent back', value: f.sent_back }]),
+  const facts = [
+    `${orMore(f.runs, activity.capped)} ${f.runs === 1 ? 'run' : 'runs'}`,
+    ...(f.sent_back === null ? [] : [`${f.sent_back} sent back`]),
     // Half of the runs take less than this.
-    f.median_ms === null
-      ? { id: 'time', label: 'Half take', value: '–', hint: 'none ended' }
-      : { id: 'time', label: 'Half take under', value: medianWords(f.median_ms) },
-    { id: 'spend', label: 'Spend', value: fmtUsd(f.cost_usd) },
+    f.median_ms === null ? 'none ended' : `half under ${medianWords(f.median_ms)}`,
+    `${fmtUsd(f.cost_usd)} spent`,
   ];
   return (
-    <Part title="Last 7 days">
-      {f.runs === 0 ? (
-        <Text size="supporting" color="muted">
-          Nothing ran here.
-        </Text>
-      ) : (
-        <MetricStrip aria-label="Figures of the last 7 days" metrics={metrics} />
-      )}
+    <Stack gap="tight" minWidth="none" role="group" aria-label="Last 7 days">
+      <Text size="supporting" tabular>
+        <Text as="span" size="supporting" color="muted">
+          Last 7 days:
+        </Text>{' '}
+        {f.runs === 0 ? 'nothing ran here.' : facts.join(', ')}
+      </Text>
       {activity.others_hidden && (
         <Text size="caption" color="subtle">
           These are the runs you may see. Others are hidden.
         </Text>
       )}
-    </Part>
+    </Stack>
   );
 }
 
-/** Whether the step fills two columns: what starts it, and who works there. */
-export const hasSides = (node: FlowNode) => node.agents.length > 0 && node.triggers.length > 0;
+/** Whether the step has an agent to tell of, which needs the wide dialog. */
+export const isWide = (node: FlowNode) => node.agents.length > 0;
 
 export interface StepPanelProps {
   model: FlowModel;
@@ -344,15 +333,8 @@ export function StepPanel({
   actions,
   sheet,
 }: StepPanelProps) {
-  const starts = node.triggers.length > 0 && <Starts node={node} sheet={sheet} actions={actions} />;
-  const follows = (
-    <>
-      <Then model={model} node={node} onSelect={onSelect} />
-      {node.agents.length > 0 && <Agents node={node} />}
-    </>
-  );
   return (
-    <Stack gap="relaxed" minWidth="none">
+    <Stack gap="cozy" minWidth="none">
       {sheet && (
         <Stack gap="snug">
           {/* The sheet's own button to close stands over its corner. */}
@@ -383,17 +365,9 @@ export function StepPanel({
       {activity && !isStart(node) && node.kind !== 'person' && (
         <Figures node={node} activity={activity} />
       )}
-      {!sheet && hasSides(node) ? (
-        <ModalColumns>
-          {starts}
-          <Stack gap="relaxed">{follows}</Stack>
-        </ModalColumns>
-      ) : (
-        <>
-          {starts}
-          {follows}
-        </>
-      )}
+      {node.triggers.length > 0 && <Starts node={node} sheet={sheet} actions={actions} />}
+      {node.agents.length > 0 && <Agents node={node} />}
+      <Then model={model} node={node} onSelect={onSelect} />
     </Stack>
   );
 }

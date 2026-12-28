@@ -11,6 +11,7 @@ import {
   CollapsibleTrigger,
   FactList,
   Icon,
+  ModalColumns,
   Stack,
   Text,
   type Fact,
@@ -26,10 +27,8 @@ function Details({ agent }: { agent: AgentType }) {
   const { budget, environments } = useAgentFacts(agent.id);
   const access = accessLines(agent);
   const limits = limitWords(budget);
-  const facts: Fact[] = [
-    { label: 'Model', value: modelWords(agent) },
-    { label: 'Runs in', value: environmentWords(agent.environments, environments) },
-    { label: 'Skills', value: agent.bundles?.length ? agent.bundles.join(', ') : 'None' },
+  // Its own list across the dialog: an access line is long.
+  const may: Fact[] = [
     {
       label: 'May use',
       value:
@@ -45,18 +44,29 @@ function Details({ agent }: { agent: AgentType }) {
           </Stack>
         ),
     },
+  ];
+  const what: Fact[] = [
+    { label: 'Model', value: modelWords(agent) },
+    { label: 'Runs in', value: environmentWords(agent.environments, environments) },
+    { label: 'Skills', value: agent.bundles?.length ? agent.bundles.join(', ') : 'None' },
+  ];
+  const bounds: Fact[] = [
     { label: 'Runs at once', value: String(agent.max_concurrent_runs) },
     // Without an answer nothing is claimed: a budget may be there that could not be read.
     ...(limits ? [{ label: 'Limits', value: limits }] : []),
   ];
   return (
-    <Stack gap="tight" minWidth="none" style={{ padding: '0 12px 6px 50px' }}>
+    <Stack gap="cozy" minWidth="none" style={{ padding: '0 0 6px 38px' }}>
       {agent.description && (
         <Text size="caption" color="muted">
           {agent.description}
         </Text>
       )}
-      <FactList facts={facts} />
+      <ModalColumns>
+        <FactList facts={what} />
+        <FactList facts={bounds} />
+      </ModalColumns>
+      <FactList facts={may} stacked />
     </Stack>
   );
 }
@@ -69,7 +79,7 @@ function StepAgent({ of: { name, label, agent }, folded }: { of: FlowAgent; fold
       align="center"
       gap="none"
       minWidth="none"
-      style={{ padding: '7px 12px', columnGap: 10 }}
+      style={{ paddingBlock: 6, columnGap: 10 }}
     >
       <AgentAvatar slug={agent?.slug ?? name} size={28} />
       <Stack grow minWidth="none">

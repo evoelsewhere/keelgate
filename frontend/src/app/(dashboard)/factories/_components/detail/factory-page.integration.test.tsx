@@ -161,7 +161,7 @@ describe('FactoryPage', () => {
       '/triggers?trigger=tr-desk-build-check',
     );
     expect(panel.getByRole('group', { name: 'Last 7 days' })).toHaveTextContent(
-      'Runs41Sent back11Half take under45mSpend$12.60',
+      'Last 7 days: 41 runs, 11 sent back, half under 45m, $12.60 spent',
     );
     await userEvent.click(panel.getByRole('link', { name: 'back to Build' }));
     expect(query().get('step')).toBe('build');
@@ -237,7 +237,7 @@ describe('FactoryPage', () => {
     );
     await waitFor(() =>
       expect(modal.getByRole('group', { name: 'Agent' })).toHaveTextContent(
-        'BuilderStart runModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildMay usegithub: issues:write, pulls:write, contents:write (limited to shop)Runs at once1Limits$10.00 a run, $100.00 a month',
+        'BuilderStart runModelclaude-sonnet-5-6, high effortRuns inDesk devSkillsdesk-core, desk-buildRuns at once1Limits$10.00 a run, $100.00 a monthMay usegithub: issues:write, pulls:write, contents:write (limited to shop)',
       ),
     );
     await userEvent.click(modal.getByRole('link', { name: 'Build check' }));
