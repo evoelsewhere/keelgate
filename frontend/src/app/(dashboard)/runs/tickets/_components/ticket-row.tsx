@@ -9,6 +9,7 @@ import {
   AgentAvatar,
   RUN_AVATAR_STATE,
   RunStateIcon,
+  useMinWidth,
   useIsWide,
   useNow,
   useTimeZone,
@@ -190,6 +191,8 @@ export function TicketRow({
   onToggle: () => void;
 }) {
   const wide = useIsWide();
+  // One line a ticket, with where it is in a column of its own, where both columns have room.
+  const columns = useMinWidth(1280);
   const now = useNow();
   const timeZone = useTimeZone();
   const { run } = ticket;
@@ -214,6 +217,16 @@ export function TicketRow({
       {runsWords(ticket)}
     </Text>
   );
+  const queued = run.state === 'pending' && wait && (
+    <Text size="caption" color="muted">
+      {waitWords(wait, (iso) => clockTime(iso, timeZone))}
+    </Text>
+  );
+  const heading = (
+    <Text size="supporting" weight="emphasis" truncate={wide} title={title}>
+      {title}
+    </Text>
+  );
   return (
     <Stack gap="none" minWidth="none">
       {/* The whole line opens it under a mouse. The button does the same for the keyboard and a screen reader. */}
@@ -221,38 +234,63 @@ export function TicketRow({
         direction="horizontal"
         align={wide ? 'center' : 'start'}
         gap="cozy"
-        paddingBlock="cozy"
+        paddingBlock={columns ? 'snug' : 'cozy'}
         paddingInline="comfortable"
         minWidth="none"
         onClick={onToggle}
         style={{ cursor: 'pointer' }}
       >
-        <AgentAvatar slug={run.agent.slug} size={32} state={RUN_AVATAR_STATE[run.state]} />
-        <Stack gap="tight" grow minWidth="none">
-          <Text size="supporting" weight="emphasis" truncate={wide} title={title}>
-            {title}
-          </Text>
-          {wide ? (
-            <Stack direction="horizontal" align="center" gap="none" wrap style={{ columnGap: 12 }}>
-              {state}
-              {runs}
+        <AgentAvatar
+          slug={run.agent.slug}
+          size={columns ? 24 : 32}
+          state={RUN_AVATAR_STATE[run.state]}
+        />
+        {columns ? (
+          <>
+            <Stack minWidth="none" style={{ flex: '1.4 1 0' }}>
+              {heading}
             </Stack>
-          ) : (
-            <>
-              {state}
-              <Stack direction="horizontal" align="center" gap="snug" wrap>
-                {stages && <Stage ticket={ticket} />}
-                {cost}
+            <Stack gap="tight" minWidth="none" style={{ flex: '1 1 0' }}>
+              <Stack
+                direction="horizontal"
+                align="center"
+                gap="none"
+                wrap
+                style={{ columnGap: 12 }}
+              >
+                {state}
                 {runs}
               </Stack>
-            </>
-          )}
-          {run.state === 'pending' && wait && (
-            <Text size="caption" color="muted">
-              {waitWords(wait, (iso) => clockTime(iso, timeZone))}
-            </Text>
-          )}
-        </Stack>
+              {queued}
+            </Stack>
+          </>
+        ) : (
+          <Stack gap="tight" grow minWidth="none">
+            {heading}
+            {wide ? (
+              <Stack
+                direction="horizontal"
+                align="center"
+                gap="none"
+                wrap
+                style={{ columnGap: 12 }}
+              >
+                {state}
+                {runs}
+              </Stack>
+            ) : (
+              <>
+                {state}
+                <Stack direction="horizontal" align="center" gap="snug" wrap>
+                  {stages && <Stage ticket={ticket} />}
+                  {cost}
+                  {runs}
+                </Stack>
+              </>
+            )}
+            {queued}
+          </Stack>
+        )}
         {wide && stages && (
           <Stack align="start" shrink style={{ width: 160 }}>
             <Stage ticket={ticket} />
@@ -283,7 +321,7 @@ export function TicketRow({
           gap="comfortable"
           minWidth="none"
           paddingInline="comfortable"
-          style={{ paddingBottom: 16, ...(wide && { paddingLeft: 60 }) }}
+          style={{ paddingBottom: 16, ...(wide && { paddingLeft: columns ? 52 : 60 }) }}
         >
           <Stack gap="cozy" minWidth="none">
             {ticket.objects.map((o) => (

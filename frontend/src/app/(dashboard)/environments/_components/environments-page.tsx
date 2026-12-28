@@ -225,6 +225,7 @@ export function EnvironmentsPage({
               {sizeLabel(row.size)}
             </Text>
             <EnvironmentStatus
+              short
               environment={row}
               catalog={software}
               onUpdate={

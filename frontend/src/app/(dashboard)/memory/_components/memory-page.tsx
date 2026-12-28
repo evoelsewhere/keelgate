@@ -17,7 +17,7 @@ import {
   Text,
   type DataTableColumn,
 } from '@keelgate/hades';
-import { PageHeader, PermissionHint, useIsWide } from '@keelgate/components';
+import { PageHeader, PermissionHint, useIsWide, useMinWidth } from '@keelgate/components';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
@@ -173,6 +173,7 @@ export function MemoryPage() {
   const repository = useSearchParams()?.get('repository') ?? '';
   const canWrite = useHasScope(WRITE);
   const [adding, setAdding] = useState(false);
+  const beside = useMinWidth(1280);
   return (
     <Stack gap="comfortable">
       <PageHeader
@@ -193,9 +194,18 @@ export function MemoryPage() {
       {repository ? (
         <Repository name={repository} />
       ) : (
-        <Stack gap="loose" minWidth="none">
-          <Repositories canWrite={canWrite} onAdd={() => setAdding(true)} />
-          <DreamCard />
+        <Stack
+          direction={beside ? 'horizontal' : 'vertical'}
+          {...(beside && { align: 'start' as const })}
+          gap="loose"
+          minWidth="none"
+        >
+          <Stack grow minWidth="none">
+            <Repositories canWrite={canWrite} onAdd={() => setAdding(true)} />
+          </Stack>
+          <Stack minWidth="none" {...(beside && { shrink: false, style: { width: '19rem' } })}>
+            <DreamCard />
+          </Stack>
         </Stack>
       )}
       {adding && (
