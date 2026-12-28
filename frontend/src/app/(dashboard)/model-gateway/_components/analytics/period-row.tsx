@@ -7,7 +7,7 @@
  * preferences, so it needs the dashboard's `<PreferencesProvider>`.
  */
 import { SegmentedControl, Stack, Text } from '@keelgate/hades';
-import { ScrollRow, useNow, useTimeZone } from '@keelgate/components';
+import { ScrollRow, useIsWide, useNow, useTimeZone } from '@keelgate/components';
 import { dayIn, daysBefore } from '@keelgate/lib/time-zone';
 import { usePreferences } from '../../../_preferences/preferences-context';
 import { toPeriod } from '../../../_preferences/period';
@@ -56,6 +56,8 @@ export function PeriodRow({
   const { updatePreferences } = usePreferences();
   const range = dateRange(days, dayIn(useNow(), useTimeZone()));
   const sizes = granularityOptions(days);
+  // Beside each other the dates and controls share a middle line; stacked, a left edge.
+  const align = useIsWide() ? 'center' : 'start';
 
   function choose(value: string) {
     const next = Number(value) as AnalyticsDays;
@@ -67,7 +69,7 @@ export function PeriodRow({
   return (
     <Stack
       direction={{ base: 'vertical', md: 'horizontal' }}
-      align="start"
+      align={align}
       justify="between"
       gap="snug"
       wrap
@@ -77,7 +79,7 @@ export function PeriodRow({
       </Text>
       <Stack
         direction={{ base: 'vertical', md: 'horizontal' }}
-        align="start"
+        align={align}
         gap="snug"
         maxWidth="full"
         minWidth="none"

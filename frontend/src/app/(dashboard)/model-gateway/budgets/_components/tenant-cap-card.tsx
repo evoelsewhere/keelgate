@@ -6,7 +6,6 @@ import {
   Alert,
   Button,
   ButtonGroup,
-  Card,
   CardContent,
   Input,
   Modal,
@@ -42,55 +41,53 @@ export function TenantCapCard({ cap, declared = false, canWrite, onEdit }: Tenan
   const share = cap && cap.limit_usd > 0 ? cap.spend_usd / cap.limit_usd : 0;
 
   return (
-    <Card>
-      <CardContent padded>
-        {cap ? (
-          <Stack
-            direction={{ base: 'vertical', md: 'horizontal' }}
-            gap="cozy"
-            style={{ alignItems: 'stretch' }}
-          >
+    <CardContent padded>
+      {cap ? (
+        <Stack
+          direction={{ base: 'vertical', md: 'horizontal' }}
+          gap="cozy"
+          style={{ alignItems: 'stretch' }}
+        >
+          <Text size="supporting" weight="strong">
+            Tenant cap, {cap.reset_cadence === 'weekly' ? 'this week' : month}
+          </Text>
+          <Stack grow minWidth="none" justify="center">
+            <Progress
+              value={cap.spend_usd}
+              max={cap.limit_usd}
+              size="sm"
+              showValue
+              label="Share of the tenant cap used"
+            />
+          </Stack>
+          <Text size="supporting" tabular>
+            {fmtUsd(cap.spend_usd)} of {limitWords(cap.limit_usd, cap.reset_cadence)}
+          </Text>
+          {!cap.reached && share >= NEAR_LIMIT_THRESHOLD && <StateWords state="near" />}
+          {declared && <ManagedInGitBadge />}
+        </Stack>
+      ) : (
+        <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
+          <Stack gap="tight">
             <Text size="supporting" weight="strong">
-              Tenant cap, {cap.reset_cadence === 'weekly' ? 'this week' : month}
+              No tenant cap
             </Text>
-            <Stack grow minWidth="none" justify="center">
-              <Progress
-                value={cap.spend_usd}
-                max={cap.limit_usd}
-                size="sm"
-                showValue
-                label="Share of the tenant cap used"
-              />
-            </Stack>
-            <Text size="supporting" tabular>
-              {fmtUsd(cap.spend_usd)} of {limitWords(cap.limit_usd, cap.reset_cadence)}
+            <Text size="supporting" color="muted">
+              Nothing limits what the tenant as a whole can spend.
             </Text>
-            {!cap.reached && share >= NEAR_LIMIT_THRESHOLD && <StateWords state="near" />}
-            {declared && <ManagedInGitBadge />}
           </Stack>
-        ) : (
-          <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
-            <Stack gap="tight">
-              <Text size="supporting" weight="strong">
-                No tenant cap
-              </Text>
-              <Text size="supporting" color="muted">
-                Nothing limits what the tenant as a whole can spend.
-              </Text>
-            </Stack>
-            {declared ? (
-              <ManagedInGitBadge />
-            ) : (
-              <PermissionHint allowed={canWrite} action="change the tenant cap">
-                <Button variant="outline" disabled={!canWrite} onClick={onEdit}>
-                  Set a tenant cap
-                </Button>
-              </PermissionHint>
-            )}
-          </Stack>
-        )}
-      </CardContent>
-    </Card>
+          {declared ? (
+            <ManagedInGitBadge />
+          ) : (
+            <PermissionHint allowed={canWrite} action="change the tenant cap">
+              <Button variant="outline" disabled={!canWrite} onClick={onEdit}>
+                Set a tenant cap
+              </Button>
+            </PermissionHint>
+          )}
+        </Stack>
+      )}
+    </CardContent>
   );
 }
 

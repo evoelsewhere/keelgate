@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  Card,
   Alert,
   Button,
   EmptyState,
@@ -148,25 +149,27 @@ export function BudgetsShell({
       />
 
       {principals && (
-        <Stack gap="snug">
+        <Stack gap="cozy">
           {cap?.reached && (
             <Alert variant="error">
               The tenant cap is reached. Every request of the tenant is blocked until the next
               period or a higher cap.
             </Alert>
           )}
-          <TenantCapCard
-            cap={cap}
-            declared={capDeclared}
-            canWrite={canWrite}
-            onEdit={() => setEditingCap(true)}
-          />
-          <TicketLimitCard
-            limit={ticketLimit}
-            unread={ticketLimitUnread}
-            canWrite={canWrite}
-            onSaved={() => router.refresh()}
-          />
+          <Card column divide>
+            <TenantCapCard
+              cap={cap}
+              declared={capDeclared}
+              canWrite={canWrite}
+              onEdit={() => setEditingCap(true)}
+            />
+            <TicketLimitCard
+              limit={ticketLimit}
+              unread={ticketLimitUnread}
+              canWrite={canWrite}
+              onSaved={() => router.refresh()}
+            />
+          </Card>
           <MetricStrip aria-label="Budget figures" metrics={metrics} />
         </Stack>
       )}
