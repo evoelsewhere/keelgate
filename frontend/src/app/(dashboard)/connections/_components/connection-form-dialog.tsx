@@ -14,6 +14,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Textarea,
@@ -78,7 +79,7 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
   }
 
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size="wide" dismissOnOutsideClick={false}>
       <ModalHeader
         title={editing ? 'Edit connection' : 'Add connection'}
         description={
@@ -96,79 +97,83 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
             void save();
           }}
         >
-          {!editing && (
+          <ModalColumns>
+            {!editing && (
+              <FormField
+                label="Name"
+                hint="Used in scopes and by agents. It cannot be changed later."
+                {...shown(problems.name)}
+              >
+                <Input mono value={form.name} onChange={(e) => set({ name: e.target.value })} />
+              </FormField>
+            )}
             <FormField
-              label="Name"
-              hint="Used in scopes and by agents. It cannot be changed later."
-              {...shown(problems.name)}
+              label="Host"
+              hint={
+                editing
+                  ? 'A new host needs the credential again. A stored credential is only sent to the host it was saved with.'
+                  : 'Add the port when it is not 443.'
+              }
+              {...shown(problems.host)}
             >
-              <Input mono value={form.name} onChange={(e) => set({ name: e.target.value })} />
+              <Input
+                mono
+                spellCheck={false}
+                placeholder="api.example.com"
+                value={form.host}
+                onChange={(e) => set({ host: e.target.value })}
+              />
             </FormField>
-          )}
-          <FormField
-            label="Host"
-            hint={
-              editing
-                ? 'A new host needs the credential again. A stored credential is only sent to the host it was saved with.'
-                : 'Add the port when it is not 443.'
-            }
-            {...shown(problems.host)}
-          >
-            <Input
-              mono
-              spellCheck={false}
-              placeholder="api.example.com"
-              value={form.host}
-              onChange={(e) => set({ host: e.target.value })}
+            {needsCredential && (
+              <FormField
+                label="API key or token"
+                hint="Stored encrypted. It is never shown again."
+                {...shown(problems.credential)}
+              >
+                <Input
+                  type="password"
+                  mono
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={form.credential}
+                  onChange={(e) => set({ credential: e.target.value })}
+                />
+              </FormField>
+            )}
+            <HeaderRows
+              label="Header"
+              hint={'Without one, the credential is sent as "Authorization: Bearer".'}
+              withPrefix
+              rows={form.headers}
+              onChange={(headers) => set({ headers })}
             />
-          </FormField>
-          {needsCredential && (
-            <FormField
-              label="API key or token"
-              hint="Stored encrypted. It is never shown again."
-              {...shown(problems.credential)}
-            >
-              <Input
-                type="password"
-                mono
-                autoComplete="off"
-                spellCheck={false}
-                value={form.credential}
-                onChange={(e) => set({ credential: e.target.value })}
-              />
-            </FormField>
-          )}
-          <HeaderRows
-            label="Header"
-            hint={'Without one, the credential is sent as "Authorization: Bearer".'}
-            withPrefix
-            rows={form.headers}
-            onChange={(headers) => set({ headers })}
-          />
+          </ModalColumns>
           <MoreSettings open={Boolean(form.placeholderEnv || form.gitUser || form.caCert)}>
-            <FormField
-              label="Sandbox variable (optional)"
-              hint="An environment variable set to a placeholder, for a client that will not send a request without one."
-            >
-              <Input
-                mono
-                spellCheck={false}
-                placeholder="EXAMPLE_API_KEY"
-                value={form.placeholderEnv}
-                onChange={(e) => set({ placeholderEnv: e.target.value })}
-              />
-            </FormField>
-            <FormField
-              label="Git user (optional)"
-              hint="Sends the credential as the password of this user on git over HTTPS."
-            >
-              <Input
-                mono
-                spellCheck={false}
-                value={form.gitUser}
-                onChange={(e) => set({ gitUser: e.target.value })}
-              />
-            </FormField>
+            <ModalColumns>
+              <FormField
+                label="Sandbox variable (optional)"
+                hint="An environment variable set to a placeholder, for a client that will not send a request without one."
+              >
+                <Input
+                  mono
+                  spellCheck={false}
+                  placeholder="EXAMPLE_API_KEY"
+                  value={form.placeholderEnv}
+                  onChange={(e) => set({ placeholderEnv: e.target.value })}
+                />
+              </FormField>
+              <FormField
+                label="Git user (optional)"
+                hint="Sends the credential as the password of this user on git over HTTPS."
+              >
+                <Input
+                  mono
+                  spellCheck={false}
+                  value={form.gitUser}
+                  onChange={(e) => set({ gitUser: e.target.value })}
+                />
+              </FormField>
+            </ModalColumns>
             <FormField
               label="Certificate authority (optional)"
               hint="PEM certificates, when the host's certificate is not from a public authority."

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Modal, ModalBody, ModalFooter, ModalHeader } from './modal';
+import { Modal, ModalBody, ModalColumns, ModalFooter, ModalHeader } from './modal';
 
 function renderHeader(props: Parameters<typeof ModalHeader>[0]) {
   return render(
@@ -158,5 +158,25 @@ describe('ModalBody flushY', () => {
       </Modal>,
     );
     expect(document.querySelector('[data-slot="modal-body"]')).toHaveClass('py-1', '-my-1');
+  });
+});
+
+describe('ModalColumns', () => {
+  it('lays a wide modal out in two columns, and in one below md', () => {
+    render(
+      <Modal open onClose={() => undefined} size="wide">
+        <ModalHeader title="Request" />
+        <ModalBody>
+          <ModalColumns>
+            <p>What it was</p>
+            <p>Who made it</p>
+          </ModalColumns>
+        </ModalBody>
+      </Modal>,
+    );
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-[880px]', 'w-[calc(100%-2rem)]');
+    const columns = screen.getByText('What it was').parentElement;
+    expect(columns).toHaveClass('grid-cols-1', 'md:grid-cols-2');
+    expect(columns).toContainElement(screen.getByText('Who made it'));
   });
 });

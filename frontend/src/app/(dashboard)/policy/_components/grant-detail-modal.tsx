@@ -11,6 +11,7 @@ import {
   FactList,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Stack,
@@ -56,7 +57,7 @@ export function GrantDetailModal({
   ];
 
   return (
-    <Modal open onClose={onClose} size="lg">
+    <Modal open onClose={onClose} size="wide">
       <ModalHeader
         title={grantName(grant, identity).name}
         description={principalLabel(grant.principal_type)}
@@ -76,45 +77,47 @@ export function GrantDetailModal({
               <Text size="supporting">{missing.join(' ')}</Text>
             </Alert>
           )}
-          <FactList
-            stacked={!wide}
-            facts={[
-              ...(identity.email ? [{ label: 'Email', value: identity.email }] : []),
-              ...(identity.ownerName
-                ? [
-                    {
-                      label: 'Owner',
-                      value: identity.ownerEmail
-                        ? `${identity.ownerName}, ${identity.ownerEmail}`
-                        : identity.ownerName,
-                    },
-                  ]
-                : []),
-              {
-                label: 'Principal ID',
-                value: grant.principal_id,
-                mono: true,
-                copy: grant.principal_id,
-              },
-              {
-                label: 'Budget',
-                value:
-                  budget.length === 0 ? (
-                    'None'
-                  ) : (
-                    <Stack gap="none">
-                      {budget.map((line) => (
-                        <Text key={line} size="supporting">
-                          {line}
-                        </Text>
-                      ))}
-                    </Stack>
-                  ),
-              },
-              { label: 'Created', value: <LocalTime at={grant.created_at} /> },
-            ]}
-          />
-          <ScopeGroups scopes={grant.scopes} />
+          <ModalColumns>
+            <FactList
+              stacked={!wide}
+              facts={[
+                ...(identity.email ? [{ label: 'Email', value: identity.email }] : []),
+                ...(identity.ownerName
+                  ? [
+                      {
+                        label: 'Owner',
+                        value: identity.ownerEmail
+                          ? `${identity.ownerName}, ${identity.ownerEmail}`
+                          : identity.ownerName,
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Principal ID',
+                  value: grant.principal_id,
+                  mono: true,
+                  copy: grant.principal_id,
+                },
+                {
+                  label: 'Budget',
+                  value:
+                    budget.length === 0 ? (
+                      'None'
+                    ) : (
+                      <Stack gap="none">
+                        {budget.map((line) => (
+                          <Text key={line} size="supporting">
+                            {line}
+                          </Text>
+                        ))}
+                      </Stack>
+                    ),
+                },
+                { label: 'Created', value: <LocalTime at={grant.created_at} /> },
+              ]}
+            />
+            <ScopeGroups scopes={grant.scopes} />
+          </ModalColumns>
         </Stack>
       </ModalBody>
       <ModalFooter>

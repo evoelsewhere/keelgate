@@ -10,6 +10,7 @@ import {
   Icon,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Stack,
@@ -123,54 +124,70 @@ export function ConnectionDetailModal({
   if (!connection) return null;
   const item = connection.item;
   const editable = canChange && isEditableItem(item);
+  // A short list stays under the rest: it would leave its column empty.
+  const columns = connection.actions.length >= SEARCH_FROM;
+  const about = (
+    <>
+      {item && <FactList stacked={!isDesktop} facts={facts(item)} />}
+
+      {connection.integration && (
+        <Stack direction="horizontal" align="center">
+          <IntegrationMark
+            integration={connection.integration}
+            provider={adapterProvider(connection.adapter)}
+            displayName={displayName}
+          />
+        </Stack>
+      )}
+
+      <Group title="Used by">
+        {usedByError ? (
+          <Text size="supporting" color="muted">
+            Not available. {usedByError}
+          </Text>
+        ) : connection.usedBy.length === 0 ? (
+          <Text size="supporting" color="muted">
+            No agent uses this connection.
+          </Text>
+        ) : (
+          <Stack direction="horizontal" gap="tight" wrap>
+            {connection.usedBy.map((usage) => (
+              <Stack key={usage.slug} minWidth="none" maxWidth="full">
+                <Button asChild variant="outline" size="sm" responsiveSize="lg">
+                  <Link href={APP_ROUTES.agents.detail(usage.slug)} title={usage.name}>
+                    <AgentAvatar slug={usage.slug} size={16} />
+                    <Text as="span" size="caption" truncate>
+                      {usage.name}
+                    </Text>
+                  </Link>
+                </Button>
+              </Stack>
+            ))}
+          </Stack>
+        )}
+      </Group>
+    </>
+  );
+  const actions = (
+    <Group title={actionCount(connection.actions.length)}>
+      <Actions key={connection.name} actions={connection.actions} />
+    </Group>
+  );
   return (
-    <Modal open onClose={onClose} size="xl">
+    <Modal open onClose={onClose} size={columns ? 'wide' : 'xl'}>
       <ModalHeader title={connection.name} description={adapterLabel(connection.adapter)} />
       <ModalBody constrained>
-        <Stack gap="spacious">
-          {item && <FactList stacked={!isDesktop} facts={facts(item)} />}
-
-          {connection.integration && (
-            <Stack direction="horizontal" align="center">
-              <IntegrationMark
-                integration={connection.integration}
-                provider={adapterProvider(connection.adapter)}
-                displayName={displayName}
-              />
-            </Stack>
-          )}
-
-          <Group title="Used by">
-            {usedByError ? (
-              <Text size="supporting" color="muted">
-                Not available. {usedByError}
-              </Text>
-            ) : connection.usedBy.length === 0 ? (
-              <Text size="supporting" color="muted">
-                No agent uses this connection.
-              </Text>
-            ) : (
-              <Stack direction="horizontal" gap="tight" wrap>
-                {connection.usedBy.map((usage) => (
-                  <Stack key={usage.slug} minWidth="none" maxWidth="full">
-                    <Button asChild variant="outline" size="sm" responsiveSize="lg">
-                      <Link href={APP_ROUTES.agents.detail(usage.slug)} title={usage.name}>
-                        <AgentAvatar slug={usage.slug} size={16} />
-                        <Text as="span" size="caption" truncate>
-                          {usage.name}
-                        </Text>
-                      </Link>
-                    </Button>
-                  </Stack>
-                ))}
-              </Stack>
-            )}
-          </Group>
-
-          <Group title={actionCount(connection.actions.length)}>
-            <Actions key={connection.name} actions={connection.actions} />
-          </Group>
-        </Stack>
+        {columns ? (
+          <ModalColumns>
+            <Stack gap="spacious">{about}</Stack>
+            {actions}
+          </ModalColumns>
+        ) : (
+          <Stack gap="spacious">
+            {about}
+            {actions}
+          </Stack>
+        )}
       </ModalBody>
       {editable && (
         <ModalFooter>

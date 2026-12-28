@@ -11,6 +11,7 @@ import {
   Button,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   SectionLabel,
@@ -93,7 +94,7 @@ export function RoleEditModal({
   }
 
   return (
-    <Modal open onClose={saving ? () => undefined : onClose} size="lg">
+    <Modal open onClose={saving ? () => undefined : onClose} size="wide">
       <ModalHeader title="Edit role" />
       <ModalBody constrained>
         <Stack gap="comfortable" minWidth="none">
@@ -101,35 +102,37 @@ export function RoleEditModal({
             {role.role}
           </Text>
 
-          <Stack gap="snug">
-            <SectionLabel>Scopes</SectionLabel>
-            {scopesError && (
-              <Text size="supporting" color="muted">
-                {scopesError} Only the role&apos;s current scopes are listed.
-              </Text>
-            )}
-            <ScopePicker
-              options={scopesError ? undefined : scopeOptions}
-              scopes={scopesError ? (role.scopes ?? []) : availableScopes}
-              selected={scopes}
-              onChange={setScopes}
-            />
-          </Stack>
+          <ModalColumns>
+            <Stack gap="snug">
+              <SectionLabel>Scopes</SectionLabel>
+              {scopesError && (
+                <Text size="supporting" color="muted">
+                  {scopesError} Only the role&apos;s current scopes are listed.
+                </Text>
+              )}
+              <ScopePicker
+                options={scopesError ? undefined : scopeOptions}
+                scopes={scopesError ? (role.scopes ?? []) : availableScopes}
+                selected={scopes}
+                onChange={setScopes}
+              />
+            </Stack>
 
-          <Stack gap="snug">
-            <SectionLabel>Budget</SectionLabel>
-            {!canBudget && (
-              <Text size="supporting" color="muted">
-                {BUDGET_NEEDS} You can still save the scopes.
-              </Text>
-            )}
-            <BudgetLimitFields
-              mode="role"
-              values={limits}
-              disabled={!canBudget}
-              onChange={(patch) => setLimits((values) => ({ ...values, ...patch }))}
-            />
-          </Stack>
+            <Stack gap="snug">
+              <SectionLabel>Budget</SectionLabel>
+              {!canBudget && (
+                <Text size="supporting" color="muted">
+                  {BUDGET_NEEDS} You can still save the scopes.
+                </Text>
+              )}
+              <BudgetLimitFields
+                mode="role"
+                values={limits}
+                disabled={!canBudget}
+                onChange={(patch) => setLimits((values) => ({ ...values, ...patch }))}
+              />
+            </Stack>
+          </ModalColumns>
 
           {error && <Alert variant="error">{error}</Alert>}
         </Stack>

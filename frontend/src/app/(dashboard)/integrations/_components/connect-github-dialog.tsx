@@ -9,9 +9,11 @@ import {
   FactList,
   Form,
   FormField,
+  Grid,
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   RadioCard,
@@ -94,95 +96,103 @@ export function ConnectGithubDialog({ onClose, replaces }: ConnectGithubDialogPr
   }
 
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size="wide" dismissOnOutsideClick={false}>
       <ModalHeader
         title="Connect GitHub"
         description={`${productName} creates a GitHub App for you. There is nothing to copy.`}
       />
       <ModalBody flushY>
-        {/* Outside the form: inside one, the radio group also sends a click to its card. */}
-        <RadioGroup
-          aria-label="Owner of the app"
-          value={owner}
-          onValueChange={(value) => setOwner(value as Owner)}
-        >
-          <Stack gap="snug">
-            {OWNERS.map((choice) => (
-              <RadioCard
-                key={choice.value}
-                value={choice.value}
-                selected={owner === choice.value}
-                onSelect={(value) => setOwner(value as Owner)}
-                title={choice.title}
-                description={choice.description}
-              />
-            ))}
-          </Stack>
-        </RadioGroup>
-
-        <Form
-          id={formId}
-          aria-label="Connect GitHub"
-          gap="comfortable"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            void start();
-          }}
-        >
-          {owner === 'organization' && (
-            <FormField
-              label="Organization on GitHub"
-              hint="The name in the address, as in github.com/acme."
-              {...shown(problems.organization)}
+        <ModalColumns>
+          <Stack gap="comfortable">
+            {/* Outside the form: inside one, the radio group also sends a click to its card. */}
+            <RadioGroup
+              aria-label="Owner of the app"
+              value={owner}
+              onValueChange={(value) => setOwner(value as Owner)}
             >
-              <Input mono value={organization} onChange={(e) => setOrganization(e.target.value)} />
-            </FormField>
-          )}
-          <FormField
-            label="Name"
-            hint={`How ${productName} calls this integration. It cannot be changed later.`}
-            {...shown(problems.name)}
-          >
-            <Input mono value={name} onChange={(e) => setName(e.target.value)} />
-          </FormField>
+              <Grid gap="snug">
+                {OWNERS.map((choice) => (
+                  <RadioCard
+                    key={choice.value}
+                    value={choice.value}
+                    selected={owner === choice.value}
+                    onSelect={(value) => setOwner(value as Owner)}
+                    title={choice.title}
+                    description={choice.description}
+                  />
+                ))}
+              </Grid>
+            </RadioGroup>
 
-          <Stack gap="snug">
-            <Text size="supporting" weight="emphasis">
-              What the app may do on the repositories you choose
-            </Text>
-            <FactList facts={APP_PERMISSIONS} stacked={!isDesktop} />
+            <Form
+              id={formId}
+              aria-label="Connect GitHub"
+              gap="comfortable"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                void start();
+              }}
+            >
+              {owner === 'organization' && (
+                <FormField
+                  label="Organization on GitHub"
+                  hint="The name in the address, as in github.com/acme."
+                  {...shown(problems.organization)}
+                >
+                  <Input
+                    mono
+                    value={organization}
+                    onChange={(e) => setOrganization(e.target.value)}
+                  />
+                </FormField>
+              )}
+              <FormField
+                label="Name"
+                hint={`How ${productName} calls this integration. It cannot be changed later.`}
+                {...shown(problems.name)}
+              >
+                <Input mono value={name} onChange={(e) => setName(e.target.value)} />
+              </FormField>
+            </Form>
           </Stack>
+          <Stack gap="comfortable">
+            <Stack gap="snug">
+              <Text size="supporting" weight="emphasis">
+                What the app may do on the repositories you choose
+              </Text>
+              <FactList facts={APP_PERMISSIONS} stacked={!isDesktop} />
+            </Stack>
 
-          <Stack gap="tight">
-            <Text size="supporting" weight="emphasis">
-              What happens next
-            </Text>
-            <Text size="supporting" color="muted">
-              1. GitHub opens. Check the name of the app and create it.
-            </Text>
-            <Text size="supporting" color="muted">
-              2. Choose the repositories the app may work on.
-            </Text>
-            <Text size="supporting" color="muted">
-              3. You come back here, and {productName} finishes the connection by itself.
-            </Text>
-            <Text size="supporting" color="muted">
-              If you are not an owner of the organization, an owner may have to approve the app.
-              GitHub sends events to this server, so it refuses the app when the server cannot be
-              reached from the internet.
-            </Text>
+            <Stack gap="tight">
+              <Text size="supporting" weight="emphasis">
+                What happens next
+              </Text>
+              <Text size="supporting" color="muted">
+                1. GitHub opens. Check the name of the app and create it.
+              </Text>
+              <Text size="supporting" color="muted">
+                2. Choose the repositories the app may work on.
+              </Text>
+              <Text size="supporting" color="muted">
+                3. You come back here, and {productName} finishes the connection by itself.
+              </Text>
+              <Text size="supporting" color="muted">
+                If you are not an owner of the organization, an owner may have to approve the app.
+                GitHub sends events to this server, so it refuses the app when the server cannot be
+                reached from the internet.
+              </Text>
+            </Stack>
+
+            {replaces && (
+              <Text size="supporting" color="muted">
+                This replaces the unfinished setup {replaces.name}. If GitHub already created an app
+                for it, that app stays on GitHub until you delete it there.
+              </Text>
+            )}
           </Stack>
-
-          {replaces && (
-            <Text size="supporting" color="muted">
-              This replaces the unfinished setup {replaces.name}. If GitHub already created an app
-              for it, that app stays on GitHub until you delete it there.
-            </Text>
-          )}
-
-          {error && <Alert variant="error">{error}</Alert>}
-        </Form>
+        </ModalColumns>
+        {error && <Alert variant="error">{error}</Alert>}
       </ModalBody>
       <ModalFooter>
         <Button variant="ghost" size={size} onClick={onClose} disabled={busy}>

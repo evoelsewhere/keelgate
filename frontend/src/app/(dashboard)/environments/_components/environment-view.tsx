@@ -9,6 +9,7 @@ import {
   FactList,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalHeader,
   SectionLabel,
   Stack,
@@ -46,61 +47,65 @@ export function EnvironmentView({
   const problem = imageProblem(environment.sandboxImage, images);
   const { software = [], variables = [], setupScript, agentGuide } = environment;
   return (
-    <Modal open onClose={onClose} size="lg">
+    <Modal open onClose={onClose} size="wide">
       <ModalHeader title={environment.name} />
       <ModalBody>
-        <Stack gap="relaxed">
-          <FactList
-            facts={[
-              { label: 'Slug', value: environment.slug, mono: true, copy: environment.slug },
-              { label: 'Description', value: environment.description || 'None' },
-              { label: 'Sandbox image', value: environment.sandboxImage, mono: true },
-              ...(problem ? [{ label: 'Image problem', value: problem }] : []),
-              { label: 'Size', value: sizeLabel(environment.size) || 'Platform default' },
-            ]}
-          />
-          <EnvironmentStatus environment={environment} catalog={catalog} />
-          <SizeUsageNote
-            usage={environment.usage}
-            limitBytes={toAmount('memory', environment.size.memory) * 2 ** 30 || 0}
-            catalog={catalog}
-            onApply={onApplySize && ((suggestion) => onApplySize(suggestion.size))}
-          />
-          {software.length > 0 && (
-            <Stack gap="snug">
-              <SectionLabel>Software</SectionLabel>
-              <SoftwareChips software={software} catalog={catalog} />
-            </Stack>
-          )}
-          {variables.length > 0 && (
-            <Stack gap="snug">
-              <SectionLabel>Variables</SectionLabel>
-              <Stack gap="tight">
-                {variables.map((v) => (
-                  <Text key={v.name} size="caption" mono style={{ overflowWrap: 'anywhere' }}>
-                    {v.name}={v.value}
-                  </Text>
-                ))}
+        <ModalColumns>
+          <Stack gap="relaxed">
+            <FactList
+              facts={[
+                { label: 'Slug', value: environment.slug, mono: true, copy: environment.slug },
+                { label: 'Description', value: environment.description || 'None' },
+                { label: 'Sandbox image', value: environment.sandboxImage, mono: true },
+                ...(problem ? [{ label: 'Image problem', value: problem }] : []),
+                { label: 'Size', value: sizeLabel(environment.size) || 'Platform default' },
+              ]}
+            />
+            <EnvironmentStatus environment={environment} catalog={catalog} />
+            <SizeUsageNote
+              usage={environment.usage}
+              limitBytes={toAmount('memory', environment.size.memory) * 2 ** 30 || 0}
+              catalog={catalog}
+              onApply={onApplySize && ((suggestion) => onApplySize(suggestion.size))}
+            />
+            {software.length > 0 && (
+              <Stack gap="snug">
+                <SectionLabel>Software</SectionLabel>
+                <SoftwareChips software={software} catalog={catalog} />
               </Stack>
-            </Stack>
-          )}
-          {setupScript && (
-            <Stack gap="snug">
-              <SectionLabel>Setup script</SectionLabel>
-              <Text size="caption" mono color="muted" style={{ whiteSpace: 'pre-wrap' }}>
-                {setupScript}
-              </Text>
-            </Stack>
-          )}
-          {agentGuide && (
-            <Stack gap="snug">
-              <SectionLabel>What the agent is told</SectionLabel>
-              <AgentGuide text={agentGuide} />
-            </Stack>
-          )}
-          <SetupResults environment={environment} canClear={canWrite} />
-          <ReachList hosts={environment.egressHosts} connectors={environment.connectors} />
-        </Stack>
+            )}
+            {variables.length > 0 && (
+              <Stack gap="snug">
+                <SectionLabel>Variables</SectionLabel>
+                <Stack gap="tight">
+                  {variables.map((v) => (
+                    <Text key={v.name} size="caption" mono style={{ overflowWrap: 'anywhere' }}>
+                      {v.name}={v.value}
+                    </Text>
+                  ))}
+                </Stack>
+              </Stack>
+            )}
+          </Stack>
+          <Stack gap="relaxed">
+            {setupScript && (
+              <Stack gap="snug">
+                <SectionLabel>Setup script</SectionLabel>
+                <Text size="caption" mono color="muted" style={{ whiteSpace: 'pre-wrap' }}>
+                  {setupScript}
+                </Text>
+              </Stack>
+            )}
+            {agentGuide && (
+              <Stack gap="snug">
+                <SectionLabel>What the agent is told</SectionLabel>
+                <AgentGuide text={agentGuide} />
+              </Stack>
+            )}
+            <SetupResults environment={environment} canClear={canWrite} />
+            <ReachList hosts={environment.egressHosts} connectors={environment.connectors} />
+          </Stack>
+        </ModalColumns>
       </ModalBody>
     </Modal>
   );

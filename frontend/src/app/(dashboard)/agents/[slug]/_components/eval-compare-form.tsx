@@ -14,6 +14,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   NativeSelect,
@@ -101,7 +102,7 @@ function VersionFields({
   };
 
   return (
-    <>
+    <ModalColumns>
       <FormField label="Instructions">
         <Textarea
           resize="vertical"
@@ -110,50 +111,54 @@ function VersionFields({
           onChange={(e) => onChange({ instructions: e.target.value })}
         />
       </FormField>
-      <FormField label="Harness">
-        <NativeSelect
-          value={version.framework}
-          onChange={(e) => chooseFramework(e.target.value as AgentFramework)}
-        >
-          {AGENT_FRAMEWORKS.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.label}
-            </option>
-          ))}
-        </NativeSelect>
-      </FormField>
-      <FormField label="Model" {...(problem && { error: problem })}>
-        <NativeSelect value={version.model} onChange={(e) => chooseModel(e.target.value)}>
-          {!version.model && <option value="">Choose a model</option>}
-          {kept && <option value={version.model}>{version.model}</option>}
-          {offered.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.display_name || m.id}
-            </option>
-          ))}
-        </NativeSelect>
-      </FormField>
-      {modelsError && (
-        <Text size="caption" color="muted">
-          The models did not load, so only the present one can be chosen. {modelsError}
-        </Text>
-      )}
-      <FormField label="Effort">
-        <NativeSelect
-          value={version.reasoning_effort}
-          onChange={(e) =>
-            onChange({ reasoning_effort: e.target.value as AgentVersion['reasoning_effort'] })
-          }
-        >
-          <option value="">Model default</option>
-          {EFFORTS.filter((e) => levels.includes(e) || e === version.reasoning_effort).map((e) => (
-            <option key={e} value={e}>
-              {EFFORT_LABELS[e]}
-            </option>
-          ))}
-        </NativeSelect>
-      </FormField>
-    </>
+      <Stack gap="comfortable">
+        <FormField label="Harness">
+          <NativeSelect
+            value={version.framework}
+            onChange={(e) => chooseFramework(e.target.value as AgentFramework)}
+          >
+            {AGENT_FRAMEWORKS.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        <FormField label="Model" {...(problem && { error: problem })}>
+          <NativeSelect value={version.model} onChange={(e) => chooseModel(e.target.value)}>
+            {!version.model && <option value="">Choose a model</option>}
+            {kept && <option value={version.model}>{version.model}</option>}
+            {offered.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.display_name || m.id}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
+        {modelsError && (
+          <Text size="caption" color="muted">
+            The models did not load, so only the present one can be chosen. {modelsError}
+          </Text>
+        )}
+        <FormField label="Effort">
+          <NativeSelect
+            value={version.reasoning_effort}
+            onChange={(e) =>
+              onChange({ reasoning_effort: e.target.value as AgentVersion['reasoning_effort'] })
+            }
+          >
+            <option value="">Model default</option>
+            {EFFORTS.filter((e) => levels.includes(e) || e === version.reasoning_effort).map(
+              (e) => (
+                <option key={e} value={e}>
+                  {EFFORT_LABELS[e]}
+                </option>
+              ),
+            )}
+          </NativeSelect>
+        </FormField>
+      </Stack>
+    </ModalColumns>
   );
 }
 
@@ -255,7 +260,12 @@ export function EvalCompareForm({
   }
 
   return (
-    <Modal open onClose={busy ? () => undefined : onClose} size="xl" dismissOnOutsideClick={false}>
+    <Modal
+      open
+      onClose={busy ? () => undefined : onClose}
+      size="wide"
+      dismissOnOutsideClick={false}
+    >
       <ModalHeader
         title="Compare versions"
         description="The agent as it works now against another version, on its cases."
@@ -318,28 +328,30 @@ export function EvalCompareForm({
               </NativeSelect>
             </FormField>
           )}
-          {asked && (
+          <ModalColumns>
+            {asked && (
+              <FormField
+                label="Model for the questions"
+                hint="Optional. It answers the questions of the cases, which advise and decide nothing."
+              >
+                <NativeSelect value={graderModel} onChange={(e) => setGraderModel(e.target.value)}>
+                  <option value="">Do not ask them</option>
+                  {(graderModels.data?.models ?? []).map((m) => (
+                    <option key={m.model} value={m.model}>
+                      {m.display_name || m.model}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+            )}
             <FormField
-              label="Model for the questions"
-              hint="Optional. It answers the questions of the cases, which advise and decide nothing."
+              label="Limit in USD"
+              hint="The comparison stops once its runs cost this much."
+              {...(problems.limit && { error: problems.limit })}
             >
-              <NativeSelect value={graderModel} onChange={(e) => setGraderModel(e.target.value)}>
-                <option value="">Do not ask them</option>
-                {(graderModels.data?.models ?? []).map((m) => (
-                  <option key={m.model} value={m.model}>
-                    {m.display_name || m.model}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
             </FormField>
-          )}
-          <FormField
-            label="Limit in USD"
-            hint="The comparison stops once its runs cost this much."
-            {...(problems.limit && { error: problems.limit })}
-          >
-            <Input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
-          </FormField>
+          </ModalColumns>
           {ready ? (
             <RunCount evals={evals} />
           ) : (

@@ -15,7 +15,7 @@ import {
   Icon,
   List,
   ListItem,
-  Separator,
+  ModalColumns,
   Stack,
   Text,
 } from '@keelgate/hades';
@@ -68,6 +68,14 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
   const newTriggers = doing('create').filter((i) => i.kind === 'triggers');
   const known = preview.import_id !== undefined;
   const waiting = items.filter((i) => i.problem);
+  const groups = (
+    <Stack gap="tight">
+      {IMPORT_KINDS.map((kind) => {
+        const group = items.filter((i) => i.kind === kind);
+        return group.length > 0 && <Group key={kind} items={group} open={items.length <= FEW} />;
+      })}
+    </Stack>
+  );
 
   return (
     <Stack gap="comfortable">
@@ -108,43 +116,40 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
         </Alert>
       )}
 
-      {!known && (
-        <Stack gap="cozy">
-          {existing.length > 0 && (
+      {known ? (
+        groups
+      ) : (
+        <ModalColumns>
+          <Stack gap="cozy">
+            {existing.length > 0 && (
+              <Option
+                label={replaceLabel(existing.length)}
+                hint="History and runs stay, and so does a spending limit the repository does not name. The other settings become those of the repository, and from then on change there."
+                checked={options.takeOver}
+                onChange={(takeOver) => onChange({ ...options, takeOver })}
+                disabled={disabled}
+              />
+            )}
             <Option
-              label={replaceLabel(existing.length)}
-              hint="History and runs stay, and so does a spending limit the repository does not name. The other settings become those of the repository, and from then on change there."
-              checked={options.takeOver}
-              onChange={(takeOver) => onChange({ ...options, takeOver })}
+              label="Sync automatically"
+              hint={`Each change on ${branch || 'the default branch'} is applied within about a minute, also when it removes something. Whoever can merge into it can change these agents and what they may do, up to your own rights today.`}
+              checked={options.follow}
+              onChange={(follow) => onChange({ ...options, follow })}
               disabled={disabled}
             />
-          )}
-          <Option
-            label="Sync automatically"
-            hint={`Each change on ${branch || 'the default branch'} is applied within about a minute, also when it removes something. Whoever can merge into it can change these agents and what they may do, up to your own rights today.`}
-            checked={options.follow}
-            onChange={(follow) => onChange({ ...options, follow })}
-            disabled={disabled}
-          />
-          {newTriggers.length > 0 && (
-            <Option
-              label="Turn the new triggers on"
-              hint="Left off, no run starts until you turn them on, which the factory's page offers. A sync never turns one on, and the repository can turn one off."
-              checked={options.startTriggers}
-              onChange={(startTriggers) => onChange({ ...options, startTriggers })}
-              disabled={disabled}
-            />
-          )}
-        </Stack>
+            {newTriggers.length > 0 && (
+              <Option
+                label="Turn the new triggers on"
+                hint="Left off, no run starts until you turn them on, which the factory's page offers. A sync never turns one on, and the repository can turn one off."
+                checked={options.startTriggers}
+                onChange={(startTriggers) => onChange({ ...options, startTriggers })}
+                disabled={disabled}
+              />
+            )}
+          </Stack>
+          {groups}
+        </ModalColumns>
       )}
-
-      <Separator />
-      <Stack gap="tight">
-        {IMPORT_KINDS.map((kind) => {
-          const group = items.filter((i) => i.kind === kind);
-          return group.length > 0 && <Group key={kind} items={group} open={items.length <= FEW} />;
-        })}
-      </Stack>
     </Stack>
   );
 }

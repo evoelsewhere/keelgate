@@ -11,6 +11,7 @@ import {
   FormField,
   Icon,
   Input,
+  ModalColumns,
   SegmentedControl,
   Stack,
   Text,
@@ -175,52 +176,54 @@ export function GraderQuestionFields({
               does not apply, and leaves the question out.
             </Text>
           )}
-          {q.answers.map((answer, index) => {
-            const title = `${noun === 'level' ? 'Level' : 'Option'} ${index + 1}`;
-            const error = answerError(index);
-            return (
-              <Stack key={answer.key} gap="tight">
-                <Stack direction="horizontal" align="center" gap="tight">
-                  <Stack grow minWidth="none">
-                    <Input
-                      aria-label={`${title} of question ${number}`}
-                      placeholder={title}
-                      value={answer.description}
-                      hasError={error !== undefined}
-                      onChange={(e) => patch(answer.key, { description: e.target.value })}
+          <ModalColumns>
+            {q.answers.map((answer, index) => {
+              const title = `${noun === 'level' ? 'Level' : 'Option'} ${index + 1}`;
+              const error = answerError(index);
+              return (
+                <Stack key={answer.key} gap="tight">
+                  <Stack direction="horizontal" align="center" gap="tight">
+                    <Stack grow minWidth="none">
+                      <Input
+                        aria-label={`${title} of question ${number}`}
+                        placeholder={title}
+                        value={answer.description}
+                        hasError={error !== undefined}
+                        onChange={(e) => patch(answer.key, { description: e.target.value })}
+                      />
+                    </Stack>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remove ${title.toLowerCase()} of question ${number}`}
+                      onClick={() =>
+                        onChange({ ...q, answers: q.answers.filter((a) => a.key !== answer.key) })
+                      }
+                    >
+                      <Icon name="close" size="2xs" label="" />
+                    </Button>
+                  </Stack>
+                  {error && (
+                    <Text size="caption" color="status-error">
+                      {error}
+                    </Text>
+                  )}
+                  <Stack direction="horizontal" gap="comfortable" wrap>
+                    <Mark
+                      label="Passes"
+                      checked={answer.passes}
+                      onChange={(on) => patch(answer.key, marked('passes', on))}
+                    />
+                    <Mark
+                      label="Leaves the question out"
+                      checked={answer.skips}
+                      onChange={(on) => patch(answer.key, marked('skips', on))}
                     />
                   </Stack>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove ${title.toLowerCase()} of question ${number}`}
-                    onClick={() =>
-                      onChange({ ...q, answers: q.answers.filter((a) => a.key !== answer.key) })
-                    }
-                  >
-                    <Icon name="close" size="2xs" label="" />
-                  </Button>
                 </Stack>
-                {error && (
-                  <Text size="caption" color="status-error">
-                    {error}
-                  </Text>
-                )}
-                <Stack direction="horizontal" gap="comfortable" wrap>
-                  <Mark
-                    label="Passes"
-                    checked={answer.passes}
-                    onChange={(on) => patch(answer.key, marked('passes', on))}
-                  />
-                  <Mark
-                    label="Leaves the question out"
-                    checked={answer.skips}
-                    onChange={(on) => patch(answer.key, marked('skips', on))}
-                  />
-                </Stack>
-              </Stack>
-            );
-          })}
+              );
+            })}
+          </ModalColumns>
           {q.type === 'choice' && (
             <Stack gap="tight">
               <Text size="supporting" color="muted">

@@ -12,6 +12,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   RadioCard,
@@ -70,7 +71,7 @@ export function AddProviderDialog({ onClose, onCreated, ...offer }: AddProviderD
   const [saved, setSaved] = useState<ProviderStatusWire | null>(null);
 
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size="wide" dismissOnOutsideClick={false}>
       <ModalHeader
         title="Add provider"
         description={saved ? 'Step 2 of 2: Models' : 'Step 1 of 2: Connection'}
@@ -388,10 +389,16 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
         void handleSave();
       }}
     >
-      {!filledIn && nameField}
+      {own ? (
+        <ModalColumns>
+          {nameField}
+          {addressField}
+        </ModalColumns>
+      ) : (
+        !filledIn && nameField
+      )}
       {own && (
         <>
-          {addressField}
           <ProviderApisField
             value={apis}
             onChange={(next) => {

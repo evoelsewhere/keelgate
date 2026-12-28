@@ -7,7 +7,7 @@ import { Input } from '../input/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../popover';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../tooltip';
 import { Text } from '../typography/typography';
-import { Modal, ModalBody, ModalFooter, ModalHeader } from './modal';
+import { Modal, ModalBody, ModalColumns, ModalFooter, ModalHeader } from './modal';
 
 /**
  * A box that opens over the page and asks for the user's attention. Use it for
@@ -23,7 +23,7 @@ const meta: Meta<typeof Modal> = {
 export default meta;
 type Story = StoryObj<typeof Modal>;
 
-type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'builder';
+type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'wide' | 'builder';
 
 function ConfirmContent({ onClose, destructive }: { onClose: () => void; destructive?: boolean }) {
   return (
@@ -96,6 +96,35 @@ function ScrollContent({ onClose }: { onClose: () => void }) {
       <ModalFooter>
         <Button size="sm" onClick={onClose}>
           Done
+        </Button>
+      </ModalFooter>
+    </>
+  );
+}
+
+function ColumnsContent({ onClose }: { onClose: () => void }) {
+  return (
+    <>
+      <ModalHeader title="Edit connection" description="Two columns from the md breakpoint up." />
+      <ModalBody>
+        <ModalColumns>
+          <FormField label="Name" id="modal-connection-name">
+            <Input id="modal-connection-name" placeholder="acme-api" />
+          </FormField>
+          <FormField label="Host" id="modal-connection-host">
+            <Input id="modal-connection-host" placeholder="api.example.com" />
+          </FormField>
+          <FormField label="API key" id="modal-connection-key">
+            <Input id="modal-connection-key" type="password" />
+          </FormField>
+          <FormField label="Header" id="modal-connection-header">
+            <Input id="modal-connection-header" placeholder="Authorization" />
+          </FormField>
+        </ModalColumns>
+      </ModalBody>
+      <ModalFooter>
+        <Button size="sm" onClick={onClose}>
+          Save changes
         </Button>
       </ModalFooter>
     </>
@@ -307,6 +336,14 @@ export const Options: Story = {
         <Option name='size="xl" (576px wide)' use="For a detail view with long values or code.">
           <OpenButton label="Open extra wide modal" size="xl">
             {(onClose) => <FormContent onClose={onClose} />}
+          </OpenButton>
+        </Option>
+        <Option
+          name='size="wide" (880px wide)'
+          use="For content that would be taller than wide in one column. Use ModalColumns inside."
+        >
+          <OpenButton label="Open wide modal" size="wide">
+            {(onClose) => <ColumnsContent onClose={onClose} />}
           </OpenButton>
         </Option>
         <Option

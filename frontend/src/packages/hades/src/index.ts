@@ -408,6 +408,7 @@ export {
   Modal,
   ModalHeader,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalAccessibleTitle,
 } from './components/modal';
@@ -415,6 +416,7 @@ export type {
   ModalProps,
   ModalHeaderProps,
   ModalBodyProps,
+  ModalColumnsProps,
   ModalFooterProps,
 } from './components/modal';
 
