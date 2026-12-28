@@ -1,4 +1,4 @@
-/** @tier 1 — Zero keelgate domain knowledge. A page's summary figures on one card. */
+/** @tier 1 — Zero keelgate domain knowledge. A page's summary figures between two hairlines. */
 
 import * as React from 'react';
 import { cn } from '../../utils';
@@ -39,10 +39,14 @@ const COLUMNS: Record<number, string> = {
   6: 'md:grid-cols-3 lg:grid-cols-6',
 };
 
-/** One quiet fill holds the figures together; space parts them. */
-const STRIP = 'grid grid-cols-2 overflow-hidden rounded-lg bg-foreground/[0.03]';
+/** A hairline above and below holds the figures together; space parts them. */
+const STRIP = 'grid grid-cols-2 border-y border-border-subtle';
 
-const CELL = 'flex min-w-0 flex-col gap-0.5 p-3 text-left md:px-4 md:py-3.5';
+const CELL = 'flex min-w-0 flex-col gap-0.5 py-3 text-left md:py-3.5';
+/** A strip that only reads starts its figures on the page's left edge. */
+const FLUSH = 'pr-4';
+/** A strip that filters keeps room inside the ring and tint of each cell. */
+const INSET = 'px-3 md:px-4';
 /** On a phone an odd last figure takes the whole row. */
 const LAST_ODD = 'max-md:last:odd:col-span-2';
 /** Five figures from `md` to `lg`: a row of three over a row of two, each as wide as the card. */
@@ -50,8 +54,7 @@ const OF_FIVE = 'md:max-lg:col-span-2 md:max-lg:nth-[n+4]:col-span-3';
 
 const SELECTABLE = [
   'cursor-pointer border-none font-sans transition-colors hover:bg-foreground/[0.04]',
-  // The rings are drawn on an overlay rounded as the card is, so the card's corners do not cut the
-  // ring of a cell at its edge, and the cell itself stays square.
+  // The rings are drawn on a rounded overlay, so the cell itself stays square.
   "relative after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:content-['']",
   'focus-visible:outline-none',
   'focus-visible:after:shadow-[inset_0_0_0_2px_var(--color-accent),inset_0_0_0_4px_var(--color-surface)]',
@@ -113,7 +116,7 @@ function Parts({ metric, loading, list }: PartProps & { list: boolean }) {
 /**
  * MetricStrip
  *
- * Up to six figures on one quiet fill. A figure with `onSelect` filters the list
+ * Up to six figures between two hairlines. A figure with `onSelect` filters the list
  * below it and reports itself as pressed.
  *
  * ```tsx
@@ -130,7 +133,7 @@ const MetricStrip = React.forwardRef<HTMLElement, MetricStripProps>(
   ({ metrics, loading = false, 'aria-label': label }, ref) => {
     // A list of terms and details holds no buttons, so a strip that filters is a group instead.
     const list = !metrics.some((m) => m.onSelect);
-    const cell = cn(CELL, LAST_ODD, metrics.length === 5 && OF_FIVE);
+    const cell = cn(CELL, list ? FLUSH : INSET, LAST_ODD, metrics.length === 5 && OF_FIVE);
     const Root = (list ? 'dl' : 'div') as React.ElementType;
 
     return (

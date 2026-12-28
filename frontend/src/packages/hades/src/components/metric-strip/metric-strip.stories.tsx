@@ -5,7 +5,7 @@ import { MetricStrip, type Metric } from './metric-strip';
 /**
  * MetricStrip
  *
- * A page's summary figures on one card, divided by hairlines. A figure can filter the list below.
+ * A page's summary figures between two hairlines. A figure can filter the list below.
  */
 const meta: Meta<typeof MetricStrip> = {
   title: 'Hades/Molecules/MetricStrip',

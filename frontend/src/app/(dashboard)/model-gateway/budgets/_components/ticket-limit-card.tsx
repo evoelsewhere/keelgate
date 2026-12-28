@@ -5,7 +5,6 @@ import { useState } from 'react';
 import {
   Alert,
   Button,
-  Card,
   CardContent,
   Input,
   Modal,
@@ -55,7 +54,7 @@ export function TicketLimitCard({
           text: 'Nothing limits what all runs of one issue or pull request cost together.',
         };
   return (
-    <Card>
+    <>
       <CardContent padded>
         <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
           <Stack gap="tight" minWidth="none">
@@ -89,7 +88,7 @@ export function TicketLimitCard({
           }}
         />
       )}
-    </Card>
+    </>
   );
 }
 
