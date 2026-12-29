@@ -254,49 +254,60 @@ export function SetupTab({ initialTool, scopes, scopeOptions, models, create }: 
       <Stack gap="none" minWidth="none">
         <Step number={1} title="Choose your tool">
           <Stack gap="comfortable" align="start" minWidth="none">
-            <ScrollRow>
+            <Stack
+              direction={{ base: 'vertical', md: 'horizontal' }}
+              align="start"
+              gap="snug"
+              wrap
+              maxWidth="full"
+              minWidth="none"
+            >
+              <ScrollRow>
+                <SegmentedControl
+                  aria-label="Tool"
+                  options={CLI_TOOLS}
+                  value={tool}
+                  onChange={chooseTool}
+                />
+              </ScrollRow>
               <SegmentedControl
-                aria-label="Tool"
-                options={CLI_TOOLS}
-                value={tool}
-                onChange={chooseTool}
+                aria-label="System"
+                options={SYSTEMS}
+                value={system}
+                onChange={(value) => setSystem(value as CliSystem)}
               />
-            </ScrollRow>
-            <SegmentedControl
-              aria-label="System"
-              options={SYSTEMS}
-              value={system}
-              onChange={(value) => setSystem(value as CliSystem)}
-            />
+            </Stack>
             {blocked !== null ? (
               <Text size="supporting" color="muted">
                 {blocked}
               </Text>
             ) : (
               <>
-                <FormField id="setup-model" label="Model">
-                  <NativeSelect value={model!.id} onChange={(e) => setModel(e.target.value)}>
-                    {offered.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </FormField>
+                <Stack direction="horizontal" gap="cozy" wrap maxWidth="full" minWidth="none">
+                  <FormField id="setup-model" label="Model">
+                    <NativeSelect value={model!.id} onChange={(e) => setModel(e.target.value)}>
+                      {offered.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </FormField>
+                  <FormField id="setup-expiry" label="Key expires in">
+                    <NativeSelect value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                      {EXPIRY_DAYS.map((n) => (
+                        <option key={n} value={n}>
+                          {n} days
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </FormField>
+                </Stack>
                 {model!.efforts.length > 0 && (
                   <Text size="supporting" color="muted">
                     {EFFORT_HINTS[tool]}
                   </Text>
                 )}
-                <FormField id="setup-expiry" label="Key expires in">
-                  <NativeSelect value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                    {EXPIRY_DAYS.map((n) => (
-                      <option key={n} value={n}>
-                        {n} days
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </FormField>
                 {missing.length > 0 ? (
                   <Alert variant="warning">
                     <Text size="supporting">
