@@ -88,7 +88,15 @@ function About({ title, children }: { title: string; children: ReactNode }) {
 
 function Facts({ facts }: { facts: PageFact[] }) {
   return (
-    <Stack direction="horizontal" gap="comfortable" wrap data-slot="page-header-facts">
+    <Stack
+      direction="horizontal"
+      align="center"
+      gap="comfortable"
+      wrap
+      // Facts that take a second line stay close to the first.
+      style={{ rowGap: 4 }}
+      data-slot="page-header-facts"
+    >
       {facts.map((fact) => (
         <Stack
           key={fact.label}

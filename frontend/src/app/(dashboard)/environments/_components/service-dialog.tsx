@@ -14,6 +14,7 @@ import {
   CollapsibleTrigger,
   Form,
   FormField,
+  Grid,
   Icon,
   Input,
   Modal,
@@ -66,6 +67,9 @@ const ADVANCED = [
   'volumes',
   'tmpfs',
 ];
+
+/** Two columns where each has 300px, else one. */
+const TWO = 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))';
 
 /** The fields that show a refusal of their own; anything else is said under the form. */
 const SHOWN = [...ADVANCED, 'name', 'image', 'description', 'usage', 'port', 'password'];
@@ -179,7 +183,7 @@ export function ServiceDialog({
 
   const title = service ? `Edit ${service.name}` : 'Add service';
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size={read ? 'wide' : 'lg'} dismissOnOutsideClick={false}>
       <ModalHeader
         title={title}
         description="A server that runs beside each sandbox whose environment names it."
@@ -195,156 +199,169 @@ export function ServiceDialog({
             void submit();
           }}
         >
-          {text('image', 'image', 'Image reference', {
-            hint: 'With a version tag or a digest. It is pinned to the digest it points at now.',
-            placeholder: 'registry.example.com/team/search:2.1',
-          })}
-          {service?.has_credentials ? (
-            <Stack gap="cozy">
-              <Text size="supporting" weight="emphasis">
-                Registry sign-in
-              </Text>
-              <SegmentedControl
-                aria-label="Registry sign-in"
-                value={login}
-                onChange={(value) => signInChanged(setLogin)(value as Login)}
-                options={[
-                  { value: 'keep', label: 'Keep saved' },
-                  { value: 'replace', label: 'Replace' },
-                  { value: 'remove', label: 'Remove' },
-                ]}
-              />
-            </Stack>
-          ) : (
-            <ToggleRow
-              label="The registry needs a sign-in"
-              checked={signIn}
-              onChange={signInChanged(setSignIn)}
-            />
-          )}
-          {enters && (
-            <RegistryLoginFields
-              username={username}
-              password={password}
-              onUsername={signInChanged(setUsername)}
-              onPassword={signInChanged(setPassword)}
-              {...at('password')}
-            />
-          )}
-          <Stack direction="horizontal" align="center" gap="snug" wrap>
-            {service && (
-              <Button
-                type="button"
-                variant="outline"
-                size={size}
-                disabled={busy !== null || !form.image.trim()}
-                onClick={() => void check()}
-              >
-                {busy === 'check' ? 'Checking…' : 'Check'}
-              </Button>
-            )}
-            <Stack role="status" minWidth="none">
-              {verdict && (
-                <Text size="caption" color="muted">
-                  The image can be read: {shortDigest(verdict.digest)}
-                  {verdict.user ? `, built to run as ${verdict.user}` : ''}
-                </Text>
-              )}
-            </Stack>
-          </Stack>
-
-          {read && (
-            <Stack gap="comfortable">
-              {!service && (
-                <FormField
-                  label="Name"
-                  hint={`Environments name it custom/${name || '<name>'}. It cannot be changed later.`}
-                  {...at('name')}
-                >
-                  <Input mono value={name} onChange={(e) => setName(slugInput(e.target.value))} />
-                </FormField>
-              )}
-              {text('description', 'description', 'Description', {
-                hint: 'What environment authors are told about it.',
-                mono: false,
+          {/* Read, the image and its names stand beside how it runs. */}
+          <Grid gap="comfortable" style={{ gridTemplateColumns: read ? TWO : '1fr' }}>
+            <Stack gap="comfortable" minWidth="none">
+              {text('image', 'image', 'Image reference', {
+                hint: 'With a version tag or a digest. It is pinned to the digest it points at now.',
+                placeholder: 'registry.example.com/team/search:2.1',
               })}
-              {text('port', 'port', 'Port', {
-                placeholder: '8080',
-                hint: "The service must listen on 127.0.0.1 only. One that also answers on the sandbox's network address is stopped, and the agent is told why.",
-              })}
-              <FormField
-                label="How an agent uses it"
-                hint={`${[...form.usage].length} of ${USAGE_LIMIT}. Its address, the variable to read, what to avoid.`}
-                {...at('usage')}
-              >
-                <Textarea
-                  rows={3}
-                  value={form.usage}
-                  onChange={(e) => set('usage')(e.target.value)}
+              {service?.has_credentials ? (
+                <Stack gap="cozy">
+                  <Text size="supporting" weight="emphasis">
+                    Registry sign-in
+                  </Text>
+                  <SegmentedControl
+                    aria-label="Registry sign-in"
+                    value={login}
+                    onChange={(value) => signInChanged(setLogin)(value as Login)}
+                    options={[
+                      { value: 'keep', label: 'Keep saved' },
+                      { value: 'replace', label: 'Replace' },
+                      { value: 'remove', label: 'Remove' },
+                    ]}
+                  />
+                </Stack>
+              ) : (
+                <ToggleRow
+                  label="The registry needs a sign-in"
+                  checked={signIn}
+                  onChange={signInChanged(setSignIn)}
                 />
-              </FormField>
-
-              <Collapsible open={advanced} onOpenChange={setAdvanced}>
-                <Stack gap="snug">
-                  <Stack direction="horizontal">
-                    <CollapsibleTrigger asChild>
-                      <Button type="button" variant="ghost" size={size}>
-                        <Icon
-                          name={advanced ? 'chevron-down' : 'chevron-right'}
-                          size="2xs"
-                          label=""
-                        />
-                        Advanced
-                      </Button>
-                    </CollapsibleTrigger>
-                  </Stack>
-                  {!advanced && (
+              )}
+              {enters && (
+                <RegistryLoginFields
+                  username={username}
+                  password={password}
+                  onUsername={signInChanged(setUsername)}
+                  onPassword={signInChanged(setPassword)}
+                  {...at('password')}
+                />
+              )}
+              <Stack direction="horizontal" align="center" gap="snug" wrap>
+                {service && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size={size}
+                    disabled={busy !== null || !form.image.trim()}
+                    onClick={() => void check()}
+                  >
+                    {busy === 'check' ? 'Checking…' : 'Check'}
+                  </Button>
+                )}
+                <Stack role="status" minWidth="none">
+                  {verdict && (
                     <Text size="caption" color="muted">
-                      {advancedSummary(form)}
+                      The image can be read: {shortDigest(verdict.digest)}
+                      {verdict.user ? `, built to run as ${verdict.user}` : ''}
                     </Text>
                   )}
-                  <CollapsibleContent>
-                    {/* The padding keeps the focus outlines inside the part, which clips them. */}
-                    <Stack gap="comfortable" padding="tight">
-                      <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
-                        {text('user', 'user', 'User (uid:gid)', { hint: 'Never root.' })}
-                        {text('memory', 'memory', 'Memory', { placeholder: '512Mi' })}
-                        {text('startSeconds', 'start_seconds', 'Start time (seconds)')}
-                      </Stack>
-                      {text('alsoPorts', 'also_ports', 'Other ports', {
-                        placeholder: '8081, 8082',
-                      })}
-                      {area(
-                        'command',
-                        'command',
-                        'Command',
-                        "One argument a line. Empty keeps the image's.",
-                      )}
-                      {area(
-                        'env',
-                        'env',
-                        'Variables of the service',
-                        'NAME=value a line. No secrets: {{password}} is a password made up for each sandbox.',
-                      )}
-                      {area(
-                        'variables',
-                        'variables',
-                        'Variables given to the sandbox',
-                        'Such as SEARCH_URL=http://localhost:8080.',
-                      )}
-                      {area(
-                        'volumes',
-                        'volumes',
-                        'Writable folders',
-                        'One a line. Removed with the sandbox.',
-                      )}
-                      {area('tmpfs', 'tmpfs', 'Temporary folders', 'One a line. Held in memory.')}
-                    </Stack>
-                  </CollapsibleContent>
                 </Stack>
-              </Collapsible>
+              </Stack>
+
+              {read && (
+                <>
+                  {!service && (
+                    <FormField
+                      label="Name"
+                      hint={`Environments name it custom/${name || '<name>'}. It cannot be changed later.`}
+                      {...at('name')}
+                    >
+                      <Input
+                        mono
+                        value={name}
+                        onChange={(e) => setName(slugInput(e.target.value))}
+                      />
+                    </FormField>
+                  )}
+                  {text('description', 'description', 'Description', {
+                    hint: 'What environment authors are told about it.',
+                    mono: false,
+                  })}
+                </>
+              )}
             </Stack>
-          )}
+            {read && (
+              <Stack gap="comfortable" minWidth="none">
+                {text('port', 'port', 'Port', {
+                  placeholder: '8080',
+                  hint: "The service must listen on 127.0.0.1 only. One that also answers on the sandbox's network address is stopped, and the agent is told why.",
+                })}
+                <FormField
+                  label="How an agent uses it"
+                  hint={`${[...form.usage].length} of ${USAGE_LIMIT}. Its address, the variable to read, what to avoid.`}
+                  {...at('usage')}
+                >
+                  <Textarea
+                    rows={3}
+                    value={form.usage}
+                    onChange={(e) => set('usage')(e.target.value)}
+                  />
+                </FormField>
+
+                <Collapsible open={advanced} onOpenChange={setAdvanced}>
+                  <Stack gap="snug">
+                    <Stack direction="horizontal">
+                      <CollapsibleTrigger asChild>
+                        <Button type="button" variant="ghost" size={size}>
+                          <Icon
+                            name={advanced ? 'chevron-down' : 'chevron-right'}
+                            size="2xs"
+                            label=""
+                          />
+                          Advanced
+                        </Button>
+                      </CollapsibleTrigger>
+                    </Stack>
+                    {!advanced && (
+                      <Text size="caption" color="muted">
+                        {advancedSummary(form)}
+                      </Text>
+                    )}
+                    <CollapsibleContent>
+                      {/* The padding keeps the focus outlines inside the part, which clips them. */}
+                      <Stack gap="comfortable" padding="tight">
+                        <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
+                          {text('user', 'user', 'User (uid:gid)', { hint: 'Never root.' })}
+                          {text('memory', 'memory', 'Memory', { placeholder: '512Mi' })}
+                          {text('startSeconds', 'start_seconds', 'Start time (seconds)')}
+                        </Stack>
+                        {text('alsoPorts', 'also_ports', 'Other ports', {
+                          placeholder: '8081, 8082',
+                        })}
+                        {area(
+                          'command',
+                          'command',
+                          'Command',
+                          "One argument a line. Empty keeps the image's.",
+                        )}
+                        {area(
+                          'env',
+                          'env',
+                          'Variables of the service',
+                          'NAME=value a line. No secrets: {{password}} is a password made up for each sandbox.',
+                        )}
+                        {area(
+                          'variables',
+                          'variables',
+                          'Variables given to the sandbox',
+                          'Such as SEARCH_URL=http://localhost:8080.',
+                        )}
+                        {area(
+                          'volumes',
+                          'volumes',
+                          'Writable folders',
+                          'One a line. Removed with the sandbox.',
+                        )}
+                        {area('tmpfs', 'tmpfs', 'Temporary folders', 'One a line. Held in memory.')}
+                      </Stack>
+                    </CollapsibleContent>
+                  </Stack>
+                </Collapsible>
+              </Stack>
+            )}
+          </Grid>
 
           {problem && !SHOWN.includes(problem.field) && (
             <Alert variant="error">{problem.message}</Alert>

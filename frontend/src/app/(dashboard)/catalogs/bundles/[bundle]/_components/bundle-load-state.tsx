@@ -14,6 +14,7 @@ export function BundleLoadState({ status, message }: { status: number; message: 
   if (status !== 404) return <LoadErrorAlert error={{ status, message }} />;
   return (
     <EmptyState
+      page
       icon="library"
       title="Bundle not found"
       description="No bundle matches this address."

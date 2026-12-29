@@ -6,7 +6,7 @@
  */
 
 import Link from 'next/link';
-import { Stack, Text } from '@keelgate/hades';
+import { Anchor, Stack, Text } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentTypeRow as Agent } from '@keelgate/app/(dashboard)/agents/_types';
 
@@ -41,8 +41,10 @@ export function AgentNote({ agent, phone }: { agent: Agent | null; phone: boolea
                   ? 'Acts for you, with your access.'
                   : 'Acts as itself, with its own access.'}
             </Text>
-            <Text asChild size="caption" color="accent">
-              <Link href={APP_ROUTES.agents.detail(agent.slug)}>About {agent.name}</Link>
+            <Text size="caption">
+              <Anchor asChild>
+                <Link href={APP_ROUTES.agents.detail(agent.slug)}>About {agent.name}</Link>
+              </Anchor>
             </Text>
           </Stack>
         </>

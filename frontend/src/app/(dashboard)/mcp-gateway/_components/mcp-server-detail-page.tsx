@@ -59,6 +59,7 @@ function Missing({ error }: { error: string | null }) {
     return (
       <Stack role="alert">
         <EmptyState
+          page
           icon="triangle-alert"
           title="This server did not load"
           description={error}
@@ -73,6 +74,7 @@ function Missing({ error }: { error: string | null }) {
   }
   return (
     <EmptyState
+      page
       icon="server"
       title="Server not found"
       description="It may have been removed, or you may not have access."

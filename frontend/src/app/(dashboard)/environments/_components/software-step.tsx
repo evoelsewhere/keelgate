@@ -87,7 +87,7 @@ function Reason({
             Read the terms
           </Anchor>
         )}
-        {why === 'terms' && mayChangeSettings && ' · '}
+        {why === 'terms' && mayChangeSettings && ', '}
         {why !== null && mayChangeSettings && (
           <Anchor asChild size="sm">
             <NextLink href={APP_ROUTES.platformSettings} target="_blank">
@@ -171,7 +171,7 @@ function EntryRow({
         </Text>
         {facts.length > 0 && (
           <Text size="micro" color="subtle" tabular>
-            {facts.join(' · ')}
+            {facts.join(', ')}
           </Text>
         )}
         {retired[entry.name] && chosen && (

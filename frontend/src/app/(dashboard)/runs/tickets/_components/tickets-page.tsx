@@ -105,7 +105,9 @@ export function TicketsPage() {
         if (mine.length === 0) return null;
         return (
           <Stack key={group} gap="snug" role="region" aria-label={label} minWidth="none">
-            <Heading variant="label">{label}</Heading>
+            <Heading variant="label" level={2}>
+              {label}
+            </Heading>
             <Card>
               <List separator>
                 {mine.map((t) => (

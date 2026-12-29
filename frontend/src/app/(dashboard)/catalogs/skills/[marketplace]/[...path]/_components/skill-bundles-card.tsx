@@ -31,7 +31,7 @@ export function SkillBundlesCard({ skill, bundles, error }: Props) {
   const { shown, more } = useShowMore(bundles);
   const note = error ?? (bundles.length === 0 ? 'Not in a bundle.' : undefined);
   return (
-    <Card column divide>
+    <Card plain column divide>
       <CardHeader compact title={`In bundles (${bundles.length})`} />
       {note !== undefined && (
         <CardContent padded>
@@ -42,11 +42,10 @@ export function SkillBundlesCard({ skill, bundles, error }: Props) {
       )}
       {shown.map((b) => (
         <Stack key={b.slug} asChild direction="horizontal" align="center" gap="cozy">
-          {/* The row's padding is the header's, so the names line up under the title. */}
           <Link
             href={APP_ROUTES.catalogs.bundle(b.slug)}
             aria-label={`Open ${b.name}`}
-            style={{ padding: '10px 24px', color: 'inherit', textDecoration: 'none' }}
+            style={{ padding: '10px 0', color: 'inherit', textDecoration: 'none' }}
           >
             <Stack gap="tight" grow minWidth="none">
               <Text size="supporting" weight="emphasis" truncate title={b.name}>
@@ -61,11 +60,7 @@ export function SkillBundlesCard({ skill, bundles, error }: Props) {
           </Link>
         </Stack>
       ))}
-      {more && (
-        <Stack paddingInline="relaxed" paddingBlock="snug">
-          {more}
-        </Stack>
-      )}
+      {more && <Stack paddingBlock="snug">{more}</Stack>}
     </Card>
   );
 }

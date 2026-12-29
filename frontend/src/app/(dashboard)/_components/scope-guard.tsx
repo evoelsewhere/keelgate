@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import { Stack, Text } from '@keelgate/hades';
+import { Heading, Stack, Text } from '@keelgate/hades';
 import { hasScopeCovering, hasScopeWithin } from '@keelgate/lib/permissions';
 import { useSession } from './permissions-provider';
 
@@ -47,9 +47,9 @@ export function ScopeGuard({
   if (!hasScopeCovering(scopes, scope) && !opens) {
     return (
       <Stack direction="vertical" align="center" justify="center" minHeight="full">
-        <Text size="lead" weight="emphasis">
+        <Heading variant="label" level={1}>
           Forbidden
-        </Text>
+        </Heading>
         <Text color="subtle">You do not have permission to view this page.</Text>
       </Stack>
     );

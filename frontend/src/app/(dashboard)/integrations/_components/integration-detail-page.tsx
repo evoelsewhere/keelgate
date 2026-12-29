@@ -300,6 +300,7 @@ export function IntegrationDetailPage({ name }: { name: string }) {
     if (status === 404) {
       return (
         <EmptyState
+          page
           icon="triangle-alert"
           title="Integration not found"
           description={`${name} is not an integration in this tenant.`}
@@ -309,6 +310,7 @@ export function IntegrationDetailPage({ name }: { name: string }) {
     return (
       <Stack role="alert">
         <EmptyState
+          page
           icon="triangle-alert"
           title="This integration did not load"
           description={loadErrorMessage(status, 'this integration')}

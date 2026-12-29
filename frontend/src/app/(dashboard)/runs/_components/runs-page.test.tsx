@@ -299,7 +299,7 @@ describe('RunsPage', () => {
   it('offers Start work, with no filters, when there is no run', () => {
     renderWithProviders(<RunsPage />);
     expect(screen.getByText('Start work with an agent, or let a trigger start it.')).toBeVisible();
-    expect(screen.getAllByRole('link', { name: 'Start work' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Start work' })).toHaveLength(1);
     expect(screen.queryByRole('group', { name: 'Runs by state' })).toBeNull();
     expect(screen.queryByPlaceholderText('Search runs…')).toBeNull();
   });

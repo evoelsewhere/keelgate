@@ -37,7 +37,9 @@ export function SettingGroup({ title, hint, aside, first = false, children }: Se
     >
       <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
         <Stack gap="tight" minWidth="none">
-          <Heading variant="label">{title}</Heading>
+          <Heading variant="label" level={3}>
+            {title}
+          </Heading>
           {hint && (
             <Text size="supporting" color="muted">
               {hint}

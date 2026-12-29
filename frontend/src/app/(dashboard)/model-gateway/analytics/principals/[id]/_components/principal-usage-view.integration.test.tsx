@@ -104,8 +104,8 @@ describe('PrincipalUsageView — not found', () => {
 
     expect(screen.getByText('Principal not found')).toBeInTheDocument();
     expect(screen.getByText(/dev-user-2/)).toBeInTheDocument();
-    // The dashboard title/description never render in the not-found state.
-    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    // The dashboard title never renders in the not-found state: the state's own title is the h1.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Principal not found');
     expect(screen.getByRole('link', { name: 'Callers' })).toBeInTheDocument();
     // A second CTA back to Analytics is offered inside the empty state.
     expect(screen.getByRole('link', { name: 'Back to Analytics' })).toBeInTheDocument();

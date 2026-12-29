@@ -300,7 +300,7 @@ function Source({ source, onChange, reload }: SourceProps) {
         <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="relaxed">
           <Stack grow minWidth="none" gap="relaxed">
             {plugins.length > 0 && (
-              <Card column divide>
+              <Card plain column divide>
                 <CardHeader compact title={`Plugins (${plugins.length})`} />
                 {plugins.map((plugin) => (
                   <PluginRow
@@ -313,7 +313,7 @@ function Source({ source, onChange, reload }: SourceProps) {
               </Card>
             )}
             {source.skills.length > 0 && (
-              <Card column divide>
+              <Card plain column divide>
                 <CardHeader compact title={`Skills (${source.skills.length})`} />
                 {source.skills.map((skill) => (
                   <SkillRow
@@ -439,7 +439,6 @@ function PluginRow({
       direction={{ base: 'vertical', md: 'horizontal' }}
       justify="between"
       gap="cozy"
-      paddingInline="comfortable"
       paddingBlock="cozy"
       data-slot="source-plugin"
     >
@@ -499,7 +498,6 @@ function SkillRow({
       direction={{ base: 'vertical', md: 'horizontal' }}
       justify="between"
       gap="cozy"
-      paddingInline="comfortable"
       paddingBlock="cozy"
       data-slot="source-skill"
     >
@@ -561,10 +559,10 @@ function LeftOut({ source }: { source: SkillSourceDetail }) {
   const plugins = source.plugins.filter((p) => p.leftOut.length > 0);
   if (plugins.length === 0) return null;
   return (
-    <Card column divide>
+    <Card plain column divide>
       <CardHeader compact title="Not imported" />
       {plugins.map((plugin) => (
-        <Stack key={plugin.name} gap="tight" paddingInline="comfortable" paddingBlock="cozy">
+        <Stack key={plugin.name} gap="tight" paddingBlock="cozy">
           <Text size="supporting">{plugin.name}</Text>
           <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere' }}>
             {plugin.leftOut.map(partLine).join('; ')}
@@ -577,7 +575,7 @@ function LeftOut({ source }: { source: SkillSourceDetail }) {
 
 function Bundles({ source }: { source: SkillSourceDetail }) {
   return (
-    <Card column divide>
+    <Card plain column divide>
       <CardHeader compact title={`Bundles (${source.bundles.length})`} />
       {source.bundles.length === 0 ? (
         <CardContent padded>
@@ -587,7 +585,7 @@ function Bundles({ source }: { source: SkillSourceDetail }) {
         </CardContent>
       ) : (
         source.bundles.map((bundle) => (
-          <Stack key={bundle.slug} gap="tight" paddingInline="comfortable" paddingBlock="cozy">
+          <Stack key={bundle.slug} gap="tight" paddingBlock="cozy">
             <Text size="supporting">
               <Anchor asChild>
                 <Link href={APP_ROUTES.catalogs.bundle(bundle.slug)}>{bundle.name}</Link>

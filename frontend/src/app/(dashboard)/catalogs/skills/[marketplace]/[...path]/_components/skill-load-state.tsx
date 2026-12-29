@@ -22,6 +22,7 @@ export function SkillLoadState({
   if (status !== 404) return <LoadErrorAlert error={{ status, message }} />;
   return (
     <EmptyState
+      page
       icon="box"
       title="Skill not found"
       description="No skill in this source matches this address."

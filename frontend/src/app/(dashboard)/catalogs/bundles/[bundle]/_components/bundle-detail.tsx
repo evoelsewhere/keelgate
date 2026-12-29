@@ -110,15 +110,7 @@ function AgentRow({ agent, bundle }: { agent: BundleAgent; bundle: SkillBundle }
     : [];
   const only = pluginsOf(bundle).length === 1;
   return (
-    // Inline padding matches the card header's, so the names line up under its title.
-    <Stack
-      direction="horizontal"
-      align="center"
-      justify="between"
-      gap="cozy"
-      paddingInline="relaxed"
-      paddingBlock="cozy"
-    >
+    <Stack direction="horizontal" align="center" justify="between" gap="cozy" paddingBlock="cozy">
       <AgentAvatar slug={agent.slug} size={28} />
       <Stack gap="tight" grow minWidth="none">
         <Text as="span" size="supporting" truncate>
@@ -166,7 +158,7 @@ function AgentsCard({ agents, bundle }: { agents: BundleAgent[] | null; bundle: 
     </CardContent>
   );
   return (
-    <Card column divide>
+    <Card plain column divide>
       <CardHeader compact title={agents === null ? 'Agents' : `Agents (${agents.length})`} />
       {agents === null
         ? note('The agents could not be loaded.')
@@ -175,11 +167,7 @@ function AgentsCard({ agents, bundle }: { agents: BundleAgent[] | null; bundle: 
               'No agent uses this bundle yet. Assign it on an agent’s page, under Skills and plugins.',
             )
           : shown.map((a) => <AgentRow key={a.slug} agent={a} bundle={bundle} />)}
-      {more && (
-        <Stack paddingInline="relaxed" paddingBlock="snug">
-          {more}
-        </Stack>
-      )}
+      {more && <Stack paddingBlock="snug">{more}</Stack>}
     </Card>
   );
 }
@@ -214,7 +202,7 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
     <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="relaxed">
       <Stack grow minWidth="none" gap="relaxed">
         {plugins.length > 0 && (
-          <Card column divide>
+          <Card plain column divide>
             <CardHeader
               compact
               title={`Plugins (${plugins.length})`}
@@ -231,7 +219,7 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
           </Card>
         )}
         {bundle.skills.length > 0 && (
-          <Card column divide>
+          <Card plain column divide>
             <CardHeader compact title={`Skills (${bundle.skills.length})`} />
             {bundle.skills.map((s, i) => (
               <BundleSkillRow

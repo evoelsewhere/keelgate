@@ -194,7 +194,9 @@ export function OpenRuns({
     <Stack gap="snug" role="region" aria-label="In progress">
       <Stack direction="horizontal" align="center" justify="between" gap="snug">
         <Stack direction="horizontal" align="baseline" gap="snug">
-          <Heading variant="label">In progress</Heading>
+          <Heading variant="label" level={2}>
+            In progress
+          </Heading>
           <Text as="span" size="caption" color="subtle" tabular>
             {runs.length}
           </Text>
@@ -299,7 +301,9 @@ export function Timeline({ runs, query }: { runs: Row[]; query: string }): React
   const timeZone = useTimeZone();
   return groupByDay(runs, now, timeZone).map((day) => (
     <Stack key={day.key} gap="snug" role="region" aria-label={day.label} minWidth="none">
-      <Heading variant="label">{day.label}</Heading>
+      <Heading variant="label" level={2}>
+        {day.label}
+      </Heading>
       <Card>
         <List separator>
           {day.runs.map((run) => (

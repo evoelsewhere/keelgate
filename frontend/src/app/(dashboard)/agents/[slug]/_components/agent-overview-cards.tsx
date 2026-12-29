@@ -76,7 +76,11 @@ export function RecentRunsCard({ onViewAll, onStartRun }: RecentRunsCardProps) {
       hideHeader
       plain
       columnToggle={false}
-      toolbarTitle={<Heading variant="label">Recent runs</Heading>}
+      toolbarTitle={
+        <Heading variant="label" level={2}>
+          Recent runs
+        </Heading>
+      }
       toolbarActions={
         <Button variant="ghost" size="sm" onClick={onViewAll}>
           View all runs

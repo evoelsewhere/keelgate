@@ -75,7 +75,7 @@ function TicketBadge({ tickets, dimmed }: { tickets: FactoryTicket[]; dimmed: bo
       }}
     >
       <StatusDot status="accent" size="sm" pulse={tickets.some(isMoving)} />
-      <Text as="span" mono style={{ fontSize: 11, lineHeight: 1, whiteSpace: 'nowrap' }}>
+      <Text as="span" mono style={{ fontSize: 12, lineHeight: 1, whiteSpace: 'nowrap' }}>
         {text}
       </Text>
     </Stack>

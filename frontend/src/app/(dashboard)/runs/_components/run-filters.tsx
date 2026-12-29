@@ -134,10 +134,13 @@ export interface ScopeFiltersProps {
 }
 
 function AgentsError() {
+  // The selects beside it ask for the row's full width, which would wrap this word by word.
   return (
-    <Text size="caption" color="muted">
-      Could not load agents.
-    </Text>
+    <Stack shrink>
+      <Text size="caption" color="muted">
+        Could not load agents.
+      </Text>
+    </Stack>
   );
 }
 

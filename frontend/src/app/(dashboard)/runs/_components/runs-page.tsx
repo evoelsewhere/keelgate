@@ -223,7 +223,7 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
       <PageHeader
         title="Runs"
         description="Work your agents are doing, newest first."
-        primaryAction={<StartWork />}
+        primaryAction={noRuns ? undefined : <StartWork />}
       />
       {noRuns ? (
         <>

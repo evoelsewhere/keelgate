@@ -157,6 +157,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   if (status === 'not_found') {
     return (
       <EmptyState
+        page
         icon="search-x"
         title="Agent not found"
         description="It may have been deleted, or you may not have access."
@@ -171,6 +172,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
     return (
       <Stack role="alert">
         <EmptyState
+          page
           icon="triangle-alert"
           title="Agent did not load"
           description={error ?? 'Something went wrong.'}

@@ -26,6 +26,7 @@ export function RailMore({
   description,
   notes,
   onOpen,
+  wide = false,
   children,
 }: {
   /** The words on the button. */
@@ -35,6 +36,8 @@ export function RailMore({
   /** Lines under the button. */
   notes?: ReactNode;
   onOpen?: () => void;
+  /** The dialog is 880px, for content that stands in two columns. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -70,7 +73,7 @@ export function RailMore({
         </Button>
       </Stack>
       {notes}
-      <Modal open={open} onClose={() => change(false)} size="xl">
+      <Modal open={open} onClose={() => change(false)} size={wide ? 'wide' : 'xl'}>
         <ModalHeader title={title} description={description} />
         <ModalBody>{children}</ModalBody>
         <ModalFooter>

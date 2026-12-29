@@ -86,7 +86,7 @@ export function TrendChart({ labels, values }: { labels: string[]; values: numbe
             value: `avg ${fmtUsd(average)}`,
             position: 'insideBottomRight',
             fill: 'var(--color-subtle)',
-            fontSize: 10,
+            fontSize: 11,
           }}
         />
         <Area

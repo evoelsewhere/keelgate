@@ -28,6 +28,7 @@ export function RunLoadFailure({
   return (
     <Stack grow align="center" justify="center" padding="relaxed">
       <EmptyState
+        page
         icon={missing ? 'search-x' : denied ? 'lock' : 'triangle-alert'}
         title={missing ? 'Run not found' : denied ? 'Run unavailable' : 'Run did not load'}
         description={missing ? 'It may have been deleted, or you may not have access.' : message}

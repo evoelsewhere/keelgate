@@ -125,6 +125,7 @@ export function PermissionsSection({ explain }: { explain: Explain }) {
       <Stack gap="snug">
         {notRead && <Alert variant="warning">{notRead}</Alert>}
         <DataTable
+          plain
           data={rows}
           columns={COLUMNS}
           getRowKey={(row) => row.resource}

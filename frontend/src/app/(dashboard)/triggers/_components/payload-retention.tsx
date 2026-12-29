@@ -72,7 +72,9 @@ export function PayloadRetention() {
       <CardContent padded>
         <Stack gap="comfortable">
           <Stack gap="tight">
-            <Heading variant="subsection">Days payloads are kept</Heading>
+            <Heading variant="subsection" level={2}>
+              Days payloads are kept
+            </Heading>
             <Text size="supporting" color="muted">
               The payload of an older delivery is deleted. The record of the delivery stays.
             </Text>

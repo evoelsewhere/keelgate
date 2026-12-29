@@ -14,6 +14,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Skeleton,
@@ -125,7 +126,7 @@ export function ExportDialog({ factory, onClose, onOpened }: ExportDialogProps) 
   }
 
   return (
-    <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
+    <Modal open onClose={onClose} size="wide" dismissOnOutsideClick={false}>
       <ModalHeader
         title={`Export ${factory.name}`}
         description="Opens a pull request with the files of this factory. Once it is merged, the factory follows the branch and is changed there."
@@ -147,35 +148,37 @@ export function ExportDialog({ factory, onClose, onOpened }: ExportDialogProps) 
               Integrations first.
             </Alert>
           )}
-          {!!choice.connections?.length && (
-            <Stack gap="cozy">
-              <RepositoryFields
-                choice={choice}
-                hint="One without a keelgate.yml. You need the right to write to it."
-              />
-              <FormField
-                label="Folder"
-                id="export-folder"
-                hint="Holds the agents, triggers and environments. keelgate.yml goes to the root. Leave it empty for the usual one."
-              >
-                <Input
-                  id="export-folder"
-                  value={folder}
-                  onChange={(e) => setFolder(e.target.value)}
-                  placeholder={files ? defaultFolder(files) : ''}
+          <ModalColumns>
+            {!!choice.connections?.length && (
+              <Stack gap="cozy">
+                <RepositoryFields
+                  choice={choice}
+                  hint="One without a keelgate.yml. You need the right to write to it."
                 />
-              </FormField>
-            </Stack>
-          )}
-          {files ? (
-            <Contents files={files} />
-          ) : unreadable ? (
-            <Alert variant="error">{unreadable}</Alert>
-          ) : (
-            <Stack role="status" aria-label="Reading the factory" aria-busy="true">
-              <Skeleton shape="block" width="full" size="md" />
-            </Stack>
-          )}
+                <FormField
+                  label="Folder"
+                  id="export-folder"
+                  hint="Holds the agents, triggers and environments. keelgate.yml goes to the root. Leave it empty for the usual one."
+                >
+                  <Input
+                    id="export-folder"
+                    value={folder}
+                    onChange={(e) => setFolder(e.target.value)}
+                    placeholder={files ? defaultFolder(files) : ''}
+                  />
+                </FormField>
+              </Stack>
+            )}
+            {files ? (
+              <Contents files={files} />
+            ) : unreadable ? (
+              <Alert variant="error">{unreadable}</Alert>
+            ) : (
+              <Stack role="status" aria-label="Reading the factory" aria-busy="true">
+                <Skeleton shape="block" width="full" size="md" />
+              </Stack>
+            )}
+          </ModalColumns>
         </Form>
       </ModalBody>
       {problem && (

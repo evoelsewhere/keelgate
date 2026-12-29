@@ -113,7 +113,9 @@ export function RepositoryTab({
   const brings = (
     <Stack gap="cozy">
       <Stack gap="tight">
-        <Heading variant="label">What it brings</Heading>
+        <Heading variant="label" level={2}>
+          What it brings
+        </Heading>
         <Text size="caption" color="muted">
           {kindCounts(factory.items) || 'Nothing yet'}, and what the last sync did with each.
         </Text>

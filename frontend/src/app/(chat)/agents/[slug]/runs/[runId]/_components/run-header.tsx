@@ -202,13 +202,15 @@ export function RunHeader({
       }
     >
       {phone ? (
-        <Stack role="heading" aria-level={2}>
+        <Stack role="heading" aria-level={1}>
           <Text as="span" size="lead" weight="strong" style={clampTo(folded ? 1 : 2)}>
             {run.summary}
           </Text>
         </Stack>
       ) : (
-        <Heading variant="subsection">{run.summary}</Heading>
+        <Heading variant="subsection" level={1}>
+          {run.summary}
+        </Heading>
       )}
     </Stack>
   );

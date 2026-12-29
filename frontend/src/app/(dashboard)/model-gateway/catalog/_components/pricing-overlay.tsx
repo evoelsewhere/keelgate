@@ -15,6 +15,7 @@ import {
   Input,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Stack,
@@ -191,58 +192,62 @@ export function PricingOverlay({
   ];
 
   return (
-    <Modal open={open} onClose={onClose} size="sm">
+    <Modal open={open} onClose={onClose} size="wide">
       <ModalHeader title={model.displayName || model.modelId} />
       <ModalBody>
-        <Stack gap="comfortable">
-          <FactList facts={facts} />
-          {!p && (
-            <Alert variant="warning">
-              <Text size="supporting">
-                This model has no price yet. It must be in the pricing catalog before a price can be
-                set here.
-              </Text>
-            </Alert>
-          )}
-
-          {/* Override inputs */}
-          <Stack gap="snug">
-            <Text size="supporting" weight="emphasis">
-              Price set by an admin
-            </Text>
-            <Text size="caption" color="muted">
-              Leave a field empty to use its synced price.
-            </Text>
-            <FormField id="input-price" label="Input, USD per 1M tokens">
-              <Input
-                id="input-price"
-                type="number"
-                value={inputOverride}
-                onChange={(e) => setInputOverride(e.target.value)}
-                placeholder={p ? String(p.synced_input_cost_per_1m) : '0.00'}
-                min="0"
-                step="0.01"
-                disabled={saving || clearing}
-              />
-            </FormField>
-            <FormField id="output-price" label="Output, USD per 1M tokens">
-              <Input
-                id="output-price"
-                type="number"
-                value={outputOverride}
-                onChange={(e) => setOutputOverride(e.target.value)}
-                placeholder={p ? String(p.synced_output_cost_per_1m) : '0.00'}
-                min="0"
-                step="0.01"
-                disabled={saving || clearing}
-              />
-            </FormField>
-            {error && <Alert variant="error">{error}</Alert>}
+        {/* What the model is stands beside what an admin sets. */}
+        <ModalColumns>
+          <Stack gap="comfortable">
+            <FactList facts={facts} />
+            {!p && (
+              <Alert variant="warning">
+                <Text size="supporting">
+                  This model has no price yet. It must be in the pricing catalog before a price can
+                  be set here.
+                </Text>
+              </Alert>
+            )}
           </Stack>
-          {model.capabilities.includes('chat') && (
-            <ModelLimitsSection model={model} onSaved={onLimits} />
-          )}
-        </Stack>
+          <Stack gap="comfortable">
+            {/* Override inputs */}
+            <Stack gap="snug">
+              <Text size="supporting" weight="emphasis">
+                Price set by an admin
+              </Text>
+              <Text size="caption" color="muted">
+                Leave a field empty to use its synced price.
+              </Text>
+              <FormField id="input-price" label="Input, USD per 1M tokens">
+                <Input
+                  id="input-price"
+                  type="number"
+                  value={inputOverride}
+                  onChange={(e) => setInputOverride(e.target.value)}
+                  placeholder={p ? String(p.synced_input_cost_per_1m) : '0.00'}
+                  min="0"
+                  step="0.01"
+                  disabled={saving || clearing}
+                />
+              </FormField>
+              <FormField id="output-price" label="Output, USD per 1M tokens">
+                <Input
+                  id="output-price"
+                  type="number"
+                  value={outputOverride}
+                  onChange={(e) => setOutputOverride(e.target.value)}
+                  placeholder={p ? String(p.synced_output_cost_per_1m) : '0.00'}
+                  min="0"
+                  step="0.01"
+                  disabled={saving || clearing}
+                />
+              </FormField>
+              {error && <Alert variant="error">{error}</Alert>}
+            </Stack>
+            {model.capabilities.includes('chat') && (
+              <ModelLimitsSection model={model} onSaved={onLimits} />
+            )}
+          </Stack>
+        </ModalColumns>
       </ModalBody>
       <ModalFooter>
         <Stack direction="horizontal" gap="snug" justify="between" grow wrap>

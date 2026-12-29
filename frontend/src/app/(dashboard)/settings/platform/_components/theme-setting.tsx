@@ -88,7 +88,9 @@ function PreviewPane({
         wrap
         style={{ marginBlock: -5 }}
       >
-        <Heading variant="label">Preview</Heading>
+        <Heading variant="label" level={3}>
+          Preview
+        </Heading>
         {children}
       </Stack>
       <ThemePicture values={values} fonts={fonts.loaded} />
