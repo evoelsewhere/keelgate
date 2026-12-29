@@ -216,7 +216,7 @@ function NavItem({
             aria-label={resolvedBadgeLabel}
             className={cn(
               'ml-auto inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-1.5 py-0.5',
-              'min-w-[1.25rem] text-center text-[11px] font-medium leading-none tabular-nums',
+              'min-w-[1.25rem] text-center text-xs font-medium leading-none tabular-nums',
               'text-muted shadow-[0_0_0_1px_var(--color-border-subtle)]',
             )}
           >

@@ -3,7 +3,7 @@ import { Stack } from '../layout/stack';
 import { Heading, Text } from '../typography/typography';
 
 export interface SectionHeadingProps {
-  /** Section title — renders as a `Heading variant="subsection"` (`<h3>`). */
+  /** Section title — drawn as a `Heading variant="subsection"`, an `<h2>`. */
   title: string;
   /** Optional purpose statement under the title — supporting, muted. */
   description?: string;
@@ -27,7 +27,9 @@ export interface SectionHeadingProps {
 const SectionHeading = React.forwardRef<HTMLDivElement, SectionHeadingProps>(
   ({ title, description, children }, ref) => (
     <Stack ref={ref} data-slot="section-heading" gap="tight">
-      <Heading variant="subsection">{title}</Heading>
+      <Heading variant="subsection" level={2}>
+        {title}
+      </Heading>
       {description ? (
         <Text size="supporting" color="muted">
           {description}

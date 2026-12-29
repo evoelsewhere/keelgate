@@ -93,6 +93,12 @@ const HEADING_TAG: Record<
 
 export interface HeadingProps extends VariantProps<typeof headingVariants> {
   /**
+   * The heading level of the element, where the page's outline needs another one than the
+   * variant's own: a `label` heading that titles a section of a page is an `h2`, not an `h4`.
+   * Levels step one at a time under the page's `h1`.
+   */
+  level?: 1 | 2 | 3 | 4;
+  /**
    * When true, merges Heading styles into the immediate child element instead
    * of wrapping it. Useful for rendering a heading as a router Link.
    */
@@ -129,8 +135,9 @@ export interface HeadingProps extends VariantProps<typeof headingVariants> {
  * ```
  */
 const Heading = React.forwardRef<HTMLElement, HeadingProps>(
-  ({ className, variant = 'section', color, asChild = false, ...props }, ref) => {
-    const Comp = (asChild ? Slot : HEADING_TAG[variant ?? 'section']) as React.ElementType;
+  ({ className, variant = 'section', color, level, asChild = false, ...props }, ref) => {
+    const tag = level ? (`h${level}` as const) : HEADING_TAG[variant ?? 'section'];
+    const Comp = (asChild ? Slot : tag) as React.ElementType;
     return (
       <Comp ref={ref} className={cn(headingVariants({ variant, color }), className)} {...props} />
     );

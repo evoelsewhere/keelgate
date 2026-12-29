@@ -442,12 +442,14 @@ export interface CardTitleProps {
 /**
  * CardTitle
  *
- * Primary heading inside a `CardHeader`. Delegates directly to the Hades
- * `Heading` primitive (variant="label" renders an `<h4>` by default).
+ * Primary heading inside a `CardHeader`, drawn as a Hades `label` heading. It is an `<h2>`: a
+ * card is a section of its page or dialog, and an `<h4>` under the `<h1>` skipped two levels.
  */
 const CardTitle = React.forwardRef<HTMLHeadingElement, CardTitleProps>(
-  ({ className, ...props }, ref) => (
-    <Heading ref={ref} variant="label" className={cn('leading-tight', className)} {...props} />
+  ({ className, children, ...props }, ref) => (
+    <Heading ref={ref} variant="label" asChild className={cn('leading-tight', className)}>
+      <h2 {...props}>{children}</h2>
+    </Heading>
   ),
 );
 CardTitle.displayName = 'CardTitle';

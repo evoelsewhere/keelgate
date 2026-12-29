@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../utils';
+import { TOUCH_LINE_Y } from '../../touch-target';
 
 /**
  * Anchor size variants — control the font size of the anchor text.
@@ -13,7 +14,10 @@ import { cn } from '../../utils';
  *             Use when the Anchor sits inside a Text or Heading component.
  */
 const anchorVariants = cva(
-  'text-accent underline underline-offset-4 hover:no-underline transition-colors duration-150 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-background),0_0_0_4px_var(--color-accent)] rounded-sm',
+  [
+    'text-accent underline underline-offset-4 hover:no-underline transition-colors duration-150 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-background),0_0_0_4px_var(--color-accent)] rounded-sm',
+    TOUCH_LINE_Y,
+  ],
   {
     variants: {
       size: {
