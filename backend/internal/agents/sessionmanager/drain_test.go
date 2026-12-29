@@ -29,7 +29,7 @@ func TestRegistryDrain_Deadline(t *testing.T) {
 	if !reg.Draining() || reg.ActiveCount() != 1 {
 		t.Errorf("draining = %v, active sessions = %d, want true and 1", reg.Draining(), reg.ActiveCount())
 	}
-	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-2"}); !errors.Is(err, ErrDraining) {
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-2", Runner: newStubRunner(nil)}); !errors.Is(err, ErrDraining) {
 		t.Errorf("Create while draining: err = %v, want ErrDraining", err)
 	}
 }
