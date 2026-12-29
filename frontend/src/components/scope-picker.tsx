@@ -233,17 +233,21 @@ export function ScopePicker({
           </Text>
         </Stack>
       ) : (
-        groups.map((group) => (
-          <ScopeGroupCard
-            key={group.key}
-            group={group}
-            selectedSet={selectedSet}
-            forceOpen={query !== ''}
-            filtered={query !== ''}
-            noun={noun}
-            onToggle={toggle}
-          />
-        ))
+        groups.length > 0 && (
+          <Card column divide>
+            {groups.map((group) => (
+              <ScopeGroupRows
+                key={group.key}
+                group={group}
+                selectedSet={selectedSet}
+                forceOpen={query !== ''}
+                filtered={query !== ''}
+                noun={noun}
+                onToggle={toggle}
+              />
+            ))}
+          </Card>
+        )
       )}
     </Stack>
   );
@@ -303,7 +307,7 @@ function countSelected(items: ScopeOption[], selectedSet: Set<string>): number {
   return n;
 }
 
-function ScopeGroupCard({
+function ScopeGroupRows({
   group,
   selectedSet,
   forceOpen,
@@ -329,66 +333,64 @@ function ScopeGroupCard({
   };
 
   return (
-    <Card>
-      <Collapsible open={open}>
-        <CardContent flush>
-          <Stack
-            direction="horizontal"
-            align="center"
-            gap="cozy"
-            padding="cozy"
-            onClick={toggleOpen}
-            style={{ cursor: 'pointer' }}
-          >
-            <Stack onClick={keepRowClosed}>
-              <Checkbox
-                size="md"
-                checked={allSelected}
-                indeterminate={some}
-                onChange={(checked) => toggle(group.all, checked)}
-                aria-label={`Select all ${group.key} ${noun}s`}
-              />
-            </Stack>
-            <Stack grow gap="tight" minWidth="none">
-              <Text as="span" size="supporting" weight="heavy">
-                {group.key}
-              </Text>
-              <Text as="span" size="caption" color="muted" tabular>
-                {counts(selectedInGroup, total, group.fullTotal, filtered, noun)}
-              </Text>
-            </Stack>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`${group.key} ${noun}s`}
-              aria-expanded={open}
-            >
-              <Icon name="chevron-down" rotate={open ? 180 : 0} />
-            </Button>
+    <Collapsible open={open}>
+      <CardContent flush>
+        <Stack
+          direction="horizontal"
+          align="center"
+          gap="cozy"
+          padding="cozy"
+          onClick={toggleOpen}
+          style={{ cursor: 'pointer' }}
+        >
+          <Stack onClick={keepRowClosed}>
+            <Checkbox
+              size="md"
+              checked={allSelected}
+              indeterminate={some}
+              onChange={(checked) => toggle(group.all, checked)}
+              aria-label={`Select all ${group.key} ${noun}s`}
+            />
           </Stack>
-          {open && (
-            <CollapsibleContent>
-              {group.direct.map((o) => (
-                <ScopeRow key={o.scope} option={o} selectedSet={selectedSet} onToggle={toggle} />
-              ))}
-              {group.subs.map((sub) => (
-                <ScopeSubGroup
-                  key={sub.key}
-                  groupKey={group.key}
-                  sub={sub}
-                  selectedSet={selectedSet}
-                  forceOpen={forceOpen}
-                  filtered={filtered}
-                  noun={noun}
-                  onToggle={toggle}
-                />
-              ))}
-            </CollapsibleContent>
-          )}
-        </CardContent>
-      </Collapsible>
-    </Card>
+          <Stack grow gap="tight" minWidth="none">
+            <Text as="span" size="supporting" weight="heavy">
+              {group.key}
+            </Text>
+            <Text as="span" size="caption" color="muted" tabular>
+              {counts(selectedInGroup, total, group.fullTotal, filtered, noun)}
+            </Text>
+          </Stack>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`${group.key} ${noun}s`}
+            aria-expanded={open}
+          >
+            <Icon name="chevron-down" rotate={open ? 180 : 0} />
+          </Button>
+        </Stack>
+        {open && (
+          <CollapsibleContent>
+            {group.direct.map((o) => (
+              <ScopeRow key={o.scope} option={o} selectedSet={selectedSet} onToggle={toggle} />
+            ))}
+            {group.subs.map((sub) => (
+              <ScopeSubGroup
+                key={sub.key}
+                groupKey={group.key}
+                sub={sub}
+                selectedSet={selectedSet}
+                forceOpen={forceOpen}
+                filtered={filtered}
+                noun={noun}
+                onToggle={toggle}
+              />
+            ))}
+          </CollapsibleContent>
+        )}
+      </CardContent>
+    </Collapsible>
   );
 }
 
