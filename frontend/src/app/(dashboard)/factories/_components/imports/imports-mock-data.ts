@@ -10,7 +10,7 @@ export const IMPORT_PREVIEW: RepositoryImportPreview = {
       kind: 'environments',
       name: 'factory-dev',
       label: 'Factory dev',
-      detail: 'keelgate-base · 2 CPU, 4Gi · 14 hosts',
+      detail: 'keelgate-base, 2 CPU and 4Gi, 14 hosts',
       action: 'create',
     },
     {
@@ -45,7 +45,7 @@ export const FULL_PREVIEW: RepositoryImportPreview = {
       kind: 'environments' as const,
       name: `factory-${name}`,
       label: `Factory ${name}`,
-      detail: 'keelgate-base · 1 CPU, 512Mi',
+      detail: 'keelgate-base, 1 CPU and 512Mi',
       action: 'take_over' as const,
     })),
     ...['Scoper', 'Builder', 'Product owner', 'QA', 'Watcher', 'Coordinator', 'Risk reviewer'].map(
