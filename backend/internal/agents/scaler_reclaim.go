@@ -20,6 +20,9 @@ const earlyColdGrace = time.Minute
 // follow-up event that joins the run usually comes sooner.
 const finishedRunGrace = 15 * time.Second
 
+// stoppedRunGrace is finishedRunGrace for a run that a person stopped. Most who stop an agent to correct it write to it by then.
+const stoppedRunGrace = time.Minute
+
 // ownTimeoutGrace is finishedRunGrace for a run whose trigger set an idle timeout of its own.
 const ownTimeoutGrace = 2 * time.Minute
 
@@ -44,7 +47,7 @@ func (s *Scaler) goesColdEarly() bool { return s.cfg.ColdAfter > 0 && s.cfg.MinR
 
 // reclaimMemory frees host memory while waiting runs or sandboxes miss some, for as many of them in turn as it can. Idle
 // agents go cold early: the longest idle first, across tenants, and no more instances than cover what is missing. When they
-// do not hold enough, the trigger runs that finished their work end before their idle timeout, which frees their sandboxes
+// do not hold enough, the runs that finished their work end before their idle timeout, which frees their sandboxes
 // and in time their agents. It frees nothing when all of it would not be enough for the first one.
 func (s *Scaler) reclaimMemory(ctx context.Context, ats []AgentType) {
 	short, err := s.runtime.MemoryShortage(ctx)
@@ -101,7 +104,7 @@ func (s *Scaler) coolIdle(ctx context.Context, idle []idleAgent, missing int64) 
 	}
 }
 
-// finishedRuns are the idle trigger runs that may end early, in the order they end, the memory each frees, and what their
+// finishedRuns are the idle runs that may end early, in the order they end, the memory each frees, and what their
 // sandboxes hold.
 type finishedRuns struct {
 	runs      []Run
@@ -110,12 +113,8 @@ type finishedRuns struct {
 }
 
 func (s *Scaler) finishedRuns(ctx context.Context, ats []AgentType) finishedRuns {
-	now := time.Now()
-	runs, err := s.store.FinishedTriggerRuns(ctx, now.Add(-finishedRunGrace), now.Add(-ownTimeoutGrace))
-	if err != nil || len(runs) == 0 {
-		if err != nil {
-			s.logger.Warn(ctx, "list the finished runs to reclaim memory from failed", logging.Field{Key: "error", Value: err.Error()})
-		}
+	runs := s.listFinished(ctx)
+	if len(runs) == 0 {
 		return finishedRuns{}
 	}
 	sandboxes, err := s.runtime.SandboxMemory(ctx)
@@ -144,20 +143,64 @@ func (s *Scaler) endFinishedRuns(ctx context.Context, f finishedRuns, missing in
 		if f.holds[i] == 0 && !slices.ContainsFunc(f.runs[i+1:last], sameAgent) {
 			continue
 		}
-		ended, err := s.runs.EndFinishedRun(observability.WithTenant(ctx, run.TenantID), run)
-		if err != nil {
-			s.logger.Warn(ctx, "end a finished run to free host memory failed",
-				logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
-			continue
-		}
-		if ended {
-			s.logger.Info(ctx, "ended a finished trigger run early",
-				logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "agent_type_id", Value: run.AgentTypeID},
-				logging.Field{Key: "reason", Value: "a run or a sandbox waits for host memory"},
-				logging.Field{Key: "sandbox_bytes", Value: f.sandboxes[run.ID]})
-		}
+		s.endFinishedRun(ctx, run, "a run or a sandbox waits for host memory", logging.Field{Key: "sandbox_bytes", Value: f.sandboxes[run.ID]})
 	}
 	return true
+}
+
+// endFinishedRun ends the run and logs why.
+func (s *Scaler) endFinishedRun(ctx context.Context, run Run, reason string, more ...logging.Field) {
+	ended, err := s.runs.EndFinishedRun(observability.WithTenant(ctx, run.TenantID), run)
+	if err != nil {
+		s.logger.Warn(ctx, "end a finished run early failed", logging.Field{Key: "run_id", Value: run.ID},
+			logging.Field{Key: "reason", Value: reason}, logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	if ended {
+		s.logger.Info(ctx, "ended a finished run early", append([]logging.Field{{Key: "run_id", Value: run.ID},
+			{Key: "agent_type_id", Value: run.AgentTypeID}, {Key: "reason", Value: reason}}, more...)...)
+	}
+}
+
+// listFinished lists the runs that may end early, in the order they end.
+func (s *Scaler) listFinished(ctx context.Context) []Run {
+	now := time.Now()
+	runs, err := s.store.FinishedRuns(ctx, now.Add(-finishedRunGrace), now.Add(-stoppedRunGrace), now.Add(-ownTimeoutGrace))
+	if err != nil {
+		s.logger.Warn(ctx, "list the finished runs failed", logging.Field{Key: "error", Value: err.Error()})
+		return nil
+	}
+	return runs
+}
+
+// agentShortage is an agent with more work than it may run at once: Waiting due runs, and Over runs at work beyond its
+// total, which happens after somebody lowers it.
+type agentShortage struct{ Waiting, Over int }
+
+// freePlaces ends finished runs of an agent whose other runs wait for a place among its runs at work, one for each that
+// waits. It ends none when all of them would not let one more start.
+func (s *Scaler) freePlaces(ctx context.Context) {
+	short, err := s.store.AgentsShortOfPlaces(ctx)
+	if err != nil {
+		s.logger.Warn(ctx, "list the agents short of places failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	if len(short) == 0 {
+		return
+	}
+	finished := map[string][]Run{}
+	for _, run := range s.listFinished(ctx) {
+		finished[run.AgentTypeID] = append(finished[run.AgentTypeID], run)
+	}
+	for id, agent := range short {
+		runs := finished[id]
+		if len(runs) <= agent.Over {
+			continue
+		}
+		for _, run := range runs[:min(len(runs), agent.Over+agent.Waiting)] {
+			s.endFinishedRun(ctx, run, "a run of the agent waits for its place")
+		}
+	}
 }
 
 // heldByRuns is the memory that ending each run frees, in order. An agent's instances count for the last of its runs,

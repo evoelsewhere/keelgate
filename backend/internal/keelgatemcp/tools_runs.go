@@ -96,8 +96,18 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 			return jsonResult(jc.Post(ctx, caller(ctx), base, "/{runID}/interrupt", nil, a.RunID))
 		})
 
+	addTool(srv, "runs.end",
+		"End a queued, working or waiting run at once and free its sandbox and its place among the agent's runs. "+
+			"The run stays in the lists with its history and takes no more messages.",
+		func(ctx context.Context, a runIDArgs) (*sdk.CallToolResult, error) {
+			if a.RunID == "" {
+				return toolError(errors.New("run_id is required")), nil
+			}
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "/{runID}/end", nil, a.RunID))
+		})
+
 	addTool(srv, "runs.terminate",
-		"Terminate a run and tear down its sandbox.",
+		"Terminate a run, tear down its sandbox and take the run out of the lists. To keep it there, use runs.end.",
 		func(ctx context.Context, a runIDArgs) (*sdk.CallToolResult, error) {
 			if a.RunID == "" {
 				return toolError(errors.New("run_id is required")), nil

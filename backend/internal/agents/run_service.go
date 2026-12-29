@@ -827,6 +827,50 @@ func (s *RunService) TerminateRun(ctx context.Context, id string) error {
 	return nil
 }
 
+// EndRun ends a live run at once and frees its place and its sandbox. The run and its events stay in the lists: an idle one,
+// whose turns are done, as completed, and any other as terminated. A run that already ended is left as it is.
+// Enforces tenant scoping and authz write on the run's agent type.
+func (s *RunService) EndRun(ctx context.Context, id string) error {
+	ctx, span := agentsTracer.Start(ctx, "agents.EndRun")
+	defer span.End()
+
+	run, _, err := s.loadRunToAct(ctx, id)
+	if err != nil {
+		return err
+	}
+	if run.DeletedAt != nil {
+		return ErrNotFound
+	}
+	span.SetAttributes(observability.RunStateKey.String(string(run.State)))
+	// Once the state has changed the rest must follow, also when the caller has gone.
+	ctx = context.WithoutCancel(ctx)
+	// The run may move on between the read and the change, such as from queued to starting.
+	for range endRunAttempts {
+		if run.State.Terminal() {
+			return nil
+		}
+		to := RunStateTerminated
+		if run.State == RunStateIdle {
+			to = RunStateCompleted
+		}
+		if err = s.Transition(ctx, id, run.State, to); err == nil {
+			s.closeReapedSession(ctx, *run)
+			return nil
+		}
+		if !errors.Is(err, ErrConflict) {
+			break
+		}
+		if run, err = s.repo.GetRun(ctx, id); err != nil {
+			break
+		}
+	}
+	observability.RecordFailure(span, err, errSetRunState)
+	return err
+}
+
+// endRunAttempts is how often EndRun tries again when the run changed its state meanwhile.
+const endRunAttempts = 5
+
 // errSetRunState is the static span status for a run state write that failed.
 var errSetRunState = errors.New("set run state")
 
@@ -1892,7 +1936,7 @@ func (s *RunService) reapStale(ctx context.Context, staleDuration, silence, idle
 // other run for long.
 const reapCloseTimeout = 10 * time.Second
 
-// closeReapedSession ends the session of a run the reaper ended, which may still be working on it.
+// closeReapedSession ends the session of a run that ended without it, which may still be working on it.
 func (s *RunService) closeReapedSession(ctx context.Context, run Run) {
 	if run.InstanceID == "" {
 		return
@@ -1904,7 +1948,7 @@ func (s *RunService) closeReapedSession(ctx context.Context, run Run) {
 		err = s.sm.CloseSession(ctx, target, run.ID)
 	}
 	if err != nil && !errors.Is(err, sessionmanager.ErrSessionNotFound) && !errors.Is(err, dockerruntime.ErrNoRecord) {
-		s.logger.Warn(ctx, "close the session of a reaped run failed",
+		s.logger.Warn(ctx, "close the session of an ended run failed",
 			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }

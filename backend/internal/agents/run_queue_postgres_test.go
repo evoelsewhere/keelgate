@@ -2,8 +2,10 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -350,8 +352,9 @@ func ageRun(t *testing.T, r *PostgresRepository, id string, state RunState, age 
 	}
 }
 
-// Only a trigger run that finished and that nobody keeps open may end early, the longest idle first.
-func TestPostgres_FinishedTriggerRuns(t *testing.T) {
+// Only a trigger run that finished and that nobody keeps open, and a run that a person stopped, may end early, the longest
+// idle first.
+func TestPostgres_FinishedRuns(t *testing.T) {
 	r, tenant := testRunRepo(t)
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	ctx := context.Background()
@@ -384,13 +387,77 @@ func TestPostgres_FinishedTriggerRuns(t *testing.T) {
 	message(byAgent, &MessageSender{ID: "agent:1", Type: "AGENT", Name: "Helper"})
 	ageRun(t, r, byAgent, RunStateIdle, 30*time.Second)
 
-	runs, err := r.FinishedTriggerRuns(ctx, time.Now().Add(-finishedRunGrace), time.Now().Add(-ownTimeoutGrace))
+	stop := func(runID, reason string, ago time.Duration) string {
+		if _, err := r.AppendRunEvent(ctx, RunEvent{RunID: runID, EventType: "turn_stopped",
+			Payload: json.RawMessage(`{"reason":"` + reason + `"}`), CreatedAt: time.Now().Add(-ago)}); err != nil {
+			t.Fatal(err)
+		}
+		return runID
+	}
+	person := &MessageSender{ID: "ada", Type: "USER", Name: "Ada"}
+	stopped := stop(mk(nil, RunStateIdle, 2*time.Minute), "user", 2*time.Minute)
+	stop(mk(nil, RunStateIdle, 40*time.Second), "user", 40*time.Second)
+	stop(mk(trigger(0), RunStateIdle, 40*time.Second), "user", 40*time.Second)
+	stoppedTrigger := stop(mk(trigger(900), RunStateIdle, 90*time.Second), "user", 90*time.Second)
+	stop(mk(nil, RunStateIdle, time.Hour), "guardrail", time.Hour)
+	answered := stop(mk(nil, RunStateIdle, time.Hour), "user", time.Hour)
+	message(answered, person)
+	ageRun(t, r, answered, RunStateIdle, time.Hour)
+	stoppedAgain := mk(nil, RunStateIdle, time.Hour)
+	message(stoppedAgain, person)
+	if _, err := r.pool.Exec(ctx, `UPDATE run_messages SET created_at = now() - interval '2 hours' WHERE run_id = $1`, stoppedAgain); err != nil {
+		t.Fatal(err)
+	}
+	ageRun(t, r, stop(stoppedAgain, "user", 50*time.Minute), RunStateIdle, 50*time.Minute)
+
+	runs, err := r.FinishedRuns(ctx, time.Now().Add(-finishedRunGrace), time.Now().Add(-stoppedRunGrace), time.Now().Add(-ownTimeoutGrace))
 	if err != nil {
 		t.Fatal(err)
 	}
 	runs = slices.DeleteFunc(runs, func(run Run) bool { return run.TenantID != tenant })
-	if got := runIDs(runs); !slices.Equal(got, []string{older, newer, byAgent, ownTimeout}) {
-		t.Errorf("finished = %v, want %v", got, []string{older, newer, byAgent, ownTimeout})
+	want := []string{older, stoppedAgain, stopped, stoppedTrigger, newer, byAgent, ownTimeout}
+	if got := runIDs(runs); !slices.Equal(got, want) {
+		t.Errorf("finished = %v, want %v", got, want)
+	}
+}
+
+// An agent is short of places while due runs wait and its runs at work, the idle ones included, fill its total.
+func TestPostgres_AgentsShortOfPlaces(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	past, later := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	agent := func(total int, live []RunState, waits ...*time.Time) string {
+		at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+		if _, err := r.pool.Exec(ctx, `UPDATE agent_types SET max_concurrent_runs = $2 WHERE id = $1`, at.ID, total); err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range live {
+			ageRun(t, r, queueRun(t, r, tenant, at.ID, past, nil), state, 0)
+		}
+		for _, due := range waits {
+			queueRun(t, r, tenant, at.ID, past, due)
+		}
+		return at.ID
+	}
+	full := agent(1, []RunState{RunStateIdle}, &past)
+	lowered := agent(1, []RunState{RunStateIdle, RunStateActive, RunStateCompleted}, &past, &past)
+	agent(2, []RunState{RunStateActive}, &past)
+	agent(1, []RunState{RunStateActive})
+	agent(1, []RunState{RunStateIdle}, &later)
+
+	own := func() map[string]agentShortage {
+		short, err := r.AgentsShortOfPlaces(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		maps.DeleteFunc(short, func(id string, _ agentShortage) bool {
+			at, err := r.GetAgentType(ctx, id)
+			return err != nil || at.TenantID != tenant
+		})
+		return short
+	}
+	if got, want := own(), map[string]agentShortage{full: {Waiting: 1}, lowered: {Waiting: 2, Over: 1}}; !maps.Equal(got, want) {
+		t.Errorf("short of places = %v, want %v", got, want)
 	}
 }
 

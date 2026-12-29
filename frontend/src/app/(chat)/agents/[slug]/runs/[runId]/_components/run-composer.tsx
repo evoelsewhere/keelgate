@@ -2,13 +2,15 @@
 
 /**
  * @tier 3 — run-page-scoped. The composer a live run floats over the foot of its thread: what the
- * agent is doing now, the messages waiting for its next step, and the message field with Send or Stop.
+ * agent is doing now with the button that ends the run, the messages waiting for its next step, and
+ * the message field with Send or Stop.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Button,
+  ConfirmDialog,
   EMPTY_MENTION_VALUE,
   Icon,
   SETTLE_EASING,
@@ -364,13 +366,44 @@ function Strip({
       <Text size="caption" color="muted" truncate role="status" style={{ flex: 1, minWidth: 0 }}>
         {state.text}
       </Text>
-      {closed && (
+      {closed ? (
         <Button size="sm" variant="outline" asChild>
           <Link href={APP_ROUTES.chatWith(run.agent.slug)} onNavigate={() => carryDraft(draft)}>
             New run
           </Link>
         </Button>
+      ) : (
+        allowed && <EndRun queued={run.state === 'pending'} />
       )}
     </Stack>
+  );
+}
+
+/** Ends the run at once, where Stop ends only the turn. A run that left the queue may have a sandbox to lose, so it asks. */
+function EndRun({ queued }: { queued: boolean }) {
+  const { endRun, isEnding } = useRunContext();
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={isEnding}
+        onClick={queued ? endRun : () => setAsking(true)}
+      >
+        {isEnding ? 'Ending…' : 'End run'}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title="End this run?"
+        description="The agent stops, and its sandbox goes with every file that was not pushed or sent. The run stays in the list with what it did, and takes no more messages."
+        confirmLabel="End run"
+        onConfirm={() => {
+          setAsking(false);
+          endRun();
+        }}
+      />
+    </>
   );
 }

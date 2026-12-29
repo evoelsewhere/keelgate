@@ -160,6 +160,10 @@ export interface UseRunReturn extends RunChatState {
   /** Reads the run again after a failed first read. */
   retryLoad: () => void;
   interruptRun: () => void;
+  /** Ends the run at once, which frees its sandbox. */
+  endRun: () => void;
+  /** The server has not answered endRun yet. */
+  isEnding: boolean;
   /** Manually re-open the SSE stream after a terminal failure. */
   reconnect: () => void;
 }
@@ -204,6 +208,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   // Bumped to read everything about the run again after a failed first read.
   const [loadKey, setLoadKey] = useState(0);
   const [stopError, setStopError] = useState<string | null>(null);
+  const [isEnding, setIsEnding] = useState(false);
   const [committedTurns, setCommittedTurns] = useState<Turn[]>([]);
   const [inProgressTurn, setInProgressTurn] = useState<AgentTurn | null>(null);
   const [isPending, setIsPending] = useState(false);
@@ -1098,19 +1103,28 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     reconnect();
   }
 
-  function interruptRun(): void {
+  function halt(action: 'interrupt' | 'end', word: 'stop' | 'end', done: string): Promise<void> {
     setStopError(null);
-    void fetch(`/api/agents/runs/${runId}/interrupt`, { method: 'POST' })
+    return fetch(`/api/agents/runs/${runId}/${action}`, { method: 'POST' })
       .then(async (res) => {
         if (res.ok) return;
         const body = (await res.json().catch(() => ({}))) as { message?: string };
         setStopError(
           res.status === 403
-            ? 'You cannot stop this run.'
-            : (body.message ?? `The run was not stopped (${res.status}).`),
+            ? `You cannot ${word} this run.`
+            : (body.message ?? `The run was not ${done} (${res.status}).`),
         );
       })
-      .catch(() => setStopError('The run was not stopped: the server could not be reached.'));
+      .catch(() => setStopError(`The run was not ${done}: the server could not be reached.`));
+  }
+
+  function interruptRun(): void {
+    void halt('interrupt', 'stop', 'stopped');
+  }
+
+  function endRun(): void {
+    setIsEnding(true);
+    void halt('end', 'end', 'ended').finally(() => setIsEnding(false));
   }
 
   const allTurns: Turn[] = inProgressTurn ? [...committedTurns, inProgressTurn] : committedTurns;
@@ -1154,6 +1168,8 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     returned,
     refusedAsEnded,
     interruptRun,
+    endRun,
+    isEnding,
     reconnect,
   };
 }

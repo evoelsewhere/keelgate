@@ -548,6 +548,7 @@ var toolsWithoutBody = []string{
 	"catalogs.sources.check",
 	"models.providers.refresh",
 	"models.providers.test", // the body is a key to try, which a tool does not take
+	"runs.end",
 	"runs.interrupt",
 	"runs.move_to_front",
 	"runs.run_again",

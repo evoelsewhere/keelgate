@@ -10,7 +10,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { useRun, type UseRunReturn } from '../_hooks/use-run';
 import { isCalm } from '../_lib/calm-run';
 
-type Actions = Pick<UseRunReturn, 'addHumanMessage' | 'interruptRun' | 'reconnect' | 'retryLoad'>;
+type Actions = Pick<
+  UseRunReturn,
+  'addHumanMessage' | 'interruptRun' | 'endRun' | 'reconnect' | 'retryLoad'
+>;
 
 const RunContext = createContext<UseRunReturn | null>(null);
 const LiveTurnsContext = createContext<Pick<UseRunReturn, 'turns' | 'isStreaming' | 'run'> | null>(
@@ -38,6 +41,7 @@ export function RunProvider({
   const [actions] = useState<Actions>(() => ({
     addHumanMessage: (...args) => latest.current.addHumanMessage(...args),
     interruptRun: () => latest.current.interruptRun(),
+    endRun: () => latest.current.endRun(),
     reconnect: () => latest.current.reconnect(),
     retryLoad: () => latest.current.retryLoad(),
   }));
