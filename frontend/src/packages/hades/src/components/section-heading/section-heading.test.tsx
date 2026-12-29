@@ -3,9 +3,9 @@ import { render, screen } from '@testing-library/react';
 import { SectionHeading } from './section-heading';
 
 describe('SectionHeading', () => {
-  it('renders the title as an h3', () => {
+  it('renders the title as an h2', () => {
     render(<SectionHeading title="Identity" description="Who this agent is." />);
-    const heading = screen.getByRole('heading', { level: 3, name: 'Identity' });
+    const heading = screen.getByRole('heading', { level: 2, name: 'Identity' });
     expect(heading).toBeInTheDocument();
   });
 

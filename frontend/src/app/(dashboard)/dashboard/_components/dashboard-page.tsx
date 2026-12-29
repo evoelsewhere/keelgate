@@ -91,7 +91,9 @@ function AddWidgets({
   return (
     <Card role="region" aria-label="Add widgets">
       <Stack gap="cozy" padding="comfortable">
-        <Heading variant="label">Add widgets</Heading>
+        <Heading variant="label" level={2}>
+          Add widgets
+        </Heading>
         {offered.length === 0 ? (
           <Text size="supporting" color="muted">
             Every widget is on your dashboard.

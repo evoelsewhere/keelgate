@@ -354,7 +354,7 @@ export function RolesTab({
         title="Roles"
         description={ROLES_DESCRIPTION}
         about={ABOUT}
-        primaryAction={createButton}
+        primaryAction={initialError === null && roles.length === 0 ? undefined : createButton}
       />
 
       {locked && <ManagedInGitCallout subject="Roles in this tenant" />}

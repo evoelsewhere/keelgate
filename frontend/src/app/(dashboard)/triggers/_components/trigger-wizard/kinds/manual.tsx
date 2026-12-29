@@ -179,7 +179,14 @@ function StepInputs({ state, patch }: StepComponentProps) {
                         </Text>
                       )}
                     </Stack>
-                    <Input readOnly disabled compact placeholder={TYPE_HINT[f.type]} value="" />
+                    <Input
+                      readOnly
+                      disabled
+                      compact
+                      aria-label={`${f.label}, preview`}
+                      placeholder={TYPE_HINT[f.type]}
+                      value=""
+                    />
                   </Stack>
                 ))}
                 <Button size="sm" fullWidth disabled>

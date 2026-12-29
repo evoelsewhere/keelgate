@@ -8,6 +8,7 @@ import {
   Button,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   RadioCard,
@@ -45,43 +46,45 @@ export function AddPersonDialog({ factory, known, onClose, onAdded }: AddPersonD
   }
 
   return (
-    <Modal open onClose={onClose}>
+    <Modal open onClose={onClose} size="wide">
       <ModalHeader
         title={`Add a person to ${factory.name}`}
         description="They reach the agents that are in the factory now and those that join it."
       />
       <ModalBody>
         <Stack gap="comfortable">
-          <UserPicker
-            value={person}
-            onChange={setPerson}
-            except={{
-              ids: known,
-              nobodyLeft: 'Everybody is in this factory already.',
-              onlyThese: 'Who matches is in this factory already. Change the role in the list.',
-            }}
-          />
-          <Stack gap="snug">
-            <SectionLabel>Role</SectionLabel>
-            <RadioGroup
-              value={role}
-              onValueChange={(v) => setChosenRole(v as FactoryRole)}
-              aria-label="Role"
-            >
-              <Stack gap="snug">
-                {FACTORY_ROLES.map((r) => (
-                  <RadioCard
-                    key={r}
-                    value={r}
-                    selected={role === r}
-                    onSelect={() => setChosenRole(r)}
-                    title={ROLE_WORDS[r].title}
-                    description={ROLE_WORDS[r].says}
-                  />
-                ))}
-              </Stack>
-            </RadioGroup>
-          </Stack>
+          <ModalColumns>
+            <UserPicker
+              value={person}
+              onChange={setPerson}
+              except={{
+                ids: known,
+                nobodyLeft: 'Everybody is in this factory already.',
+                onlyThese: 'Who matches is in this factory already. Change the role in the list.',
+              }}
+            />
+            <Stack gap="snug">
+              <SectionLabel>Role</SectionLabel>
+              <RadioGroup
+                value={role}
+                onValueChange={(v) => setChosenRole(v as FactoryRole)}
+                aria-label="Role"
+              >
+                <Stack gap="snug">
+                  {FACTORY_ROLES.map((r) => (
+                    <RadioCard
+                      key={r}
+                      value={r}
+                      selected={role === r}
+                      onSelect={() => setChosenRole(r)}
+                      title={ROLE_WORDS[r].title}
+                      description={ROLE_WORDS[r].says}
+                    />
+                  ))}
+                </Stack>
+              </RadioGroup>
+            </Stack>
+          </ModalColumns>
           {problem && <Alert variant="error">{problem}</Alert>}
         </Stack>
       </ModalBody>

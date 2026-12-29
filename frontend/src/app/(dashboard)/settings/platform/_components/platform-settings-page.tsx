@@ -74,7 +74,9 @@ export function PlatformSettingsPage({
         />
         {themeInUse && (
           <SettingRegion title="Theme in use">
-            <Heading variant="subsection">Theme in use</Heading>
+            <Heading variant="subsection" level={2}>
+              Theme in use
+            </Heading>
             <ThemeInUse values={themeInUse} />
           </SettingRegion>
         )}

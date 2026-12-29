@@ -205,7 +205,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
       className={cn(
         'h-10 px-4 align-middle',
         TABLE_HEAD_ALIGN[align],
-        'text-xs font-medium uppercase tracking-wider text-subtle',
+        'text-xs font-medium text-subtle',
         'whitespace-nowrap',
         '[&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         srOnly && 'sr-only',

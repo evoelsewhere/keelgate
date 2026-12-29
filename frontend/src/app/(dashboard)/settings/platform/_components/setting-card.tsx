@@ -80,7 +80,9 @@ export function SettingHead({ title, description, setting, defaultText }: Settin
   return (
     <Stack gap="snug" minWidth="none" maxWidth="prose">
       <Stack direction="horizontal" align="center" gap="snug" wrap>
-        <Heading variant="subsection">{title}</Heading>
+        <Heading variant="subsection" level={2}>
+          {title}
+        </Heading>
         <Badge variant="secondary">{SOURCE_WORDS[setting.source]}</Badge>
       </Stack>
       <Text size="supporting" color="muted">

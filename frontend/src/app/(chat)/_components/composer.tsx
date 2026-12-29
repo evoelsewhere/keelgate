@@ -109,17 +109,24 @@ export function Composer({
       </Stack>
     );
   }
+  // A tool too long for the line, such as a model's name, takes the next one.
+  const pickers = (
+    <Stack direction="horizontal" align="center" gap="tight" wrap grow={!phone} minWidth="none">
+      {tools}
+    </Stack>
+  );
   return (
     <Stack gap="snug" style={{ padding: '14px 10px 10px 14px' }}>
       {message}
       {alert}
-      <Stack direction="horizontal" align="center" gap="tight" style={{ marginLeft: -6 }}>
-        {add}
-        {/* A tool too long for the line, such as a model's name on a phone, takes the next one. */}
-        <Stack direction="horizontal" align="center" gap="tight" wrap grow minWidth="none">
-          {tools}
+      {/* A phone has no room for the pickers between "+" and Send: they take a line above. */}
+      <Stack gap="tight" style={{ marginLeft: -6 }}>
+        {phone && tools && pickers}
+        <Stack direction="horizontal" align="center" justify="between" gap="tight">
+          {add}
+          {!phone && pickers}
+          {end}
         </Stack>
-        {end}
       </Stack>
     </Stack>
   );

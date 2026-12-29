@@ -9,7 +9,7 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A card with its heading. */
+/** A part of the profile: its heading and space around it, no box (DESIGN.md, the shell). */
 export function Section({
   title,
   description,
@@ -23,7 +23,7 @@ export function Section({
   children: React.ReactNode;
 }) {
   return (
-    <Card>
+    <Card plain>
       <CardContent padded>
         <Stack gap="cozy" minWidth="none">
           <Stack gap="tight">

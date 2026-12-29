@@ -267,7 +267,8 @@ export function ProviderDetailDialog({
       <Modal
         open
         onClose={onClose}
-        size={view === 'edit' ? 'wide' : 'lg'}
+        // The facts carry five actions, which `lg` breaks onto a second line.
+        size={view === 'edit' ? 'wide' : view === 'facts' ? 'xl' : 'lg'}
         dismissOnOutsideClick={view === 'facts'}
       >
         <ModalHeader

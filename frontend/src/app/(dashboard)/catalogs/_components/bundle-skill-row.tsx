@@ -82,7 +82,6 @@ export function BundleSkillRow({
       direction="horizontal"
       align="start"
       gap="snug"
-      paddingInline="relaxed"
       paddingBlock="cozy"
       onClick={rowPress(() => router.push(href))}
       style={{ cursor: 'pointer' }}

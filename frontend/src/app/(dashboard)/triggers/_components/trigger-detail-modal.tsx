@@ -28,6 +28,7 @@ import {
   Icon,
   Input,
   SectionLabel,
+  Show,
   Modal,
   ModalHeader,
   Stack,
@@ -1167,13 +1168,22 @@ function TriggerDetailModalBody({
         description={subtitle}
         actions={
           <Stack direction="horizontal" align="center" gap="comfortable">
+            {/* On a phone the words would squeeze the title into a column, so the dot stands
+                for them there and the section picker names the unsaved section. */}
             {configSections.some((x) => x.dirty) && (
-              <Stack direction="horizontal" align="center" gap="snug">
-                <StatusDot status="degraded" size="sm" />
-                <Text as="span" size="caption" color="subtle">
-                  Unsaved changes
-                </Text>
-              </Stack>
+              <>
+                <Show below="sm" display="inline">
+                  <StatusDot status="degraded" size="sm" role="img" aria-label="Unsaved changes" />
+                </Show>
+                <Show above="sm">
+                  <Stack direction="horizontal" align="center" gap="snug">
+                    <StatusDot status="degraded" size="sm" />
+                    <Text as="span" size="caption" color="subtle">
+                      Unsaved changes
+                    </Text>
+                  </Stack>
+                </Show>
+              </>
             )}
             <Stack direction="horizontal" align="center" gap="snug">
               <Text as="span" size="supporting" color="muted">

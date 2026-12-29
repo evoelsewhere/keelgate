@@ -8,7 +8,18 @@
 
 import { type ReactNode } from 'react';
 import Link from 'next/link';
-import { Anchor, Badge, Card, Heading, Icon, List, ListItem, Stack, Text } from '@keelgate/hades';
+import {
+  Anchor,
+  Badge,
+  Card,
+  Grid,
+  Heading,
+  Icon,
+  List,
+  ListItem,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import { MemoryText } from '@keelgate/app/(dashboard)/memory/_components/memory-text';
 import { STATE_WORDS, repositoryLabel } from '@keelgate/app/(dashboard)/memory/_lib/memory-words';
 import { visible } from '@keelgate/app/(dashboard)/catalogs/_utils/visible';
@@ -107,6 +118,9 @@ function Proposal({ memory: m, slug }: { memory: Memory; slug: string }) {
   );
 }
 
+/** A column where each group has 320px, else one. */
+const GROUPS = 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))';
+
 function Group({ title, children }: { title: string; children: ReactNode[] }) {
   if (!children.length) return null;
   return (
@@ -172,8 +186,10 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
         }
         // The run may have said more since the last read.
         onOpen={() => void reload()}
+        wide
       >
-        <Stack gap="relaxed">
+        {/* The groups stand side by side where there is room; one alone takes the width. */}
+        <Grid gap="relaxed" style={{ gridTemplateColumns: GROUPS, alignItems: 'start' }}>
           <Group title="Started with">
             {atStart.map((m) => (
               <Given key={`${m.id} ${m.version}`} memory={m} />
@@ -187,7 +203,7 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
           <Group title="Proposed by this run">
             {proposal ? [<Proposal key={proposal.id} memory={proposal} slug={slug} />] : []}
           </Group>
-        </Stack>
+        </Grid>
       </RailMore>
     </SetupRow>
   );

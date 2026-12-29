@@ -79,7 +79,9 @@ export function RunPauseCard({ editable }: { editable: boolean }) {
     <SettingRegion title={TITLE}>
       <Stack style={HALVES}>
         <Stack gap="snug" minWidth="none" maxWidth="prose">
-          <Heading variant="subsection">{TITLE}</Heading>
+          <Heading variant="subsection" level={2}>
+            {TITLE}
+          </Heading>
           <Text size="supporting" color="muted">
             For a quiet moment before a deployment. Runs at work go on, and new ones wait in the
             queue. The pause ends by itself.

@@ -62,7 +62,7 @@ function AllFailedLink({
     <Stack direction="horizontal">
       <Anchor asChild size="sm">
         <NextLink href={gradeRunsHref(slug, { grader, question, verdict: 'fail' })}>
-          All failed runs for this question →
+          All failed runs for this question
         </NextLink>
       </Anchor>
     </Stack>
@@ -364,7 +364,9 @@ export function GraderPage({
           <Badge variant={PAGE_BADGE[grader.status]} size="sm">
             {GRADER_STATUS_LABEL[grader.status]}
           </Badge>
-          <Heading variant="label">{graderName(grader)}</Heading>
+          <Heading variant="label" level={2}>
+            {graderName(grader)}
+          </Heading>
           <Text size="caption" color="subtle" mono>
             {grader.name}
           </Text>

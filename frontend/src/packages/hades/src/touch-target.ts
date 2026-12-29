@@ -22,3 +22,10 @@ export const TOUCH_MARGIN =
 /** As `TOUCH_MARGIN`, above and below only, for a control as wide as its own label. */
 export const TOUCH_MARGIN_Y =
   "relative pointer-coarse:before:absolute pointer-coarse:before:-inset-y-[0.8rem] pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']";
+
+/**
+ * For a link in a line of text: 24px to touch with a finger, without moving anything. Smaller than
+ * the margins above, so that a link does not take the taps of the line above or below.
+ */
+export const TOUCH_LINE_Y =
+  "pointer-coarse:relative pointer-coarse:before:absolute pointer-coarse:before:-inset-y-1 pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']";

@@ -12,10 +12,22 @@ export interface EmptyStateProps {
   action?: React.ReactNode;
   /** Draws no card, for use inside a table or a card. */
   bare?: boolean;
+  /**
+   * The state is all the page holds, as when the thing it names was not found or did not load: its
+   * title is then the page's `h1`. Without it the title is an `h2`, under the page's own title.
+   */
+  page?: boolean;
 }
 
 /** Placeholder for a list or page with nothing in it yet: icon, title, description, optional action. */
-export function EmptyState({ icon, title, description, action, bare = false }: EmptyStateProps) {
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  bare = false,
+  page = false,
+}: EmptyStateProps) {
   const body = (
     <Stack
       gap="snug"
@@ -25,9 +37,9 @@ export function EmptyState({ icon, title, description, action, bare = false }: E
       {...(bare && { 'data-slot': 'empty-state' })}
     >
       <Icon name={icon} size="md" container containerVariant="surface-subtle" circle />
-      {/* Small on screen, but the next level below the title of the page it stands in. */}
-      <Heading variant="label" asChild>
-        <h2>{title}</h2>
+      {/* Small on screen whatever its level. */}
+      <Heading variant="label" level={page ? 1 : 2}>
+        {title}
       </Heading>
       {/* A short measure, so the sentence reads in two or three lines. */}
       <Stack maxWidth="card">

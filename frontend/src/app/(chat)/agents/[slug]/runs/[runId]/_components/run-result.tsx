@@ -20,7 +20,7 @@ import {
   type ChangedFile,
   type Filter,
 } from '../_lib/run-activity';
-import { NOWRAP, RING, READING_WIDTH } from '../_lib/run-styles';
+import { NOWRAP, READING_WIDTH } from '../_lib/run-styles';
 import { knownStepOf, type RunView } from '../_lib/run-view';
 import { LineCounts } from './diff-lines';
 import type { MayStart } from './run-actions';
@@ -33,7 +33,7 @@ function Box({ title, children }: { title: string; children: ReactNode }) {
       minWidth="none"
       role="region"
       aria-label={title}
-      style={{ boxShadow: RING, borderRadius: 9, padding: '14px 16px' }}
+      style={{ borderTop: '1px solid var(--color-border-subtle)', paddingTop: 12 }}
     >
       <Text size="caption" color="subtle">
         {title}
@@ -52,7 +52,7 @@ function Row({ children, end }: { children: ReactNode; end: ReactNode }) {
   );
 }
 
-/** A link of a box into another tab. */
+/** A link of a column into another tab. */
 function More({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <Stack direction="horizontal" style={{ marginInlineStart: -6 }}>

@@ -282,6 +282,8 @@ import { Heading } from '@keelgate/hades';
 | `label`      | `h4`            | Card titles, sidebar headers, group labels        |
 | `metric`     | `div`           | Large KPI/stat numbers (not a structural heading) |
 
+`level` (1 to 4) sets the element apart from the look, to keep the heading order of a page: `<Heading variant="label" level={2}>` looks like a label and is an `h2`.
+
 **Heading colors:** `foreground` (default), `muted`, `accent`.
 
 ```tsx

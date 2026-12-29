@@ -180,6 +180,7 @@ export function FactoryPage({ id }: { id: string }) {
     return (
       <Stack role="alert">
         <EmptyState
+          page
           icon={gone ? 'search-x' : 'triangle-alert'}
           title={gone ? 'Factory not found' : 'The factory did not load'}
           description={gone ? 'It may have been deleted.' : read.error}

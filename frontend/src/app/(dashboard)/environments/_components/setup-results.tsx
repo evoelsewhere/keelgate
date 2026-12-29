@@ -74,11 +74,11 @@ function Row({ result, agent }: { result: SetupResult; agent: AgentType | undefi
       </Stack>
       <Text size="micro" color="subtle" tabular>
         <LocalTime at={result.ran_at} format={fmtDateTime} />
-        {result.status !== 'running' && ` · took ${fmtSeconds(result.duration_seconds)}`}
-        {result.size_bytes > 0 && ` · ${formatBytes(result.size_bytes)} kept`}
+        {result.status !== 'running' && `, took ${fmtSeconds(result.duration_seconds)}`}
+        {result.size_bytes > 0 && `, ${formatBytes(result.size_bytes)} kept`}
         {result.expires_at && (
           <>
-            {' · used until '}
+            {', used until '}
             <LocalTime at={result.expires_at} format={fmtDateTime} />
           </>
         )}

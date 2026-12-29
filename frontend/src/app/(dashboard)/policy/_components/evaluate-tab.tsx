@@ -143,7 +143,7 @@ function Check({ scopes, roles }: { scopes: string[]; roles: RoleScopes[] }) {
   }
 
   return (
-    <Card column>
+    <Card plain column>
       <CardHeader compact divider title="Can someone do something?" />
       <CardContent padded>
         <Stack gap="comfortable">
@@ -397,7 +397,7 @@ function Lookup({
   };
 
   return (
-    <Card column>
+    <Card plain column>
       <CardHeader compact divider title="What can someone do?" />
       <CardContent padded>
         <Stack gap="comfortable" minWidth="none">
@@ -463,7 +463,7 @@ export function EvaluateTab({
   initialError,
 }: EvaluateTabProps) {
   return (
-    <Stack gap="comfortable">
+    <Stack gap="loose">
       <PageHeader title="Evaluate" description={EVALUATE_DESCRIPTION} about={ABOUT} />
       <Check scopes={availableScopes} roles={roles} />
       <Lookup initialExplain={initialExplain} initialError={initialError} />

@@ -200,7 +200,7 @@ function IdentityBlock({
     <Stack gap="comfortable">
       {/* The desktop menu's description: who is signed in, without the tenant rows. */}
       <Stack id="account-identity" gap="cozy">
-        <SectionLabel variant="overline">Signed in as</SectionLabel>
+        <SectionLabel>Signed in as</SectionLabel>
         <Stack gap="tight">
           {name && (
             <Text
@@ -233,7 +233,7 @@ function IdentityBlock({
         <>
           <Separator />
           <Stack gap="snug">
-            <SectionLabel variant="overline">Tenant</SectionLabel>
+            <SectionLabel>Tenant</SectionLabel>
             {/* Rows extend past the labels by their own padding, as sidebar nav rows do. */}
             <Stack style={{ marginInline: -12 }}>
               <TenantList
@@ -459,7 +459,7 @@ export function SidebarUserFooter({
             {hasName ? name : email}
           </Text>
           {tenantName && (
-            <Text as="span" size="micro" color="subtle" truncate>
+            <Text as="span" size="micro" color="muted" truncate>
               {tenantName}
             </Text>
           )}

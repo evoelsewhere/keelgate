@@ -75,7 +75,7 @@ const PILL_BASE =
   'mx-0.5 inline-block cursor-text select-none rounded-sm border px-1.5 align-baseline font-mono text-[11.5px] leading-[1.35] whitespace-nowrap data-[caret-adjacent]:ring-1 data-[caret-adjacent]:ring-accent/50';
 
 /** A token the catalog knows about: accent tint, the same family as a Badge. */
-const PILL_KNOWN = 'border-accent/30 bg-accent/15 text-accent';
+const PILL_KNOWN = 'border-accent/30 bg-accent/15 text-accent-hover';
 
 /**
  * A token the catalog does not know about. Not an error the person must fix

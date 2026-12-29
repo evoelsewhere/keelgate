@@ -19,6 +19,7 @@ export function PluginLoadState({
   if (status !== 404) return <LoadErrorAlert error={{ status, message }} />;
   return (
     <EmptyState
+      page
       icon="box"
       title="Plugin not found"
       description="No plugin matches this address."

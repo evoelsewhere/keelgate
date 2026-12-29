@@ -5,13 +5,14 @@
  * that is off alone, so this holds. Which of them were on before is not recorded, so a person chooses what to turn on.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Alert,
   Button,
   Checkbox,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Stack,
@@ -70,8 +71,9 @@ export function PowerDialog({
     setProblems(failed.map((r) => `${r.t.name}: ${r.error}`));
   }
 
+  const long = listed.length > 6;
   return (
-    <Modal open onClose={onClose}>
+    <Modal open onClose={onClose} size={long ? 'wide' : 'md'}>
       <ModalHeader
         title={on ? `Turn on ${name}` : `Pause ${name}`}
         description={
@@ -82,30 +84,32 @@ export function PowerDialog({
       />
       <ModalBody>
         <Stack gap="cozy">
-          {listed.map((t) => {
-            const words = triggerWords(t);
-            const text = `${words.text}${words.value ? ` ${words.value}` : ''}`;
-            const known = t.stats.lastFiredAt === null ? `${text}. Never fired` : text;
-            return on ? (
-              <Checkbox
-                key={t.id}
-                checked={chosen.has(t.id)}
-                disabled={busy}
-                onChange={(checked) =>
-                  setChosen((now) => {
-                    const next = new Set(now);
-                    if (checked) next.add(t.id);
-                    else next.delete(t.id);
-                    return next;
-                  })
-                }
-              >
-                <Named name={t.name} detail={known} />
-              </Checkbox>
-            ) : (
-              <Named key={t.id} name={t.name} detail={text} />
-            );
-          })}
+          <Columns when={long}>
+            {listed.map((t) => {
+              const words = triggerWords(t);
+              const text = `${words.text}${words.value ? ` ${words.value}` : ''}`;
+              const known = t.stats.lastFiredAt === null ? `${text}. Never fired` : text;
+              return on ? (
+                <Checkbox
+                  key={t.id}
+                  checked={chosen.has(t.id)}
+                  disabled={busy}
+                  onChange={(checked) =>
+                    setChosen((now) => {
+                      const next = new Set(now);
+                      if (checked) next.add(t.id);
+                      else next.delete(t.id);
+                      return next;
+                    })
+                  }
+                >
+                  <Named name={t.name} detail={known} />
+                </Checkbox>
+              ) : (
+                <Named key={t.id} name={t.name} detail={text} />
+              );
+            })}
+          </Columns>
           {!on && newStartOn && (
             <Alert variant="info">
               A new trigger that the repository brings starts turned on, also during the pause.
@@ -140,6 +144,11 @@ export function PowerDialog({
       </ModalFooter>
     </Modal>
   );
+}
+
+/** A long list stands in two columns, so the dialog does not run down the window. */
+function Columns({ when, children }: { when: boolean; children: ReactNode }) {
+  return when ? <ModalColumns>{children}</ModalColumns> : children;
 }
 
 function Named({ name, detail }: { name: string; detail: string }) {

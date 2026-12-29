@@ -769,7 +769,7 @@ func describeItem(item repoimport.Item) (label, detail string) {
 		label = t.Spec.DisplayName
 		facts = append(facts, t.Spec.SandboxImage)
 		if t.Spec.Size.Memory != "" {
-			facts = append(facts, t.Spec.Size.CPU+" CPU, "+t.Spec.Size.Memory)
+			facts = append(facts, t.Spec.Size.CPU+" CPU and "+t.Spec.Size.Memory)
 		}
 		if n := len(t.Spec.EgressHosts); n > 0 {
 			facts = append(facts, fmt.Sprintf("%d hosts", n))
@@ -785,7 +785,7 @@ func describeItem(item repoimport.Item) (label, detail string) {
 				}
 			}
 			if len(writes) > 0 {
-				facts = append(facts, "writes "+strings.Join(writes, ", ")+" of "+c.Connection)
+				facts = append(facts, "writes "+strings.Join(writes, " and ")+" of "+c.Connection)
 			}
 		}
 	case *v1.Trigger:
@@ -803,7 +803,7 @@ func describeItem(item repoimport.Item) (label, detail string) {
 	if label == "" {
 		label = item.Resource.Name
 	}
-	return label, strings.Join(facts, " · ")
+	return label, strings.Join(facts, ", ")
 }
 
 // apply writes b through the services that own its items and notes what became of each. An item that is no longer in b

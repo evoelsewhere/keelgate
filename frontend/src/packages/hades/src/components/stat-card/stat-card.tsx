@@ -160,7 +160,7 @@ const StatCard = React.forwardRef<HTMLDivElement, StatCardProps>(
               </li>
             ))}
             {breakdown.length > breakdownLimit && (
-              <li className="pl-4 text-[11px] text-subtle">
+              <li className="pl-4 text-xs text-subtle">
                 +{breakdown.length - breakdownLimit} more
               </li>
             )}
@@ -170,17 +170,17 @@ const StatCard = React.forwardRef<HTMLDivElement, StatCardProps>(
         <div className={cn('mt-[11px]', VALUE_CLASSES, toneVariants({ tone }))}>{value}</div>
       )}
       {detail != null && (
-        <div className={cn('mt-1 text-[11px] text-subtle', toneVariants({ tone: detailTone }))}>
+        <div className={cn('mt-1 text-xs text-subtle', toneVariants({ tone: detailTone }))}>
           {detail}
         </div>
       )}
       {delta != null && (
-        <div className={cn('mt-1 text-[11px]', toneVariants({ tone: deltaTone(delta) }))}>
+        <div className={cn('mt-1 text-xs', toneVariants({ tone: deltaTone(delta) }))}>
           {delta.text}
         </div>
       )}
       {footer != null && (
-        <div className="mt-auto flex justify-end pt-3 text-[11px] text-subtle [&_a]:transition-colors [&_a:hover]:text-foreground">
+        <div className="mt-auto flex justify-end pt-3 text-xs text-subtle [&_a]:transition-colors [&_a:hover]:text-foreground">
           {footer}
         </div>
       )}

@@ -4,10 +4,9 @@ import { useState, useEffect } from 'react';
 import {
   Alert,
   Button,
-  Field,
+  FormField,
   Grid,
   Input,
-  Label,
   NativeSelect,
   SectionLabel,
   SidePanel,
@@ -158,8 +157,7 @@ export function EditorPanel({
           {/* Identity fields */}
           <Stack gap="comfortable">
             <Grid cols={{ base: 1, md: 2 }} gap="comfortable">
-              <Field>
-                <Label>Family</Label>
+              <FormField label="Family">
                 {knownFamilies.length > 0 ? (
                   <NativeSelect
                     disabled={managedInGit}
@@ -183,10 +181,9 @@ export function EditorPanel({
                     placeholder="e.g. anthropic"
                   />
                 )}
-              </Field>
+              </FormField>
 
-              <Field>
-                <Label>Model name</Label>
+              <FormField label="Model name">
                 <Input
                   mono
                   disabled={managedInGit}
@@ -194,22 +191,20 @@ export function EditorPanel({
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                   placeholder="e.g. claude-sonnet-4-6"
                 />
-              </Field>
+              </FormField>
 
-              <Field>
-                <Label>Display name</Label>
+              <FormField label="Display name">
                 <Input
                   disabled={managedInGit}
                   value={draft.displayName}
                   onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
                   placeholder="e.g. Claude Sonnet 4.6"
                 />
-              </Field>
+              </FormField>
             </Grid>
 
             {/* Description spans full width — outside the 2-col grid */}
-            <Field>
-              <Label>Description</Label>
+            <FormField label="Description">
               <Textarea
                 disabled={managedInGit}
                 value={draft.description}
@@ -217,7 +212,7 @@ export function EditorPanel({
                 placeholder="Optional description"
                 rows={2}
               />
-            </Field>
+            </FormField>
 
             <FactList
               stacked

@@ -124,7 +124,7 @@ const NavSection = React.forwardRef<HTMLDivElement, NavSectionProps>(
                 <span
                   data-slot="nav-section-badge"
                   aria-label={badgeLabel}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-muted shadow-[0_0_0_1px_var(--color-border-subtle)]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium leading-none tabular-nums text-muted shadow-[0_0_0_1px_var(--color-border-subtle)]"
                 >
                   {badgeTone !== 'neutral' && (
                     <span

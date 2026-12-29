@@ -72,6 +72,6 @@ const settingsRowLabelVariants = cva(['text-xs', 'font-semibold'], {
 });
 
 /** The supporting line under the label. 11px, muted, in every tone. */
-const settingsRowDescriptionVariants = cva(['mt-[2px]', 'text-[11px]', 'text-muted']);
+const settingsRowDescriptionVariants = cva(['mt-[2px]', 'text-xs', 'text-muted']);
 
 export { settingsRowSurfaceVariants, settingsRowLabelVariants, settingsRowDescriptionVariants };

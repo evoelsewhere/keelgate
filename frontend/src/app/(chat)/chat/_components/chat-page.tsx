@@ -347,6 +347,7 @@ export function ChatPage({
               >
                 {none ? (
                   <EmptyState
+                    page
                     bare
                     icon="bot"
                     title="No agents to start yet"

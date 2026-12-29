@@ -148,7 +148,7 @@ export function ProfilePage({
   };
 
   return (
-    <Stack gap="comfortable" style={{ maxWidth: '60rem' }}>
+    <Stack gap="loose" style={{ maxWidth: '60rem' }}>
       <PageHeader
         title={name}
         leading={<Avatar name={name} size="md" />}

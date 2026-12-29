@@ -54,6 +54,7 @@ export function PrincipalUsageView({
       <Stack gap="comfortable">
         <BackToCallersLink />
         <EmptyState
+          page
           icon="search-x"
           title="Principal not found"
           description={`No user or usage activity was found for "${principalId}". It may not exist, or may belong to a different tenant.`}

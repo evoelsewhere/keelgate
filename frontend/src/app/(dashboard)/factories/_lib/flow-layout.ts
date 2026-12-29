@@ -90,8 +90,8 @@ export interface FlowLayout {
 
 /** Every character of the mono font is 0.6 em wide. */
 export const TITLE_SIZE = 13;
-export const LINE_SIZE = 11.5;
-export const NOTE_SIZE = 11;
+export const LINE_SIZE = 12;
+export const NOTE_SIZE = 12;
 const charWidth = (size: number) => size * 0.6;
 
 /** Beside the icon on the left, and the border on the right. */

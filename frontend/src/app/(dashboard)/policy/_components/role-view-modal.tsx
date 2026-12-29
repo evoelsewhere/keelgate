@@ -7,6 +7,7 @@ import {
   FactList,
   Modal,
   ModalBody,
+  ModalColumns,
   ModalFooter,
   ModalHeader,
   Stack,
@@ -33,25 +34,28 @@ export function RoleViewModal({
   const wide = useIsWide();
   const budget = roleBudgetWords(role.budget);
   return (
-    <Modal open onClose={onClose} size="lg">
+    <Modal open onClose={onClose} size="wide">
       <ModalHeader title={role.role} description="Role" />
       <ModalBody constrained>
-        <Stack gap="comfortable" minWidth="none">
-          {lock !== null && <RoleLockNotice role={role} lock={lock} />}
-          <FactList
-            stacked={!wide}
-            facts={[
-              {
-                label: 'Budget',
-                value: budget ? `${budget.amount}, ${budget.applies.toLowerCase()}` : 'None',
-              },
-              ...(role.created_at
-                ? [{ label: 'Created', value: <LocalTime at={role.created_at} /> }]
-                : []),
-            ]}
-          />
+        {/* What the role is stands beside what it may do. */}
+        <ModalColumns>
+          <Stack gap="comfortable" minWidth="none">
+            {lock !== null && <RoleLockNotice role={role} lock={lock} />}
+            <FactList
+              stacked={!wide}
+              facts={[
+                {
+                  label: 'Budget',
+                  value: budget ? `${budget.amount}, ${budget.applies.toLowerCase()}` : 'None',
+                },
+                ...(role.created_at
+                  ? [{ label: 'Created', value: <LocalTime at={role.created_at} /> }]
+                  : []),
+              ]}
+            />
+          </Stack>
           <ScopeGroups scopes={role.scopes ?? []} />
-        </Stack>
+        </ModalColumns>
       </ModalBody>
       <ModalFooter>
         <Button variant="outline" size="sm" responsiveSize="lg" onClick={onClose}>

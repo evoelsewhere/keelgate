@@ -25,7 +25,7 @@ export function HeadingReveal({ name }: { name?: string }) {
   const words = wordsOf(name);
   return (
     <Stack align="center" textAlign="center">
-      <Heading variant="section">
+      <Heading variant="section" level={1}>
         <Reveal duration={WORD} stagger={STAGGER}>
           {words}
         </Reveal>

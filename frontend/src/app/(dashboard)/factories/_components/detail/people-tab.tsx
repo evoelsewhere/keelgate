@@ -211,7 +211,9 @@ export function PeopleTab({ factory }: { factory: Factory }) {
       {found.wider.length + found.groups.length > 0 && (
         <Stack gap="snug">
           <Stack gap="tight">
-            <Heading variant="label">Access from elsewhere</Heading>
+            <Heading variant="label" level={2}>
+              Access from elsewhere
+            </Heading>
             <Text size="caption" color="muted">
               These reach the factory by a grant or a role of the organization. Change them under{' '}
               <Anchor asChild>

@@ -446,7 +446,7 @@ export function GrantsTab({
         title="Grants"
         description={GRANTS_DESCRIPTION}
         about={ABOUT}
-        primaryAction={createButton}
+        primaryAction={initialError === null && total === 0 && !type ? undefined : createButton}
       />
 
       {scopesError !== null && (
