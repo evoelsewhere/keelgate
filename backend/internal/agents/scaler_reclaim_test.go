@@ -28,6 +28,8 @@ type reclaimFake struct {
 	finished  []Run
 	sandboxes map[string]int64
 	endedRuns []string
+	// short are the agents whose runs wait for a place.
+	short map[string]agentShortage
 }
 
 func newReclaimFake(t *testing.T, missing []int64, states map[string]*idleState) *reclaimFake {
@@ -45,7 +47,14 @@ func (f *reclaimFake) SandboxMemory(context.Context) (map[string]int64, error) {
 	return f.sandboxes, nil
 }
 
-func (f *reclaimFake) FinishedTriggerRuns(_ context.Context, idleBefore, _ time.Time) ([]Run, error) {
+func (f *reclaimFake) AgentsShortOfPlaces(context.Context) (map[string]agentShortage, error) {
+	return f.short, nil
+}
+
+func (f *reclaimFake) FinishedRuns(_ context.Context, idleBefore, stoppedBefore, _ time.Time) ([]Run, error) {
+	if age := time.Since(stoppedBefore); age < stoppedRunGrace || age > stoppedRunGrace+time.Minute {
+		f.t.Errorf("asked for runs stopped for %s, want %s", age, stoppedRunGrace)
+	}
 	if age := time.Since(idleBefore); age < finishedRunGrace || age > finishedRunGrace+time.Minute {
 		f.t.Errorf("asked for runs idle for %s, want %s", age, finishedRunGrace)
 	}
@@ -188,7 +197,7 @@ func TestScalerLetsIdleAgentsGoColdUnderMemoryPressure(t *testing.T) {
 }
 
 // A trigger run that finished its work gives its sandbox, and its agent, to a request that waits.
-func TestScalerEndsFinishedTriggerRunsUnderMemoryPressure(t *testing.T) {
+func TestScalerEndsFinishedRunsUnderMemoryPressure(t *testing.T) {
 	const gib = 1024 * mi
 	run := func(id, agent string) Run { return Run{ID: id, AgentTypeID: agent, TenantID: "tenant-" + agent} }
 	// Each agent has one instance of 1 GiB, and active runs that hold it.
@@ -242,6 +251,32 @@ func TestScalerEndsFinishedTriggerRunsUnderMemoryPressure(t *testing.T) {
 			s.reclaimMemory(context.Background(), f.agents)
 			if !slices.Equal(f.endedRuns, tc.wantEnded) || !slices.Equal(f.deleted, tc.wantGone) {
 				t.Errorf("ended %v and removed %v, want %v and %v", f.endedRuns, f.deleted, tc.wantEnded, tc.wantGone)
+			}
+		})
+	}
+}
+
+// A finished run gives its place to a run of its agent that waits for one, whether or not the host has memory.
+func TestScalerEndsFinishedRunsForThoseThatWaitForAPlace(t *testing.T) {
+	run := func(id, agent string) Run { return Run{ID: id, AgentTypeID: agent, TenantID: "tenant-" + agent} }
+	for name, tc := range map[string]struct {
+		short     map[string]agentShortage
+		finished  []Run
+		wantEnded []string
+	}{
+		"one waits":                         {short: map[string]agentShortage{"a": {Waiting: 1}}, finished: []Run{run("r1", "a"), run("r2", "a")}, wantEnded: []string{"r1"}},
+		"more wait than have finished":      {short: map[string]agentShortage{"a": {Waiting: 3}}, finished: []Run{run("r1", "a")}, wantEnded: []string{"r1"}},
+		"only its own agent's runs":         {short: map[string]agentShortage{"a": {Waiting: 1}}, finished: []Run{run("r1", "b")}},
+		"nobody waits":                      {finished: []Run{run("r1", "a")}},
+		"over its total, one frees none":    {short: map[string]agentShortage{"a": {Waiting: 1, Over: 1}}, finished: []Run{run("r1", "a")}},
+		"over its total, two let one start": {short: map[string]agentShortage{"a": {Waiting: 1, Over: 1}}, finished: []Run{run("r1", "a"), run("r2", "a")}, wantEnded: []string{"r1", "r2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReclaimFake(t, nil, map[string]*idleState{"a": {}, "b": {}})
+			f.short, f.finished = tc.short, tc.finished
+			f.scaler().pass(context.Background())
+			if !slices.Equal(f.endedRuns, tc.wantEnded) {
+				t.Errorf("ended %v, want %v", f.endedRuns, tc.wantEnded)
 			}
 		})
 	}

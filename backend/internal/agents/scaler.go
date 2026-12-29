@@ -39,9 +39,12 @@ type scalerStore interface {
 	ActiveRunsPerInstance(ctx context.Context, agentTypeID string) (map[string]int, error)
 	// LastRunCompletedAt is the completion time of the agent's latest completed run, zero when it has none.
 	LastRunCompletedAt(ctx context.Context, agentTypeID string) (time.Time, error)
-	// FinishedTriggerRuns are the idle runs that may end before their idle timeout, the longest idle first.
-	// A run whose trigger set its own timeout is among them once it was idle since before ownTimeoutBefore.
-	FinishedTriggerRuns(ctx context.Context, idleBefore, ownTimeoutBefore time.Time) ([]Run, error)
+	// FinishedRuns are the idle runs that may end before their idle timeout, the longest idle first. A run that a person
+	// stopped is among them once it was idle since before stoppedBefore, and one whose trigger set its own timeout since
+	// before ownTimeoutBefore.
+	FinishedRuns(ctx context.Context, idleBefore, stoppedBefore, ownTimeoutBefore time.Time) ([]Run, error)
+	// AgentsShortOfPlaces are the agents whose due runs wait only for one of the agent's own runs to end, by agent ID.
+	AgentsShortOfPlaces(ctx context.Context) (map[string]agentShortage, error)
 }
 
 // runEnder ends runs for the scaler.
@@ -99,7 +102,7 @@ type ScalerConfig struct {
 
 // Scaler binds and removes each agent's instances from its runs and instance memory, and rolls the instances a pool
 // template or agent config change left behind. Under memory pressure it lets idle agents go cold early and ends the
-// trigger runs that finished their work (reclaimMemory).
+// runs that finished their work (reclaimMemory). It ends those too when a run waits for their place (freePlaces).
 type Scaler struct {
 	store   scalerStore
 	runtime scalerRuntime
@@ -186,6 +189,7 @@ func (s *Scaler) pass(ctx context.Context) {
 		return true
 	})
 	// First, so that the checks below see the instances that went.
+	s.freePlaces(ctx)
 	s.reclaimMemory(ctx, ats)
 	var g errgroup.Group
 	g.SetLimit(max(s.cfg.Concurrency, 1))

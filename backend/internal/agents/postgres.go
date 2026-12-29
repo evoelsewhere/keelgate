@@ -1502,19 +1502,27 @@ func (r *PostgresRepository) EndedRunsWithSandbox(ctx context.Context) ([]Run, e
 	return out, rows.Err()
 }
 
-// FinishedTriggerRuns returns the idle runs that may end before their idle timeout, the longest idle first: runs a
-// trigger started and no person wrote to, idle since before idleBefore. A trigger that set an idle timeout of its own wants
-// its runs kept for what may follow, so those come last and only when idle since before ownTimeoutBefore.
-func (r *PostgresRepository) FinishedTriggerRuns(ctx context.Context, idleBefore, ownTimeoutBefore time.Time) ([]Run, error) {
+// FinishedRuns returns the idle runs that may end before their idle timeout, the longest idle first: runs a trigger started
+// and no person wrote to, idle since before idleBefore, and runs a person stopped and has not written to since, idle since
+// before stoppedBefore. A trigger that set an idle timeout of its own wants its runs kept for what may follow, so those come
+// last and only when idle since before ownTimeoutBefore.
+func (r *PostgresRepository) FinishedRuns(ctx context.Context, idleBefore, stoppedBefore, ownTimeoutBefore time.Time) ([]Run, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+runColumns+`
 		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id
-		WHERE r.state = 'idle' AND r.deleted_at IS NULL AND r.trigger_id IS NOT NULL
-		  AND r.updated_at < CASE WHEN r.trigger_idle_timeout_secs IS NULL THEN $1::timestamptz ELSE $3 END
-		  AND NOT EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.sender_type = $2)
-		ORDER BY r.trigger_idle_timeout_secs IS NOT NULL, r.updated_at, r.id`, idleBefore, events.PrincipalUser, ownTimeoutBefore)
+		CROSS JOIN LATERAL (SELECT EXISTS (
+		    SELECT 1 FROM run_events e
+		    WHERE  e.run_id = r.id AND e.event_type = 'turn_stopped' AND e.payload->>'reason' = 'user'
+		    AND    NOT EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.created_at > e.created_at)) AS by_person) stopped
+		WHERE r.state = 'idle' AND r.deleted_at IS NULL
+		  AND CASE WHEN stopped.by_person THEN r.updated_at < $4
+		           ELSE r.trigger_id IS NOT NULL
+		                AND r.updated_at < CASE WHEN r.trigger_idle_timeout_secs IS NULL THEN $1::timestamptz ELSE $3 END
+		                AND NOT EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.sender_type = $2) END
+		ORDER BY r.trigger_idle_timeout_secs IS NOT NULL AND NOT stopped.by_person, r.updated_at, r.id`,
+		idleBefore, events.PrincipalUser, ownTimeoutBefore, stoppedBefore)
 	if err != nil {
-		return nil, fmt.Errorf("query finished trigger runs: %w", err)
+		return nil, fmt.Errorf("query finished runs: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) {
 		run, scanErr := scanRun(row)
@@ -1523,6 +1531,33 @@ func (r *PostgresRepository) FinishedTriggerRuns(ctx context.Context, idleBefore
 		}
 		return *run, nil
 	})
+}
+
+// AgentsShortOfPlaces returns the agents whose due runs wait only because the agent has as many runs at work as it may have,
+// with how many of its runs have to end for all of them to start. It returns none while new runs are paused.
+func (r *PostgresRepository) AgentsShortOfPlaces(ctx context.Context) (map[string]agentShortage, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT q.agent_type_id, q.waiting, l.live - at.max_concurrent_runs AS over
+		FROM   (SELECT agent_type_id, COUNT(*) AS waiting FROM runs
+		        WHERE  state = 'pending' AND not_before <= now() AND deleted_at IS NULL GROUP BY agent_type_id) q
+		JOIN   agent_types at ON at.id = q.agent_type_id
+		CROSS  JOIN LATERAL (SELECT COUNT(*) AS live FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) l
+		WHERE  l.live >= at.max_concurrent_runs
+		AND    NOT EXISTS (SELECT 1 FROM run_pause WHERE ends_at > now())`)
+	if err != nil {
+		return nil, fmt.Errorf("query the agents short of places: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]agentShortage{}
+	for rows.Next() {
+		var id string
+		var short agentShortage
+		if err := rows.Scan(&id, &short.Waiting, &short.Over); err != nil {
+			return nil, fmt.Errorf("read an agent short of places: %w", err)
+		}
+		out[id] = short
+	}
+	return out, rows.Err()
 }
 
 // EndRunsWithoutInstance ends the runs of instances that no longer exist. An instance's row is deleted only once its

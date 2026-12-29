@@ -928,7 +928,11 @@ func (f *scalerFake) NoteQueuedRun(_ context.Context, at AgentType) error {
 
 func (f *scalerFake) SandboxMemory(context.Context) (map[string]int64, error) { return nil, nil }
 
-func (f *scalerFake) FinishedTriggerRuns(context.Context, time.Time, time.Time) ([]Run, error) {
+func (f *scalerFake) FinishedRuns(context.Context, time.Time, time.Time, time.Time) ([]Run, error) {
+	return nil, nil
+}
+
+func (f *scalerFake) AgentsShortOfPlaces(context.Context) (map[string]agentShortage, error) {
 	return nil, nil
 }
 
