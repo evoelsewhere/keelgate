@@ -349,7 +349,8 @@ export function KeysView({
       <PageHeader
         title="API keys"
         description={`Keys let tools and scripts use ${productName} as you, with the permissions you give them.`}
-        primaryAction={createButton}
+        // With no key at all the empty state below offers it: one blue button, not two.
+        primaryAction={error === null && keys.length === 0 ? undefined : createButton}
       />
 
       {fitsTable ? (

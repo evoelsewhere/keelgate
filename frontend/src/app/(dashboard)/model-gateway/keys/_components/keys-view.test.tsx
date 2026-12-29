@@ -141,7 +141,8 @@ describe('states', () => {
       'href',
       '/model-gateway/setup',
     );
-    await user.click(screen.getAllByRole('button', { name: 'Create key' })[1]!);
+    // One button, not one more in the page header.
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(props.onCreate).toHaveBeenCalled();
   });
 
