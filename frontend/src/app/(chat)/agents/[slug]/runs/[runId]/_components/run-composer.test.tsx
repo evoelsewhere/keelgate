@@ -1,6 +1,6 @@
 import { createElement, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RunView } from '../_lib/run-view';
 import { carriedDraft, forgetCarriedDraft } from '../../../../../chat/_lib/hand-over';
@@ -12,6 +12,8 @@ const context = vi.hoisted(() => ({
   refusedAsEnded: false,
   returned: null as unknown,
   addHumanMessage: vi.fn(),
+  endRun: vi.fn(),
+  isEnding: false,
 }));
 
 vi.mock('../_context/run-context', () => ({
@@ -57,6 +59,41 @@ describe('Composer states', () => {
     context.refusedAsEnded = false;
     context.returned = null;
     context.addHumanMessage.mockClear();
+    context.endRun.mockClear();
+    context.isEnding = false;
+  });
+
+  it('takes a run out of the queue at once', async () => {
+    render(<Composer run={{ ...run, state: 'pending' }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'End run' }));
+    expect(context.endRun).toHaveBeenCalledOnce();
+  });
+
+  it.each(['starting', 'active', 'idle'] as const)(
+    'asks before it ends a run that is %s, since its files go too',
+    async (state) => {
+      context.isStarting = state === 'starting';
+      render(<Composer run={{ ...run, state }} />);
+      await userEvent.click(screen.getByRole('button', { name: 'End run' }));
+      const dialog = await screen.findByRole('dialog', { name: 'End this run?' });
+      expect(context.endRun).not.toHaveBeenCalled();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'End run' }));
+      expect(context.endRun).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ends a run once, and not one that has ended or that belongs to someone else', () => {
+    context.isEnding = true;
+    const { rerender } = render(<Composer run={{ ...run, state: 'idle' }} />);
+    expect(screen.getByRole('button', { name: 'Ending…' })).toBeDisabled();
+    context.isEnding = false;
+    context.canSteer = false;
+    rerender(<Composer run={{ ...run, state: 'idle' }} />);
+    expect(screen.queryByRole('button', { name: 'End run' })).not.toBeInTheDocument();
+    context.canSteer = true;
+    rerender(<Composer run={{ ...run, state: 'completed' }} />);
+    expect(screen.queryByRole('button', { name: 'End run' })).not.toBeInTheDocument();
   });
 
   it('says that a waiting run waits for a reply, and takes the focus on a wide screen', () => {

@@ -402,6 +402,27 @@ describe('useRun — activity, delivery and stops', () => {
     expect(lastHuman(result.current.turns)).toMatchObject({ delivery: 'delivered' });
   });
 
+  it('ends the run, and says when that did not work', async () => {
+    let status = 500;
+    server.use(
+      http.post('/api/agents/runs/run-1/end', () =>
+        status === 204
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json({ message: 'failed to end run' }, { status }),
+      ),
+    );
+    const { result } = await start();
+    act(() => result.current.endRun());
+    expect(result.current.isEnding).toBe(true);
+    await waitFor(() => expect(result.current.isEnding).toBe(false));
+    expect(result.current.stopError).toBe('failed to end run');
+
+    status = 204;
+    act(() => result.current.endRun());
+    await waitFor(() => expect(result.current.isEnding).toBe(false));
+    expect(result.current.stopError).toBeNull();
+  });
+
   it('places a mid-turn message after what the agent already said, without repeating it', async () => {
     const { result, emit } = await start();
     emit('text_delta', { delta: 'Working on it. ' });

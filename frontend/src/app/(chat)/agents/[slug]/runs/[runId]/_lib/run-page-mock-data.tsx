@@ -750,6 +750,7 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
             )
           : {},
       'POST /api/agents/runs/:id/interrupt': {},
+      'POST /api/agents/runs/:id/end': {},
       'POST /api/agents/runs/:id/run-again': () =>
         Response.json({ message: 'the agent of this run no longer exists' }, { status: 409 }),
     }),

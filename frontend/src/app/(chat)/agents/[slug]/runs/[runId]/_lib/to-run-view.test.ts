@@ -357,6 +357,8 @@ function hookState(over: Partial<UseRunReturn>): UseRunReturn {
     loadStatus: null,
     retryLoad: () => {},
     interruptRun: () => {},
+    endRun: () => {},
+    isEnding: false,
     reconnect: () => {},
     ...over,
   };

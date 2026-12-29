@@ -130,6 +130,7 @@ const REAL_TOOLS: [name: string, description: string][] = [
     'runs.interrupt',
     'Interrupt an active run — stop the current turn without terminating the run.',
   ],
+  ['runs.end', 'End a run at once and free its sandbox. The run stays in the lists.'],
   ['runs.terminate', 'Terminate a run and tear down its sandbox.'],
   ['runs.events', ''],
   [

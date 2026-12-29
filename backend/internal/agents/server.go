@@ -192,6 +192,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("DELETE /api/v1/runs/{id}", c.handleTerminateRun)
 	mux.Handle("POST /api/v1/runs/{id}/messages", c.handleSendMessage)
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
+	mux.Handle("POST /api/v1/runs/{id}/end", c.handleEndRun)
 	mux.Handle("POST /api/v1/runs/{id}/front", c.handleMoveRunToFront)
 	mux.Handle("POST /api/v1/runs/{id}/run-again", c.handleRunAgain)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
@@ -788,6 +789,23 @@ func (c *Controller) handleTerminateRun(w http.ResponseWriter, r *http.Request) 
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
+}
+
+func (c *Controller) handleEndRun(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	if err := c.runs.EndRun(ctx, r.PathValue("id")); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
+		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to end run", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
+
+	api.NoBody(w, http.StatusNoContent)
 }
 
 // invalidMessageRecord reports whether a message was refused for a malformed chain, source, event or sender.

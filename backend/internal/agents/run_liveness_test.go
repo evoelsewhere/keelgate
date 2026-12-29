@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,6 +77,64 @@ func TestEndFinishedRun(t *testing.T) {
 				t.Errorf("state %s, closed %v, sandboxes %v", repo.runs["r1"].State, sm.closedSessions, rt.deletedSandboxes)
 			}
 		})
+	}
+}
+
+// A person ends a run in any live state: its session and sandbox go, and the run stays in the lists.
+func TestEndRun(t *testing.T) {
+	for state, want := range map[RunState]RunState{
+		RunStatePending: RunStateTerminated, RunStateStarting: RunStateTerminated, RunStateActive: RunStateTerminated,
+		RunStateIdle: RunStateCompleted, RunStateCompleted: RunStateCompleted, RunStateFailed: RunStateFailed,
+	} {
+		t.Run(string(state), func(t *testing.T) {
+			f, repo, rt, sm := schedulerService(t)
+			run := Run{ID: "r1", TenantID: "t1", AgentTypeID: "at-1", State: state, InstanceID: testInstanceID(0)}
+			if state == RunStatePending {
+				run.InstanceID = ""
+			}
+			seedRun(t, repo, run)
+			ctx := startCtx()
+
+			if err := f.run.EndRun(ctx, "r1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.run.EndRun(ctx, "r1"); err != nil {
+				t.Errorf("a second click = %v, want nil", err)
+			}
+			got := repo.runs["r1"]
+			if got.State != want || got.DeletedAt != nil {
+				t.Errorf("state %s, deleted_at %v, want %s and none", got.State, got.DeletedAt, want)
+			}
+			var closed, sandboxes int
+			if !state.Terminal() {
+				sandboxes = 1
+				if state != RunStatePending {
+					closed = 1
+				}
+			}
+			if len(sm.closedSessions) != closed || len(rt.deletedSandboxes) != sandboxes {
+				t.Errorf("closed %v and removed the sandboxes %v, want %d and %d", sm.closedSessions, rt.deletedSandboxes, closed, sandboxes)
+			}
+		})
+	}
+}
+
+// A run that starts, or goes idle, while a person ends it ends all the same.
+func TestEndRun_ChangesMeanwhile(t *testing.T) {
+	f, repo, _, sm := schedulerService(t)
+	seedRun(t, repo, Run{ID: "r1", TenantID: "t1", AgentTypeID: "at-1", State: RunStatePending})
+	ctx, leave := context.WithCancel(startCtx())
+	repo.onSetRunState = func() {
+		// The person may have left the page by then too.
+		leave()
+		repo.onSetRunState = nil
+		repo.runs["r1"].State, repo.runs["r1"].InstanceID = RunStateStarting, testInstanceID(0)
+	}
+	if err := f.run.EndRun(ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if repo.runs["r1"].State != RunStateTerminated || !slices.Equal(sm.closedSessions, []string{"r1"}) {
+		t.Errorf("state %s, closed %v, want terminated and r1", repo.runs["r1"].State, sm.closedSessions)
 	}
 }
 

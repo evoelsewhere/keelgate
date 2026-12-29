@@ -370,6 +370,7 @@ export function chatStory({
       'GET /api/agents/types/:slug/runs': { data: [], next_cursor: null },
       'POST /api/agents/runs/:id/messages': {},
       'POST /api/agents/runs/:id/interrupt': {},
+      'POST /api/agents/runs/:id/end': {},
       ...routes,
     }),
     mockEventSource(() => run.events),

@@ -99,7 +99,9 @@ type mockRepository struct {
 	appendRunEventErr error
 	listRunEventsErr  error
 	// onAppendMessage runs once a message is recorded, with mu held.
-	onAppendMessage     func()
+	onAppendMessage func()
+	// onSetRunState runs before a state is set, with mu held.
+	onSetRunState       func()
 	appendRunMessageErr error
 
 	outcomesScope RunScope
@@ -563,6 +565,9 @@ func (m *mockRepository) SetRunState(ctx context.Context, id string, from, to Ru
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.onSetRunState != nil {
+		m.onSetRunState()
+	}
 	r, ok := m.runs[id]
 	if !ok {
 		return ErrNotFound

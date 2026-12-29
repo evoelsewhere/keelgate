@@ -736,6 +736,13 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 		}
 	})
 
+	t.Run("end POSTs to /end", func(t *testing.T) {
+		call("tools/call", map[string]any{"name": "runs.end", "arguments": map[string]any{"run_id": "run-1"}})
+		if gotMethod != http.MethodPost || gotPath != "/api/v1/runs/run-1/end" {
+			t.Errorf("end hit %s %s", gotMethod, gotPath)
+		}
+	})
+
 	t.Run("terminate DELETEs the run", func(t *testing.T) {
 		call("tools/call", map[string]any{"name": "runs.terminate", "arguments": map[string]any{"run_id": "run-1"}})
 		if gotMethod != http.MethodDelete || gotPath != "/api/v1/runs/run-1" {
