@@ -26,29 +26,6 @@ func (n *reprovisionNotifier) ProvisionSandbox(_ context.Context, _ string, _ st
 	return Sandbox{Endpoint: n.endpoint, ExecToken: "tok-" + n.endpoint}, nil
 }
 
-func TestEndpointAlive(t *testing.T) {
-	// A listening socket is alive.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer ln.Close() //nolint:errcheck
-	if !endpointAlive(ln.Addr().String()) {
-		t.Fatalf("expected live listener %s to be alive", ln.Addr())
-	}
-
-	// A closed socket's address is dead (connection refused).
-	ln2, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	dead := ln2.Addr().String()
-	ln2.Close() //nolint:errcheck
-	if endpointAlive(dead) {
-		t.Fatalf("expected closed address %s to be dead", dead)
-	}
-}
-
 func newTestRegistry(t *testing.T, n Notifier) (*Registry, string) {
 	t.Helper()
 	workspaces := t.TempDir()
@@ -102,7 +79,6 @@ func TestProvisionSandbox_LiveCacheReused(t *testing.T) {
 	}
 }
 
-// A later sandbox can hold the address of one that was removed, on the same port.
 func TestProvisionSandbox_AddressOfAnotherSandboxIsNotReused(t *testing.T) {
 	other := startSandbox(t, "another-runs-token")
 	own := startSandbox(t, "own-token")

@@ -247,7 +247,7 @@ func (reg *Registry) mayIdle(ctx context.Context, s *session) bool {
 		return true
 	}
 	// A replacement that failed can leave the sandbox before it in use.
-	if sb, ok := reg.sandboxFromDisk(s.runID); ok && endpointAlive(sb.Endpoint) {
+	if sb, ok := reg.sandboxFromDisk(s.runID); ok && reg.checkExecToken(ctx, sb) == nil {
 		return true
 	}
 	reg.failWithoutSandbox(ctx, s)

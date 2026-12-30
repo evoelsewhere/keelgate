@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -33,9 +32,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// sandboxLivenessTimeout bounds the TCP dial used to check whether a cached
-// sandbox endpoint still points at a live container before reusing it.
-const sandboxLivenessTimeout = 2 * time.Second
+const execTokenCheckTimeout = 5 * time.Second
 
 // egressCanaryMaxWait is the upper bound for waiting on egress to settle after
 // a sandbox container is ready. The enforcement proxy must first learn the new
@@ -781,13 +778,6 @@ type Sandbox struct {
 // The token goes in the run's workspace because Landlock already confines each
 // agent to its own directory, putting a sibling run's token out of reach.
 //
-// Idempotent toward liveness: if the endpoint file already exists AND the
-// sandbox at that address is still reachable, the cached value is returned
-// without contacting keelgate-agents. If the cached endpoint is dead (the container
-// was removed or killed, leaving a stale pointer), it is treated as a miss and a fresh
-// sandbox is provisioned — otherwise callers (keelgate-shell) would keep dialing a
-// corpse. keelgate-agents replaces the dead container and returns the new endpoint.
-//
 // After a fresh provision, ProvisionSandbox gates on egress readiness: it probes
 // outbound connectivity from inside the sandbox (via its gRPC exec server) and
 // retries until a canary request to one of the agent's own allowed hosts gets an
@@ -889,17 +879,16 @@ func provisionOutcome(err error) (phase, message string) {
 	return SandboxPhaseFailed, message
 }
 
-// cachedSandbox returns the run's sandbox from its descriptor when that sandbox
-// still answers. ok is false when there is none.
 func (reg *Registry) cachedSandbox(ctx context.Context, runID string) (string, bool) {
 	disk, ok := reg.sandboxFromDisk(runID)
 	if !ok {
 		return "", false
 	}
-	if !endpointAlive(disk.Endpoint) {
-		reg.logger.Warn(ctx, "Cached sandbox endpoint is dead, re-provisioning",
+	if err := reg.checkExecToken(ctx, disk); err != nil {
+		reg.logger.Warn(ctx, "Cached sandbox did not accept its exec token, re-provisioning",
 			logging.Field{Key: "run_id", Value: runID},
 			logging.Field{Key: "endpoint", Value: disk.Endpoint},
+			logging.Field{Key: "error", Value: err.Error()},
 		)
 		return "", false
 	}
@@ -1182,7 +1171,7 @@ func (reg *Registry) sandboxExec(ctx context.Context, sandbox Sandbox, command s
 	client := execpb.NewExecServiceClient(conn)
 	stream, err := client.Execute(execauth.AsPlatform(execauth.WithToken(ctx, sandbox.ExecToken)), &execpb.ExecuteRequest{Command: command})
 	if err != nil {
-		return false, fmt.Errorf("execute canary: %w", err)
+		return false, fmt.Errorf("execute in sandbox: %w", err)
 	}
 
 	exitCode := 0
@@ -1192,7 +1181,7 @@ func (reg *Registry) sandboxExec(ctx context.Context, sandbox Sandbox, command s
 			break
 		}
 		if recvErr != nil {
-			return false, fmt.Errorf("recv canary: %w", recvErr)
+			return false, fmt.Errorf("receive from sandbox: %w", recvErr)
 		}
 		if ec, ok := resp.Output.(*execpb.ExecuteResponse_ExitCode); ok {
 			exitCode = int(ec.ExitCode)
@@ -1201,20 +1190,11 @@ func (reg *Registry) sandboxExec(ctx context.Context, sandbox Sandbox, command s
 	return exitCode == 0, nil
 }
 
-// endpointAlive reports whether a "host:port" sandbox endpoint accepts a TCP
-// connection within sandboxLivenessTimeout. A successful connect means the
-// sandbox container is up and its gRPC exec server is listening; a failure means the
-// container is gone/unreachable and the endpoint should not be reused.
-func endpointAlive(endpoint string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), sandboxLivenessTimeout)
+func (reg *Registry) checkExecToken(ctx context.Context, sandbox Sandbox) error {
+	ctx, cancel := context.WithTimeout(ctx, execTokenCheckTimeout)
 	defer cancel()
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", endpoint)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
+	_, err := reg.sandboxExec(ctx, sandbox, ":")
+	return err
 }
 
 // drain reads events from a session's runner, persists durable events to the DB,

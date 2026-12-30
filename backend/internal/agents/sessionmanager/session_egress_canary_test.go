@@ -62,7 +62,6 @@ func startStubExecServer(t *testing.T, srv *stubExecServer, opts ...grpc.ServerO
 	return ln.Addr().String()
 }
 
-// startSandbox serves an exec server that takes only token, as a run's sandbox does.
 func startSandbox(t *testing.T, token string) string {
 	t.Helper()
 	return startStubExecServer(t, &stubExecServer{}, grpc.StreamInterceptor(

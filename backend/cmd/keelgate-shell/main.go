@@ -195,10 +195,6 @@ func fetchSandbox() (sandbox, bool, error) {
 	return sandbox{endpoint: sb.Endpoint, token: sb.Token}, ok, err
 }
 
-// reprovisionSandbox asks the session-manager to (re)provision the run's sandbox
-// and returns the fresh gRPC endpoint. The session-manager liveness-checks the
-// existing endpoint and replaces a dead sandbox, then rewrites
-// $WORKSPACE/.sandbox-exec/endpoint, which we re-read here.
 func reprovisionSandbox() (sandbox, error) {
 	smURL := os.Getenv("KEELGATE_SESSION_MANAGER_URL")
 	runID := os.Getenv("KEELGATE_RUN_ID")
