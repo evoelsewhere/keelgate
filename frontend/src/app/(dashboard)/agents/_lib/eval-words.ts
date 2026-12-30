@@ -1,5 +1,6 @@
 /** What the console says about a comparison of two versions, and the counts behind it. */
 
+import { plural } from '@keelgate/utils';
 import type {
   AgentVersion,
   CaseVerdict,
@@ -45,7 +46,7 @@ export const GATES: { value: EvalGate; label: string; sentence: string }[] = [
     value: 'hold',
     label: 'Hold',
     sentence:
-      'A new version is saved once a comparison found no broken case, or when a person gives a reason.',
+      'A new version is saved once a comparison found no broken case and at least half of its cases counted, or when a person gives a reason.',
   },
 ];
 
@@ -72,7 +73,10 @@ function unsureBecause(trial: EvalTrial): string {
     broken.length > 0 && `There is no result for ${namesOf(broken)}.`,
   ].filter((reason) => typeof reason === 'string');
   if (reasons.length) return reasons.join(' ');
-  return 'No case counts: the present version passes none of them three times of three.';
+  const counted = casesWith(trial, 'same').length;
+  return counted > 0
+    ? `Only ${counted} of ${trial.cases.length} cases counted. The present version does not pass the others three times of three.`
+    : 'No case counts: the present version passes none of them three times of three.';
 }
 
 /** The verdict of a comparison, or how far it is, as a word and a sentence. */
@@ -107,7 +111,7 @@ export function trialWords(trial: EvalTrial): { label: string; sentence: string;
     case 'no_difference':
       return {
         label: 'No difference',
-        sentence: 'No broken case found. Small losses do not show in a set this size.',
+        sentence: `${casesWith(trial, 'same').length} of ${plural(trial.cases.length, 'case', 'cases')} counted, and none is broken. Small losses do not show in a set this size.`,
         tone: 'healthy',
       };
     default:

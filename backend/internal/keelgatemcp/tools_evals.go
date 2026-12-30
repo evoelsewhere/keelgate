@@ -15,7 +15,8 @@ func registerEvalTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 
 	forward(srv, "evals.get",
 		"Read an agent's cases, its latest comparisons with their verdicts, and its gate. A verdict is worse, no_difference or "+
-			"unsure. A few cases show that a version broke something. They do not show that one is slightly better or worse.",
+			"unsure. A few cases show that a version broke something. They do not show that one is slightly better or worse. "+
+			"A case that is unstable counts for nothing, and with fewer than half that count the verdict is unsure.",
 		func(ctx context.Context, a gradersListArgs) (json.RawMessage, error) {
 			if err := given("agent_type_id", a.AgentTypeID); err != nil {
 				return nil, err

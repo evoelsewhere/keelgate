@@ -448,8 +448,12 @@ func (s *EvalService) SetGate(ctx context.Context, agentTypeID string, gate Eval
 type heldVersion struct{ verdict TrialVerdict }
 
 func (e *heldVersion) Error() string {
-	if e.verdict == TrialWorse {
+	switch e.verdict {
+	case TrialWorse:
 		return "a comparison found this version worse than the one in use; give untried_reason to save it all the same"
+	case TrialUnsure:
+		return "the comparison of this version could not tell whether it broke something; compare it again on cases that the present version passes, or give untried_reason to save it all the same"
+	case TrialNoDifference:
 	}
 	return "this agent takes no new version before a comparison tried it; compare it first, or give untried_reason to save it all the same"
 }
