@@ -34,7 +34,7 @@ func TestReportEnd_SurvivesALongOutage(t *testing.T) {
 	n := quickNotifier(srv.URL)
 	n.outageLimit = 20 * time.Millisecond
 	reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), n, time.Minute, testBrand)
-	reg.endReportWait = 5 * time.Millisecond
+	reg.reportAgainWait = 5 * time.Millisecond
 	r := newScriptRunner()
 	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
 		t.Fatal(err)

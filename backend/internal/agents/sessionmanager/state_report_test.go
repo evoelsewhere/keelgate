@@ -20,11 +20,10 @@ const testOutageLimit = 10 * time.Millisecond
 // stateServer is keelgate-agents as the state reports of one run see it.
 type stateServer struct {
 	mu sync.Mutex
-	// status answers every request when set, as while keelgate-agents is away.
-	status int
-	// asked counts the state reports received, and taken holds the state of each one accepted.
-	asked int
-	taken []string
+	// failWith, when set, is the status of every answer.
+	failWith int
+	received int
+	taken    []string
 }
 
 func (f *stateServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,10 +37,10 @@ func (f *stateServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if isState {
-		f.asked++
+		f.received++
 	}
-	if f.status != 0 {
-		w.WriteHeader(f.status)
+	if f.failWith != 0 {
+		w.WriteHeader(f.failWith)
 		return
 	}
 	if isState {
@@ -53,13 +52,13 @@ func (f *stateServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (f *stateServer) answer(status int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.status = status
+	f.failWith = status
 }
 
 func (f *stateServer) seen() (int, []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.asked, slices.Clone(f.taken)
+	return f.received, slices.Clone(f.taken)
 }
 
 // outlastReports waits until the notifier has given up on every report made so far.
@@ -74,7 +73,7 @@ func startReporting(t *testing.T) (*Registry, *scriptRunner, *stateServer) {
 	notifier := NewHTTPNotifier(srv.URL, logger)
 	notifier.firstWait, notifier.maxWait, notifier.outageLimit = time.Millisecond, 2*time.Millisecond, testOutageLimit
 	reg := NewRegistry(logger, t.TempDir(), notifier, time.Minute, testBrand)
-	reg.endReportWait = 5 * time.Millisecond
+	reg.reportAgainWait = 5 * time.Millisecond
 	r := newScriptRunner()
 	r.resume = newScriptRunner()
 	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
@@ -97,14 +96,13 @@ func waitForTaken(t *testing.T, server *stateServer, want ...string) {
 
 func TestStateReport_SentAgainUntilTaken(t *testing.T) {
 	tests := []struct {
-		name string
-		// run makes the session report while keelgate-agents is away.
-		run  func(t *testing.T, reg *Registry, r *scriptRunner, server *stateServer)
-		want []string
+		name         string
+		duringOutage func(t *testing.T, reg *Registry, r *scriptRunner, server *stateServer)
+		want         []string
 	}{
 		{
 			name: "the end of a turn",
-			run: func(t *testing.T, _ *Registry, r *scriptRunner, server *stateServer) {
+			duringOutage: func(t *testing.T, _ *Registry, r *scriptRunner, server *stateServer) {
 				server.answer(http.StatusServiceUnavailable)
 				endTurn(t, r)
 			},
@@ -112,7 +110,7 @@ func TestStateReport_SentAgainUntilTaken(t *testing.T) {
 		},
 		{
 			name: "the start of a turn",
-			run: func(t *testing.T, _ *Registry, r *scriptRunner, server *stateServer) {
+			duringOutage: func(t *testing.T, _ *Registry, r *scriptRunner, server *stateServer) {
 				endTurn(t, r)
 				waitForTaken(t, server, "idle")
 				server.answer(http.StatusServiceUnavailable)
@@ -122,7 +120,7 @@ func TestStateReport_SentAgainUntilTaken(t *testing.T) {
 		},
 		{
 			name: "a stopped turn",
-			run: func(t *testing.T, reg *Registry, _ *scriptRunner, server *stateServer) {
+			duringOutage: func(t *testing.T, reg *Registry, _ *scriptRunner, server *stateServer) {
 				server.answer(http.StatusServiceUnavailable)
 				if err := reg.Interrupt(context.Background(), "run-1"); err != nil {
 					t.Fatalf("Interrupt: %v", err)
@@ -132,7 +130,7 @@ func TestStateReport_SentAgainUntilTaken(t *testing.T) {
 		},
 		{
 			name: "a newer report replaces one not taken",
-			run: func(t *testing.T, _ *Registry, r *scriptRunner, server *stateServer) {
+			duringOutage: func(t *testing.T, _ *Registry, r *scriptRunner, server *stateServer) {
 				server.answer(http.StatusServiceUnavailable)
 				endTurn(t, r)
 				pushEvent(t, r, EventTypeTextDelta)
@@ -144,7 +142,7 @@ func TestStateReport_SentAgainUntilTaken(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			reg, r, server := startReporting(t)
 
-			tt.run(t, reg, r, server)
+			tt.duringOutage(t, reg, r, server)
 			outlastReports()
 			server.answer(0)
 
@@ -162,10 +160,10 @@ func TestStateReport_RefusedIsNotSentAgain(t *testing.T) {
 	server.answer(http.StatusConflict)
 
 	endTurn(t, r)
-	waitFor(t, "the report", func() bool { asked, _ := server.seen(); return asked > 0 })
+	waitFor(t, "the report", func() bool { received, _ := server.seen(); return received > 0 })
 	outlastReports()
 
-	if asked, _ := server.seen(); asked != 1 {
-		t.Errorf("state reports = %d, want 1", asked)
+	if received, _ := server.seen(); received != 1 {
+		t.Errorf("state reports = %d, want 1", received)
 	}
 }
