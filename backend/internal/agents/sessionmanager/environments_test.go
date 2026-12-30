@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -270,14 +269,9 @@ func (n *softwareNotifier) ProvisionSandbox(context.Context, string, string, boo
 // A sandbox with software is asked for again even when it still answers: a service that stopped starts there, and the
 // agent is told of it. One without software is taken from the descriptor, as before.
 func TestProvisionSandbox_WithSoftwareAsksAgain(t *testing.T) {
-	var listen net.ListenConfig
-	listener, err := listen.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	addr := startSandbox(t, "tok")
 	for guide, want := range map[string]int32{"## PostgreSQL 18": 2, "": 1} {
-		n := &softwareNotifier{sandbox: Sandbox{Endpoint: listener.Addr().String(), ExecToken: "tok", Software: guide}}
+		n := &softwareNotifier{sandbox: Sandbox{Endpoint: addr, ExecToken: "tok", Software: guide}}
 		reg, ws := newTestRegistry(t, n)
 		setGuardrails(reg, fastGuardrails())
 		hostSession(reg, "run-1")

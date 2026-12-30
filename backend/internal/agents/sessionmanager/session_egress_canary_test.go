@@ -12,6 +12,8 @@ import (
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // ── stub gRPC exec server ─────────────────────────────────────────────────────
@@ -42,13 +44,13 @@ func (s *stubExecServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerS
 
 // startStubExecServer starts a gRPC exec server and returns its address and a
 // stop function.
-func startStubExecServer(t *testing.T, srv *stubExecServer) string {
+func startStubExecServer(t *testing.T, srv *stubExecServer, opts ...grpc.ServerOption) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	gs := grpc.NewServer()
+	gs := grpc.NewServer(opts...)
 	execpb.RegisterExecServiceServer(gs, srv)
 	go func() {
 		if sErr := gs.Serve(ln); sErr != nil {
@@ -58,6 +60,17 @@ func startStubExecServer(t *testing.T, srv *stubExecServer) string {
 	}()
 	t.Cleanup(gs.Stop)
 	return ln.Addr().String()
+}
+
+func startSandbox(t *testing.T, token string) string {
+	t.Helper()
+	return startStubExecServer(t, &stubExecServer{}, grpc.StreamInterceptor(
+		func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			if got, _ := execauth.TokenFrom(stream.Context()); got != token {
+				return status.Error(codes.Unauthenticated, "missing or invalid sandbox exec token")
+			}
+			return handler(srv, stream)
+		}))
 }
 
 // testExecToken is the token the canary is expected to present.

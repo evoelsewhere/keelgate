@@ -26,29 +26,6 @@ func (n *reprovisionNotifier) ProvisionSandbox(_ context.Context, _ string, _ st
 	return Sandbox{Endpoint: n.endpoint, ExecToken: "tok-" + n.endpoint}, nil
 }
 
-func TestEndpointAlive(t *testing.T) {
-	// A listening socket is alive.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer ln.Close() //nolint:errcheck
-	if !endpointAlive(ln.Addr().String()) {
-		t.Fatalf("expected live listener %s to be alive", ln.Addr())
-	}
-
-	// A closed socket's address is dead (connection refused).
-	ln2, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	dead := ln2.Addr().String()
-	ln2.Close() //nolint:errcheck
-	if endpointAlive(dead) {
-		t.Fatalf("expected closed address %s to be dead", dead)
-	}
-}
-
 func newTestRegistry(t *testing.T, n Notifier) (*Registry, string) {
 	t.Helper()
 	workspaces := t.TempDir()
@@ -83,12 +60,7 @@ func writeEndpoint(t *testing.T, workspaces, runID, endpoint string) string {
 }
 
 func TestProvisionSandbox_LiveCacheReused(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer ln.Close() //nolint:errcheck
-	live := ln.Addr().String()
+	live := startSandbox(t, "cached-token")
 
 	n := &reprovisionNotifier{endpoint: "10.0.0.9:50051"}
 	reg, ws := newTestRegistry(t, n)
@@ -104,6 +76,44 @@ func TestProvisionSandbox_LiveCacheReused(t *testing.T) {
 	}
 	if n.calls != 0 {
 		t.Fatalf("expected no re-provision for a live cache, got %d calls", n.calls)
+	}
+}
+
+func TestProvisionSandbox_AddressOfAnotherSandboxIsNotReused(t *testing.T) {
+	other := startSandbox(t, "another-runs-token")
+	own := startSandbox(t, "own-token")
+	n := &softwareNotifier{sandbox: Sandbox{Endpoint: own, ExecToken: "own-token"}}
+	reg, ws := newTestRegistry(t, n)
+	hostSession(reg, "run-1")
+	writeEndpoint(t, ws, "run-1", other)
+
+	for range 3 {
+		got, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false)
+		if err != nil {
+			t.Fatalf("ProvisionSandbox: %v", err)
+		}
+		if got != own {
+			t.Fatalf("endpoint = %q, want the run's own sandbox %q", got, own)
+		}
+	}
+	if got := n.provisions.Load(); got != 1 {
+		t.Errorf("keelgate-agents was asked %d times, want once", got)
+	}
+}
+
+func TestProvisionSandbox_DialsOnlyAnAddressFromTheDescriptor(t *testing.T) {
+	own := startSandbox(t, "own-token")
+	n := &softwareNotifier{sandbox: Sandbox{Endpoint: own, ExecToken: "own-token"}}
+	reg, ws := newTestRegistry(t, n)
+	hostSession(reg, "run-1")
+	writeEndpoint(t, ws, "run-1", "passthrough:///"+startSandbox(t, "cached-token"))
+
+	got, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false)
+	if err != nil {
+		t.Fatalf("ProvisionSandbox: %v", err)
+	}
+	if got != own {
+		t.Errorf("endpoint = %q, want %q from keelgate-agents", got, own)
 	}
 }
 
