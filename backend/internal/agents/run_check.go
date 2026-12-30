@@ -432,5 +432,5 @@ func (s *RunService) firstStart(ctx context.Context, runID string) (firstMessage
 	if err != nil || !found {
 		return message, nil, err
 	}
-	return firstMessage{Content: stored.Message.Content, Mentions: stored.Message.Mentions, Event: stored.Message.Event}, &stored.RunCheck, nil
+	return firstMessage{Content: stored.Message.Content, Mentions: stored.Message.Mentions, Event: stored.Message.Event, RecordDeleted: message.RecordDeleted}, &stored.RunCheck, nil
 }

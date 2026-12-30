@@ -14,6 +14,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
@@ -83,6 +84,12 @@ type Config struct {
 	Policy PolicyConfig `yaml:"policy"`
 
 	Drafts DraftsConfig `yaml:"drafts"`
+
+	RunRecords struct {
+		// KeptDays is for how many days after its end a run keeps its messages and events, and 0 for good. Unset follows
+		// the platform setting of the console.
+		KeptDays *int `yaml:"keptDays"`
+	} `yaml:"runRecords"`
 
 	Agents struct {
 		// SessionManagerImage is the container image for session-manager pool containers.
@@ -390,6 +397,11 @@ func Validate(cfg *Config) error {
 	}
 	if err = validateScheduling(cfg); err != nil {
 		return err
+	}
+	if days := cfg.RunRecords.KeptDays; days != nil {
+		if err = platformsettings.CheckRunRecordDays(*days); err != nil {
+			return fmt.Errorf("runRecords.keptDays: %w", err)
+		}
 	}
 	return validateSessionManager(cfg)
 }

@@ -57,6 +57,24 @@ func TestValidate_Landlock(t *testing.T) {
 	}
 }
 
+// Nothing is deleted by default, and a number of days that is too small stops the start.
+func TestValidate_RunRecords(t *testing.T) {
+	base, err := config.LoadService[Config]("cmd/keelgate-agents", "production")
+	if err != nil {
+		t.Fatalf("load base config: %v", err)
+	}
+	if base.RunRecords.KeptDays != nil {
+		t.Errorf("runRecords.keptDays = %d by default, want none", *base.RunRecords.KeptDays)
+	}
+	for days, valid := range map[int]bool{0: true, 7: true, 3650: true, 6: false, -1: false, 3651: false} {
+		cfg := validConfig()
+		cfg.RunRecords.KeptDays = &days
+		if err := Validate(cfg); (err == nil) != valid {
+			t.Errorf("Validate(keptDays=%d) error = %v, want valid %v", days, err, valid)
+		}
+	}
+}
+
 func TestValidate_Runtime(t *testing.T) {
 	for name, mutate := range map[string]func(*Config){
 		"no network prefix": func(c *Config) { c.Runtime.TenantNetworkPrefix = "" },

@@ -379,7 +379,7 @@ func (m *mockRepository) FirstMessage(_ context.Context, runID string) (firstMes
 	if !ok {
 		return firstMessage{}, ErrNotFound
 	}
-	first := firstMessage{Content: r.InitialMessage, Tagged: r.InitialTagged != ""}
+	first := firstMessage{Content: r.InitialMessage, Tagged: r.InitialTagged != "", RecordDeleted: r.RecordDeletedAt != nil}
 	if evs := m.events[runID]; len(evs) > 0 {
 		var p humanMessagePayload
 		if err := json.Unmarshal(evs[0].Payload, &p); err != nil {

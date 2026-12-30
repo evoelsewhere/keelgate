@@ -8,7 +8,9 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Button, Callout, Stack, Text } from '@keelgate/hades';
+import { LocalTime } from '@keelgate/components/local-time';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { plural } from '@keelgate/utils';
 import { lastError } from '../_lib/run-activity';
 import type { RunView } from '../_lib/run-view';
 import type { MayStart } from './run-actions';
@@ -44,6 +46,19 @@ const Line = ({ children }: { children: ReactNode }) => (
     {children}
   </Text>
 );
+
+/** Stands where the messages and events of the run were. */
+export function RecordDeleted({ record }: { record: NonNullable<RunView['recordDeleted']> }) {
+  return (
+    <Said tone="info" title="The messages and events of this run were deleted">
+      <Line>
+        Deleted on <LocalTime at={record.at} />, when this install kept them for{' '}
+        {plural(record.keptDays, 'day', 'days')} after the end of a run. The summary, the cost and
+        the grades of the run stay.
+      </Line>
+    </Said>
+  );
+}
 
 /** What a person who may start a run can do about one that was cut short. */
 function nextStep(may: MayStart, failed: boolean): string {
@@ -106,15 +121,17 @@ export function RunOutcome({
       );
     }
     case 'terminated': {
-      const next = nextStep(may, false);
+      const did = run.recordDeleted ? '' : 'What it did until then is in Activity.';
+      const says = [did, nextStep(may, false)].filter(Boolean).join(' ');
       return (
         <Said tone="warning" title="This run was stopped before it was done">
-          <Line>What it did until then is in Activity.{next && ` ${next}`}</Line>
+          {says && <Line>{says}</Line>}
         </Said>
       );
     }
     case 'completed':
-      return answered ? null : (
+      // What it said last is not known any more.
+      return answered || run.recordDeleted ? null : (
         <Said tone="info" title="The agent ended without a last message">
           <Line>What it did is in Activity.</Line>
         </Said>

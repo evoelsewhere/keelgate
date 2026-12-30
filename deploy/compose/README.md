@@ -105,6 +105,25 @@ services:
 Agent and sandbox containers follow the engine: with a default driver other than `json-file` or `local` they get no limit
 of their own.
 
+## Messages and events of old runs
+
+keelgate keeps every run with its messages, tool calls and results, which hold what the agents read. On a small disk they
+are likely what grows most. **Platform settings > Messages and events of old runs** deletes them some days after a run ended.
+It is off by default. Turned on, it deletes those of every older run in every organization within the hour, and that cannot
+be undone. The run stays, with its first message, summary, cost and grades, and its page says that the rest was deleted.
+[What stays and what waits](../../backend/cmd/keelgate-agents/README.md#how-long-the-messages-and-events-of-a-run-are-kept).
+
+To set it in a file instead, which the console then shows read-only, add this to `config/cmd.keelgate-agents.yaml`:
+
+```yaml
+runRecords:
+  keptDays: 90   # 7 to 3650, or 0 to keep them for good
+```
+
+**A backup keeps what it holds.** Messages and events that were deleted since are in it until the file is deleted, on every
+machine it was copied to. A restore brings them back, and the next cleanup deletes them again when the setting in the backup
+says so.
+
 ## Back up and restore
 
 ```bash
@@ -172,4 +191,4 @@ On another host, unpack the same release or a later one, and write `.env` with t
 
 If the old encryption keys are lost, `LOST_KEYS=1` restores the rest, and the credentials the command lists must be entered again. A restore that fails says what the install runs on and how to go on. The same command can always be run again, with `REPLACE=1`.
 
-A restore goes back in time. **Access revoked after the backup is valid again**, so revoke it again. Webhooks and events that waited at the time of the backup are handled again, also if they were handled since. Runs that were at work end as failed.
+A restore goes back in time. Messages and events of old runs that were deleted since are back, as is the setting that deletes them. **Access revoked after the backup is valid again**, so revoke it again. Webhooks and events that waited at the time of the backup are handled again, also if they were handled since. Runs that were at work end as failed.

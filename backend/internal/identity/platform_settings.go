@@ -49,7 +49,7 @@ type platformTenants interface {
 }
 
 // SettingView is one setting as the API returns it. Value and Default are a string for the product name and the theme,
-// a number for the days events are kept, an object for the environment sizes and a list of names for the software
+// a number for the days events and run records are kept, an object for the environment sizes and a list of names for the software
 // settings. The theme's are null without one.
 type SettingView struct {
 	Key     string `json:"key"`
@@ -205,7 +205,8 @@ func (p *PlatformSettings) write(ctx context.Context, tenantID string, file plat
 	return settingView(change.Key, row, file)
 }
 
-// Saved returns the values the console holds for the services, without those a file sets and without the theme.
+// Saved returns the values the console holds for the services, without those a file sets, the theme and the days of run
+// records, which keelgate-agents reads from the row as it deletes.
 func (p *PlatformSettings) Saved(ctx context.Context) (platformsettings.Values, error) {
 	var out platformsettings.Values
 	rows, err := p.store.Settings(ctx)
@@ -267,6 +268,8 @@ func defaultSetting(key string) any {
 		return brand.DefaultProductName
 	case platformsettings.KeyEventRetentionDays:
 		return platformsettings.DefaultRetentionDays
+	case platformsettings.KeyRunRecordDays:
+		return 0
 	case platformsettings.KeyEnvironmentSizes:
 		return platformsettings.DefaultSizes()
 	case platformsettings.KeyDisabledSoftware, platformsettings.KeyAcceptedTerms:
@@ -282,6 +285,8 @@ func fileSetting(key string, file platformsettings.Values) (any, bool) {
 		return file.ProductName, true
 	case key == platformsettings.KeyEventRetentionDays && file.EventRetentionDays != 0:
 		return file.EventRetentionDays, true
+	case key == platformsettings.KeyRunRecordDays && file.RunRecordDays != nil:
+		return *file.RunRecordDays, true
 	case key == platformsettings.KeyEnvironmentSizes && file.EnvironmentSizes != nil:
 		return *file.EnvironmentSizes, true
 	}
@@ -320,7 +325,7 @@ func parseStored(key string, raw json.RawMessage) (any, error) {
 		var v string
 		err = json.Unmarshal(raw, &v)
 		return v, wrapSetting(key, err)
-	case platformsettings.KeyEventRetentionDays:
+	case platformsettings.KeyEventRetentionDays, platformsettings.KeyRunRecordDays:
 		var v int
 		err = json.Unmarshal(raw, &v)
 		return v, wrapSetting(key, err)
@@ -370,6 +375,9 @@ func parseSetting(key string, raw json.RawMessage) (any, error) {
 		}
 		return v, nil
 	case int:
+		if key == platformsettings.KeyRunRecordDays {
+			return v, platformsettings.CheckRunRecordDays(v)
+		}
 		return v, platformsettings.CheckRetentionDays(v)
 	case platformsettings.Sizes:
 		return v, v.Check()
@@ -416,6 +424,9 @@ func settingEventValue(key string, raw json.RawMessage) (*events.PlatformSetting
 		}
 		return &events.PlatformSettingValue{ProductName: v}, nil
 	case int:
+		if key == platformsettings.KeyRunRecordDays {
+			return &events.PlatformSettingValue{RunRecordDays: &v}, nil
+		}
 		return &events.PlatformSettingValue{EventRetentionDays: v}, nil
 	case platformsettings.Sizes:
 		size := func(s platformsettings.Size) *events.EnvironmentSize {

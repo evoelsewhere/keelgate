@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS: PlatformSetting[] = [
   },
   { key: 'theme', value: null, default: null, source: 'default', version: 0 },
   { key: 'event_retention_days', value: 30, default: 30, source: 'default', version: 0 },
+  { key: 'run_record_days', value: 0, default: 0, source: 'default', version: 0 },
   { key: 'environment_sizes', value: SIZES, default: SIZES, source: 'default', version: 0 },
   { key: 'disabled_software', value: [], default: [], source: 'default', version: 0 },
   { key: 'accepted_terms', value: [], default: [], source: 'default', version: 0 },
@@ -81,6 +82,14 @@ export const CHANGED_SETTINGS: PlatformSetting[] = [
     default: 30,
     source: 'console',
     version: 3,
+    ...CHANGED,
+  },
+  {
+    key: 'run_record_days',
+    value: 180,
+    default: 0,
+    source: 'console',
+    version: 1,
     ...CHANGED,
   },
   {

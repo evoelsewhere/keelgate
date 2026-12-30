@@ -203,6 +203,7 @@ const SETTING_WORDS: Record<string, string> = {
   product_name: 'product name',
   theme: 'theme',
   event_retention_days: 'days events are kept',
+  run_record_days: 'days runs keep their messages and events',
   environment_sizes: 'environment sizes',
   disabled_software: 'software turned off',
   accepted_terms: 'software terms accepted',

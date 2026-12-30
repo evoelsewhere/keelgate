@@ -230,6 +230,24 @@ describe('RunPage tabs', () => {
     expect(screen.getByText('Nothing has happened yet.')).toBeInTheDocument();
   });
 
+  it('says under each tab that the messages and events of a run were deleted', async () => {
+    serve('completed', []);
+    Object.assign(ctx.value.run as object, {
+      record_deleted_at: '2026-12-20T12:00:00Z',
+      record_kept_days: 30,
+    });
+    renderWithProviders(<RunPage />);
+    for (const name of ['Result', 'Activity']) {
+      await userEvent.click(screen.getByRole('tab', { name }));
+      expect(screen.getByRole('tabpanel')).toHaveTextContent(
+        'The messages and events of this run were deletedDeleted on Dec 20, 2026, when this install kept them for 30 days after the end of a run.',
+      );
+      expect(screen.getByRole('tabpanel')).not.toHaveTextContent(
+        /without a last message|Nothing has happened|is in Activity/,
+      );
+    }
+  });
+
   it('says why a run failed over its last words', () => {
     serve('failed', [
       ...TURNS,

@@ -27,6 +27,15 @@ type runEventsPage struct {
 	Events  []map[string]json.RawMessage `json:"events"`
 	NextSeq int64                        `json:"next_seq"`
 	HasMore bool                         `json:"has_more"`
+	// RecordDeletedAt is set for a run whose messages and events were deleted, RecordKeptDays days after it ended.
+	RecordDeletedAt string `json:"record_deleted_at"`
+	RecordKeptDays  int    `json:"record_kept_days"`
+}
+
+// recordDeletedNote says what happened to the events that are not there.
+func (p runEventsPage) recordDeletedNote() string {
+	return fmt.Sprintf("the messages and events of this run were deleted at %s, as they are here %d days after a run ends; "+
+		"only its state changes and errors are left", p.RecordDeletedAt, p.RecordKeptDays)
 }
 
 // shapeRunEvents turns a backend events page into the compact page runs.events
@@ -63,7 +72,11 @@ func shapeRunEvents(body json.RawMessage, afterSeq int64, eventTypes []string) (
 			kept = append(kept, shaped.event)
 		}
 	}
-	return json.Marshal(map[string]any{"events": kept, "next_seq": nextSeq, "has_more": hasMore})
+	out := map[string]any{"events": kept, "next_seq": nextSeq, "has_more": hasMore}
+	if page.RecordDeletedAt != "" {
+		out["note"] = page.recordDeletedNote()
+	}
+	return json.Marshal(out)
 }
 
 type shapedEvent struct {

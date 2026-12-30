@@ -128,6 +128,43 @@ restart does not start the time again. A sandbox that needs the volume takes its
 most, holds the row while it removes the volume, so a volume is never removed under a sandbox that starts, also with two
 processes. The next sandbox that needs a removed one fills it again from its image.
 
+## How long the messages and events of a run are kept
+
+For good, unless the install says otherwise. With a number of days in the platform setting `run_record_days`, the messages
+(`run_messages`) and events (`run_events`) of a run are deleted that many days after it ended. The setting is on the page
+Platform settings, or `runRecords.keptDays` in a file, which wins over the console: 7 to 3650 days, or 0 for good.
+
+**What stays**: the row of the run with its first message, its summary and what started it, what it cost
+(`inference_usage`), its grades, the memories it proposed, and its events of the types `run_state` and `run_error`. A Grader
+grades a run again from the copy of the run it stored with the first grade (`grade_states`), which stays too.
+
+**What waits.** A run that has not ended keeps its record whatever its age. An ended one keeps it while something unfinished
+reads it:
+
+- a grade, a regrade or a recompute that is queued,
+- the folder of an eval case that the run prepares, or the check of its result in a comparison,
+- the second attempt of a trigger's delivery after the run was lost,
+- a memory it proposed that waits for a person, 30 days at most.
+
+**Without its record a run says so.** The API gives `record_deleted_at` and `record_kept_days` with the run and with
+`GET /api/v1/runs/{id}/events`, whose stream starts with a `record_deleted` event. What read the record:
+
+| Reader | Without the record |
+| --- | --- |
+| The run's page, `runs.events` and `runs.event_get` of the management MCP server | say when it was deleted, and show the state changes and errors that are left |
+| The time of a ticket, why runs failed, the nightly tidying | work as before, from `run_state` and `run_error` |
+| Run again | works from the first message. When that tagged something, such as a repository, it is refused and says why, since what was tagged is not known any more |
+| The second attempt of a delivery | is refused: whether the run got another message is not known |
+| A run tagged in a message | the agent is told that its messages and events were deleted |
+| Save as case | is not offered. A case that was made from the run holds its own copy of the message |
+| A grade without a stored copy of the run | is not made, as it would grade a run that did nothing |
+
+**The sweep** runs at the start and every hour, in every process, and one of them deletes at a time. A batch is one
+transaction of at most 50 runs, and ends after the run that brings it to 5000 rows. A run's rows go together with its mark,
+so a stop leaves a run whole or done. Each batch reads the setting and holds it until it commits: nothing more is deleted
+once a change was saved. A setting that cannot be read, or is out of bounds, deletes nothing and is logged as an error.
+Postgres uses the freed space for new rows, but the files on the disk do not get smaller by themselves.
+
 ## Placement and the host memory budget
 
 `agents.scheduling.hostMemoryBudget` is the sum of the hard memory limits the runtime may hold, or `auto` for the

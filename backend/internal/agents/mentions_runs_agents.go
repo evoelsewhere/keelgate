@@ -48,11 +48,11 @@ func (m *runMentions) resolve(ctx context.Context, q *mentionQuery, id string) (
 	if run.DeletedAt != nil {
 		return taggedThing{}, errMentionNotFound
 	}
-	first, err := m.store.FirstRunMessage(ctx, run.ID)
+	first, deleted, err := m.store.FirstRunMessage(ctx, run.ID)
 	if err != nil {
 		return taggedThing{}, err
 	}
-	data := &taggedRun{id: run.ID, firstMessage: first, outcome: string(run.State)}
+	data := &taggedRun{id: run.ID, firstMessage: first, recordDeleted: deleted, outcome: string(run.State)}
 	if run.Summary != nil {
 		data.summary = *run.Summary
 	}

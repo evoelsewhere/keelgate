@@ -142,6 +142,7 @@ func realMain() error {
 	runSvc.StartScheduler(ctx)
 	go scaler.Start(ctx)
 	go draftSvc.StartReaper(ctx)
+	go agents.NewRunRecordSweeper(repo, agentsConfig.Current.RunRecords.KeptDays, logger).Start(ctx)
 	run(ctx, logger, server, runSvc, rt, metrics)
 	return nil
 }

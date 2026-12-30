@@ -42,6 +42,7 @@ import { Grades, RunRail } from './run-rail';
 import { RunLoadFailure, RunLoading } from './run-load-state';
 import { RunHeader, stateLabel } from './run-header';
 import { MoveToFront } from './move-to-front';
+import { RecordDeleted } from './run-outcome';
 import { RunResult } from './run-result';
 import { RunStart } from './run-start';
 import { Composer } from './run-composer';
@@ -250,7 +251,11 @@ export function RunPage({
                         {/* The header's own line runs on under it, across the whole pane. */}
                         <TabsList aria-label="Parts of the run" style={{ boxShadow: 'none' }}>
                           <Tab value="result" label="Result" />
-                          <Tab value="activity" label="Activity" count={calls} />
+                          <Tab
+                            value="activity"
+                            label="Activity"
+                            count={run.recordDeleted ? undefined : calls}
+                          />
                           {files.length > 0 && (
                             <Tab value="changes" label="Changes" count={files.length} />
                           )}
@@ -300,8 +305,12 @@ export function RunPage({
                                 onFilter={onFilter}
                                 unfolded={opened?.atWork ?? true}
                                 start={
-                                  run.state &&
-                                  STARTING.includes(run.state) && <RunStart run={run} />
+                                  run.recordDeleted ? (
+                                    <RecordDeleted record={run.recordDeleted} />
+                                  ) : (
+                                    run.state &&
+                                    STARTING.includes(run.state) && <RunStart run={run} />
+                                  )
                                 }
                               />
                               {!live && (

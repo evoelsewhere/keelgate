@@ -13,6 +13,7 @@ import { LastBackup } from './last-backup';
 import { ProductNameCard } from './product-name-setting';
 import { RetentionCard } from './retention-setting';
 import { RunPauseCard } from './run-pause-setting';
+import { RunRecordCard } from './run-record-setting';
 import { SettingRegion } from './setting-card';
 import { SizesCard } from './sizes-setting';
 import { SoftwareCard } from './software-setting';
@@ -99,6 +100,7 @@ export function PlatformSettingsPage({
     const name = find(view, 'product_name');
     const theme = find(view, 'theme');
     const retention = find(view, 'event_retention_days');
+    const records = find(view, 'run_record_days');
     const sizes = find(view, 'environment_sizes');
     const disabled = find(view, 'disabled_software');
     const terms = find(view, 'accepted_terms');
@@ -141,6 +143,7 @@ export function PlatformSettingsPage({
           />
         )}
         {retention && <RetentionCard setting={retention} editable={editable} onChanged={reload} />}
+        {records && <RunRecordCard setting={records} editable={editable} onChanged={reload} />}
         {sizes && <SizesCard setting={sizes} editable={editable} onChanged={reload} />}
         {disabled && terms && (
           <SoftwareCard disabled={disabled} terms={terms} editable={editable} onChanged={reload} />

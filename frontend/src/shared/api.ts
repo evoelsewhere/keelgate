@@ -862,6 +862,9 @@ export interface Run {
   link_chain_id?: string;
   /** The failed run this run runs again. */
   rerun_of?: string;
+  /** When the run's messages and events were deleted, `record_kept_days` days after it ended. */
+  record_deleted_at?: string;
+  record_kept_days?: number;
   /** An agent's work started the run through a trigger, and no person did. */
   handed_over?: boolean;
   /** The runs that went on with this run's work, oldest first. On run list rows and a chain's open run. */

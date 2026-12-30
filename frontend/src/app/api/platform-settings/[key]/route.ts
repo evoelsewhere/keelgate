@@ -22,6 +22,7 @@ const KEYS = new Set([
   'product_name',
   'theme',
   'event_retention_days',
+  'run_record_days',
   'environment_sizes',
   'disabled_software',
   'accepted_terms',

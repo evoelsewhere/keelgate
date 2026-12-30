@@ -242,6 +242,8 @@ func (w *GradeWorker) grade(ctx context.Context, job gradeJob) outcome {
 
 	snap, wait, err := w.snapshot(ctx, job)
 	switch {
+	case errors.Is(err, ErrRunRecordDeleted):
+		return outcome{drop: true, err: err}
 	case err != nil:
 		return failed(&base, err)
 	case wait:
@@ -326,6 +328,12 @@ func (w *GradeWorker) snapshot(ctx context.Context, job gradeJob) (grading.Snaps
 	events, err := w.store.ListRunEvents(ctx, job.RunID, 0)
 	if err != nil {
 		return grading.Snapshot{}, false, err
+	}
+	// What is left of a deleted record would be graded as a run that did nothing.
+	if run, runErr := w.store.GetRun(ctx, job.RunID); runErr != nil {
+		return grading.Snapshot{}, false, runErr
+	} else if run.RecordDeletedAt != nil {
+		return grading.Snapshot{}, false, ErrRunRecordDeleted
 	}
 	in := make([]grading.Event, len(events))
 	for i, e := range events {

@@ -60,6 +60,10 @@ func TestOperatorValues(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, Values{}) {
 		t.Fatalf("values without files = %+v, %v", got, err)
 	}
+	files[agentsModule] = map[string]any{"runRecords": map[string]any{"keptDays": 0}}
+	if got, err = operatorValues(overlay); err != nil || got.RunRecordDays == nil || *got.RunRecordDays != 0 {
+		t.Errorf("run record days of a file with 0 = %+v, %v, want 0 as a value of the file", got.RunRecordDays, err)
+	}
 	files[brandModule] = map[string]any{"productName": "Acme"}
 	files[eventsModule] = map[string]any{"retention": map[string]any{"defaultDays": 7}}
 	files[agentsModule] = map[string]any{"agents": map[string]any{"environments": map[string]any{

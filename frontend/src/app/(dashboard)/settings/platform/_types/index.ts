@@ -28,6 +28,8 @@ interface SettingOf<K extends string, V> {
 export type ProductNameSetting = SettingOf<'product_name', string>;
 export type ThemeSetting = SettingOf<'theme', string | null>;
 export type RetentionSetting = SettingOf<'event_retention_days', number>;
+/** For how many days after its end a run keeps its messages and events; 0 keeps them for good. */
+export type RunRecordSetting = SettingOf<'run_record_days', number>;
 export type SizesSetting = SettingOf<'environment_sizes', EnvironmentSizes>;
 /** The catalogue entries turned off, and those whose terms were accepted. */
 export type DisabledSoftwareSetting = SettingOf<'disabled_software', string[]>;
@@ -36,6 +38,7 @@ export type PlatformSetting =
   | ProductNameSetting
   | ThemeSetting
   | RetentionSetting
+  | RunRecordSetting
   | SizesSetting
   | DisabledSoftwareSetting
   | AcceptedTermsSetting;

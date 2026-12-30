@@ -25,6 +25,8 @@ export function SaveCase() {
     !!agentType?.can_edit &&
     agentType.identity_mode !== 'delegated' &&
     !TRIAL_AGENT.test(agentType.slug);
+  // The first message is gone with the record, and a case needs one.
+  if (run?.record_deleted_at) return null;
   if (!agentType || !run || !mayTry || runState === null || !ENDED.has(runState)) return null;
 
   if (saved)

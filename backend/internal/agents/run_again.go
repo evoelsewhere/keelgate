@@ -46,6 +46,8 @@ type firstMessage struct {
 	Mentions []Mention
 	Tagged   bool
 	Event    *RunEventSummary
+	// RecordDeleted says that the run's events were deleted, and Mentions and Event with them.
+	RecordDeleted bool
 }
 
 // RunAgain starts a new run of a failed run's agent with the same first message. It belongs to the caller: nothing of
@@ -91,6 +93,9 @@ func (s *RunService) rerunRequest(ctx context.Context, run Run) (StartRunRequest
 		return StartRunRequest{}, err
 	}
 	// Tags without a record of what they name would leave the agent with bare names.
+	if first.RecordDeleted && first.Tagged {
+		return StartRunRequest{}, fmt.Errorf("%w, and with them what its first message tags: start a new run", ErrRunRecordDeleted)
+	}
 	if first.Content == "" || first.Tagged && len(first.Mentions) == 0 {
 		return StartRunRequest{}, ErrNoFirstMessage
 	}
@@ -134,6 +139,10 @@ func (s *RunService) triggerRerun(ctx context.Context, req StartRunRequest) (Sta
 	message, check, err := s.firstStart(ctx, first.ID)
 	if err != nil {
 		return req, err
+	}
+	if message.RecordDeleted {
+		// Whether it got another message is not known any more.
+		return req, fmt.Errorf("%w: %w", ErrRerunRefused, ErrRunRecordDeleted)
 	}
 	return StartRunRequest{
 		CheckFirst: check, TenantID: req.TenantID, AgentTypeID: req.AgentTypeID, InitialMessage: message.Content, Event: message.Event,
@@ -192,7 +201,7 @@ func runAgainError(err error) (apiErr *api.APIError, logged error) {
 		return api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil), nil
 	case errors.Is(err, ErrRunAgainRefused), errors.Is(err, ErrRunAgainStarterOnly):
 		return api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil), nil
-	case errors.Is(err, ErrRunNotFailed), errors.Is(err, ErrNoFirstMessage), errors.Is(err, ErrRunAgainAgentGone), errors.Is(err, ErrRunAgainOpen):
+	case errors.Is(err, ErrRunNotFailed), errors.Is(err, ErrNoFirstMessage), errors.Is(err, ErrRunRecordDeleted), errors.Is(err, ErrRunAgainAgentGone), errors.Is(err, ErrRunAgainOpen):
 		return api.ConflictError(api.ErrCodeConflict, err.Error(), nil), nil
 	}
 	return startRunError(err)
@@ -213,11 +222,11 @@ func (r *PostgresRepository) FirstMessage(ctx context.Context, runID string) (fi
 	var m firstMessage
 	var recorded []byte
 	err := r.pool.QueryRow(ctx, `
-		SELECT r.initial_message, r.initial_tagged <> '', (
+		SELECT r.initial_message, r.initial_tagged <> '', r.record_deleted_at IS NOT NULL, (
 		    SELECT e.payload FROM run_events e
 		    WHERE e.run_id = r.id AND e.event_type = $2 AND e.payload->>'content' = r.initial_message
 		    ORDER BY e.sequence_no LIMIT 1)
-		FROM runs r WHERE r.id = $1`, runID, eventHumanMessage).Scan(&m.Content, &m.Tagged, &recorded)
+		FROM runs r WHERE r.id = $1`, runID, eventHumanMessage).Scan(&m.Content, &m.Tagged, &m.RecordDeleted, &recorded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}

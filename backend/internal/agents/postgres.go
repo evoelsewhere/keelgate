@@ -619,7 +619,7 @@ const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.instance_id, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
 	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider, r.trigger_idle_timeout_secs,
-	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text, r.skills, r.reasoning_effort, COALESCE(r.model_id, ''), COALESCE(r.model_choice, ''), COALESCE(r.rerun_of, '')`
+	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text, r.skills, r.reasoning_effort, COALESCE(r.model_id, ''), COALESCE(r.model_choice, ''), COALESCE(r.rerun_of, ''), r.record_deleted_at, COALESCE(r.record_kept_days, 0)`
 
 // GetRun returns the run, a terminated one included.
 func (r *PostgresRepository) GetRun(ctx context.Context, id string) (*Run, error) {
@@ -1807,6 +1807,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
 		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID, &r.Skills, &r.ReasoningEffort, &r.ModelID, &r.modelChoice, &r.RerunOf,
+		&r.RecordDeletedAt, &r.RecordKeptDays,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

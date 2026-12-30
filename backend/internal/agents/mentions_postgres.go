@@ -81,18 +81,19 @@ func (r *PostgresRepository) ListMentionObjects(ctx context.Context, tenantID st
 	return out, nil
 }
 
-// FirstRunMessage is the content of the run's first message, "" when it has none.
-func (r *PostgresRepository) FirstRunMessage(ctx context.Context, runID string) (string, error) {
-	var content string
-	err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(payload->>'content', '') FROM run_events
-		WHERE run_id = $1 AND event_type IN ($2, $3) ORDER BY sequence_no LIMIT 1`,
-		runID, eventHumanMessage, eventTriggerMessage).Scan(&content)
+// FirstRunMessage is the content of the run's first message, "" when it has none, and whether its messages and events
+// were deleted.
+func (r *PostgresRepository) FirstRunMessage(ctx context.Context, runID string) (content string, recordDeleted bool, err error) {
+	err = r.pool.QueryRow(ctx, `
+		SELECT COALESCE((SELECT e.payload->>'content' FROM run_events e
+		                 WHERE e.run_id = r.id AND e.event_type IN ($2, $3) ORDER BY e.sequence_no LIMIT 1), ''), r.record_deleted_at IS NOT NULL
+		FROM   runs r WHERE r.id = $1`,
+		runID, eventHumanMessage, eventTriggerMessage).Scan(&content, &recordDeleted)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", false, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("read the run's first message: %w", err)
+		return "", false, fmt.Errorf("read the run's first message: %w", err)
 	}
-	return content, nil
+	return content, recordDeleted, nil
 }

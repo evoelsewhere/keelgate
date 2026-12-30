@@ -58,6 +58,14 @@ describe('RunOutcome', () => {
     expect(container).not.toHaveTextContent(/Run it again|new run/);
   });
 
+  it('points to no activity of a run whose record was deleted', () => {
+    const recordDeleted = { at: '2026-12-20T03:10:00Z', keptDays: 30 };
+    expect(say(view({ recordDeleted })).container).toBeEmptyDOMElement();
+    const { container } = say(view({ state: 'terminated', recordDeleted }));
+    expect(container).toHaveTextContent('Start a new run to go on with the work.');
+    expect(container).not.toHaveTextContent('Activity');
+  });
+
   it('says that a run was stopped', () => {
     say(view({ state: 'terminated' }));
     expect(screen.getByText('This run was stopped before it was done')).toBeInTheDocument();

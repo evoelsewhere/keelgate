@@ -17,7 +17,9 @@ const (
 	KeyProductName        = "product_name"
 	KeyTheme              = "theme"
 	KeyEventRetentionDays = "event_retention_days"
-	KeyEnvironmentSizes   = "environment_sizes"
+	// KeyRunRecordDays is for how many days the messages and events of an ended run are kept. 0 keeps them for good.
+	KeyRunRecordDays    = "run_record_days"
+	KeyEnvironmentSizes = "environment_sizes"
 	// KeyDisabledSoftware names the catalog entries turned off, and KeyAcceptedTerms those whose terms were accepted.
 	KeyDisabledSoftware = "disabled_software"
 	KeyAcceptedTerms    = "accepted_terms"
@@ -25,7 +27,7 @@ const (
 
 // Keys lists every setting in the order the API returns them.
 var Keys = []string{
-	KeyProductName, KeyTheme, KeyEventRetentionDays, KeyEnvironmentSizes, KeyDisabledSoftware, KeyAcceptedTerms,
+	KeyProductName, KeyTheme, KeyEventRetentionDays, KeyRunRecordDays, KeyEnvironmentSizes, KeyDisabledSoftware, KeyAcceptedTerms,
 }
 
 // Bounds. Those of the product name are the ones of the theme contract, and MaxThemeBytes is what the theme loader of
@@ -35,6 +37,8 @@ const (
 	MinRetentionDays    = 1
 	MaxRetentionDays    = 3650
 	MaxThemeBytes       = 64 * 1024
+	// MinRunRecordDays leaves a week to look at a run, to grade it and to run it again.
+	MinRunRecordDays = 7
 
 	// DefaultRetentionDays is how long events are kept when nothing says otherwise.
 	DefaultRetentionDays = 30
@@ -85,6 +89,14 @@ func CheckProductName(name string) error {
 func CheckRetentionDays(days int) error {
 	if days < MinRetentionDays || days > MaxRetentionDays {
 		return invalid("events are kept %d to %d days", MinRetentionDays, MaxRetentionDays)
+	}
+	return nil
+}
+
+// CheckRunRecordDays applies the bounds of the days a run's messages and events are kept, 0 being for good.
+func CheckRunRecordDays(days int) error {
+	if days != 0 && (days < MinRunRecordDays || days > MaxRetentionDays) {
+		return invalid("the messages and events of runs are kept %d to %d days, or 0 to keep them for good", MinRunRecordDays, MaxRetentionDays)
 	}
 	return nil
 }
