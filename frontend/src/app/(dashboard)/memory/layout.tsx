@@ -1,5 +1,5 @@
-import { ScopeGuard } from '../_components';
+import { MemoryGuard } from './_components/memory-guard';
 
 export default function MemoryLayout({ children }: { children: React.ReactNode }) {
-  return <ScopeGuard scope="agents:memories:read">{children}</ScopeGuard>;
+  return <MemoryGuard>{children}</MemoryGuard>;
 }

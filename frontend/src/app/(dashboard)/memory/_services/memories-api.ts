@@ -16,6 +16,9 @@ export const setDreams = (body: DreamSettings) =>
 /** Whether somebody else changed the memory. A list that is full and a memory that is known are 409s too. */
 export const isStale = ({ code }: WriteFailure): boolean => code === 'conflict';
 
+/** Whether the memory is a proposal whose time to be accepted is over. */
+export const isUndecided = ({ code }: WriteFailure): boolean => code === 'memory_undecided';
+
 /** The refusal's own sentence, without the kind of error the service puts before it. */
 export function memoryFailure({ message }: WriteFailure): string {
   const rest = message.replace(/^(invalid memory|too many memories): /i, '');

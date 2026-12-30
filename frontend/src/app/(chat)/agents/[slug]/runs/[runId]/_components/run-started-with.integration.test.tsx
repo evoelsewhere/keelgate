@@ -3,7 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
-import { RUN_MEMORIES } from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
+import {
+  PROPOSED,
+  RUN_MEMORIES,
+  UNDECIDED,
+} from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
 import type { RunConfiguration, RunMemoriesResponse } from '@keelgate/shared/api';
 
 const run = vi.hoisted(() => ({ state: 'completed' as string | null }));
@@ -114,7 +118,10 @@ describe('RailConfiguration', () => {
 
 describe('RailMemories', () => {
   it('opens the memories as the run got them', async () => {
-    serveMemories(RUN_MEMORIES);
+    serveMemories({
+      ...RUN_MEMORIES,
+      proposal: { ...PROPOSED, waits_until: '2027-01-26T10:00:00Z' },
+    });
     renderWithProviders(<RailMemories runId="run-1" slug="code-reviewer" />);
     await open('Memories 4, 1 helped, 1 wrong');
     expect(screen.getByText('Found 1 memory by searching')).toBeInTheDocument();
@@ -129,11 +136,22 @@ describe('RailMemories', () => {
     const found = within(dialog.getByRole('region', { name: 'Found by searching' }));
     expect(found.getByText('For example-org/geo-utils')).toBeInTheDocument();
     const proposed = within(dialog.getByRole('region', { name: 'Proposed by this run' }));
-    expect(proposed.getByText('Waits for a person')).toBeInTheDocument();
+    expect(proposed.getByText('Waits until 26 January')).toBeInTheDocument();
     expect(proposed.getByRole('link', { name: 'Decide on it' })).toHaveAttribute(
       'href',
       '/agents/code-reviewer?tab=memory',
     );
+  });
+
+  it('says that nobody decided in time on what the run proposed', async () => {
+    serveMemories({ memories: [], proposal: UNDECIDED });
+    renderWithProviders(<RailMemories runId="run-1" slug="code-reviewer" />);
+    await open('Memories 1 proposed');
+    await userEvent.click(screen.getByRole('button', { name: 'Proposed a memory' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Nobody decided within 30 days')).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'Open its list' })).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Decide on it' })).toBeNull();
   });
 
   it('shows both versions of a memory that changed while the run worked, and counts it once', async () => {

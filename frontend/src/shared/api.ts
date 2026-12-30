@@ -1641,6 +1641,10 @@ export interface Memory extends MemoryBody {
   decided_at?: string;
   expires_at: string;
   expired: boolean;
+  /** Until when a person may accept a proposal. */
+  waits_until?: string;
+  /** A proposal that nobody decided on by then. It can only be rejected. */
+  undecided?: boolean;
   /** In use, and still no run starts with it: others take the places. Runs find it by searching. */
   left_out?: boolean;
   created_at: string;
@@ -1689,6 +1693,29 @@ export interface MemoryRepository {
 /** GET /api/agents/memories/repositories */
 export interface MemoryRepositoriesResponse {
   repositories: MemoryRepository[];
+}
+
+/** An agent or a repository with proposals that wait for a person. Mirrors Go: agents.WaitingOwner. */
+export interface WaitingOwner {
+  agent_type_id?: string;
+  agent_slug?: string;
+  agent_name?: string;
+  repository?: string;
+  waiting: number;
+  /** When the one that waits longest was proposed. */
+  oldest_at: string;
+  /** Whether the reader may accept and reject them. */
+  can_decide: boolean;
+}
+
+/** GET /api/agents/memories/waiting */
+export interface WaitingMemoriesResponse {
+  /** The one that waits longest first, 100 at most. */
+  owners: WaitingOwner[];
+  /** All owners that the reader may read. */
+  total: number;
+  /** The proposals of all owners that the reader may decide on. */
+  to_decide: number;
 }
 
 /** A memory as a run got it. Mirrors Go: agents.GivenMemory. */

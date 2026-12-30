@@ -19,7 +19,7 @@ import { useSession } from './permissions-provider';
  * regardless of what this component renders.
  *
  * `within` names other scopes that open the page, each also when the principal holds only one below it: the API then
- * narrows what the page shows.
+ * narrows what the page shows. `open` opens it whatever the scopes are, for a right that the page's own read tells.
  *
  * Designed for use in page layouts where the sidebar hides the nav entry
  * but a direct URL navigation should still be handled gracefully.
@@ -27,10 +27,12 @@ import { useSession } from './permissions-provider';
 export function ScopeGuard({
   scope,
   within,
+  open = false,
   children,
 }: {
   scope: string;
   within?: string | readonly string[];
+  open?: boolean;
   children: ReactNode;
 }) {
   const { scopes, loaded, unread } = useSession();
@@ -43,7 +45,7 @@ export function ScopeGuard({
   // missing scope, which permissions that could not be read do not tell.
   if (!loaded || unread) return <>{children}</>;
 
-  const opens = [within ?? []].flat().some((other) => hasScopeWithin(scopes, other));
+  const opens = open || [within ?? []].flat().some((other) => hasScopeWithin(scopes, other));
   if (!hasScopeCovering(scopes, scope) && !opens) {
     return (
       <Stack direction="vertical" align="center" justify="center" minHeight="full">

@@ -7,7 +7,10 @@ import {
   MODEL_CHANGE,
   SKILLS_CHANGE,
 } from '@keelgate/app/(dashboard)/agents/[slug]/_components/agent-versions-mock-data';
-import { RUN_MEMORIES } from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
+import {
+  RUN_MEMORIES,
+  UNDECIDED,
+} from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
 import { ChatFrame } from '../../../../../_components/chat-frame';
 import { RunProvider, useRunContext } from '../_context/run-context';
 import { doneRun, runStory, type MockRun } from '../_lib/run-page-mock-data';
@@ -85,6 +88,25 @@ const press =
 
 /** The memories as the run got them, those it found later, and the one it proposed. */
 export const Memories: Story = { ...Page, play: press(/^Memories/, /^Started with/) };
+
+const LATE = startedWith('5a7c1e2b-3a8c-4d21-8f7a-5b7e6e1f0b7d', {
+  configuration: CONFIGURATION,
+  memories: { memories: RUN_MEMORIES.memories.slice(0, 1), proposal: UNDECIDED },
+});
+
+/** Nobody decided within 30 days on what the run proposed. */
+export const ProposalNotDecided: Story = {
+  decorators: [
+    (Story) => (
+      <ChatFrame>
+        <Story />
+      </ChatFrame>
+    ),
+    ...runStory([LATE]),
+  ],
+  render: () => <RunShell slug="code-reviewer" runId={LATE.body.data.id} />,
+  play: press(/^Memories/, /^Started with/),
+};
 
 const [GIVEN] = RUN_MEMORIES.memories;
 const CHANGED = startedWith('9b1d0e6f-3a8c-4d21-8f7a-5b7e6e1f0b7d', {

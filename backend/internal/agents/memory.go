@@ -29,10 +29,15 @@ const (
 	maxActiveMemories  = 40
 	maxWaitingMemories = 20
 
+	// maxWaitingOwners bounds the list of what waits, and listedUndecided the old proposals in the list of one owner.
+	maxWaitingOwners = 100
+	listedUndecided  = 100
+
 	defaultMemoryDays = 90
 	maxMemoryDays     = 180
-	// proposalWaits is how long a proposal waits for a person.
-	proposalWaits = 30 * 24 * time.Hour
+	// proposalWaits is how long a proposal waits for a person. After that nobody can accept it.
+	proposalDays  = 30
+	proposalWaits = proposalDays * 24 * time.Hour
 	// declinedFor is how long a proposal in the words of a note that a person rejected or retired is refused.
 	declinedFor = 90 * 24 * time.Hour
 )
@@ -81,6 +86,8 @@ var (
 	ErrMemoryNeedsPerson = errors.New("only a person may write, accept or retire a memory; a run proposes one with its remember tool")
 	// ErrMemoryChanged is returned when the note is not in the version or state the caller saw.
 	ErrMemoryChanged = errors.New("the memory changed since it was read; reload it and try again")
+	// ErrMemoryUndecided is returned to a person who accepts a proposal that waited longer than proposalWaits.
+	ErrMemoryUndecided = fmt.Errorf("nobody decided within %d days, so this proposal can no longer be accepted; if it is still true, write it yourself", proposalDays)
 	// ErrMemoryOutdated is returned for a proposal in place of a note that somebody changed or retired after it was written.
 	ErrMemoryOutdated = errors.New("a memory that this proposal replaces was changed or retired after the proposal was written; reject the proposal, and write what is still true yourself")
 )
@@ -147,7 +154,10 @@ type Memory struct {
 	ExpiresAt time.Time  `json:"expires_at"`
 	Expired   bool       `json:"expired"`
 	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// WaitsUntil is until when a person may accept a proposal, and Undecided is true once nobody decided on it by then.
+	WaitsUntil *time.Time `json:"waits_until,omitempty"`
+	Undecided  bool       `json:"undecided,omitempty"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 	// Runs is how many runs got the note, Helped and Wrong how many of them said so. Wrongs are the latest reasons given
 	// for the current version.
 	Runs   int      `json:"runs"`
@@ -164,6 +174,11 @@ type Memory struct {
 }
 
 func (m Memory) owner() MemoryOwner { return m.MemoryOwner }
+
+// undecidedAt reports whether m is a proposal that nobody decided on in time.
+func (m Memory) undecidedAt(now time.Time) bool {
+	return m.State == MemoryProposed && !m.CreatedAt.Add(proposalWaits).After(now)
+}
 
 // clean trims b and checks it.
 func (b MemoryBody) clean() (MemoryBody, error) {

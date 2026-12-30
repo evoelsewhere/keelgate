@@ -15,6 +15,7 @@ vi.mock('@keelgate/server/session', () => ({
 import { isSessionValid } from '@keelgate/server/session';
 import * as list from './route';
 import * as repositories from './repositories/route';
+import * as waiting from './waiting/route';
 import * as one from './[id]/route';
 import * as ofRun from '../runs/[runId]/memories/route';
 
@@ -82,6 +83,13 @@ describe('the memory routes', () => {
     expect(seen[0]?.url).toBe('/memories/repositories');
   });
 
+  it('reads what waits for a decision', async () => {
+    server.use(record({ owners: [], total: 0, to_decide: 0 }));
+    const res = await waiting.GET(request('memories/waiting'));
+    expect(await res.json()).toEqual({ owners: [], total: 0, to_decide: 0 });
+    expect(seen).toEqual([{ url: '/memories/waiting', auth: 'Bearer test-access-token' }]);
+  });
+
   it('reads the memories of a run', async () => {
     server.use(record({ memories: [], proposal: null }));
     const res = await ofRun.GET(request('runs/run-1/memories'), params({ runId: 'run-1' }));
@@ -96,5 +104,6 @@ describe('the memory routes', () => {
     const change = one.PATCH(request('memories/m', 'PATCH', {}), params({ id: 'm' }));
     expect((await change).status).toBe(401);
     expect((await repositories.GET(request('memories/repositories'))).status).toBe(401);
+    expect((await waiting.GET(request('memories/waiting'))).status).toBe(401);
   });
 });

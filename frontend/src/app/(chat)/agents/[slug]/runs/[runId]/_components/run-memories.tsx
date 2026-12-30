@@ -21,10 +21,15 @@ import {
   Text,
 } from '@keelgate/hades';
 import { MemoryText } from '@keelgate/app/(dashboard)/memory/_components/memory-text';
-import { STATE_WORDS, repositoryLabel } from '@keelgate/app/(dashboard)/memory/_lib/memory-words';
+import {
+  STATE_WORDS,
+  ownerHref,
+  repositoryLabel,
+  standing,
+} from '@keelgate/app/(dashboard)/memory/_lib/memory-words';
+import { useTimeZone } from '@keelgate/components';
 import { visible } from '@keelgate/app/(dashboard)/catalogs/_utils/visible';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { GivenMemory, Memory, RunMemoriesResponse } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
 import { useRunRead } from '../_hooks/use-run-read';
@@ -91,26 +96,22 @@ function Given({ memory: m }: { memory: GivenMemory }) {
   );
 }
 
-/** Where the memories of the owner are kept and decided on. */
-const ownerHref = (m: { repository?: string }, slug: string) =>
-  m.repository
-    ? APP_ROUTES.memory.repository(m.repository)
-    : `${APP_ROUTES.agents.detail(slug)}?tab=memory`;
-
 function Proposal({ memory: m, slug }: { memory: Memory; slug: string }) {
+  const timeZone = useTimeZone();
+  const waits = m.state === 'proposed' && !m.undecided;
   return (
     <Stack gap="snug" padding="comfortable" minWidth="none">
       <MemoryText memory={m} />
       <Stack direction="horizontal" align="center" gap="snug" wrap>
-        <Badge variant={m.state === 'proposed' ? 'pending' : 'muted'} size="sm">
-          {STATE_WORDS[m.state]}
+        <Badge variant={waits ? 'pending' : 'muted'} size="sm">
+          {standing(m, timeZone)}
         </Badge>
         <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere' }}>
           {ownerWords(m)}
         </Text>
         <Anchor asChild size="sm">
-          <Link href={ownerHref(m, slug)} prefetch={false}>
-            {m.state === 'proposed' ? 'Decide on it' : 'Open its list'}
+          <Link href={ownerHref(m.repository, slug)} prefetch={false}>
+            {waits ? 'Decide on it' : 'Open its list'}
           </Link>
         </Anchor>
       </Stack>

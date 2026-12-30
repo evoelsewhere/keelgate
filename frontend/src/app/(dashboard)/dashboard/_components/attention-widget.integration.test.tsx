@@ -1,10 +1,13 @@
 /** Integration tests for Needs attention: how it says what it does not show, and where that is. */
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
-import type { RunWithAttribution } from '@keelgate/shared/api';
+import type { RunWithAttribution, WaitingMemoriesResponse } from '@keelgate/shared/api';
 import { buildRuns } from '../../runs/_components/runs-mock-data';
+import type { Read } from '../../agents/_hooks/use-read';
+import { StaticWaitingProposalsProvider } from '../../_components/waiting-proposals';
+import { WAITING_OWNERS, waitingOf } from '../../memory/_components/memory-mock-data';
 import { ResourceProvider } from '../_hooks/use-resource';
 import { AttentionWidget } from './run-widgets';
 
@@ -21,7 +24,11 @@ const runs = (state: RunWithAttribution['state'], n: number): RunWithAttribution
   }));
 
 /** Answers the first 20 runs of each state, as the widget asks for them. */
-function show(waiting: number, failed: number) {
+function show(
+  waiting: number,
+  failed: number,
+  proposals: Partial<Read<WaitingMemoriesResponse>> = {},
+) {
   const asked: URLSearchParams[] = [];
   server.use(
     http.get('/api/agents/runs', ({ request }) => {
@@ -36,15 +43,42 @@ function show(waiting: number, failed: number) {
     }),
   );
   renderWithProviders(
-    <ResourceProvider>
-      <AttentionWidget period="7d" />
-    </ResourceProvider>,
+    <StaticWaitingProposalsProvider waiting={proposals}>
+      <ResourceProvider>
+        <AttentionWidget period="7d" />
+      </ResourceProvider>
+    </StaticWaitingProposalsProvider>,
     { scopes: [] },
   );
   return asked;
 }
 
 describe('AttentionWidget', () => {
+  it('has one line for the proposals that the reader may decide on', async () => {
+    show(1, 0, { data: waitingOf(WAITING_OWNERS) });
+    const line = await screen.findByRole('link', {
+      name: '6 memory proposals to decide',
+    });
+    expect(line).toHaveAttribute('href', '/memory');
+    expect(screen.getByText('For 1 agent and 2 repositories')).toBeInTheDocument();
+  });
+
+  it('has none for proposals that somebody else decides on', async () => {
+    show(0, 0, { data: waitingOf(WAITING_OWNERS.map((o) => ({ ...o, can_decide: false }))) });
+    expect(await screen.findByText('Nothing needs you right now')).toBeInTheDocument();
+  });
+
+  it('leads to them when the runs take every row, and says when they did not load', async () => {
+    show(9, 0, { data: waitingOf(WAITING_OWNERS) });
+    expect(await screen.findByRole('link', { name: 'Memory proposals' })).toHaveAttribute(
+      'href',
+      '/memory',
+    );
+    cleanup();
+    show(1, 0, { error: 'down' });
+    expect(await screen.findByText('Did not load: memory proposals.')).toBeInTheDocument();
+  });
+
   it('gives the least there can be when more runs wait than it read, and leads to them', async () => {
     show(45, 0);
     expect(await screen.findByText('At least 13 more not shown')).toBeInTheDocument();

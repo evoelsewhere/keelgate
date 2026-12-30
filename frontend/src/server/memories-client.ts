@@ -12,6 +12,7 @@ import type {
   MemoryRepositoriesResponse,
   MemoryWrite,
   RunMemoriesResponse,
+  WaitingMemoriesResponse,
 } from '@keelgate/shared/api';
 
 const MEMORIES = '/api/v1/memories';
@@ -22,6 +23,9 @@ export const listMemories = (accessToken: string, owner: URLSearchParams) =>
 
 export const listMemoryRepositories = (accessToken: string) =>
   agentsRequest<MemoryRepositoriesResponse>(`${MEMORIES}/repositories`, accessToken);
+
+export const listWaitingMemories = (accessToken: string) =>
+  agentsRequest<WaitingMemoriesResponse>(`${MEMORIES}/waiting`, accessToken);
 
 export const createMemory = (accessToken: string, body: MemoryWrite) =>
   agentsRequest<Memory>(MEMORIES, accessToken, { method: 'POST', body });

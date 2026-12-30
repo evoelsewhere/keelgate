@@ -90,7 +90,7 @@ describe('resolveNav', () => {
         .find((p) => p.id === 'factories');
     expect(factories(['agents:types:apollo:read'])).toMatchObject({
       href: '/agents',
-      pages: [{ label: 'All agents' }],
+      pages: [{ label: 'All agents' }, { label: 'Memory' }],
     });
     expect(factories(['triggers:read'])!.pages.map((p) => p.label)).toEqual([
       'All triggers',

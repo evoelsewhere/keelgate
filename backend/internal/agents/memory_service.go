@@ -17,7 +17,8 @@ import (
 
 // memoryStore is the storage of notes. *PostgresRepository implements it.
 type memoryStore interface {
-	OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error)
+	ListedMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error)
+	WaitingProposals(ctx context.Context, tenantID string) ([]WaitingOwner, []AgentType, error)
 	Memory(ctx context.Context, tenantID, id string) (*Memory, error)
 	MemoryRepositories(ctx context.Context, tenantID string) ([]MemoryRepository, error)
 	CreateMemory(ctx context.Context, m Memory) (saved *Memory, created bool, err error)
@@ -36,6 +37,28 @@ type MemoryRepository struct {
 	Repository string `json:"repository"`
 	Active     int    `json:"active"`
 	Waiting    int    `json:"waiting"`
+}
+
+// WaitingOwner is an agent or a repository with proposals that wait for a person.
+type WaitingOwner struct {
+	MemoryOwner
+	// AgentSlug and AgentName are empty for a repository.
+	AgentSlug string `json:"agent_slug,omitempty"`
+	AgentName string `json:"agent_name,omitempty"`
+	Waiting   int    `json:"waiting"`
+	// OldestAt is when the one that waits longest was proposed.
+	OldestAt time.Time `json:"oldest_at"`
+	// CanDecide is true when the caller may accept and reject them.
+	CanDecide bool `json:"can_decide"`
+}
+
+// WaitingMemories is what waits for a decision, as far as the caller may read it.
+type WaitingMemories struct {
+	// Owners are maxWaitingOwners at most, the one that waits longest first. Total counts all of them.
+	Owners []WaitingOwner `json:"owners"`
+	Total  int            `json:"total"`
+	// ToDecide is how many proposals the caller may decide on, of all owners.
+	ToDecide int `json:"to_decide"`
 }
 
 // GivenMemory is a note as a run got it.
@@ -220,7 +243,7 @@ func (s *MemoryService) List(ctx context.Context, o MemoryOwner) (*OwnerMemoryLi
 	if err = s.checkOwner(ctx, o, false); err != nil {
 		return nil, err
 	}
-	notes, err := s.store.OwnerMemories(ctx, tenantFromContext(ctx), o)
+	notes, err := s.store.ListedMemories(ctx, tenantFromContext(ctx), o)
 	if err != nil {
 		return nil, err
 	}
@@ -281,6 +304,81 @@ func (s *MemoryService) Repositories(ctx context.Context) ([]MemoryRepository, e
 		return nil, err
 	}
 	return s.store.MemoryRepositories(ctx, tenantFromContext(ctx))
+}
+
+// Waiting lists the agents and repositories with proposals that wait for a person. Each needs the right that its own list
+// needs, and an owner that the caller may not read is in no figure either.
+func (s *MemoryService) Waiting(ctx context.Context) (*WaitingMemories, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.ListWaitingMemories")
+	defer span.End()
+
+	owners, agents, err := s.store.WaitingProposals(ctx, tenantFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	rights, err := s.waitingRights(ctx, agents)
+	if err != nil {
+		return nil, err
+	}
+	out := &WaitingMemories{Owners: []WaitingOwner{}}
+	for _, o := range owners {
+		right, readable := rights[o.AgentTypeID]
+		if !readable {
+			continue
+		}
+		o.AgentSlug, o.AgentName, o.CanDecide = right.slug, right.name, right.decide
+		out.Total++
+		if o.CanDecide {
+			out.ToDecide += o.Waiting
+		}
+		if len(out.Owners) < maxWaitingOwners {
+			out.Owners = append(out.Owners, o)
+		}
+	}
+	return out, nil
+}
+
+// waitingRight is what the caller may do with the proposals of an owner that they may read.
+type waitingRight struct {
+	slug, name string
+	decide     bool
+}
+
+// waitingRights are those of agents by their ids, and those of repositories under "". They are the checks of checkOwner,
+// with one question for all agents and one for each kind of agent a person writes.
+func (s *MemoryService) waitingRights(ctx context.Context, agents []AgentType) (map[string]waitingRight, error) {
+	person, rights := isPerson(ctx), map[string]waitingRight{}
+	reads, err := allowed(s.authz.checkMemories(ctx, false))
+	if err != nil {
+		return nil, err
+	}
+	if reads {
+		writes, writeErr := allowed(s.authz.checkMemories(ctx, true))
+		if writeErr != nil {
+			return nil, writeErr
+		}
+		rights[""] = waitingRight{decide: person && writes}
+	}
+	if agents, err = s.authz.filterAgentTypes(ctx, agents); err != nil {
+		return nil, err
+	}
+	type kind struct {
+		mode    IdentityMode
+		factory string
+	}
+	writes := map[kind]bool{}
+	for _, at := range agents {
+		of := kind{at.IdentityMode.OrDefault(), at.FactoryID}
+		write, known := writes[of]
+		if !known {
+			if write, err = allowed(s.authz.checkAgentWrite(ctx, at)); err != nil {
+				return nil, err
+			}
+			writes[of] = write
+		}
+		rights[at.ID] = waitingRight{slug: at.Slug, name: at.Name, decide: person && write}
+	}
+	return rights, nil
 }
 
 // Create stores a note that a person wrote. It is in use at once.
@@ -373,15 +471,8 @@ func (c MemoryChange) apply(m *Memory, now time.Time) error {
 	if err := c.edit(m); err != nil {
 		return err
 	}
-	if c.Decision != "" {
-		d, ok := decisions[c.Decision]
-		if !ok {
-			return fmt.Errorf("%w: decision must be accept, reject, retire or restore", ErrInvalidMemory)
-		}
-		if !slices.Contains(d.from, m.State) {
-			return ErrMemoryChanged
-		}
-		m.State = d.to
+	if err := c.decide(m, now); err != nil {
+		return err
 	}
 	// A note that comes into use lasts its full time from then on, and so does one whose days are given.
 	if c.ExpiresInDays == 0 && (c.Decision == "" || m.State != MemoryActive) {
@@ -392,6 +483,23 @@ func (c MemoryChange) apply(m *Memory, now time.Time) error {
 		return err
 	}
 	m.ExpiresAt = end
+	return nil
+}
+
+func (c MemoryChange) decide(m *Memory, now time.Time) error {
+	if c.Decision == "" {
+		return nil
+	}
+	d, ok := decisions[c.Decision]
+	switch {
+	case !ok:
+		return fmt.Errorf("%w: decision must be accept, reject, retire or restore", ErrInvalidMemory)
+	case !slices.Contains(d.from, m.State):
+		return ErrMemoryChanged
+	case c.Decision == "accept" && m.undecidedAt(now):
+		return ErrMemoryUndecided
+	}
+	m.State = d.to
 	return nil
 }
 

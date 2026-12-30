@@ -14,8 +14,8 @@ func registerMemoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	base := b.Agents + "/api/v1"
 
 	forward(srv, "memories.list",
-		"List the memories of one agent or one repository: the proposals that wait for a person, those in use, and the latest "+
-			"retired ones. Each says who wrote it, how far its source is trusted, when it ends, and how many runs called it "+
+		"List the memories of one agent or one repository: the proposals that wait for a person, those in use, the latest "+
+			"retired ones, and the proposals that nobody decided within 30 days (undecided). Each says who wrote it, how far its source is trusted, when it ends, and how many runs called it "+
 			"helpful or wrong.",
 		func(ctx context.Context, a memoryOwnerArgs) (json.RawMessage, error) {
 			q := newQuery().str("agent_type_id", a.AgentTypeID).str("repository", a.Repository)
@@ -26,6 +26,14 @@ func registerMemoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		"List the repositories that have memories, with how many are in use and how many wait for a person.",
 		func(ctx context.Context, _ struct{}) (json.RawMessage, error) {
 			return jc.Get(ctx, caller(ctx), base, "/memories/repositories", nil)
+		})
+
+	forward(srv, "memories.waiting",
+		"List the agents and repositories with proposals that wait for a person, the one that waits longest first: how many, "+
+			"since when, and whether you may decide on them (can_decide). It holds only what you may read, 100 at most; total "+
+			"counts all of those, and to_decide the proposals that you may decide on.",
+		func(ctx context.Context, _ struct{}) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/memories/waiting", nil)
 		})
 
 	forward(srv, "memories.create",
@@ -39,7 +47,8 @@ func registerMemoryTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	forward(srv, "memories.change",
-		"Edit a memory, or decide on it: accept or reject a proposal, retire one in use, restore a retired one. Send "+
+		"Edit a memory, or decide on it: accept or reject a proposal, retire one in use, restore a retired one. A proposal "+
+			"that nobody decided within 30 days can only be rejected. Send "+
 			"expires_in_days alone to keep one that is still true. Only a person may. Read it with memories.list first and "+
 			"send its version.",
 		func(ctx context.Context, a changeMemoryArgs) (json.RawMessage, error) {

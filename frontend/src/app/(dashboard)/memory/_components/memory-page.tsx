@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * @tier 3 · memory-scoped. The memories of repositories: those that have some, then one repository's
- * list. The URL's `repository` holds the open one.
+ * @tier 3 · memory-scoped. The proposals that wait for a person, and the memories of repositories:
+ * those that have some, then one repository's list. The URL's `repository` holds the open one.
+ * Whoever may not read the memories of repositories gets the proposals alone.
  */
 
 import { useState } from 'react';
@@ -19,15 +20,19 @@ import {
 } from '@keelgate/hades';
 import { PageHeader, PermissionHint, useIsWide, useMinWidth } from '@keelgate/components';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
+import { hasScopeCovering } from '@keelgate/lib/permissions';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { MemoryRepositoriesResponse, MemoryRepository } from '@keelgate/shared/api';
-import { useHasScope } from '../../_components/permissions-provider';
+import { useHasScope, useSession } from '../../_components/permissions-provider';
+import { ScopeGuard } from '../../_components/scope-guard';
 import { useRead } from '../../agents/_hooks/use-read';
 import { repositoryLabel } from '../_lib/memory-words';
 import { DreamCard } from './dream-card';
 import { MemoryEditor } from './memory-editor';
+import { READ_REPOSITORIES } from './memory-guard';
 import { MemoryList } from './memory-list';
+import { WaitingOwners } from './waiting-owners';
 
 const WRITE = 'agents:memories:write';
 
@@ -169,8 +174,30 @@ function Repository({ name }: { name: string }) {
   );
 }
 
+/** Until the permissions are known the whole page shows, as `ScopeGuard` does. */
+function useReadsRepositories(): boolean {
+  const { scopes, loaded, unread } = useSession();
+  return !loaded || unread === true || hasScopeCovering(scopes, READ_REPOSITORIES);
+}
+
 export function MemoryPage() {
   const repository = useSearchParams()?.get('repository') ?? '';
+  const readsRepositories = useReadsRepositories();
+  if (readsRepositories) return <RepositoriesPage repository={repository} />;
+  if (repository) return <ScopeGuard scope={READ_REPOSITORIES}>{null}</ScopeGuard>;
+  return (
+    <Stack gap="comfortable">
+      <PageHeader
+        title="Memory"
+        description="Short notes that later runs of an agent start with."
+        about="An agent's memories are on its page, under Memory. Here are the agents with proposals that wait for a person."
+      />
+      <WaitingOwners alone />
+    </Stack>
+  );
+}
+
+function RepositoriesPage({ repository }: { repository: string }) {
   const canWrite = useHasScope(WRITE);
   const [adding, setAdding] = useState(false);
   const beside = useMinWidth(1280);
@@ -200,7 +227,8 @@ export function MemoryPage() {
           gap="loose"
           minWidth="none"
         >
-          <Stack grow minWidth="none">
+          <Stack grow gap="loose" minWidth="none">
+            <WaitingOwners alone={false} />
             <Repositories canWrite={canWrite} onAdd={() => setAdding(true)} />
           </Stack>
           <Stack minWidth="none" {...(beside && { shrink: false, style: { width: '19rem' } })}>

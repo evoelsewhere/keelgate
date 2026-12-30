@@ -34,6 +34,9 @@ func scanMemory(row pgx.CollectableRow) (Memory, error) {
 	err := row.Scan(&m.ID, &m.TenantID, &m.AgentTypeID, &m.Repository, &m.State, &m.Version, &m.Trust, &m.RunID, &m.RunAgent, &m.DreamID, &m.Replaces, &m.replacesVersions, &m.Advice, &m.Author,
 		&m.DecidedBy, &m.DecidedAt, &m.ExpiresAt, &m.Expired, &m.CreatedAt, &m.UpdatedAt, &m.Text, &m.Reason, &m.Sources,
 		&m.Runs, &m.Helped, &m.Wrong, &m.Wrongs, &m.wrongOutside)
+	if m.State == MemoryProposed {
+		m.WaitsUntil, m.Undecided = new(m.CreatedAt.Add(proposalWaits)), m.undecidedAt(time.Now())
+	}
 	return m, err
 }
 
@@ -49,13 +52,33 @@ func (r *PostgresRepository) readMemories(ctx context.Context, query string, arg
 	return out, nil
 }
 
-// OwnerMemories are the notes of an owner: its proposals that still wait, then the ones in use, then the latest others.
+// OwnerMemories are the notes of an owner: its proposals that still wait, then the ones in use, then the latest others. A
+// proposal that nobody decided on in time is left out, so it takes no room and its words can be proposed again.
 func (r *PostgresRepository) OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error) {
+	return r.ownerMemories(ctx, tenantID, o, time.Now().Add(-proposalWaits))
+}
+
+// ListedMemories are OwnerMemories, then the latest proposals that nobody decided on in time, for a person to read.
+func (r *PostgresRepository) ListedMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error) {
+	// One moment parts the two reads, so that no proposal is in both or in none.
+	since := time.Now().Add(-proposalWaits)
+	notes, err := r.ownerMemories(ctx, tenantID, o, since)
+	if err != nil {
+		return nil, err
+	}
+	undecided, err := r.readMemories(ctx, `
+		WHERE  m.tenant_id = $1 AND ($2 <> '' AND m.agent_type_id = $2 OR $3 <> '' AND m.repository = $3)
+		AND    m.state = 'proposed' AND m.created_at <= $4
+		ORDER  BY m.created_at DESC, m.id LIMIT $5`, tenantID, o.AgentTypeID, o.Repository, since, listedUndecided)
+	return append(notes, undecided...), err
+}
+
+func (r *PostgresRepository) ownerMemories(ctx context.Context, tenantID string, o MemoryOwner, since time.Time) ([]Memory, error) {
 	return r.readMemories(ctx, `
 		WHERE  m.tenant_id = $1 AND ($2 <> '' AND m.agent_type_id = $2 OR $3 <> '' AND m.repository = $3)
 		AND    (m.state <> 'proposed' OR m.created_at > $4)
 		ORDER  BY CASE m.state WHEN 'proposed' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, m.updated_at DESC, m.id
-		LIMIT  200`, tenantID, o.AgentTypeID, o.Repository, time.Now().Add(-proposalWaits))
+		LIMIT  200`, tenantID, o.AgentTypeID, o.Repository, since)
 }
 
 func (r *PostgresRepository) Memory(ctx context.Context, tenantID, id string) (*Memory, error) {
@@ -94,6 +117,38 @@ func (r *PostgresRepository) MemoryRepositories(ctx context.Context, tenantID st
 		err := row.Scan(&m.Repository, &m.Active, &m.Waiting)
 		return m, err
 	})
+}
+
+// WaitingProposals are the owners of a tenant with proposals that still wait, the one that waits longest first, and the
+// agents among them. An owner whose agent is deleted or belongs to a comparison has no agent here. What the caller may see
+// of them is for the service to say, so there is no limit here that others' proposals could use up.
+func (r *PostgresRepository) WaitingProposals(ctx context.Context, tenantID string) ([]WaitingOwner, []AgentType, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT COALESCE(agent_type_id, ''), COALESCE(repository, ''), COUNT(*), MIN(created_at) AS oldest
+		FROM   memories WHERE tenant_id = $1 AND state = 'proposed' AND created_at > $2
+		GROUP  BY agent_type_id, repository ORDER BY oldest, agent_type_id, repository`, tenantID, time.Now().Add(-proposalWaits))
+	if err != nil {
+		return nil, nil, fmt.Errorf("query waiting memories: %w", err)
+	}
+	var agents []string
+	owners, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (WaitingOwner, error) {
+		var o WaitingOwner
+		scanErr := row.Scan(&o.AgentTypeID, &o.Repository, &o.Waiting, &o.OldestAt)
+		if o.AgentTypeID != "" {
+			agents = append(agents, o.AgentTypeID)
+		}
+		return o, scanErr
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("read waiting memories: %w", err)
+	}
+	if len(agents) == 0 {
+		return owners, nil, nil
+	}
+	types, err := r.listAgentTypes(ctx, `
+		SELECT `+agentTypeColumns+`
+		FROM agent_types WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL AND trial_of IS NULL`, tenantID, agents)
+	return owners, types, err
 }
 
 // lockMemoryOwner makes the writers of one owner's notes take turns, so its limits hold.

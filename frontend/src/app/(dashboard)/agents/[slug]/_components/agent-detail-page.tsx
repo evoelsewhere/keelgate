@@ -23,6 +23,7 @@ import {
   TabsList,
   TabsTrigger,
   EmptyState,
+  Text,
 } from '@keelgate/hades';
 import Link from 'next/link';
 import {
@@ -35,6 +36,7 @@ import {
   brandIcon,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { plural } from '@keelgate/utils';
 import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { AgentOverviewTab } from './agent-overview-tab';
@@ -45,6 +47,7 @@ import { AgentRunsTab } from './agent-runs-tab';
 import { AgentConfigureModal } from './agent-configure-modal';
 import { AgentTriggersTab } from './agent-triggers-tab';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
+import { useWaitingProposals } from '../../../_components/waiting-proposals';
 import { AgentGradesTab } from './agent-grades';
 import { AgentVersionsTab } from './agent-versions';
 import { AgentEvalsTab, type EvalsView } from './agent-evals';
@@ -105,6 +108,9 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   const factoryOf = useFactoryOfAgents(agent !== null, moves);
   const home = agent ? factoryOf.get(agent.id) : undefined;
   const locked = useTenantLocked();
+  const toDecide = useWaitingProposals().data?.owners.find(
+    (o) => o.agent_type_id === agent?.id && o.can_decide,
+  )?.waiting;
   const proposeIn = useProposalFactory(
     'agents',
     agent?.declared ? agent.id : null,
@@ -291,7 +297,21 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
           {canReadTriggers && <TabsTrigger value="triggers">Triggers</TabsTrigger>}
           <TabsTrigger value="versions">Versions</TabsTrigger>
           <TabsTrigger value="evals">Evals</TabsTrigger>
-          <TabsTrigger value="memory">Memory</TabsTrigger>
+          <TabsTrigger value="memory">
+            Memory{' '}
+            {toDecide !== undefined && (
+              <Text
+                as="span"
+                size="supporting"
+                color="subtle"
+                tabular
+                aria-label={`${plural(toDecide, 'proposal waits', 'proposals wait')} for a decision`}
+                style={{ marginLeft: 2, lineHeight: 'inherit' }}
+              >
+                {toDecide}
+              </Text>
+            )}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
           <AgentOverviewTab

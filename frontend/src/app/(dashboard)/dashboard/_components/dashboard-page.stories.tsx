@@ -4,6 +4,7 @@ import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { buildRuns, runsRoutes } from '../../runs/_components/runs-mock-data';
+import { WAITING_OWNERS, waitingOf } from '../../memory/_components/memory-mock-data';
 import { WIDGETS } from '../_lib/widgets';
 import {
   mockInsightsResponse,
@@ -41,6 +42,16 @@ const customize: NonNullable<Story['play']> = async ({ canvasElement }) => {
 const frame = [dashboardPage(dashboardRoutes())];
 
 export const Default: Story = { decorators: frame };
+
+/** Memory proposals wait for a decision: one line of "Needs attention", and in the top bar. */
+export const ProposalsWait: Story = {
+  decorators: [
+    dashboardPage({
+      ...dashboardRoutes(),
+      'GET /api/agents/memories/waiting': waitingOf(WAITING_OWNERS),
+    }),
+  ],
+};
 
 /** The sidebar folded to its rail: the button that unfolds it stands beside the logo. */
 export const FoldedSidebar: Story = {

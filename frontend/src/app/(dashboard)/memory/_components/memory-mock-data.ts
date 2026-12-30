@@ -7,6 +7,8 @@ import type {
   MemoryListResponse,
   MemoryRepository,
   RunMemoriesResponse,
+  WaitingMemoriesResponse,
+  WaitingOwner,
 } from '@keelgate/shared/api';
 
 const DAY = 86_400_000;
@@ -48,6 +50,7 @@ export const PROPOSED = memory({
   run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
   run_agent: 'code-reviewer',
   created_at: at(-0.2),
+  waits_until: at(29.8),
   updated_at: at(-0.2),
   expires_at: at(90),
   runs: 0,
@@ -65,10 +68,24 @@ export const OUTSIDE = memory({
   run_id: '9b1d0e6f-3a8c-4d21-8f7a-5b7e6e1f0b7d',
   run_agent: 'code-reviewer',
   created_at: at(-1.4),
+  waits_until: at(28.6),
   updated_at: at(-1.4),
   expires_at: at(89),
   runs: 0,
   helped: 0,
+});
+
+/** Its 30 days are over, and nobody accepted or rejected it. */
+export const UNDECIDED = memory({
+  ...PROPOSED,
+  id: 'mem-p4',
+  text: 'The nightly build needs 12 GB. With less it stops without an error.',
+  reason: 'Two nights stopped at the same step, and the third with more memory did not.',
+  sources: ['https://github.com/example-org/platform/actions/runs/104'],
+  created_at: at(-36),
+  updated_at: at(-36),
+  waits_until: at(-6),
+  undecided: true,
 });
 
 export const IN_USE = [
@@ -156,6 +173,7 @@ export const MERGED = memory({
   dream_id: 'dream-1',
   replaces: ['mem-1', 'mem-8'],
   created_at: at(-0.4),
+  waits_until: at(29.6),
   updated_at: at(-0.4),
   runs: 0,
   helped: 0,
@@ -204,6 +222,47 @@ export const MANY = Array.from({ length: 12 }, (_, i) =>
     ...(i >= 10 && { left_out: true }),
   }),
 );
+
+/** What waits, the oldest first. The reader decides on all but `watcher`. */
+export const WAITING_OWNERS: WaitingOwner[] = [
+  {
+    repository: 'github.com/example-org/platform',
+    waiting: 2,
+    oldest_at: at(-19),
+    can_decide: true,
+  },
+  {
+    agent_type_id: 'at_code_reviewer',
+    agent_slug: 'code-reviewer',
+    agent_name: 'Code Reviewer',
+    waiting: 3,
+    oldest_at: at(-12),
+    can_decide: true,
+  },
+  {
+    agent_type_id: 'at_watcher',
+    agent_slug: 'watcher',
+    agent_name: 'Watcher',
+    waiting: 1,
+    oldest_at: at(-4),
+    can_decide: false,
+  },
+  {
+    repository: 'gitlab.example.com/tools/release-notes',
+    waiting: 1,
+    oldest_at: at(-0.3),
+    can_decide: true,
+  },
+];
+
+export const waitingOf = (
+  owners: WaitingOwner[],
+  total = owners.length,
+): WaitingMemoriesResponse => ({
+  owners,
+  total,
+  to_decide: owners.reduce((n, o) => n + (o.can_decide ? o.waiting : 0), 0),
+});
 
 export const REPOSITORIES: MemoryRepository[] = [
   { repository: 'github.com/example-org/dashboard', active: 4, waiting: 0 },

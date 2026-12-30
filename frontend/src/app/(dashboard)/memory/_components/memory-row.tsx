@@ -18,12 +18,20 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { LocalTime, TimeAgo } from '@keelgate/components';
+import { LocalTime, TimeAgo, useTimeZone } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { Memory } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
 import { visible } from '../../catalogs/_utils/visible';
-import { STATE_WORDS, TRUST_WORDS, isSuggested, memoryName, whoIs } from '../_lib/memory-words';
+import {
+  STATE_WORDS,
+  TRUST_WORDS,
+  UNDECIDED_WORDS,
+  isSuggested,
+  memoryName,
+  standing,
+  whoIs,
+} from '../_lib/memory-words';
 import { MemoryText, OutsideWarning } from './memory-text';
 
 export type MemoryAction = 'accept' | 'edit' | 'reject' | 'confirm' | 'retire' | 'restore';
@@ -41,7 +49,7 @@ const LABEL: Record<MemoryAction, string> = {
 function actionsOf(m: Memory): MemoryAction[] {
   switch (m.state) {
     case 'proposed':
-      return ['accept', 'edit', 'reject'];
+      return m.undecided ? ['reject'] : ['accept', 'edit', 'reject'];
     case 'active':
       // The advice brings its own two.
       return m.advice ? ['edit'] : ['edit', 'confirm', 'retire'];
@@ -73,6 +81,7 @@ function Fact({ children }: { children: ReactNode }) {
 
 /** Who wrote the memory and what it came from, then its end and its use. */
 function Facts({ memory: m }: { memory: Memory }) {
+  const timeZone = useTimeZone();
   const run = m.run_id && <RunLink runId={m.run_id} slug={m.run_agent} />;
   const suggested = isSuggested(m);
   return (
@@ -96,6 +105,7 @@ function Facts({ memory: m }: { memory: Memory }) {
           Proposed <TimeAgo at={m.created_at} />
         </Fact>
       )}
+      {m.state === 'proposed' && !m.undecided && <Fact>{standing(m, timeZone)}</Fact>}
       {m.state === 'active' && (
         <Fact>
           {m.expired ? 'Ended' : 'Ends'} <LocalTime at={m.expires_at} />
@@ -231,7 +241,7 @@ function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory
       <Column title="New text">
         <MemoryText memory={m} />
       </Column>
-      <Column title={gone ? 'Written in place of' : retires}>
+      <Column title={gone || m.undecided ? 'Written in place of' : retires}>
         <List gap="cozy">
           {replaced.map((old) => (
             <ListItem key={old.id}>
@@ -251,7 +261,7 @@ function Replacement({ memory: m, replaced }: { memory: Memory; replaced: Memory
             </ListItem>
           ))}
         </List>
-        {gone && (
+        {gone && !m.undecided && (
           <Text size="caption" color="muted">
             It cannot come into use, since its text would bring back what is retired. Write what is
             still true yourself.
@@ -278,14 +288,14 @@ export function MemoryRow({
   /** Absent when the reader may only read. */
   onAction?: (action: MemoryAction) => void;
 }) {
-  const waits = m.state === 'proposed';
-  const proposal = waits || m.state === 'rejected';
+  const proposal = m.state === 'proposed' || m.state === 'rejected';
+  const waits = m.state === 'proposed' && !m.undecided;
   return (
     <Stack gap="cozy" padding="comfortable" minWidth="none">
-      {m.state === 'rejected' && (
+      {(m.state === 'rejected' || m.undecided) && (
         <Stack direction="horizontal">
           <Badge variant="muted" size="sm">
-            Rejected
+            {m.undecided ? UNDECIDED_WORDS : STATE_WORDS.rejected}
           </Badge>
         </Stack>
       )}

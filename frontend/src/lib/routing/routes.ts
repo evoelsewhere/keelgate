@@ -105,7 +105,7 @@ export const APP_ROUTES = {
     list: '/factories',
     detail: (id: string) => `/factories/${encodeURIComponent(id)}` as const,
   },
-  /** The memories of repositories. An agent's own are on its page. */
+  /** What waits for a decision, and the memories of repositories. An agent's own are on its page. */
   memory: {
     list: '/memory',
     /** Opens one repository's memories. */

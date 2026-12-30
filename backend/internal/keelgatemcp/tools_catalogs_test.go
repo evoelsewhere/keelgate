@@ -101,6 +101,7 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"runs.memories", map[string]any{"run_id": "run-1"}, []string{"GET", "/api/v1/runs/run-1/memories", "null"}},
 		{"memories.list", map[string]any{"repository": "acme/shop"}, []string{"GET", "/api/v1/memories?repository=acme%2Fshop", "null"}},
 		{"memories.repositories", map[string]any{}, []string{"GET", "/api/v1/memories/repositories", "null"}},
+		{"memories.waiting", map[string]any{}, []string{"GET", "/api/v1/memories/waiting", "null"}},
 		{"memories.create", map[string]any{"agent_type_id": "at-1", "text": "Lint first."}, []string{"POST", "/api/v1/memories", `{"agent_type_id":"at-1","text":"Lint first."}`}},
 		{"memories.change", map[string]any{"id": "mem-1", "version": 2, "decision": "accept"}, []string{"PATCH", "/api/v1/memories/mem-1", `{"decision":"accept","id":"mem-1","version":2}`}},
 		{"memories.dreams.get", map[string]any{}, []string{"GET", "/api/v1/memories/dreams", "null"}},
