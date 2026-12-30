@@ -30,6 +30,7 @@ type memoryStore interface {
 	PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string, outside bool) error
 	ProposalOf(ctx context.Context, runID string) (*Memory, error)
 	CauseBefore(ctx context.Context, run Run) (cause Run, found bool, err error)
+	OutsiderJoined(ctx context.Context, cause, run Run) (bool, error)
 }
 
 // MemoryRepository is a repository with notes.
@@ -275,7 +276,7 @@ func markLeftOut(notes []Memory) {
 // show puts the names of people in place of their ids. names keeps those that were read.
 func (s *MemoryService) show(ctx context.Context, m *Memory, names map[string]string) {
 	for _, who := range []*string{&m.Author, &m.DecidedBy} {
-		if *who == "" || strings.HasPrefix(*who, "agent:") || *who == dreamAuthor || s.names == nil {
+		if *who == "" || strings.HasPrefix(*who, "agent:") || *who == dreamAuthor || *who == retiredForRoom || *who == retiredWrong || s.names == nil {
 			continue
 		}
 		name, known := names[*who]

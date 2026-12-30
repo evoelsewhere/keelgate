@@ -27,6 +27,8 @@ import {
   STATE_WORDS,
   TRUST_WORDS,
   UNDECIDED_WORDS,
+  endedBy,
+  isOfRun,
   isSuggested,
   memoryName,
   standing,
@@ -94,9 +96,10 @@ function Facts({ memory: m }: { memory: Memory }) {
       ) : (
         <Fact>
           {suggested ? 'Suggested by' : 'Written by'} {whoIs(m.author)}
-          {(suggested || m.trust !== 'person') && m.decided_by && m.state === 'active' && (
-            <>, accepted by {whoIs(m.decided_by)}</>
-          )}
+          {(suggested || m.trust !== 'person') &&
+            m.decided_by &&
+            m.state === 'active' &&
+            !isOfRun(m) && <>, accepted by {whoIs(m.decided_by)}</>}
           {run && <>, from {run}</>}
         </Fact>
       )}
@@ -114,7 +117,7 @@ function Facts({ memory: m }: { memory: Memory }) {
       {(m.state === 'retired' || m.state === 'rejected') && (
         <Fact>
           {m.state === 'retired' ? 'Retired' : 'Rejected'}
-          {m.decided_by && ` by ${whoIs(m.decided_by)}`}
+          {m.decided_by && ` ${endedBy(m.decided_by)}`}
           {m.decided_at && (
             <>
               {' '}

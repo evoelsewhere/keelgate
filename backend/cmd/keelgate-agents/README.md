@@ -247,16 +247,32 @@ A run whose notes cannot be read starts without them. A start tried again gives 
 | `state` | Reaches runs |
 | --- | --- |
 | `proposed` | no. It waits for a person for 30 days (`waits_until`), then it is `undecided` |
-| `active` | yes, until `expires_at`: 90 days after a person last vouched for it, or as long as it had left when that is more, 180 at most |
+| `active` | yes, until `expires_at`: 90 days after a run wrote it or a person last vouched for it, or as long as it had left when that is more, 180 at most |
 | `retired`, `rejected` | no |
 
-Each run has the tools `recall`, `remember` and `memory_feedback`. `remember` proposes one note for each run, and never for a
-delegated agent. The platform sets where it comes from (`trust`): `person`, `agent` for a run that somebody of the tenant or a
-schedule caused, and `outside` for any other. A run handed on by an agent takes the trust of the run before it that none
-handed on. A trust of `agent` says who caused the run and not what the run read. A proposal in the words of a note that a
-person rejected or retired in the last 90 days is refused, and the run is told so. A person may still write or restore it.
+Each run has the tools `recall`, `remember` and `memory_feedback`. `remember` writes one note for each run, and never for a
+delegated agent. The platform sets where it comes from (`trust`), and that decides whether anybody has to approve it:
 
-Only a person may write, accept or retire a note, whatever the scopes of an agent are. A note of an agent follows the right
+| `trust` | The run | Its note |
+| --- | --- | --- |
+| `agent` | somebody of the tenant caused it, a schedule, or somebody whom the sender restriction of its trigger let in | in use at once |
+| `outside` | any other, and one that such a person spoke to while it worked | `proposed` |
+
+A run handed on by an agent takes the trust of the run before it that none handed on, and is `outside` when a message from
+outside reached a run on the way, or the messages of one were deleted. An account counts as somebody of the tenant when the
+person linked it under Profile, or when its email is theirs. A trust of `agent` says who caused the run and not what the run
+read: a run that a colleague started on a stranger's issue may write down what that issue says. Its notes give no right, and
+the block tells the agent that one may be wrong. An install where that is not enough keeps such issues from its agents.
+
+Nobody looks at the notes of runs, so they leave by themselves (`decided_by`):
+
+- `room`: an agent or a repository has 40 notes in use at most. A new one of a run takes the place of the weakest one of a
+  run, which is the oldest that helped no run, or else the oldest. One that a person wrote, accepted or changed is never taken.
+- `wrong`: more runs called it wrong than helpful with `memory_feedback`. Runs that are `outside` do not count.
+
+A note in the words of one that a person rejected or retired, or that runs called wrong, in the last 90 days is refused, and
+the run is told so. A person may still write or restore it. Through the API only a person may write, accept or retire a note,
+whatever the scopes of an agent are. A note of an agent follows the right
 to read or change that agent, and a note of a repository takes `agents:memories:read` or `:write`.
 
 A proposal that nobody decided within 30 days stays in the list of its agent or repository, the latest 100 of them, and on

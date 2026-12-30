@@ -403,3 +403,23 @@ func TestSender_MatchedPersonWithNoNameInTheTemplate(t *testing.T) {
 		t.Errorf("delivery sender = %+v, want the match with no person name", d.Sender)
 	}
 }
+
+// keelgate-agents knows by it that somebody chose who may start the run.
+func TestSenderOf(t *testing.T) {
+	sender := &agentsclient.RunSender{ExternalID: "7", Name: "ann", Match: "none"}
+	named := Trigger{SenderRestriction: &SenderRestriction{IDs: []string{"ann"}}}
+	if got := senderOf(named, sender); !got.Listed || got.Name != "ann" {
+		t.Errorf("a trigger that names its senders passes on %+v", got)
+	}
+	if sender.Listed {
+		t.Error("the sender of the delivery changed for the other triggers too")
+	}
+	for name, open := range map[string]Trigger{"no restriction": {}, "an empty one": {SenderRestriction: &SenderRestriction{}}} {
+		if got := senderOf(open, sender); got.Listed {
+			t.Errorf("%s: anybody may start it, and the sender counts as listed", name)
+		}
+	}
+	if got := senderOf(named, nil); got != nil {
+		t.Errorf("no sender became %+v", got)
+	}
+}

@@ -44,13 +44,13 @@ func TestPostgres_RunSender(t *testing.T) {
 
 	linked := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "583231", Name: "alice-gh", UserID: alice, Match: "link", Provider: "github"})
 	foreign := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "U1", UserID: elsewhere, Match: "email"})
-	unmatched := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "999", Name: "stranger", Match: "none"})
+	unmatched := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "999", Name: "stranger", Match: "none", Listed: true})
 	plain := senderRun(t, r, tenant, at.ID, nil)
 
 	want := map[string]*RunSender{
 		linked:    {ExternalID: "583231", Name: "alice-gh", UserID: alice, UserName: "Alice Liddell", Match: "link", Provider: "github"},
 		foreign:   {ExternalID: "U1", UserID: elsewhere, Match: "email"},
-		unmatched: {ExternalID: "999", Name: "stranger", Match: "none"},
+		unmatched: {ExternalID: "999", Name: "stranger", Match: "none", Listed: true},
 		plain:     nil,
 	}
 	rows, err := r.GetRunRows(ctx, tenant, []string{linked, foreign, unmatched, plain})

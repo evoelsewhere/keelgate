@@ -3,7 +3,7 @@
 /**
  * @tier 3 · run-page-scoped. The line of the rail's set-up about memories: how many memories the run started with,
  * and a dialog with each as the run got it, what the run said about it, those it found later and the
- * one it proposed.
+ * one it wrote.
  */
 
 import { type ReactNode } from 'react';
@@ -145,7 +145,7 @@ function Group({ title, children }: { title: string; children: ReactNode[] }) {
 /** "2, 1 helped", or what is left to say of a run that got none. */
 function memoriesWords(data: RunMemoriesResponse | null | undefined): string {
   const got = data?.memories ?? [];
-  if (!got.length) return '1 proposed';
+  if (!got.length) return '1 written';
   // A memory that changed while the run worked is there in each version that the run read.
   const memories = new Set(got.map((m) => m.id)).size;
   const helped = got.filter((m) => m.feedback === 'helped').length;
@@ -155,7 +155,7 @@ function memoriesWords(data: RunMemoriesResponse | null | undefined): string {
     .join(', ');
 }
 
-/** Nothing for a run that got no memory and proposed none. */
+/** Nothing for a run that got no memory and wrote none. */
 export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
   const { data, reload } = useRunRead<RunMemoriesResponse>(ApiRoute.runs.memories(runId));
   const atStart = data?.memories.filter((m) => m.given === 'start') ?? [];
@@ -164,7 +164,7 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
   const facts = [
     atStart.length > 0 && `Started with ${count(atStart.length)}`,
     found.length > 0 && `Found ${count(found.length)} by searching`,
-    proposal && 'Proposed a memory',
+    proposal && (proposal.state === 'proposed' ? 'Proposed a memory' : 'Wrote a memory'),
   ].filter((fact) => typeof fact === 'string');
   const [main, ...rest] = facts;
   if (!main) return null;
@@ -201,7 +201,7 @@ export function RailMemories({ runId, slug }: { runId: string; slug: string }) {
               <Given key={`${m.id} ${m.version}`} memory={m} />
             ))}
           </Group>
-          <Group title="Proposed by this run">
+          <Group title="Written by this run">
             {proposal ? [<Proposal key={proposal.id} memory={proposal} slug={slug} />] : []}
           </Group>
         </Grid>

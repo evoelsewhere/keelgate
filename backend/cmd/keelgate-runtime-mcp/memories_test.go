@@ -25,7 +25,9 @@ func TestMemoryTools(t *testing.T) {
 			"recall", `{"query":"tests"}`, "\n- [mem-1] Run them one by one. Why: A port (for github.com/acme/shop) Sources: a.go:1", false},
 		"recall without arguments": {`{"name":"recall"}`, 200, `{"memories":[]}`, "recall", `{}`, "No note fits.", false},
 		"remember": {
-			`{"name":"remember","arguments":{"text":"a","reason":"b"}}`, 200, `{"status":"proposed"}`, "remember", `{"text":"a","reason":"b"}`, "A person decides", false},
+			`{"name":"remember","arguments":{"text":"a","reason":"b"}}`, 200, `{"status":"active"}`, "remember", `{"text":"a","reason":"b"}`, "Kept. Later sessions get it.", false},
+		"remember, and a person decides": {
+			`{"name":"remember","arguments":{"text":"a","reason":"b"}}`, 200, `{"status":"proposed"}`, "remember", `{"text":"a","reason":"b"}`, "only once a person accepts it", false},
 		"remember what is known": {`{"name":"remember","arguments":{"text":"a","reason":"b"}}`, 200, `{"status":"known"}`, "remember", `{"text":"a","reason":"b"}`, "there already", false},
 		"a refusal is shown to the model": {
 			`{"name":"remember","arguments":{"text":"a"}}`, 409, `{"message":"say in reason how you found this out"}`, "remember", `{"text":"a"}`,

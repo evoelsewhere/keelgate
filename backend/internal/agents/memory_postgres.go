@@ -52,7 +52,8 @@ func (r *PostgresRepository) readMemories(ctx context.Context, query string, arg
 	return out, nil
 }
 
-// OwnerMemories are the notes of an owner: its proposals that still wait, then the ones in use, then the latest others. A
+// OwnerMemories are the notes of an owner: its proposals that still wait, then the ones in use, then the latest others,
+// last those that made room for newer ones, so that these do not push out what a person decided. A
 // proposal that nobody decided on in time is left out, so it takes no room and its words can be proposed again.
 func (r *PostgresRepository) OwnerMemories(ctx context.Context, tenantID string, o MemoryOwner) ([]Memory, error) {
 	return r.ownerMemories(ctx, tenantID, o, time.Now().Add(-proposalWaits))
@@ -77,7 +78,8 @@ func (r *PostgresRepository) ownerMemories(ctx context.Context, tenantID string,
 	return r.readMemories(ctx, `
 		WHERE  m.tenant_id = $1 AND ($2 <> '' AND m.agent_type_id = $2 OR $3 <> '' AND m.repository = $3)
 		AND    (m.state <> 'proposed' OR m.created_at > $4)
-		ORDER  BY CASE m.state WHEN 'proposed' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, m.updated_at DESC, m.id
+		ORDER  BY CASE m.state WHEN 'proposed' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, m.decided_by IS NOT DISTINCT FROM '`+retiredForRoom+`',
+		          m.updated_at DESC, m.id
 		LIMIT  200`, tenantID, o.AgentTypeID, o.Repository, since)
 }
 
@@ -159,26 +161,23 @@ func (r *PostgresRepository) lockMemoryOwner(ctx context.Context, tenantID strin
 	return nil
 }
 
-// declines reports whether a person decided lately against the words of a proposal. What a person writes or accepts is not
-// held to it.
-func (m Memory) declines(proposal Memory, now time.Time) bool {
-	return proposal.State == MemoryProposed && (m.State == MemoryRejected || m.State == MemoryRetired) &&
-		m.decidedSince(now.Add(-declinedFor)) && sameMemory(m.Text, proposal.Text)
+// declines reports whether a person, or later runs, decided lately against the words that a run or the tidying writes. What
+// a person writes or accepts is not held to it, and a note that made room for another one was not wrong.
+func (m Memory) declines(written Memory, now time.Time) bool {
+	return (written.State == MemoryProposed || written.unvouched()) && m.DecidedBy != retiredForRoom && (m.State == MemoryRejected || m.State == MemoryRetired) &&
+		m.decidedSince(now.Add(-declinedFor)) && sameMemory(m.Text, written.Text)
 }
 
 func (m Memory) decidedSince(t time.Time) bool { return m.DecidedAt != nil && m.DecidedAt.After(t) }
 
-// roomFor refuses one more note in the state for the owner, and names the note that says the same already.
+// roomFor refuses one more note in the state for the owner, and names the note that says the same already. When a run
+// writes a note where the places in use are taken, the weakest one makes room.
 func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memory, err error) {
 	notes, err := r.OwnerMemories(ctx, m.TenantID, m.owner())
 	if err != nil {
 		return nil, err
 	}
-	n, limit := 0, maxActiveMemories
-	if m.State == MemoryProposed {
-		limit = maxWaitingMemories
-	}
-	declined, now := false, time.Now()
+	n, declined, now := 0, false, time.Now()
 	for i, x := range notes {
 		declined = declined || x.declines(m, now)
 		if x.ID == m.ID || x.State == MemoryActive && x.Expired {
@@ -194,10 +193,36 @@ func (r *PostgresRepository) roomFor(ctx context.Context, m Memory) (same *Memor
 	if declined {
 		return nil, ErrMemoryDeclined
 	}
-	if n >= limit {
-		return nil, fmt.Errorf("%w: %d is the most for one agent or repository", ErrMemoryLimit, limit)
+	return nil, r.makeRoom(ctx, m, notes, n)
+}
+
+// makeRoom refuses m beside n others in its state when that is too many, unless a weaker note can go for it.
+func (r *PostgresRepository) makeRoom(ctx context.Context, m Memory, notes []Memory, n int) error {
+	limit := maxActiveMemories
+	if m.State == MemoryProposed {
+		limit = maxWaitingMemories
 	}
-	return nil, nil
+	if n < limit {
+		return nil
+	}
+	if weak := weakest(notes); weak != nil && m.unvouched() {
+		return r.retireMemory(ctx, *weak, retiredForRoom)
+	}
+	return fmt.Errorf("%w: %d is the most for one agent or repository", ErrMemoryLimit, limit)
+}
+
+// retireMemory takes a note out of use. by is who did, or retiredForRoom or retiredWrong.
+func (r *PostgresRepository) retireMemory(ctx context.Context, m Memory, by string) error {
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE memories SET state = 'retired', decided_by = $3, decided_at = now(), updated_at = now(), advice = ''
+		WHERE  tenant_id = $1 AND id = $2`, m.TenantID, m.ID, by); err != nil {
+		return fmt.Errorf("retire a memory: %w", err)
+	}
+	retired, err := r.Memory(ctx, m.TenantID, m.ID)
+	if err != nil {
+		return err
+	}
+	return events.Publish(ctx, r.pool, memoryEvent(events.MemoryUpdated, *retired, memoryChanges(m, *retired)...))
 }
 
 // CreateMemory stores a new note. When one that says the same is there already, that one is returned and created is false.
@@ -208,6 +233,9 @@ func (r *PostgresRepository) CreateMemory(ctx context.Context, m Memory) (*Memor
 		if lockErr := r.lockMemoryOwner(ctx, m.TenantID, m.owner()); lockErr != nil {
 			return lockErr
 		}
+		if m.State == MemoryActive {
+			m.DecidedBy, m.DecidedAt = m.Author, new(time.Now().UTC())
+		}
 		same, err := r.roomFor(ctx, m)
 		if err != nil {
 			return err
@@ -216,16 +244,11 @@ func (r *PostgresRepository) CreateMemory(ctx context.Context, m Memory) (*Memor
 			saved = same
 			return nil
 		}
-		var decidedBy *string
-		var decidedAt *time.Time
-		if m.State == MemoryActive {
-			decidedBy, decidedAt = &m.Author, new(time.Now().UTC())
-		}
 		_, err = r.pool.Exec(ctx, `
 			INSERT INTO memories (id, tenant_id, agent_type_id, repository, state, trust, run_id, dream_id, decided_by, decided_at, expires_at, replaces, replaces_versions)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			m.ID, m.TenantID, storage.NullIfZero(m.AgentTypeID), storage.NullIfZero(m.Repository), m.State, m.Trust,
-			storage.NullIfZero(m.RunID), storage.NullIfZero(m.DreamID), decidedBy, decidedAt, m.ExpiresAt, append([]string{}, m.Replaces...), versionsOrNone(m.replacesVersions))
+			storage.NullIfZero(m.RunID), storage.NullIfZero(m.DreamID), storage.NullIfZero(m.DecidedBy), m.DecidedAt, m.ExpiresAt, append([]string{}, m.Replaces...), versionsOrNone(m.replacesVersions))
 		if isUniqueViolation(err) {
 			return errRunProposed
 		}
@@ -296,7 +319,7 @@ func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Me
 	}
 	edited := m.Text != before.Text || m.Reason != before.Reason || !equalStrings(m.Sources, before.Sources)
 	if m.State == MemoryActive && (edited || before.State != MemoryActive || before.Expired) {
-		if err := r.mayUse(ctx, *m); err != nil {
+		if err := r.mayUse(ctx, *m, by); err != nil {
 			return err
 		}
 	}
@@ -308,7 +331,8 @@ func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Me
 	}
 	var decidedBy *string
 	var decidedAt *time.Time
-	if m.State != before.State {
+	// Whoever changes the note of a run vouches for it, so it makes no room for others any more.
+	if m.State != before.State || before.unvouched() {
 		decidedBy, decidedAt = &by, new(time.Now().UTC())
 	}
 	if _, err := r.pool.Exec(ctx, `
@@ -321,7 +345,8 @@ func (r *PostgresRepository) putMemory(ctx context.Context, before Memory, m *Me
 }
 
 // mayUse refuses a note that comes into use beside too many others, or beside one that says the same.
-func (r *PostgresRepository) mayUse(ctx context.Context, m Memory) error {
+func (r *PostgresRepository) mayUse(ctx context.Context, m Memory, by string) error {
+	m.DecidedBy = by
 	same, err := r.roomFor(ctx, m)
 	if err == nil && same != nil {
 		return ErrMemoryKnown
@@ -352,16 +377,7 @@ func (r *PostgresRepository) retireReplaced(ctx context.Context, before, m Memor
 		if version, known := m.replacesVersions[id]; old.State != MemoryActive || known && version != old.Version {
 			return ErrMemoryOutdated
 		}
-		if _, err = r.pool.Exec(ctx, `
-			UPDATE memories SET state = 'retired', decided_by = $3, decided_at = now(), updated_at = now(), advice = ''
-			WHERE  tenant_id = $1 AND id = $2`, m.TenantID, id, by); err != nil {
-			return fmt.Errorf("retire a memory that another replaces: %w", err)
-		}
-		retired, err := r.Memory(ctx, m.TenantID, id)
-		if err != nil {
-			return err
-		}
-		if err = events.Publish(ctx, r.pool, memoryEvent(events.MemoryUpdated, *retired, memoryChanges(*old, *retired)...)); err != nil {
+		if err = r.retireMemory(ctx, *old, by); err != nil {
 			return err
 		}
 	}
@@ -397,8 +413,45 @@ func (r *PostgresRepository) GiveMemories(ctx context.Context, runID, given stri
 }
 
 // PutFeedback records what a run says about a note it got, for the version that it read last, and whether somebody outside
-// caused the run. ErrNotFound is returned for a note it did not get.
+// caused the run. ErrNotFound is returned for a note it did not get. A note that a run wrote, and that more runs called
+// wrong than helpful, goes out of use: nobody else looks at it. Runs that somebody outside caused have no say in that.
 func (r *PostgresRepository) PutFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string, outside bool) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := r.recordFeedback(ctx, runID, memoryID, f, reason, outside); err != nil || f != FeedbackWrong || outside {
+			return err
+		}
+		return r.retireWrong(ctx, memoryID)
+	})
+}
+
+func (r *PostgresRepository) retireWrong(ctx context.Context, memoryID string) error {
+	var tenantID string
+	var owner MemoryOwner
+	err := r.pool.QueryRow(ctx, `SELECT tenant_id, COALESCE(agent_type_id, ''), COALESCE(repository, '') FROM memories WHERE id = $1`, memoryID).
+		Scan(&tenantID, &owner.AgentTypeID, &owner.Repository)
+	if err != nil {
+		return fmt.Errorf("read the owner of a memory: %w", err)
+	}
+	if err = r.lockMemoryOwner(ctx, tenantID, owner); err != nil {
+		return err
+	}
+	m, err := r.Memory(ctx, tenantID, memoryID)
+	if err != nil || !m.unvouched() {
+		return err
+	}
+	var wrong bool
+	if err = r.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FILTER (WHERE feedback = 'wrong') > COUNT(*) FILTER (WHERE feedback = 'helped')
+		FROM   run_memories WHERE memory_id = $1 AND version = $2 AND NOT feedback_outside`, memoryID, m.Version).Scan(&wrong); err != nil {
+		return fmt.Errorf("count what runs said about a memory: %w", err)
+	}
+	if !wrong {
+		return nil
+	}
+	return r.retireMemory(ctx, *m, retiredWrong)
+}
+
+func (r *PostgresRepository) recordFeedback(ctx context.Context, runID, memoryID string, f MemoryFeedback, reason string, outside bool) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE run_memories SET feedback = $3, feedback_reason = $4, feedback_at = now(), feedback_outside = $5
 		WHERE  run_id = $1 AND memory_id = $2 AND version = (SELECT MAX(version) FROM run_memories WHERE run_id = $1 AND memory_id = $2)`,
@@ -458,4 +511,29 @@ func (r *PostgresRepository) CauseBefore(ctx context.Context, run Run) (cause Ru
 	return Run{}, false, nil
 }
 
-var errRunProposed = errors.New("this run proposed a memory already, and one is the most for a run")
+// OutsiderJoined reports whether a message that nobody known caused reached run, its cause or a run between them in their
+// chain. One of an agent says so too, since the agent passes on what it read, and so does a run whose messages were deleted.
+// What a GitHub App caused is work that agents handed on, as in handedOver.
+func (r *PostgresRepository) OutsiderJoined(ctx context.Context, cause, run Run) (bool, error) {
+	var joined bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+		       SELECT 1 FROM runs r
+		       WHERE  r.tenant_id = $1
+		       AND    (r.id IN ($2, $3) OR r.link_chain_id = NULLIF($4, '')::uuid AND r.created_at BETWEEN $5 AND $6)
+		       AND    (r.record_deleted_at IS NOT NULL OR EXISTS (
+		              SELECT 1 FROM run_events e WHERE e.run_id = r.id
+		              AND (e.event_type = $7 AND e.payload->'sender'->>'type' = $8
+		                   OR e.event_type = $9
+		                   AND COALESCE(e.payload->'sender'->>'match', $10) = $10
+		                   AND NOT COALESCE((e.payload->'sender'->>'listed')::boolean, false)
+		                   AND NOT (COALESCE(e.payload->'sender'->>'provider', '') = $11 AND COALESCE(e.payload->'sender'->>'name', '') LIKE '%[bot]')))))`,
+		run.TenantID, cause.ID, run.ID, run.LinkChainID, cause.CreatedAt, run.CreatedAt,
+		eventHumanMessage, events.PrincipalAgent, eventTriggerMessage, senderMatchNone, string(RunSourceProviderGitHub)).Scan(&joined)
+	if err != nil {
+		return false, fmt.Errorf("look for messages from outside: %w", err)
+	}
+	return joined, nil
+}
+
+var errRunProposed = errors.New("this run wrote a memory already, and one is the most for a run")

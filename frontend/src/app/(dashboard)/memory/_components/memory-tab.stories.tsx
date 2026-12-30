@@ -18,6 +18,7 @@ import {
   DISTANCE,
   ENDED,
   IN_USE,
+  OF_RUNS,
   MANY,
   MERGED,
   OUTSIDE,
@@ -83,6 +84,12 @@ export const NotDecided: Story = {
 };
 
 export const InUse: Story = showing(IN_USE);
+
+/** What runs wrote and nobody approved: one in use, one that runs called wrong, and one that made room. */
+export const OfRuns: Story = {
+  ...showing([...IN_USE, ...OF_RUNS]),
+  play: press(/^Retired and rejected/),
+};
 
 /** More than a run starts with: the last two say so. */
 export const TooManyToStartWith: Story = showing(MANY);

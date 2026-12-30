@@ -17,6 +17,7 @@ import {
   OUTSIDE,
   PROPOSED,
   RETIRED,
+  OF_RUNS,
   UNDECIDED,
   WAITING_OWNERS,
   WRONG,
@@ -123,11 +124,21 @@ describe('MemoryList', () => {
       await screen.findByText(/From a run that a member or a schedule started/),
     ).toBeInTheDocument();
     expect(screen.getByText(/From a run that somebody outside started/)).toBeInTheDocument();
-    expect(screen.getAllByText('Somebody outside started this run')).toHaveLength(1);
+    expect(screen.getAllByText('Somebody outside started or joined this run')).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'run 9b1d0e6f' })).toHaveAttribute(
       'href',
       `/agents/code-reviewer/runs/${OUTSIDE.run_id}`,
     );
+  });
+
+  it('shows what a run wrote as in use, and why such a memory went by itself', async () => {
+    serve(() => OF_RUNS);
+    render();
+    expect(await screen.findByText(/^Written by code-reviewer/)).not.toHaveTextContent('accepted');
+    expect(screen.queryByRole('heading', { name: 'Proposals' })).toBeNull();
+    await press(/^Retired and rejected/);
+    expect(screen.getByText(/^Retired since runs called it wrong on/)).toBeInTheDocument();
+    expect(screen.getByText(/^Retired to make room for a newer one on/)).toBeInTheDocument();
   });
 
   it('has no button that accepts more than one', async () => {

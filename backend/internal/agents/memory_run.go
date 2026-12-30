@@ -12,7 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// What a run does with notes: it starts with some, searches for more, proposes one and says which helped.
+// What a run does with notes: it starts with some, searches for more, writes one and says which helped.
 
 // How a run came to a note.
 const (
@@ -175,14 +175,15 @@ func (s *RunService) findMemories(ctx context.Context, run Run, at AgentType, re
 	return found, s.memories.GiveMemories(ctx, run.ID, givenByRecall, found)
 }
 
-// MemoryProposal is what a run proposes. Repository is empty for a note about the agent's own work.
+// MemoryProposal is what a run writes. Repository is empty for a note about the agent's own work.
 type MemoryProposal struct {
 	MemoryBody
 	Repository string `json:"repository"`
 }
 
-// What became of a proposal.
+// What became of it.
 const (
+	proposalInUse   = "active"
 	proposalWaiting = "proposed"
 	proposalKnown   = "known"
 )
@@ -195,8 +196,8 @@ var (
 	errTrialMemories = errors.New("nothing about memories is kept from this run, so go on without it")
 )
 
-// Remember stores what a run proposes, for a person to accept. The owner, the run and the trust come from the run and
-// never from the agent.
+// Remember stores what a run writes. It is in use at once, and waits for a person when somebody whom the platform does not
+// know caused the run or spoke to it. The owner, the run and the trust come from the run and never from the agent.
 func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposal) (string, error) {
 	run, at, repositories, err := s.callingRun(ctx, runID)
 	if err != nil {
@@ -227,13 +228,17 @@ func (s *RunService) Remember(ctx context.Context, runID string, p MemoryProposa
 	if err != nil {
 		return "", err
 	}
+	state, became := MemoryActive, proposalInUse
+	if trust != TrustAgent {
+		state, became = MemoryProposed, proposalWaiting
+	}
 	_, created, err := s.memories.CreateMemory(ctx, Memory{ID: newMemoryID(), TenantID: run.TenantID, MemoryOwner: owner, MemoryBody: body,
-		State: MemoryProposed, Trust: trust, RunID: run.ID, Author: token.AgentPrincipalID(run.TenantID, at.Slug), ExpiresAt: end})
+		State: state, Trust: trust, RunID: run.ID, Author: token.AgentPrincipalID(run.TenantID, at.Slug), ExpiresAt: end})
 	switch {
 	case err != nil:
 		return "", err
 	case created:
-		return proposalWaiting, nil
+		return became, nil
 	}
 	return proposalKnown, nil
 }
@@ -257,9 +262,10 @@ func (s *RunService) proposalOwner(agentTypeID, repository string, repositories 
 	return o, err
 }
 
-// trustOf is how far the cause of a run is known. A run that another agent handed on takes the trust of the latest run
-// before it that none did. Who caused a run says nothing about what the run read.
+// trustOf is how far those who caused a run and spoke to it are known. A run that another agent handed on takes the trust
+// of the latest run before it that none did, and of what joined on the way. It says nothing about what the run read.
 func (s *RunService) trustOf(ctx context.Context, run Run) (MemoryTrust, error) {
+	cause := run
 	if run.StartedBy.handedOver() {
 		if run.LinkChainID == "" {
 			return TrustOutside, nil
@@ -268,21 +274,28 @@ func (s *RunService) trustOf(ctx context.Context, run Run) (MemoryTrust, error) 
 		if err != nil || !found {
 			return TrustOutside, err
 		}
-		run = before
+		cause = before
 	}
+	if !cause.knownCause() {
+		return TrustOutside, nil
+	}
+	joined, err := s.memories.OutsiderJoined(ctx, cause, run)
+	if err != nil || joined {
+		return TrustOutside, err
+	}
+	return TrustAgent, nil
+}
+
+// knownCause reports whether somebody of the tenant, a schedule or somebody the trigger lists caused the run.
+func (run Run) knownCause() bool {
 	switch by := run.StartedBy; {
 	case by == nil:
 		// An agent that starts a run through the management tools passes on what it read.
-		if strings.HasPrefix(run.CreatedBy, "agent:") || run.CreatedBy == "" {
-			return TrustOutside, nil
-		}
-		return TrustAgent, nil
-	case by.Sender != nil && by.Sender.Match != senderMatchNone:
-		return TrustAgent, nil
-	case by.Sender == nil && by.TriggerKind == triggerKindSchedule:
-		return TrustAgent, nil
+		return !strings.HasPrefix(run.CreatedBy, "agent:") && run.CreatedBy != ""
+	case by.Sender != nil:
+		return by.Sender.Match != senderMatchNone || by.Sender.Listed
 	}
-	return TrustOutside, nil
+	return run.StartedBy.TriggerKind == triggerKindSchedule
 }
 
 // triggerKindSchedule is the kind of a trigger that runs at set times.

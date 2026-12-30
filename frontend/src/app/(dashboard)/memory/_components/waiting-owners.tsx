@@ -92,7 +92,7 @@ export function WaitingOwners({ alone }: { alone: boolean }) {
       <EmptyState
         icon="library"
         title="No proposal waits"
-        description="When a run of an agent that you may read proposes a memory, the agent stands here until somebody decides."
+        description="What runs remember is used at once, unless somebody unknown had a part in the run. Then the agent stands here until a person decides."
       />
     ) : null;
 
@@ -100,7 +100,7 @@ export function WaitingOwners({ alone }: { alone: boolean }) {
   return (
     <TabSection
       title="Waiting for a decision"
-      aside="Proposals of runs and of the nightly tidying. No run gets one before a person accepts it."
+      aside="What runs remember is used at once, unless somebody unknown had a part in the run. Those wait here, with what the nightly tidying suggests."
     >
       <Card>
         <List separator>

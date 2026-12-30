@@ -210,7 +210,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
         {waiting.length > 0 && (
           <TabSection
             title="Proposals"
-            aside="No run gets one of these before a person accepts it."
+            aside="These need a person first: somebody unknown had a part in the run, or the nightly tidying suggests them."
           >
             {rows(waiting)}
           </TabSection>

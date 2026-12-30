@@ -194,6 +194,7 @@ type memNotes struct {
 	given    []GivenMemory
 	created  []Memory
 	cause    *Run
+	joined   bool
 	readErr  error
 	feedback map[string]MemoryFeedback
 	outside  bool
@@ -259,6 +260,8 @@ func (s *memNotes) CauseBefore(context.Context, Run) (Run, bool, error) {
 	return *s.cause, true, nil
 }
 
+func (s *memNotes) OutsiderJoined(context.Context, Run, Run) (bool, error) { return s.joined, nil }
+
 func (s *memNotes) PutFeedback(_ context.Context, _, id string, f MemoryFeedback, _ string, outside bool) error {
 	if !slices.ContainsFunc(s.given, func(g GivenMemory) bool { return g.ID == id }) {
 		return ErrNotFound
@@ -321,6 +324,7 @@ func TestTrustOf(t *testing.T) {
 	member := &RunSender{Name: "ann", UserID: "user-1", Match: "link", Provider: "github"}
 	stranger := &RunSender{Name: "mallory", Match: "none", Provider: "github"}
 	bot := &RunSender{Name: "keelgate[bot]", Match: "none", Provider: "github"}
+	listed := &RunSender{Name: "ann", Match: "none", Provider: "github", Listed: true}
 	byStranger := triggered("webhook", stranger)
 	alone := triggered("webhook", bot)
 	alone.LinkChainID = ""
@@ -330,6 +334,7 @@ func TestTrustOf(t *testing.T) {
 		want  MemoryTrust
 	}{
 		"a person started it":                   {person, nil, TrustAgent},
+		"somebody the trigger lists":            {triggered("webhook", listed), nil, TrustAgent},
 		"an agent started it":                   {Run{CreatedBy: token.AgentPrincipalID("t1", "po")}, nil, TrustOutside},
 		"a schedule":                            {triggered("scheduled", nil), nil, TrustAgent},
 		"a member's comment":                    {triggered("webhook", member), nil, TrustAgent},
@@ -345,6 +350,11 @@ func TestTrustOf(t *testing.T) {
 			f.run.SetMemories(&memNotes{cause: tc.cause})
 			if got, err := f.run.trustOf(t.Context(), tc.run); err != nil || got != tc.want {
 				t.Errorf("got %s, %v, want %s", got, err, tc.want)
+			}
+			// Whoever caused it, a stranger's message in it is enough.
+			f.run.SetMemories(&memNotes{cause: tc.cause, joined: true})
+			if got, err := f.run.trustOf(t.Context(), tc.run); err != nil || got != TrustOutside {
+				t.Errorf("a stranger joined: got %s, %v", got, err)
 			}
 		})
 	}
@@ -381,10 +391,73 @@ func TestRemember(t *testing.T) {
 				return
 			}
 			// The agent named neither the owner, the run, the state nor the trust.
-			if m := store.created[0]; m.State != MemoryProposed || m.AgentTypeID != at.ID || m.RunID != "run-1" || m.Trust != TrustAgent || m.Author != token.AgentPrincipalID("t-1", at.Slug) {
+			if m := store.created[0]; m.State != MemoryActive || m.AgentTypeID != at.ID || m.RunID != "run-1" || m.Trust != TrustAgent || m.Author != token.AgentPrincipalID("t-1", at.Slug) {
 				t.Errorf("stored %+v", m)
 			}
 		})
+	}
+}
+
+// A note is in use at once, unless somebody unknown had a part in the run.
+func TestRemember_WhatAStrangerCausedWaits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		by     string
+		joined bool
+		status string
+		state  MemoryState
+		trust  MemoryTrust
+	}{
+		"a person's run":                  {"user-1", false, proposalInUse, MemoryActive, TrustAgent},
+		"a person's, a stranger joined":   {"user-1", true, proposalWaiting, MemoryProposed, TrustOutside},
+		"a run that another agent caused": {token.AgentPrincipalID("t-1", "po"), false, proposalWaiting, MemoryProposed, TrustOutside},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, repo, _, _ := newTestService(t)
+			at := seedModeAgentType(t, repo, IdentityModeAutonomous)
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive, CreatedBy: tc.by})
+			store := &memNotes{joined: tc.joined}
+			f.run.SetMemories(store)
+			status, err := f.run.Remember(t.Context(), "run-1", MemoryProposal{MemoryBody: MemoryBody{Text: "The skills tests need -p 1.", Reason: "They share a port."}})
+			if err != nil || status != tc.status {
+				t.Fatalf("got %q, %v, want %q", status, err, tc.status)
+			}
+			if m := store.created[0]; m.State != tc.state || m.Trust != tc.trust {
+				t.Errorf("stored as %s from %s, want %s from %s", m.State, m.Trust, tc.state, tc.trust)
+			}
+		})
+	}
+}
+
+func TestWeakest(t *testing.T) {
+	ofRun := func(id string, day, helped int) Memory {
+		m := note(id, ofAgent, TrustAgent, day, id)
+		m.Author, m.DecidedBy, m.Helped = "agent:t1:qa", "agent:t1:qa", helped
+		return m
+	}
+	accepted := ofRun("accepted", 1, 0)
+	accepted.DecidedBy = "user-1"
+	person := note("person", ofAgent, TrustPerson, 1, "p")
+	person.Author, person.DecidedBy = "user-1", "user-1"
+	expired := ofRun("expired", 1, 0)
+	expired.Expired = true
+	kept := []Memory{accepted, person, expired}
+	for name, tc := range map[string]struct {
+		in   []Memory
+		want string
+	}{
+		"the oldest":                       {[]Memory{ofRun("new", 9, 0), ofRun("old", 2, 0)}, "old"},
+		"one that helped stays longer":     {[]Memory{ofRun("new", 9, 0), ofRun("old", 2, 1)}, "new"},
+		"all helped":                       {[]Memory{ofRun("new", 9, 3), ofRun("old", 2, 1)}, "old"},
+		"never what a person vouched for":  {nil, ""},
+		"beside what a person vouched for": {[]Memory{ofRun("new", 9, 0)}, "new"},
+	} {
+		got := ""
+		if m := weakest(slices.Concat(kept, tc.in)); m != nil {
+			got = m.ID
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
 	}
 }
 
