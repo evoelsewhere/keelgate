@@ -178,6 +178,29 @@ export const NO_DIFFERENCE = trial({
   spent_usd: 0.63,
 });
 
+/** One case of five counted, so that no broken one says little. */
+export const TOO_FEW = trial({
+  id: 'trial-6',
+  verdict: 'unsure',
+  cases: CASES.map(({ id, name, revision }) => ({ id, name, revision })),
+  case_verdicts: {
+    'case-1': 'same',
+    'case-2': 'unstable',
+    'case-3': 'unstable',
+    'case-4': 'unstable',
+    'case-5': 'unstable',
+  },
+  results: [
+    result({ side: 'after', round: 'screen' }),
+    ...['case-2', 'case-3', 'case-4', 'case-5'].map((case_id) =>
+      result({ case_id, passed: false, output: 'Exit code 1.' }),
+    ),
+  ],
+  reused: { 'case-1': 3 },
+  runs: 5,
+  spent_usd: 1.05,
+});
+
 export const UNSURE = trial({
   id: 'trial-3',
   verdict: 'unsure',

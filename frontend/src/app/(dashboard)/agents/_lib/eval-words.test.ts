@@ -5,6 +5,7 @@ import {
   NOW,
   RUNNING,
   STOPPED,
+  TOO_FEW,
   UNSURE,
   trial,
 } from '../[slug]/_components/evals-mock-data';
@@ -18,9 +19,9 @@ describe('trialWords', () => {
     );
   });
 
-  it('does not call no difference as good', () => {
+  it('does not call no difference as good, and says how many cases it rests on', () => {
     expect(trialWords(NO_DIFFERENCE).sentence).toBe(
-      'No broken case found. Small losses do not show in a set this size.',
+      '2 of 3 cases counted, and none is broken. Small losses do not show in a set this size.',
     );
   });
 
@@ -30,6 +31,9 @@ describe('trialWords', () => {
     );
     const none = trial({ verdict: 'unsure', case_verdicts: { 'case-1': 'unstable' } });
     expect(trialWords(none).sentence).toMatch(/^No case counts/);
+    expect(trialWords(TOO_FEW).sentence).toBe(
+      'Only 1 of 5 cases counted. The present version does not pass the others three times of three.',
+    );
   });
 
   it('says how far an open one is and why one stopped', () => {
