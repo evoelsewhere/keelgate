@@ -70,7 +70,7 @@ export function RunRecordCard({ setting, editable, onChanged }: RunRecordCardPro
     <>
       <SettingCard
         title="Messages and events of old runs"
-        description="They hold what people wrote and what the agents read and did. A run without them keeps its first message, its summary, its cost and its grades."
+        description="They hold what people wrote and what the agents read and did. A run without them keeps its first message, its summary, its cost and its grades. A run that was graded also keeps the copy of it that the grader read."
         setting={setting}
         defaultText="kept for good"
         error={change.error}
@@ -121,7 +121,7 @@ export function RunRecordCard({ setting, editable, onChanged }: RunRecordCardPro
           open
           size="md"
           title="Delete the messages and events of old runs?"
-          description={`Within the hour, every run that ended before ${asked.before} loses its messages, tool calls and results, in every organization. From then on a run loses them ${asked.days} days after it ends. This cannot be undone. Backups made before keep them until they are deleted themselves.`}
+          description={`Within the hour, every run that ended before ${asked.before} loses its messages, tool calls and results, in every organization. From then on a run loses them ${asked.days} days after it ends. The copy that a grader read stays. This cannot be undone. Backups made before keep them until they are deleted themselves.`}
           confirmLabel={`Delete after ${asked.days} days`}
           confirming={change.busy}
           onClose={() => setAsked(null)}
