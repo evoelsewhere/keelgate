@@ -118,12 +118,12 @@ const (
 	TrialWorse TrialVerdict = "worse"
 	// TrialNoDifference found none among the cases that count. Small losses stay unseen.
 	TrialNoDifference TrialVerdict = "no_difference"
-	// TrialUnsure has no case that broke for sure, and one that could not be told or none that counts.
+	// TrialUnsure has no case that broke for sure, and one that could not be told or fewer than half that count.
 	TrialUnsure TrialVerdict = "unsure"
 )
 
 func trialVerdict(cases []CaseVerdict) TrialVerdict {
-	same, unsure := 0, 0
+	same, unsure, unstable := 0, 0, 0
 	for _, v := range cases {
 		switch v {
 		case CaseWorse:
@@ -133,9 +133,10 @@ func trialVerdict(cases []CaseVerdict) TrialVerdict {
 		case CaseUnsure, CaseBroken:
 			unsure++
 		case CaseUnstable:
+			unstable++
 		}
 	}
-	if same == 0 || unsure > 0 {
+	if same == 0 || unsure > 0 || same < unstable {
 		return TrialUnsure
 	}
 	return TrialNoDifference

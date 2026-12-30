@@ -7,7 +7,16 @@ import { rowFor, runRowsFor, runsFor, withRoutes } from './agent-detail-page-moc
 import { graderFleet } from './agent-grades-mock-data';
 import { mockOverview } from './agent-overview-mock-data';
 import { VERSIONS, versionsOf } from './agent-versions-mock-data';
-import { CASES, NO_DIFFERENCE, RUNNING, STOPPED, UNSURE, evalsOf, trial } from './evals-mock-data';
+import {
+  CASES,
+  NO_DIFFERENCE,
+  RUNNING,
+  STOPPED,
+  TOO_FEW,
+  UNSURE,
+  evalsOf,
+  trial,
+} from './evals-mock-data';
 import { AgentDetailShell } from './agent-detail-shell';
 
 /** The agent page's Evals tab: cases from real work, and comparisons of two versions on them. */
@@ -28,7 +37,7 @@ const meta: Meta<typeof AgentDetailShell> = {
 export default meta;
 type Story = StoryObj<typeof AgentDetailShell>;
 
-const TRIALS = [trial(), NO_DIFFERENCE, UNSURE, RUNNING, STOPPED];
+const TRIALS = [trial(), NO_DIFFERENCE, UNSURE, TOO_FEW, RUNNING, STOPPED];
 
 const routes = (evals: EvalsResponse, more: MockRoutes = {}): MockRoutes => ({
   'GET /api/agents/types/:id/evals': evals,
@@ -114,6 +123,15 @@ export const WorseApply: Story = { ...Worse, play: press('Use the new version') 
 
 export const NoDifference: Story = open(NO_DIFFERENCE);
 export const Unsure: Story = open(UNSURE);
+
+/** Too few cases count to say that nothing broke. */
+export const TooFewCount: Story = open(TOO_FEW, evalsOf({ gate: 'hold' }));
+
+/** The same in the list, beside one where most counted. */
+export const TooFewInTheList: Story = story(
+  evalsOf({ gate: 'hold', trials: [TOO_FEW, NO_DIFFERENCE] }),
+);
+
 export const Running: Story = open(RUNNING, evalsOf({ trials: [RUNNING] }));
 export const Stopped: Story = open(STOPPED);
 
