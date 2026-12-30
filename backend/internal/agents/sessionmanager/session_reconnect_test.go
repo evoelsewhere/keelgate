@@ -101,6 +101,22 @@ func TestProvisionSandbox_AddressOfAnotherSandboxIsNotReused(t *testing.T) {
 	}
 }
 
+func TestProvisionSandbox_DialsOnlyAnAddressFromTheDescriptor(t *testing.T) {
+	own := startSandbox(t, "own-token")
+	n := &softwareNotifier{sandbox: Sandbox{Endpoint: own, ExecToken: "own-token"}}
+	reg, ws := newTestRegistry(t, n)
+	hostSession(reg, "run-1")
+	writeEndpoint(t, ws, "run-1", "passthrough:///"+startSandbox(t, "cached-token"))
+
+	got, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false)
+	if err != nil {
+		t.Fatalf("ProvisionSandbox: %v", err)
+	}
+	if got != own {
+		t.Errorf("endpoint = %q, want %q from keelgate-agents", got, own)
+	}
+}
+
 func TestProvisionSandbox_DeadCacheReprovisions(t *testing.T) {
 	// Get a definitely-dead address by opening then closing a listener.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

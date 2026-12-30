@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -1191,6 +1192,9 @@ func (reg *Registry) sandboxExec(ctx context.Context, sandbox Sandbox, command s
 }
 
 func (reg *Registry) checkExecToken(ctx context.Context, sandbox Sandbox) error {
+	if _, err := netip.ParseAddrPort(sandbox.Endpoint); err != nil {
+		return fmt.Errorf("sandbox endpoint: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, execTokenCheckTimeout)
 	defer cancel()
 	_, err := reg.sandboxExec(ctx, sandbox, ":")
