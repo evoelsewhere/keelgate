@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
+import { fmtDate, localTimeZone } from '@keelgate/utils/format';
 import type { PlatformSettingsView } from '../_types';
 import {
   CHANGED_SETTINGS,
@@ -108,6 +109,78 @@ describe('platform settings page', () => {
     await userEvent.click(retention.getByRole('button', { name: 'Save days' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks before the messages of old runs are deleted, and says which and that it is for good', async () => {
+    serve(view(DEFAULT_SETTINGS));
+    show();
+    const records = await card('Messages and events of old runs');
+    expect(records.getByText('Default: kept for good')).toBeInTheDocument();
+    expect(records.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(records.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(
+      records.getByRole('checkbox', { name: 'Delete them some days after a run ends' }),
+    );
+    const input = records.getByRole('spinbutton', { name: 'Days after the end of a run' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '6');
+    expect(records.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(records.getByText('Enter a whole number from 7 to 3650.')).toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, '30');
+    await userEvent.click(records.getByRole('button', { name: 'Save' }));
+    const dialog = await screen.findByRole('dialog');
+    const before = fmtDate(new Date(Date.now() - 30 * 86_400_000).toISOString(), localTimeZone());
+    expect(dialog).toHaveTextContent(`every run that ended before ${before} loses its messages`);
+    expect(dialog).toHaveTextContent('This cannot be undone.');
+    expect(writes).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(writes).toEqual([]);
+    await userEvent.click(records.getByRole('button', { name: 'Save' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete after 30 days' }));
+    await waitFor(() =>
+      expect(writes).toEqual([
+        { method: 'PUT', key: 'run_record_days', body: { value: 30, version: 0 } },
+      ]),
+    );
+  });
+
+  it('asks as well for fewer days, and keeps longer or for good at once', async () => {
+    serve();
+    show();
+    const records = await card('Messages and events of old runs');
+    const input = records.getByRole('spinbutton');
+    expect(input).toHaveValue(180);
+    const save = async (days: string) => {
+      await userEvent.clear(input);
+      await userEvent.type(input, days);
+      await userEvent.click(records.getByRole('button', { name: 'Save' }));
+    };
+    await save('60');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(writes).toEqual([]);
+    await save('365');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(records.getByRole('checkbox')).toBeEnabled());
+    await userEvent.click(records.getByRole('checkbox'));
+    await userEvent.click(records.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes.map((w) => w.body)).toEqual([
+      { value: 365, version: 1 },
+      { value: 0, version: 1 },
+    ]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows the days of old runs from a file as read-only', async () => {
+    serve(view(fromFile('run_record_days')));
+    show();
+    const records = await card('Messages and events of old runs');
+    expect(records.getByRole('checkbox')).toBeDisabled();
+    expect(records.getByRole('spinbutton')).toHaveAttribute('readonly');
+    expect(records.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
   it('shows a value of a file as read-only and says so', async () => {

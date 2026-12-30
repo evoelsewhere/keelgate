@@ -129,7 +129,8 @@ func registerRunEventTools(srv *sdk.Server, base string, jc *keelgatejson.Client
 			"Page forward by calling again with after_seq = the previous next_seq. "+
 			"Tool inputs and results over 2 KB are cut, with a marker holding the original size; call runs.event_get with the "+
 			"event's sequence_no for the full event. event_types (comma-separated, e.g. tool_use,tool_result) keeps only those "+
-			"event types on the page; next_seq still advances over the whole page, so paging does not stall.",
+			"event types on the page; next_seq still advances over the whole page, so paging does not stall. "+
+			"A note says so when the run's messages and events were deleted, which an install may do some days after a run ends.",
 		func(ctx context.Context, a runEventsArgs) (*sdk.CallToolResult, error) {
 			if a.RunID == "" {
 				return toolError(errors.New("run_id is required")), nil
@@ -171,6 +172,9 @@ func registerRunEventTools(srv *sdk.Server, base string, jc *keelgatejson.Client
 				return toolError(fmt.Errorf("decode run events: %w", err)), nil
 			}
 			if len(page.Events) == 0 || shapedSeq(page.Events[0]) != a.SequenceNo {
+				if page.RecordDeletedAt != "" {
+					return toolError(fmt.Errorf("event not found: %s", page.recordDeletedNote())), nil
+				}
 				return toolError(fmt.Errorf("event not found: run %s has no event with sequence_no %d", a.RunID, a.SequenceNo)), nil
 			}
 			ev, err := chunkEvent(page.Events[0], a.Offset)

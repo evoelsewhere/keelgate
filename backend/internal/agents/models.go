@@ -732,6 +732,10 @@ type Run struct {
 	TraceID *string `json:"trace_id"`
 	// DeletedAt is when the run was terminated. A terminated run stays readable by ID.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	// RecordDeletedAt is when the run's messages and events were deleted, RecordKeptDays days after it ended. Its state
+	// changes and errors are kept.
+	RecordDeletedAt *time.Time `json:"record_deleted_at,omitempty"`
+	RecordKeptDays  int        `json:"record_kept_days,omitempty"`
 	// CausedBy is the event that led a trigger to start or message the run, and
 	// ChainDepth the highest depth of those events plus one.
 	CausedBy   string `json:"caused_by,omitempty"`

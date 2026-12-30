@@ -538,6 +538,9 @@ export function toRunView(s: UseRunReturn): RunView {
           },
         }
       : {}),
+    ...(run?.record_deleted_at
+      ? { recordDeleted: { at: run.record_deleted_at, keptDays: run.record_kept_days ?? 0 } }
+      : {}),
     ...(b
       ? {
           budgetStop: {

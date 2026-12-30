@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
@@ -128,6 +129,34 @@ func TestRunAgain_TagsAreLookedUpAgain(t *testing.T) {
 	m.repo.events[lost] = nil
 	if _, err := m.f.run.RunAgain(startCtx(), lost); !errors.Is(err, ErrNoFirstMessage) {
 		t.Errorf("err = %v, want ErrNoFirstMessage", err)
+	}
+}
+
+// The run keeps its first message without its record. What the message tags is gone, so such a run is refused and says why.
+func TestRunAgain_RecordDeleted(t *testing.T) {
+	m := newMentionFixture(t, mentionScopes...)
+	forget := func(id string) {
+		m.repo.runs[id].RecordDeletedAt, m.repo.runs[id].RecordKeptDays = new(time.Now()), 30
+		m.repo.events[id] = nil
+	}
+	plain := m.failedByTrigger(t, "Review the change")
+	forget(plain)
+	run, err := m.f.run.RunAgain(startCtx(), plain)
+	if err != nil {
+		t.Fatalf("RunAgain: %v", err)
+	}
+	if got := m.repo.runs[run.ID].InitialMessage; got != "Review the change" {
+		t.Errorf("first message = %q, want the one of the first run", got)
+	}
+
+	tagged := m.failedByTrigger(t, "use @jira", mention(MentionTool, "mcp:jira", "jira"))
+	forget(tagged)
+	_, err = m.f.run.RunAgain(startCtx(), tagged)
+	if !errors.Is(err, ErrRunRecordDeleted) {
+		t.Fatalf("err = %v, want ErrRunRecordDeleted", err)
+	}
+	if apiErr, logged := runAgainError(err); apiErr.StatusCode != http.StatusConflict || logged != nil || !strings.Contains(apiErr.Message, "were deleted") {
+		t.Errorf("answer = %+v, %v; want a conflict that says why", apiErr, logged)
 	}
 }
 
@@ -273,6 +302,8 @@ func TestStartRun_RerunRefused(t *testing.T) {
 		"a later message": {triggerCtx(), func(m *mentionFixture, first *Run, _ *StartRunRequest) {
 			m.repo.messages = append(m.repo.messages, RunMessage{RunID: first.ID, Content: "and now this"})
 		}, ErrRerunRefused},
+		// Whether it got a later message is not known without its record.
+		"its record was deleted": {triggerCtx(), func(_ *mentionFixture, first *Run, _ *StartRunRequest) { first.RecordDeletedAt = new(time.Now()) }, ErrRerunRefused},
 		"a person runs it again": {triggerCtx(), func(m *mentionFixture, first *Run, _ *StartRunRequest) {
 			if _, err := m.f.run.RunAgain(startCtx(), first.ID); err != nil {
 				t.Fatal(err)

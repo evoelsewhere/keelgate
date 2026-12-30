@@ -379,7 +379,7 @@ type RunPausePayload struct {
 // PlatformSettingPayload is a change of one setting of the install. Before and After hold the field of the setting
 // that changed, the default included, and neither holds the theme itself.
 type PlatformSettingPayload struct {
-	Key    string                `json:"key" doc:"The setting: product_name, theme, event_retention_days, environment_sizes, disabled_software or accepted_terms."`
+	Key    string                `json:"key" doc:"The setting: product_name, theme, event_retention_days, run_record_days, environment_sizes, disabled_software or accepted_terms."`
 	Before *PlatformSettingValue `json:"before,omitempty" doc:"The value before the change. Absent for the default theme."`
 	After  *PlatformSettingValue `json:"after,omitempty" doc:"The value after the change. Absent for the default theme."`
 }
@@ -389,6 +389,7 @@ type PlatformSettingValue struct {
 	ProductName        string           `json:"product_name,omitempty" doc:"The product name."`
 	ThemeHash          string           `json:"theme_hash,omitempty" doc:"The SHA-256 of the theme."`
 	EventRetentionDays int              `json:"event_retention_days,omitempty" doc:"The days events are kept."`
+	RunRecordDays      *int             `json:"run_record_days,omitempty" doc:"The days the messages and events of an ended run are kept. 0 is for good."`
 	DefaultSize        *EnvironmentSize `json:"default_size,omitempty" doc:"The default environment size."`
 	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
 	DisabledSoftware   []string         `json:"disabled_software,omitempty" doc:"The catalog entries turned off."`

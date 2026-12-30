@@ -16,7 +16,7 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 	defaults := b.Agents + "/api/v1/agent-defaults"
 
 	forward(srv, "platform.settings.list",
-		"List the settings of the whole install, such as the product name, the theme, the retention of events, the sizes of "+
+		"List the settings of the whole install, such as the product name, the theme, the retention of events and of run records, the sizes of "+
 			"environments and the software turned off, each with its value, default and version, and when the last backup of "+
 			"the install was made (null without one).",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
@@ -25,7 +25,8 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 
 	forward(srv, "platform.settings.set",
 		"Change one setting for every organization of the install. value has the shape platform.settings.list shows, and "+
-			"version is the one it shows, so a change made in between is not lost.",
+			"version is the one it shows, so a change made in between is not lost. run_record_days deletes data for good: the "+
+			"messages and events of every run that ended longer ago than that many days, 7 to 3650. 0, the default, keeps them.",
 		func(ctx context.Context, a setSettingArgs) (json.RawMessage, error) {
 			if err := given("key", a.Key); err != nil {
 				return nil, err

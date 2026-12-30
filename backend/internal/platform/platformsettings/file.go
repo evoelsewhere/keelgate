@@ -23,7 +23,10 @@ const statEvery = 5 * time.Second
 type Values struct {
 	ProductName        string `json:"product_name,omitempty"`
 	EventRetentionDays int    `json:"event_retention_days,omitempty"`
-	EnvironmentSizes   *Sizes `json:"environment_sizes,omitempty"`
+	// RunRecordDays is set by an operator's file only. Its 0 is a value: it keeps the records whatever the console says.
+	// The console's value is not in the file config-sync writes, since a copy that is behind would delete.
+	RunRecordDays    *int   `json:"run_record_days,omitempty"`
+	EnvironmentSizes *Sizes `json:"environment_sizes,omitempty"`
 	// DisabledSoftware and AcceptedTerms name catalog entries.
 	DisabledSoftware []string `json:"disabled_software,omitempty"`
 	AcceptedTerms    []string `json:"accepted_terms,omitempty"`

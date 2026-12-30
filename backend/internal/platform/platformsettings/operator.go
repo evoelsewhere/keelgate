@@ -37,6 +37,15 @@ func operatorValues(overlay func(module string) (map[string]any, error)) (Values
 			return Values{}, fmt.Errorf("%s: retention.defaultDays: %w", eventsModule, err)
 		}
 	}
+	recordDays, err := lookup(overlay, agentsModule, "runRecords", "keptDays")
+	if err != nil {
+		return Values{}, err
+	}
+	if recordDays != nil {
+		if err = convert(recordDays, &v.RunRecordDays); err != nil {
+			return Values{}, fmt.Errorf("%s: runRecords.keptDays: %w", agentsModule, err)
+		}
+	}
 	environments, err := lookup(overlay, agentsModule, "agents", "environments")
 	if err != nil {
 		return Values{}, err

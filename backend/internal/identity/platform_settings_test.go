@@ -136,6 +136,14 @@ func TestPlatformSettingsBounds(t *testing.T) {
 		{"event_retention_days", `0`, false},
 		{"event_retention_days", `3651`, false},
 		{"event_retention_days", `1.5`, false},
+		{"run_record_days", `0`, true},
+		{"run_record_days", `7`, true},
+		{"run_record_days", `3650`, true},
+		{"run_record_days", `6`, false},
+		{"run_record_days", `-1`, false},
+		{"run_record_days", `3651`, false},
+		{"run_record_days", `7.5`, false},
+		{"run_record_days", `null`, false},
 		{"environment_sizes", size("1Gi", "2Gi"), true},
 		{"environment_sizes", size("3Gi", "2Gi"), false},
 		{"environment_sizes", size("", "2Gi"), false},
@@ -221,6 +229,58 @@ func TestPlatformSettingsEvents(t *testing.T) {
 	}
 	if _, err := svc.Put(ctx, "a", "u", "colour", json.RawMessage(`"x"`), 0); !errors.Is(err, ErrSettingUnknown) {
 		t.Errorf("an unknown key = %v", err)
+	}
+}
+
+// The days of run records are off by default. Turning the deletion on, off and back to the default records both numbers,
+// 0 included.
+func TestPlatformSettingsRunRecordDays(t *testing.T) {
+	svc, published := testPlatformSettings(fakePlatformTenants{ids: []string{"a"}}, platformsettings.Values{})
+	ctx := context.Background()
+	find := func() SettingView {
+		views, err := svc.List(ctx, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(views, func(v SettingView) bool { return v.Key == "run_record_days" })
+		if i < 0 {
+			t.Fatal("run_record_days is not listed")
+		}
+		return views[i]
+	}
+	if v := find(); v.Value != 0 || v.Default != 0 || v.Source != "default" {
+		t.Errorf("before a change = %+v, want 0 from the default", v)
+	}
+	if _, err := svc.Put(ctx, "a", "u", "run_record_days", json.RawMessage(`90`), 0); err != nil {
+		t.Fatal(err)
+	}
+	if v := find(); v.Value != 90 || v.Source != "console" {
+		t.Errorf("after a change = %+v, want 90 from the console", v)
+	}
+	if _, err := svc.Reset(ctx, "a", "u", "run_record_days"); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range *published {
+		body, err := json.Marshal(e.Entity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, string(e.Type)+" "+string(body))
+	}
+	want := []string{
+		`platform.setting.updated.v1 {"key":"run_record_days","before":{"run_record_days":0},"after":{"run_record_days":90}}`,
+		`platform.setting.reset.v1 {"key":"run_record_days","before":{"run_record_days":90},"after":{"run_record_days":0}}`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+
+	svc.operator = func() (platformsettings.Values, error) {
+		return platformsettings.Values{RunRecordDays: new(0)}, nil
+	}
+	if v := find(); v.Value != 0 || v.Source != "file" {
+		t.Errorf("with 0 in a file = %+v, want off from the file", v)
 	}
 }
 

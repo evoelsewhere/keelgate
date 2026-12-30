@@ -45,6 +45,10 @@ agents:
   tenantsPath: /etc/keelgate/registry/tenants.yaml
   scheduling:
     hostMemoryBudget: ${KEELGATE_HOST_MEMORY_BUDGET}
+# For how many days after its end a run keeps its messages and events is set in the console under Settings > Platform, for
+# good by default. A value here wins over the console, which then shows it read-only: 7 to 3650, or 0 for good.
+# runRecords:
+#   keptDays: 0
 # The public addresses that go into the GitHub App of an integration connected in the console.
 console:
   url: https://${KEELGATE_HOST}

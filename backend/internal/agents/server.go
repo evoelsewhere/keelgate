@@ -1019,7 +1019,8 @@ func (c *Controller) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
 	// Existence + tenant scoping (GetRun returns ErrNotFound on tenant mismatch).
-	if _, err := c.runs.GetRun(ctx, id); err != nil {
+	run, err := c.runs.GetRun(ctx, id)
+	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil), nil)
 			return
@@ -1037,7 +1038,7 @@ func (c *Controller) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		limit = maxRunEventLimit
 	}
 
-	events, err := c.runs.ListRunEvents(ctx, id, int64(afterSeq))
+	events, run, err := c.runs.recordedEvents(ctx, run, int64(afterSeq))
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to list run events", nil), err)
 		return
@@ -1052,11 +1053,15 @@ func (c *Controller) handleListEvents(w http.ResponseWriter, r *http.Request) {
 		out[i] = runEventDTO{SequenceNo: ev.SequenceNo, EventType: ev.EventType, Payload: ev.Payload, CreatedAt: ev.CreatedAt}
 		nextSeq = ev.SequenceNo
 	}
-	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{
+	page := map[string]any{
 		"events":   out,
 		"next_seq": nextSeq,
 		"has_more": hasMore,
-	})
+	}
+	if run.RecordDeletedAt != nil {
+		page["record_deleted_at"], page["record_kept_days"] = run.RecordDeletedAt, run.RecordKeptDays
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, page)
 }
 
 // queryInt reads an integer query parameter, falling back to def when absent or
@@ -1076,7 +1081,8 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	id := r.PathValue("id")
 
-	if _, err := c.runs.GetRun(ctx, id); err != nil {
+	run, err := c.runs.GetRun(ctx, id)
+	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
@@ -1096,7 +1102,7 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 
 	var afterSeqNo int64
 	if lastID := r.Header.Get("Last-Event-ID"); lastID != "" {
-		if n, err := strconv.ParseInt(lastID, 10, 64); err == nil {
+		if n, parseErr := strconv.ParseInt(lastID, 10, 64); parseErr == nil {
 			afterSeqNo = n
 		}
 	}
@@ -1107,7 +1113,7 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	// Replay persisted events from DB, read before the headers so a failure still has a status.
-	events, err := c.runs.ListRunEvents(ctx, id, afterSeqNo)
+	events, run, err := c.runs.recordedEvents(ctx, run, afterSeqNo)
 	if err != nil {
 		c.logger.Error(ctx, "Failed to list run events for SSE replay",
 			logging.Field{Key: "run_id", Value: id},
@@ -1130,6 +1136,9 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 	_, _ = io.WriteString(w, "retry: 1000\n: open\n\n")
 	flusher.Flush()
 
+	if run.RecordDeletedAt != nil {
+		writeSSE(w, 0, eventRecordDeleted, *run.RecordDeletedAt, json.RawMessage(fmt.Sprintf(`{"kept_days":%d}`, run.RecordKeptDays)))
+	}
 	var lastReplayedSeqNo int64
 	for _, ev := range events {
 		writeSSE(w, ev.SequenceNo, ev.EventType, ev.CreatedAt, ev.Payload)

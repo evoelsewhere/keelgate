@@ -24,7 +24,7 @@ import { NOWRAP, READING_WIDTH } from '../_lib/run-styles';
 import { knownStepOf, type RunView } from '../_lib/run-view';
 import { LineCounts } from './diff-lines';
 import type { MayStart } from './run-actions';
-import { RunOutcome } from './run-outcome';
+import { RecordDeleted, RunOutcome } from './run-outcome';
 
 function Box({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -203,6 +203,7 @@ export function RunResult({
   const atWork = run.state === 'active' || run.state === 'completing';
   return (
     <Stack gap="relaxed" minWidth="none">
+      {run.recordDeleted && <RecordDeleted record={run.recordDeleted} />}
       <RunOutcome run={run} answered={answered} canRaiseBudget={canRaiseBudget} may={may} />
       {answer && !atWork && (
         <Stack gap="snug" minWidth="none" style={{ maxWidth: READING_WIDTH }}>

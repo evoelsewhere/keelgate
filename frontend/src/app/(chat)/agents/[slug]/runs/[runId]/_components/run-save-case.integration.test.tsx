@@ -61,6 +61,7 @@ describe('SaveCase', () => {
     ["a person's access", { agentType: { ...AGENT, identity_mode: 'delegated' } }],
     ['a trial', { agentType: { ...AGENT, slug: 'trial-0123456789abcdef0123' } }],
     ['an agent that was not read', { agentType: null }],
+    ['a run without its messages', { run: { id: 'run-1', record_deleted_at: '2026-12-20' } }],
   ])('is not there for %s', (_what, over) => {
     ctx.value = { ...ctx.value, ...over };
     const { container } = renderWithProviders(<SaveCase />);

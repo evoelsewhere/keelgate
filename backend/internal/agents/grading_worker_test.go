@@ -411,6 +411,25 @@ func TestGradeWorker_NotApplicableAndDrops(t *testing.T) {
 	}
 }
 
+// A run without its record is not graded as one that did nothing. A stored snapshot is graded as before.
+func TestGradeWorker_RecordDeleted(t *testing.T) {
+	f := newGradeFixture(t)
+	f.store.run.RecordDeletedAt = new(time.Now())
+	f.worker.process(context.Background(), f.job)
+	if f.store.dropped != 1 || len(f.store.finished) != 0 || f.store.state != nil || len(f.decisions.calls) != 0 {
+		t.Errorf("dropped %d finished %d snapshot %v calls %d, want the job dropped unasked", f.store.dropped, len(f.store.finished), f.store.state, len(f.decisions.calls))
+	}
+	stored, err := grading.BuildSnapshot([]grading.Event{{Seq: 1, Type: "human_message", Payload: json.RawMessage(`{"content":"make me a repo"}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.store.state = &stored
+	f.worker.process(context.Background(), f.job)
+	if len(f.store.finished) != 1 {
+		t.Errorf("finished %d, want a grade of the stored snapshot", len(f.store.finished))
+	}
+}
+
 // errMintTransient stands for a mint that failed in transit, such as while identity restarts.
 var errMintTransient = errors.New("mint: connection reset")
 

@@ -171,7 +171,7 @@ type connectionResourceLister interface {
 // mentionStore reads what mentions need from the database.
 type mentionStore interface {
 	ListMentionObjects(ctx context.Context, tenantID string, scope RunScope, f mentionObjectFilter) ([]mentionObject, error)
-	FirstRunMessage(ctx context.Context, runID string) (string, error)
+	FirstRunMessage(ctx context.Context, runID string) (content string, recordDeleted bool, err error)
 }
 
 // MentionService lists and resolves what a message can tag.

@@ -242,6 +242,8 @@ export interface RunView {
   activity?: string;
   /** What the platform recorded about the run, beside the conversation. */
   record?: RunRecord;
+  /** Its messages and events were deleted: when, and for how many days they were kept then. */
+  recordDeleted?: { at: string; keptDays: number };
   /** The budget that stopped a budget_exhausted run: whose, its limit and its reset. */
   budgetStop?: { whose: string; limitUsd: number; resets: string };
 }

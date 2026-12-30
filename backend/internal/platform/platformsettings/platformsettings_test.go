@@ -40,13 +40,17 @@ func at(t *testing.T, m map[string]any, path ...string) any {
 
 // The bundle's rendered files set none of the values: one there would be the operator's, and read-only in the console.
 func TestBundleSetsNoPlatformSetting(t *testing.T) {
-	for file, path := range map[string][]string{
-		"internal.platform.brand.yaml": {"productName"},
-		"cmd.keelgate-events.yaml":     {"retention", "defaultDays"},
-		"cmd.keelgate-agents.yaml":     {"agents", "environments"},
+	for _, tc := range []struct {
+		file string
+		path []string
+	}{
+		{"internal.platform.brand.yaml", []string{"productName"}},
+		{"cmd.keelgate-events.yaml", []string{"retention", "defaultDays"}},
+		{"cmd.keelgate-agents.yaml", []string{"agents", "environments"}},
+		{"cmd.keelgate-agents.yaml", []string{"runRecords"}},
 	} {
-		if v := at(t, readYAML(t, "..", "deploy", "compose", "config", file), path...); v != nil {
-			t.Errorf("%s sets %v to %v", file, path, v)
+		if v := at(t, readYAML(t, "..", "deploy", "compose", "config", tc.file), tc.path...); v != nil {
+			t.Errorf("%s sets %v to %v", tc.file, tc.path, v)
 		}
 	}
 }
@@ -62,6 +66,9 @@ func TestDefaultsAgreeWithTheServices(t *testing.T) {
 		t.Errorf("keelgate-events base.yaml retention.defaultDays = %v, want %d", days, platformsettings.DefaultRetentionDays)
 	}
 	environments := readYAML(t, "cmd", "keelgate-agents", "config", "base.yaml")
+	if v := at(t, environments, "runRecords"); v != nil {
+		t.Errorf("keelgate-agents base.yaml runRecords = %v, want none: a value there would win over the console", v)
+	}
 	sizes := platformsettings.DefaultSizes()
 	for key, want := range map[string]platformsettings.Size{"defaultSize": sizes.Default, "maxSize": sizes.Max} {
 		data, err := json.Marshal(at(t, environments, "agents", "environments", key))

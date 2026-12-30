@@ -312,6 +312,16 @@ export const failedRun = (): MockRun => ({
   ],
 });
 
+/** `run` some weeks later, when the install had deleted its messages and events: what is kept of them is left. */
+export const recordDeleted = (run: MockRun): MockRun => ({
+  ...run,
+  body: {
+    ...run.body,
+    data: { ...run.body.data, record_deleted_at: '2026-12-20T03:10:00Z', record_kept_days: 30 },
+  },
+  events: run.events.filter((e) => e.type === 'run_state' || e.type === 'run_error'),
+});
+
 /** The failed review, run again by a person: the event the trigger got is folded under the message. */
 export const rerunRun = (): MockRun => ({
   ...runningRun(),

@@ -29,7 +29,7 @@ func TestPostgres_Mentions(t *testing.T) {
 		t.Fatalf("claimed = %+v", claimed)
 	}
 
-	if got, err := r.FirstRunMessage(ctx, run.ID); err != nil || got != "" {
+	if got, _, err := r.FirstRunMessage(ctx, run.ID); err != nil || got != "" {
 		t.Errorf("first message of a run without one = %q, %v", got, err)
 	}
 	for _, content := range []string{"first", "second"} {
@@ -38,7 +38,7 @@ func TestPostgres_Mentions(t *testing.T) {
 			t.Fatalf("AppendRunEvent: %v", err)
 		}
 	}
-	if got, err := r.FirstRunMessage(ctx, run.ID); err != nil || got != "first" {
+	if got, deleted, err := r.FirstRunMessage(ctx, run.ID); err != nil || got != "first" || deleted {
 		t.Errorf("first message = %q, %v", got, err)
 	}
 

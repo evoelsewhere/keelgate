@@ -10,6 +10,7 @@ import {
   joinedByPersonRun,
   pausedRun,
   queuedRun,
+  recordDeleted,
   rerunRun,
   runStory,
   runningRun,
@@ -183,6 +184,24 @@ export const EndedWhileReplying: Story = {
 
 /** Stopped by an error: the result says which and what to do, and the header runs it again. */
 export const Failed: Story = { args: args(failedRun()), decorators: runStory([failedRun()]) };
+
+/** The install deletes the messages and events of old runs: the page says so, and keeps the rest. */
+export const RecordDeleted: Story = {
+  args: args(doneRun()),
+  decorators: runStory([recordDeleted(doneRun())]),
+};
+
+/** The same under Activity: no filters over nothing, and no "Nothing has happened yet". */
+export const RecordDeletedActivity: Story = {
+  ...RecordDeleted,
+  parameters: place({ tab: 'activity' }),
+};
+
+/** Why it failed is kept, and so is its first message: it can be run again. */
+export const RecordDeletedFailed: Story = {
+  args: args(failedRun()),
+  decorators: runStory([recordDeleted(failedRun())]),
+};
 
 /** The failed run's new run, started by a person: a line above its activity names the first. */
 export const RunAgain: Story = { args: args(rerunRun()), decorators: runStory([rerunRun()]) };

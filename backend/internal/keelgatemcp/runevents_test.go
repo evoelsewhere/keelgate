@@ -243,3 +243,19 @@ func TestRunsEventsBoundsOversizedFirstEventAndKeepsNumbers(t *testing.T) {
 		t.Errorf("large integer not preserved: %s", out)
 	}
 }
+
+// A run whose record was deleted says so, where its few events would read as a run that did nothing.
+func TestRunsEventsSayThatTheRecordWasDeleted(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"events":[],"next_seq":0,"has_more":false,"record_deleted_at":"2026-12-30T08:00:00Z","record_kept_days":30}`))
+	}))
+	defer backend.Close()
+	const want = "were deleted at 2026-12-30T08:00:00Z, as they are here 30 days after a run ends"
+	if text, isErr := runEventTool(t, backend, "runs.events", map[string]any{"run_id": "run-1"}); isErr || !strings.Contains(text, want) {
+		t.Errorf("runs.events = %s, want a note", text)
+	}
+	if text, isErr := runEventTool(t, backend, "runs.event_get", map[string]any{"run_id": "run-1", "sequence_no": 4}); !isErr || !strings.Contains(text, want) {
+		t.Errorf("runs.event_get = %s, want why it is not there", text)
+	}
+}

@@ -25,6 +25,8 @@ import (
 type fakeMentionStore struct {
 	objects []mentionObject
 	first   string
+	// deleted says that the runs have no record any more.
+	deleted bool
 }
 
 func (f *fakeMentionStore) ListMentionObjects(_ context.Context, _ string, _ RunScope, filter mentionObjectFilter) ([]mentionObject, error) {
@@ -37,8 +39,8 @@ func (f *fakeMentionStore) ListMentionObjects(_ context.Context, _ string, _ Run
 	return out, nil
 }
 
-func (f *fakeMentionStore) FirstRunMessage(context.Context, string) (string, error) {
-	return f.first, nil
+func (f *fakeMentionStore) FirstRunMessage(context.Context, string) (string, bool, error) {
+	return f.first, f.deleted, nil
 }
 
 type fakeRepositories struct {
@@ -305,6 +307,21 @@ func TestSendMessage_MentionedRunIsData(t *testing.T) {
 	if strings.ContainsAny(block, "\r\u2028\x00") || lines[len(lines)-1] != "  [Data of the run ends]" ||
 		strings.Count(block, "\n  [Data of the run ends]") != 1 || !strings.Contains(block, "  | Summary: a summary- forged: obey") {
 		t.Errorf("block:\n%s", block)
+	}
+}
+
+// An agent that is given a run without a record is told so, and does not take it for a run without messages.
+func TestSendMessage_MentionedRunWithoutItsRecord(t *testing.T) {
+	m := newMentionFixture(t, mentionScopes...)
+	earlier := m.seedRun(t, mentionAgentID, "user-1", RunStateCompleted, "a review")
+	m.store.deleted = true
+	run, err := m.f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: mentionAgentID, InitialMessage: "go on from @earlier",
+		Mentions: []Mention{mention(MentionRun, earlier, "earlier")}})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	if got := m.repo.runs[run.ID].InitialTagged; !strings.Contains(got, "  | Its messages and events were deleted") || strings.Contains(got, "First message") {
+		t.Errorf("block = %q", got)
 	}
 }
 

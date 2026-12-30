@@ -40,6 +40,7 @@ type taggedThing struct {
 type taggedRun struct {
 	id, firstMessage, summary, outcome string
 	objects                            []RunSource
+	recordDeleted                      bool
 }
 
 // renderTagged is the block for things, "" for none.
@@ -98,6 +99,9 @@ func renderTaggedRun(r *taggedRun) string {
 	}
 	for _, s := range r.objects {
 		fmt.Fprintf(&body, "Object: %s %s %s\n", clean(strings.ReplaceAll(string(s.Kind), "_", " ")), clean(s.Label), clean(s.URL))
+	}
+	if r.recordDeleted {
+		body.WriteString("Its messages and events were deleted some time after it ended.\n")
 	}
 	// The message is last, so the size limit cuts it and not the rest.
 	if r.firstMessage != "" {

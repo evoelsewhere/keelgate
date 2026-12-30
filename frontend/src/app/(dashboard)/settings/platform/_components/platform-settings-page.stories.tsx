@@ -126,6 +126,19 @@ export const ShorterRetention: Story = {
   },
 };
 
+/** Turning on the deletion of old runs' messages: the dialog says which runs lose them, and that it is for good. */
+export const DeleteOldRunRecords: Story = {
+  decorators: [withSettings({ data: view() })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = within(
+      await canvas.findByRole('region', { name: 'Messages and events of old runs' }),
+    );
+    await userEvent.click(card.getByRole('checkbox'));
+    await userEvent.click(card.getByRole('button', { name: 'Save' }));
+  },
+};
+
 const DAY = 24 * 60 * 60 * 1000;
 const backupMade = (ago: number) =>
   withSettings(() =>
