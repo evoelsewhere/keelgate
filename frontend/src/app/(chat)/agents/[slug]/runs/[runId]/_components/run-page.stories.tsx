@@ -14,6 +14,7 @@ import {
   runStory,
   runningRun,
   setupRun,
+  startingRun,
   unreadRunStory,
   waitingRun,
 } from '../_lib/run-page-mock-data';
@@ -128,6 +129,9 @@ export const FromRunsPage: Story = {
 
 /** Queued: the header says that it waits for memory, what it needs, who holds it and its place. */
 export const Queued: Story = { args: args(queuedRun()), decorators: runStory([queuedRun()]) };
+
+/** Before the agent's first step: under the task, how far the run is on its way to work. */
+export const Starting: Story = { args: args(startingRun()), decorators: runStory([startingRun()]) };
 
 /** Queued behind the limit of its agent. */
 export const QueuedForItsAgent: Story = {

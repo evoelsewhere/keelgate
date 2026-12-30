@@ -27,7 +27,7 @@ import { carryDraft } from '../../../../../chat/_lib/hand-over';
 import { useRunContext } from '../_context/run-context';
 import { useRunLayout } from '../_lib/run-layout';
 import { ENDED, type RunView } from '../_lib/run-view';
-import { COMPOSER_MOVE_MS, EDGE, NOWRAP, READING_WIDTH, RING } from '../_lib/run-styles';
+import { columnStyle, COMPOSER_MOVE_MS, EDGE, NOWRAP, RING } from '../_lib/run-styles';
 
 /** The composer's frame, which a new chat's composer shares. */
 export const BOX = {
@@ -153,10 +153,14 @@ export function Composer({
     if (!el || !enterFrom || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const to = el.getBoundingClientRect();
     const shift = `translate(${enterFrom.left - to.left}px, ${enterFrom.bottom - to.bottom}px)`;
-    const move = el.animate([{ transform: shift }, { transform: 'none' }], {
-      duration: COMPOSER_MOVE_MS,
-      easing: SETTLE_EASING,
-    });
+    // The chat page's composer is narrower, so this one grows to its width on the way.
+    const move = el.animate(
+      [
+        { transform: shift, width: `${enterFrom.width}px` },
+        { transform: 'none', width: `${to.width}px` },
+      ],
+      { duration: COMPOSER_MOVE_MS, easing: SETTLE_EASING },
+    );
     return () => move.cancel();
   }, [enterFrom]);
 
@@ -239,7 +243,7 @@ export function Composer({
 
   return (
     <Stack style={{ padding: phone ? '0 12px 12px' : '0 32px 22px' }}>
-      <Stack style={{ maxWidth: READING_WIDTH, width: '100%' }}>
+      <Stack style={columnStyle()}>
         <Stack ref={frameRef} overflow="hidden" style={BOX}>
           <Strip
             run={run}

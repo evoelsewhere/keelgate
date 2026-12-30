@@ -199,7 +199,10 @@ describe('Composer handed over from the chat page', () => {
     render(<Composer run={run} enterFrom={from} />);
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate).toHaveBeenCalledWith(
-      [{ transform: 'translate(-40px, -420px)' }, { transform: 'none' }],
+      [
+        { transform: 'translate(-40px, -420px)', width: '720px' },
+        expect.objectContaining({ transform: 'none' }),
+      ],
       expect.objectContaining({ duration: 280 }),
     );
     expect(screen.getByRole('textbox', { name: 'Message Coder' })).toHaveFocus();

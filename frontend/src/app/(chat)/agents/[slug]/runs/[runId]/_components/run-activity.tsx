@@ -5,7 +5,7 @@
  * what the agent was at, with the messages between them. Filters and a search leave only some of it.
  */
 
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Avatar,
   Button,
@@ -84,7 +84,7 @@ function MessageBlock({ entry }: { entry: Extract<Entry, { type: 'message' }> })
           {entry.time}
         </Text>
       </Stack>
-      <Text size="body" preserveWhitespace style={{ lineHeight: 1.6 }}>
+      <Text size="body" preserveWhitespace style={{ lineHeight: 1.6, maxWidth: READING_WIDTH }}>
         <MessageText text={text} mentions={entry.mentions} />
       </Text>
       {data && <FoldedText label="Event data" text={data} />}
@@ -103,7 +103,7 @@ const MessageView = memo(function MessageView({
   entry: Extract<Entry, { type: 'message' }>;
 }) {
   return (
-    <Stack paddingBlock="cozy" style={{ maxWidth: READING_WIDTH }}>
+    <Stack paddingBlock="cozy">
       {entry.author.kind === 'trigger' ? (
         <TriggerEventView e={triggerEventOf(entry)} />
       ) : (
@@ -294,11 +294,14 @@ export function RunActivity({
   filter,
   onFilter,
   unfolded,
+  start,
 }: {
   filter: Filter;
   onFilter: (next: Filter) => void;
   /** Opens every group: the reader follows a run at work. A long run that is over shows its outline. */
   unfolded: boolean;
+  /** What stands in the place of the filters until the agent has done something. */
+  start?: ReactNode;
 }) {
   const { turns, run, isStreaming } = useLiveTurns();
   const phone = useRunLayout() === 'phone';
@@ -318,6 +321,12 @@ export function RunActivity({
   const shown = useMemo(() => filterBlocks(blocks, filter, query), [blocks, filter, query]);
 
   const narrowed = filter !== 'all' || !!query.trim();
+  // Until the agent does or says something there is nothing to filter.
+  const starting =
+    !!start &&
+    !narrowed &&
+    !search &&
+    entries.every((e) => e.type === 'message' || e.type === 'notice');
   // What the reader folded holds for the filter they folded it under.
   const view = `${filter} ${narrowed}`;
   const [folds, setFolds] = useState<{ view: string; open: ReadonlyMap<string, boolean> }>({
@@ -345,62 +354,66 @@ export function RunActivity({
 
   return (
     <Stack gap="snug" minWidth="none">
-      <Stack
-        direction={phone ? 'vertical' : 'horizontal'}
-        align={phone ? 'stretch' : 'center'}
-        gap="snug"
-        wrap={false}
-        style={
-          // A long run keeps its filters in view. A phone has no room to spare for them.
-          phone
-            ? { paddingBottom: 8 }
-            : {
-                position: 'sticky',
-                top: 0,
-                zIndex: 1,
-                paddingBlock: '16px 8px',
-                background: 'var(--color-background)',
-              }
-        }
-      >
-        <ScrollRow>
-          <SegmentedControl
-            aria-label="Show"
-            value={filter}
-            onChange={(next) => onFilter(next as Filter)}
-            options={FILTERS.map((value) => ({
-              value,
-              label: FILTER_LABEL[value],
-              count: counts[value],
-              ...(value === 'problems' &&
-                counts.problems > 0 && { icon: <StatusDot status="error" size="sm" /> }),
-            }))}
-          />
-        </ScrollRow>
-        {/* Takes the room that is left, so that the field stays beside the filters while it can. */}
-        {!phone && <Stack style={{ flex: '1 0 0' }} />}
-        {groups.length > 1 && !phone && (
-          <Button variant="muted" size="sm" onClick={() => setFold(groups, !anyOpen)}>
-            {anyOpen ? 'Fold all' : 'Unfold all'}
-          </Button>
-        )}
-        <Stack minWidth="none" style={phone ? {} : { flex: '0 100 200px', minWidth: 130 }}>
-          <Input
-            type="search"
-            compact
-            aria-label="Find in this run"
-            placeholder="Find in this run"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && search) {
-                e.preventDefault();
-                setSearch('');
-              }
-            }}
-          />
+      {starting ? (
+        start
+      ) : (
+        <Stack
+          direction={phone ? 'vertical' : 'horizontal'}
+          align={phone ? 'stretch' : 'center'}
+          gap="snug"
+          wrap={false}
+          style={
+            // A long run keeps its filters in view. A phone has no room to spare for them.
+            phone
+              ? { paddingBottom: 8 }
+              : {
+                  position: 'sticky',
+                  top: 0,
+                  zIndex: 1,
+                  paddingBlock: '16px 8px',
+                  background: 'var(--color-background)',
+                }
+          }
+        >
+          <ScrollRow>
+            <SegmentedControl
+              aria-label="Show"
+              value={filter}
+              onChange={(next) => onFilter(next as Filter)}
+              options={FILTERS.map((value) => ({
+                value,
+                label: FILTER_LABEL[value],
+                count: counts[value],
+                ...(value === 'problems' &&
+                  counts.problems > 0 && { icon: <StatusDot status="error" size="sm" /> }),
+              }))}
+            />
+          </ScrollRow>
+          {/* Takes the room that is left, so that the field stays beside the filters while it can. */}
+          {!phone && <Stack style={{ flex: '1 0 0' }} />}
+          {groups.length > 1 && !phone && (
+            <Button variant="muted" size="sm" onClick={() => setFold(groups, !anyOpen)}>
+              {anyOpen ? 'Fold all' : 'Unfold all'}
+            </Button>
+          )}
+          <Stack minWidth="none" style={phone ? {} : { flex: '0 100 200px', minWidth: 130 }}>
+            <Input
+              type="search"
+              compact
+              aria-label="Find in this run"
+              placeholder="Find in this run"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.preventDefault();
+                  setSearch('');
+                }
+              }}
+            />
+          </Stack>
         </Stack>
-      </Stack>
+      )}
       {/* Always there, so that a screen reader hears it change. */}
       <Stack role="status" aria-live="polite">
         {query.trim() && (
@@ -424,7 +437,7 @@ export function RunActivity({
           <LineView key={blockKey(block)} line={block.line} />
         ),
       )}
-      {shown.length === 0 && (
+      {shown.length === 0 && !starting && (
         <Stack align="start" gap="snug" paddingBlock="comfortable" style={{ paddingInline: 8 }}>
           <Text size="supporting" color="muted">
             {narrowed ? 'Nothing in this run matches.' : 'Nothing has happened yet.'}

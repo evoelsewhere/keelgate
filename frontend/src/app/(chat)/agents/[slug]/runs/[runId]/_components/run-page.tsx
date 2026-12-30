@@ -32,8 +32,8 @@ import { useRunPlace, type RunTab } from '../_hooks/use-run-place';
 import { changedFiles, countsOf } from '../_lib/run-activity';
 import { nextFolded, RunLayoutContext, useOwnLayout, type RunLayout } from '../_lib/run-layout';
 import { earlierRunsOf, toRunView } from '../_lib/to-run-view';
-import { elapsedMs, ENDED, subagentsOf, type RunView, type Step } from '../_lib/run-view';
-import { EDGE, LIST_WIDTH } from '../_lib/run-styles';
+import { elapsedMs, ENDED, STARTING, subagentsOf, type RunView, type Step } from '../_lib/run-view';
+import { columnStyle, EDGE } from '../_lib/run-styles';
 import { ConnectionBanner } from './connection-banner';
 import { RunActions } from './run-actions';
 import { RunActivity } from './run-activity';
@@ -43,6 +43,7 @@ import { RunLoadFailure, RunLoading } from './run-load-state';
 import { RunHeader, stateLabel } from './run-header';
 import { MoveToFront } from './move-to-front';
 import { RunResult } from './run-result';
+import { RunStart } from './run-start';
 import { Composer } from './run-composer';
 import { RerunOf } from './run-again';
 import { SaveCase } from './run-save-case';
@@ -231,27 +232,30 @@ export function RunPage({
               <Tabs value={tab} onValueChange={onTab} asChild>
                 <Stack grow minWidth="none" gap="none" overflow="hidden" style={{ height }}>
                   <Stack gap="none" minWidth="none" style={{ boxShadow: EDGE.bottom }}>
-                    <RunHeader
-                      run={run}
-                      wait={wait}
-                      waitAction={wait && <MoveToFront wait={wait} onMoved={reload} />}
-                      actions={actions}
-                      folded={phone && folded}
-                      onSessions={sessionsPane ? undefined : () => setSheet('sessions')}
-                      onDetails={railPane ? undefined : () => setSheet('details')}
-                    />
-                    <Stack
-                      minWidth="none"
-                      paddingTop={phone ? undefined : 'snug'}
-                      style={{ paddingInline: side - 16 }}
-                    >
-                      <TabsList aria-label="Parts of the run">
-                        <Tab value="result" label="Result" />
-                        <Tab value="activity" label="Activity" count={calls} />
-                        {files.length > 0 && (
-                          <Tab value="changes" label="Changes" count={files.length} />
-                        )}
-                      </TabsList>
+                    <Stack gap="none" minWidth="none" style={columnStyle(side)}>
+                      <RunHeader
+                        run={run}
+                        wait={wait}
+                        waitAction={wait && <MoveToFront wait={wait} onMoved={reload} />}
+                        actions={actions}
+                        folded={phone && folded}
+                        onSessions={sessionsPane ? undefined : () => setSheet('sessions')}
+                        onDetails={railPane ? undefined : () => setSheet('details')}
+                      />
+                      <Stack
+                        minWidth="none"
+                        paddingTop={phone ? undefined : 'snug'}
+                        style={{ paddingInline: side - 16 }}
+                      >
+                        {/* The header's own line runs on under it, across the whole pane. */}
+                        <TabsList aria-label="Parts of the run" style={{ boxShadow: 'none' }}>
+                          <Tab value="result" label="Result" />
+                          <Tab value="activity" label="Activity" count={calls} />
+                          {files.length > 0 && (
+                            <Tab value="changes" label="Changes" count={files.length} />
+                          )}
+                        </TabsList>
+                      </Stack>
                     </Stack>
                   </Stack>
                   <ConnectionBanner />
@@ -264,7 +268,7 @@ export function RunPage({
                     >
                       {/* One child, whose height is all that the reader can scroll through. */}
                       <Stack gap="none" shrink style={{ minHeight: '100%' }}>
-                        <Stack gap="none" minWidth="none" style={{ maxWidth: LIST_WIDTH }}>
+                        <Stack gap="none" minWidth="none" style={columnStyle()}>
                           <TabsContent value="result">
                             <Stack gap="relaxed" paddingTop="snug">
                               {rerunOf}
@@ -295,6 +299,10 @@ export function RunPage({
                                 filter={place.show}
                                 onFilter={onFilter}
                                 unfolded={opened?.atWork ?? true}
+                                start={
+                                  run.state &&
+                                  STARTING.includes(run.state) && <RunStart run={run} />
+                                }
                               />
                               {!live && (
                                 <Ended run={run} onResult={() => leave({ tab: 'result' })} />
