@@ -19,6 +19,7 @@ import { RunPauseLine } from './run-pause-line';
 import { SidebarBrandHeader } from './sidebar-brand-header';
 import { SidebarFooter } from './sidebar-footer';
 import { SidebarStateProvider, useSidebarState } from './sidebar-state';
+import { WaitingProposalsProvider } from './waiting-proposals';
 
 function Chrome({
   children,
@@ -82,5 +83,10 @@ export function DashboardShell({
       </JumpToProvider>
     </SidebarStateProvider>
   );
-  return live ? <LiveWorkProvider>{chrome}</LiveWorkProvider> : chrome;
+  if (!live) return chrome;
+  return (
+    <LiveWorkProvider>
+      <WaitingProposalsProvider>{chrome}</WaitingProposalsProvider>
+    </LiveWorkProvider>
+  );
 }

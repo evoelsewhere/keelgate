@@ -198,9 +198,11 @@ type memNotes struct {
 	feedback map[string]MemoryFeedback
 	outside  bool
 	listed   []Memory
+	waiting  []WaitingOwner
+	agents   []AgentType
 }
 
-func (s *memNotes) OwnerMemories(context.Context, string, MemoryOwner) ([]Memory, error) {
+func (s *memNotes) ListedMemories(context.Context, string, MemoryOwner) ([]Memory, error) {
 	return s.listed, nil
 }
 
@@ -513,7 +515,7 @@ func TestMemoryChange_Apply(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := note("mem-1", ofAgent, TrustOutside, 1, "Text.")
-			m.State, m.ExpiresAt = tc.state, now.AddDate(0, 0, 1)
+			m.State, m.CreatedAt, m.ExpiresAt = tc.state, now.AddDate(0, 0, -29), now.AddDate(0, 0, 1)
 			err := tc.c.apply(&m, now)
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("got %v, want %v", err, tc.err)

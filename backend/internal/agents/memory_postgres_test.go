@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // memoryBoard is a tenant with an agent whose notes are written through real SQL.
@@ -173,19 +175,128 @@ func TestPostgres_MemoryRepositories(t *testing.T) {
 	b.add(b.memory(ofShop, MemoryActive, "One.", ""))
 	b.add(b.memory(ofShop, MemoryProposed, "Two.", b.run()))
 	old := b.add(b.memory(MemoryOwner{Repository: "github.com/acme/api"}, MemoryProposed, "Three.", b.run()))
-	if _, err := b.r.pool.Exec(ctx, `UPDATE memories SET created_at = now() - interval '31 days' WHERE id = $1`, old.ID); err != nil {
-		t.Fatal(err)
-	}
+	b.age(old.ID, 31)
 	got, err := b.r.MemoryRepositories(ctx, b.tenant)
 	if want := []MemoryRepository{{"github.com/acme/api", 0, 0}, {"github.com/acme/shop", 1, 1}}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %+v, %v, want %+v", got, err, want)
 	}
 	if notes, _ := b.r.OwnerMemories(ctx, b.tenant, old.owner()); len(notes) != 0 {
-		t.Errorf("a proposal nobody read in a month is still listed: %v", ids(notes))
+		t.Errorf("a proposal nobody read in a month takes room: %v", ids(notes))
 	}
 	usable, err := b.r.UsableMemories(ctx, b.tenant, b.agent.ID, []string{ofShop.Repository})
 	if err != nil || len(usable) != 1 || !strings.HasPrefix(usable[0].ID, "mem-") {
 		t.Errorf("usable %v, %v", ids(usable), err)
+	}
+}
+
+// age makes a note as old as days.
+func (b *memoryBoard) age(id string, days int) {
+	b.t.Helper()
+	if _, err := b.r.pool.Exec(context.Background(), `UPDATE memories SET created_at = now() - make_interval(days => $2) WHERE id = $1`, id, days); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func (b *memoryBoard) waiting(tenant string, granted ...string) string {
+	b.t.Helper()
+	svc, _ := waitingService(b.r, granted...)
+	got, err := svc.Waiting(withPrincipalCtx(context.Background(), tenant, token.PrincipalTypeHuman, "user-1"))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return saidOf(got)
+}
+
+// A caller learns of the proposals of those agents that they may read, in their own tenant, and of no others.
+func TestPostgres_WaitingProposals(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	other, gone, trial := seedRunAgentType(t, b.r, b.tenant, IdentityModeDelegated), seedRunAgentType(t, b.r, b.tenant, IdentityModeAutonomous), seedRunAgentType(t, b.r, b.tenant, IdentityModeAutonomous)
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	first := b.add(b.memory(own, MemoryProposed, "One.", b.run()))
+	b.add(b.memory(own, MemoryProposed, "Two.", b.run()))
+	b.add(b.memory(own, MemoryActive, "In use.", ""))
+	b.age(b.add(b.memory(own, MemoryProposed, "Too old.", b.run())).ID, 31)
+	b.age(first.ID, 9)
+	b.age(b.add(b.memory(ofShop, MemoryProposed, "Three.", b.run())).ID, 12)
+	b.add(b.memory(MemoryOwner{AgentTypeID: other.ID}, MemoryProposed, "Four.", b.run()))
+	b.add(b.memory(MemoryOwner{AgentTypeID: gone.ID}, MemoryProposed, "Of a deleted agent.", b.run()))
+	b.add(b.memory(MemoryOwner{AgentTypeID: trial.ID}, MemoryProposed, "Of a comparison.", b.run()))
+	for _, change := range []struct{ sql, id string }{
+		{`UPDATE agent_types SET deleted_at = now() WHERE id = $1`, gone.ID}, {`UPDATE agent_types SET trial_of = 'x' WHERE id = $1`, trial.ID},
+	} {
+		if _, err := b.r.pool.Exec(ctx, change.sql, change.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	shop, mine, theirs := "github.com/acme/shop 1 ", b.agent.Slug+" 2 ", other.Slug+" 1 "
+	for name, tc := range map[string]struct {
+		tenant  string
+		granted []string
+		want    string
+	}{
+		"everything":          {b.tenant, []string{"agents:read", "agents:write"}, shop + "true, " + mine + "true, " + theirs + "true; 3 owners, 4 to decide"},
+		"the other agent":     {b.tenant, []string{"agents:types:" + other.Slug + ":read"}, theirs + "false; 1 owners, 0 to decide"},
+		"repositories":        {b.tenant, []string{"agents:memories:read"}, shop + "false; 1 owners, 0 to decide"},
+		"nothing":             {b.tenant, nil, "; 0 owners, 0 to decide"},
+		"all, another tenant": {"other-" + b.tenant, []string{"agents:read", "agents:write"}, "; 0 owners, 0 to decide"},
+	} {
+		if got := b.waiting(tc.tenant, tc.granted...); got != tc.want {
+			t.Errorf("%s: got  %s\nwant %s", name, got, tc.want)
+		}
+	}
+
+	// It holds what the list of the owner holds, and says since when.
+	owners, _, err := b.r.WaitingProposals(ctx, b.tenant)
+	if err != nil || len(owners) != 5 {
+		t.Fatalf("%+v, %v", owners, err)
+	}
+	if days := time.Since(owners[1].OldestAt).Hours() / 24; owners[1].AgentTypeID != b.agent.ID || days < 8.9 || days > 9.1 {
+		t.Errorf("the oldest of %+v is %.1f days old, want 9", owners[1], days)
+	}
+}
+
+// After 30 days a proposal is still there to read and to reject. It is in nobody's way, and nobody accepts it.
+func TestPostgres_UndecidedProposal(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	runID := b.run()
+	old := b.add(b.memory(own, MemoryProposed, "The tests need -p 1.", runID))
+	if old.Undecided || old.WaitsUntil == nil || old.WaitsUntil.Sub(old.CreatedAt) != proposalWaits {
+		t.Errorf("a new one waits until %v, undecided %t", old.WaitsUntil, old.Undecided)
+	}
+	b.age(old.ID, 31)
+
+	if err := b.decide(old.ID, "accept"); !errors.Is(err, ErrMemoryUndecided) {
+		t.Errorf("accepted after 31 days: %v", err)
+	}
+	if proposal, err := b.r.ProposalOf(ctx, runID); err != nil || !proposal.Undecided {
+		t.Errorf("the page of the run: %+v, %v", proposal, err)
+	}
+	// The words can be proposed again, and all the places for proposals are free.
+	for i := range maxWaitingMemories {
+		b.add(b.memory(own, MemoryProposed, []string{"The tests need -p 1.", fmt.Sprintf("Note %d.", i)}[min(i, 1)], b.run()))
+	}
+	listed, err := b.r.ListedMemories(ctx, b.tenant, own)
+	if err != nil || len(listed) != maxWaitingMemories+1 {
+		t.Fatalf("%d listed, %v", len(listed), err)
+	}
+	for i, m := range listed {
+		if m.Undecided != (i == maxWaitingMemories) || m.Undecided != (m.ID == old.ID) {
+			t.Errorf("place %d holds %q, undecided %t", i, m.Text, m.Undecided)
+		}
+	}
+	if elsewhere, err := b.r.ListedMemories(ctx, "other-"+b.tenant, own); err != nil || len(elsewhere) != 0 {
+		t.Errorf("another tenant lists %v, %v", ids(elsewhere), err)
+	}
+	if got := b.inUse(); len(got) != 0 {
+		t.Errorf("a run starts with %v", got)
+	}
+	if err = b.decide(old.ID, "reject"); err != nil {
+		t.Errorf("reject: %v", err)
+	}
+	if now, _ := b.r.Memory(ctx, b.tenant, old.ID); now.State != MemoryRejected || now.Undecided || now.WaitsUntil != nil {
+		t.Errorf("after the rejection %+v", now)
 	}
 }
 

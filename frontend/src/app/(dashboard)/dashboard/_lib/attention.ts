@@ -1,5 +1,5 @@
 // What the "Needs attention" widget lists: everything a person has to deal with, from the runs,
-// triggers, integrations and budgets they may read, the most urgent kind first.
+// triggers, integrations and budgets they may read and the memory proposals they may decide on, the most urgent kind first.
 
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type {
@@ -7,9 +7,11 @@ import type {
   Integration,
   RunWithAttribution,
   Trigger,
+  WaitingMemoriesResponse,
 } from '@keelgate/shared/api';
 import { runTitle } from '../../agents/_types';
 import { usedShare } from '../../agents/_lib/spend';
+import { toDecide } from '../../memory/_lib/memory-words';
 
 export interface AttentionItem {
   id: string;
@@ -18,15 +20,18 @@ export interface AttentionItem {
   detail: string;
   href: string;
   /** The agent it is about, drawn as its avatar. */
-  agentSlug?: string;
+  agentSlug?: string | undefined;
   /** When it happened, when that is known. */
-  at?: string;
+  at?: string | undefined;
   /** The runs it is one of, where it is a run. */
   run?: 'waiting' | 'failed';
+  /** It is the line about memory proposals. */
+  proposals?: boolean;
 }
 
 export interface AttentionSources {
   waiting?: RunWithAttribution[] | undefined;
+  proposals?: WaitingMemoriesResponse | null | undefined;
   failed?: RunWithAttribution[] | undefined;
   triggers?: Trigger[] | undefined;
   integrations?: Integration[] | undefined;
@@ -76,10 +81,29 @@ function budgetItems(budgets: AgentBudgetStatus[]): AttentionItem[] {
   });
 }
 
+function proposalItems(data: WaitingMemoriesResponse | null | undefined): AttentionItem[] {
+  const waits = toDecide(data);
+  if (!waits) return [];
+  const { title, detail, href, agentSlug, oldestAt } = waits;
+  return [
+    {
+      id: 'proposals',
+      tone: 'degraded',
+      title,
+      detail,
+      href,
+      agentSlug,
+      at: oldestAt,
+      proposals: true,
+    },
+  ];
+}
+
 export function attentionItems(sources: AttentionSources, now: number): AttentionItem[] {
   const { waiting = [], failed = [], triggers = [], integrations = [], budgets = [] } = sources;
   return [
     ...waiting.map((r) => runItem(r, 'degraded', 'waits for a reply')),
+    ...proposalItems(sources.proposals),
     ...triggers
       .filter((t) => t.auto_paused_at && !t.enabled)
       .map((t): AttentionItem => ({

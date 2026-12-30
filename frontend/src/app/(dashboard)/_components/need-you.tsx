@@ -1,14 +1,16 @@
 'use client';
 
 /**
- * @tier 3 — dashboard-shell-scoped. The one figure of the top bar: how many runs need a person,
- * because they wait for a reply or failed in the last 24 hours. It opens a list of them.
+ * @tier 3 — dashboard-shell-scoped. The one figure of the top bar: how much needs a person, which is
+ * runs that wait for a reply or failed in the last 24 hours, and memory proposals that the person may
+ * decide on. It opens a list of the runs, with one line for the proposals.
  */
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Button,
+  Icon,
   NavItem,
   Popover,
   PopoverContent,
@@ -24,7 +26,9 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { RunsPageResponse, RunWithAttribution } from '@keelgate/shared/api';
 import { runTitle, shortElapsed } from '../agents/_types';
+import { toDecide } from '../memory/_lib/memory-words';
 import { isWaiting, useLiveWork } from './live-work';
+import { useWaitingProposals } from './waiting-proposals';
 
 const DAY_MS = 86_400_000;
 /** Of each kind; the links under the list lead to the rest. */
@@ -124,6 +128,37 @@ function NeedList({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+function ProposalsRow({
+  proposals,
+  onOpen,
+}: {
+  proposals: NonNullable<ReturnType<typeof toDecide>>;
+  onOpen: () => void;
+}) {
+  return (
+    <NavItem
+      // As wide as an agent's avatar, so that the words line up with those of the runs.
+      icon={
+        <Stack align="center" justify="center" style={{ width: 24, height: 24 }}>
+          <Icon name="library" size="sm" color="muted" />
+        </Stack>
+      }
+      asChild
+    >
+      <Link href={proposals.href} prefetch={false} onClick={onOpen}>
+        <Stack gap="tight" minWidth="none">
+          <Text as="span" size="supporting" weight="emphasis" truncate>
+            {proposals.title}
+          </Text>
+          <Text as="span" size="micro" color="subtle" truncate>
+            {proposals.detail}
+          </Text>
+        </Stack>
+      </Link>
+    </NavItem>
+  );
+}
+
 const runs = (n: number, does: string, do_: string) =>
   n === 1 ? `1 run ${does}` : `${n} runs ${do_}`;
 
@@ -131,12 +166,15 @@ export function NeedYou() {
   const { counts } = useLiveWork();
   const [open, setOpen] = useState(false);
   const { waiting = 0, failed = 0 } = counts ?? {};
-  const total = waiting + failed;
+  const proposals = toDecide(useWaitingProposals().data);
+  const ofRuns = waiting + failed;
+  const total = ofRuns + (proposals?.count ?? 0);
   if (total === 0) return null;
 
   const said = [
     waiting > 0 && runs(waiting, 'waits for a reply', 'wait for a reply'),
     failed > 0 && `${runs(failed, 'failed', 'failed')} in the last 24 hours`,
+    proposals?.title,
   ].filter(Boolean);
   const close = () => setOpen(false);
   return (
@@ -152,25 +190,30 @@ export function NeedYou() {
           </Text>
         </Button>
       </PopoverTrigger>
-      <PopoverContent wide align="end" aria-label="Runs that need you" style={{ outline: 'none' }}>
+      <PopoverContent wide align="end" aria-label="What needs you" style={{ outline: 'none' }}>
         <Stack gap="snug">
-          <NeedList onOpen={close} />
-          <Stack direction="horizontal" gap="tight" wrap>
-            {waiting > 0 && (
-              <Button variant="muted" size="xs" asChild>
-                <Link href={`${APP_ROUTES.runs}?quick=waiting`} onClick={close}>
-                  All waiting
-                </Link>
-              </Button>
-            )}
-            {failed > 0 && (
-              <Button variant="muted" size="xs" asChild>
-                <Link href={`${APP_ROUTES.runs}?quick=failed`} onClick={close}>
-                  All failed
-                </Link>
-              </Button>
-            )}
+          <Stack gap="none">
+            {ofRuns > 0 && <NeedList onOpen={close} />}
+            {proposals && <ProposalsRow proposals={proposals} onOpen={close} />}
           </Stack>
+          {ofRuns > 0 && (
+            <Stack direction="horizontal" gap="tight" wrap>
+              {waiting > 0 && (
+                <Button variant="muted" size="xs" asChild>
+                  <Link href={`${APP_ROUTES.runs}?quick=waiting`} onClick={close}>
+                    All waiting
+                  </Link>
+                </Button>
+              )}
+              {failed > 0 && (
+                <Button variant="muted" size="xs" asChild>
+                  <Link href={`${APP_ROUTES.runs}?quick=failed`} onClick={close}>
+                    All failed
+                  </Link>
+                </Button>
+              )}
+            </Stack>
+          )}
         </Stack>
       </PopoverContent>
     </Popover>

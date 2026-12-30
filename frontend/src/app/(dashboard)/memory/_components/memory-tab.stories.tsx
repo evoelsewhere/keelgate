@@ -23,8 +23,11 @@ import {
   OUTSIDE,
   PROPOSED,
   RETIRED,
+  UNDECIDED,
+  WAITING_OWNERS,
   WRONG,
   listOf,
+  waitingOf,
 } from './memory-mock-data';
 
 /** The agent page's Memory tab: what waits for a person, what runs start with, and what is retired. */
@@ -70,6 +73,14 @@ export const Default: Story = showing(ALL_MEMORIES);
 
 /** Two proposals; the second is from a run that somebody outside started. */
 export const Proposals: Story = showing([PROPOSED, OUTSIDE]);
+
+/** Nobody decided on the last one within 30 days: it can be read and rejected, and not accepted. */
+export const NotDecided: Story = {
+  decorators: withMemories({
+    'GET /api/agents/memories': listOf([PROPOSED, ...IN_USE, UNDECIDED]),
+    'GET /api/agents/memories/waiting': waitingOf(WAITING_OWNERS),
+  }),
+};
 
 export const InUse: Story = showing(IN_USE);
 

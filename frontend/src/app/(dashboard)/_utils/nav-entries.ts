@@ -111,12 +111,14 @@ const BUILD: NavPlace[] = [
         requiredScope: 'triggers:read',
         allowNarrowerScope: true,
       },
-      // The memories of repositories. An agent's own are a tab of its page.
+      // The proposals that wait, and the memories of repositories. Whoever may read an agent sees the proposals for it, and
+      // no repository.
       {
         id: 'factories.memory',
         label: 'Memory',
         href: APP_ROUTES.memory.list,
         requiredScope: 'agents:memories:read',
+        orWithin: 'agents:types:read',
       },
     ],
   },

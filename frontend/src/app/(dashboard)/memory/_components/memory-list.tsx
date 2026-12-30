@@ -2,8 +2,8 @@
 
 /**
  * @tier 3 · memory-scoped. The memories of one agent or repository: the proposals that wait for a
- * person, those in use, those that ended, and the retired ones. Used by the agent's Memory tab and
- * the Memory page.
+ * person, those in use, those that ended, the proposals that nobody decided in time, and the retired
+ * ones. Used by the agent's Memory tab and the Memory page.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -27,10 +27,11 @@ import { useTimeZone } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type { Memory, MemoryChange, MemoryListResponse, MemoryOwner } from '@keelgate/shared/api';
 import { fmtDate } from '@keelgate/utils';
+import { useWaitingProposals } from '../../_components/waiting-proposals';
 import { TabSection } from '../../agents/_components/tab-section';
 import { useRead } from '../../agents/_hooks/use-read';
 import { daysToConfirm, groupsOf, inUseWords, replacedBy } from '../_lib/memory-words';
-import { changeMemory, isStale, memoryFailure } from '../_services/memories-api';
+import { changeMemory, isStale, isUndecided, memoryFailure } from '../_services/memories-api';
 import { MemoryEditor } from './memory-editor';
 import { MemoryRow, type MemoryAction } from './memory-row';
 
@@ -70,6 +71,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
   const { data, error, loading, reload, retry } = useRead<MemoryListResponse>(
     ApiRoute.memories.list(owner),
   );
+  const { reload: countWaiting } = useWaitingProposals();
   const timeZone = useTimeZone();
   const [editing, setEditing] = useState<Memory | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,7 +104,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
       </Stack>
     );
 
-  const { waiting, inUse, ended, retired } = groupsOf(data.memories);
+  const { waiting, undecided, inUse, ended, retired } = groupsOf(data.memories);
 
   /** What a saved memory is now, as a sentence. Only the list knows whether a run has a place for it. */
   function outcome(m: Memory, list: MemoryListResponse | null): string {
@@ -122,10 +124,11 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
     setBusy(true);
     const res = await changeMemory(m.id, changeFor(m, action));
     if (res.ok) {
+      void countWaiting();
       setDone(outcome(res.data, await reload()));
     } else {
       const stale = isStale(res);
-      if (stale) await reload();
+      if (stale || isUndecided(res)) await reload();
       setProblem({ id: m.id, message: stale ? STALE : memoryFailure(res) });
     }
     setBusy(false);
@@ -166,7 +169,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
   // A row that is not drawn cannot say what went wrong.
   const hidden =
     problem &&
-    !(showRetired ? data.memories : [...waiting, ...inUse, ...ended]).some(
+    !(showRetired ? data.memories : [...waiting, ...inUse, ...ended, ...undecided]).some(
       (m) => m.id === problem.id,
     );
   const nothing = waiting.length + inUse.length + ended.length === 0;
@@ -216,7 +219,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
         {nothing ? (
           <EmptyState
             icon="library"
-            title={retired.length ? 'No memories in use' : 'No memories yet'}
+            title={retired.length + undecided.length ? 'No memories in use' : 'No memories yet'}
             description={`A memory is a short note that later runs of ${noun} start with, so that they need not find it out again.`}
             action={add}
           />
@@ -242,6 +245,15 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
             aside="Their time is up, so no run gets them until somebody says that they are still true."
           >
             {rows(ended)}
+          </TabSection>
+        )}
+
+        {undecided.length > 0 && (
+          <TabSection
+            title="Not decided"
+            aside="These proposals waited too long to be accepted. Runs may propose the same again."
+          >
+            {rows(undecided)}
           </TabSection>
         )}
 
@@ -273,6 +285,7 @@ export function MemoryList({ owner, noun, permission }: MemoryListProps) {
             onClose={() => setEditing(null)}
             onSaved={(m) => {
               setEditing(null);
+              void countWaiting();
               void reload().then((list) => setDone(outcome(m, list)));
             }}
           />

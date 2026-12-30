@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { Heading, Stack, Text } from '@keelgate/hades';
 import { dashboardPage, MOCK_USER } from '@keelgate/storybook/dashboard-frame';
+import { WAITING_OWNERS, waitingOf } from '../memory/_components/memory-mock-data';
 import { mergeWithDefaults } from '../_preferences/preferences.schema';
 
 /**
@@ -105,6 +106,12 @@ export const NeedsYou: Story = {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.click(await page.findByRole('button', { name: /wait.* for a reply/ }));
   },
+};
+
+/** Memory proposals wait for the viewer too: one line under the runs. */
+export const NeedsYouWithProposals: Story = {
+  ...NeedsYou,
+  decorators: [dashboardPage({ 'GET /api/agents/memories/waiting': waitingOf(WAITING_OWNERS) })],
 };
 
 /** No run is open and none failed. */

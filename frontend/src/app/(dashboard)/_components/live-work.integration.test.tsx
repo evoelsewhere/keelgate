@@ -7,10 +7,17 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Text } from '@keelgate/hades';
+import type { WaitingOwner } from '@keelgate/shared/api';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { MOCK_RUN_STATS } from '@keelgate/storybook/dashboard-frame';
 import { LiveWorkProvider, StaticLiveWorkProvider, useLiveWork } from './live-work';
+import { WAITING_OWNERS, waitingOf } from '../memory/_components/memory-mock-data';
 import { NeedYou } from './need-you';
+import {
+  StaticWaitingProposalsProvider,
+  WaitingProposalsProvider,
+  useWaitingProposals,
+} from './waiting-proposals';
 import { minutesAgo, openRun } from './shell-test-support';
 
 function Said() {
@@ -73,11 +80,43 @@ describe('LiveWorkProvider', () => {
   });
 });
 
+describe('WaitingProposalsProvider', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('reads again every half minute, and keeps what it knew after a read that failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answers = 0;
+    server.use(
+      http.get('/api/agents/memories/waiting', () => {
+        answers += 1;
+        return answers === 1
+          ? HttpResponse.json(waitingOf(WAITING_OWNERS))
+          : HttpResponse.json({ message: 'down' }, { status: 502 });
+      }),
+    );
+    function ToDecide() {
+      const { data, error } = useWaitingProposals();
+      return <Text>{`${data?.to_decide} ${error}`}</Text>;
+    }
+    renderWithProviders(
+      <WaitingProposalsProvider>
+        <ToDecide />
+      </WaitingProposalsProvider>,
+    );
+    expect(await screen.findByText('6 null')).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await screen.findByText('6 down')).toBeInTheDocument();
+    expect(answers).toBe(2);
+  });
+});
+
 describe('NeedYou', () => {
-  const renderNeed = (waiting: number, failed: number) =>
+  const renderNeed = (waiting: number, failed: number, owners: WaitingOwner[] = []) =>
     renderWithProviders(
       <StaticLiveWorkProvider work={{ counts: { running: 5, waiting, failed } }}>
-        <NeedYou />
+        <StaticWaitingProposalsProvider waiting={{ data: waitingOf(owners) }}>
+          <NeedYou />
+        </StaticWaitingProposalsProvider>
       </StaticLiveWorkProvider>,
     );
 
@@ -109,6 +148,44 @@ describe('NeedYou', () => {
         name: '1 run waits for a reply, 2 runs failed in the last 24 hours',
       }),
     ).toHaveTextContent('3 need you');
+  });
+
+  it('counts the proposals that the reader may decide on, and no others', async () => {
+    renderNeed(1, 0, WAITING_OWNERS);
+    const button = screen.getByRole('button', {
+      name: '1 run waits for a reply, 6 memory proposals to decide',
+    });
+    expect(button).toHaveTextContent('7 need you');
+    await userEvent.click(button);
+    expect(await screen.findByRole('link', { name: /Task w-1/ })).toBeInTheDocument();
+    const line = screen.getByRole('link', { name: /^6 memory proposals to decide/ });
+    expect(line).toHaveAttribute('href', '/memory');
+    expect(line).toHaveTextContent('For 1 agent and 2 repositories');
+  });
+
+  it('shows nothing for proposals that somebody else decides on', () => {
+    renderNeed(
+      0,
+      0,
+      WAITING_OWNERS.map((o) => ({ ...o, can_decide: false })),
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('leads to the one agent whose proposals wait, and reads no runs for it', async () => {
+    const asked = vi.fn();
+    server.use(
+      http.get('/api/agents/runs', () => {
+        asked();
+        return HttpResponse.json({ data: [], next_cursor: null });
+      }),
+    );
+    renderNeed(0, 0, WAITING_OWNERS.slice(1, 3));
+    await userEvent.click(screen.getByRole('button', { name: /^3 memory proposals to decide/ }));
+    const line = await screen.findByRole('link', { name: /For Code Reviewer/ });
+    expect(line).toHaveAttribute('href', '/agents/code-reviewer?tab=memory');
+    expect(screen.queryByText('Nothing needs you.')).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it('opens the runs that wait and those that failed in the last day', async () => {

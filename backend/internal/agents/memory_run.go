@@ -394,7 +394,7 @@ func (s *RunService) notesOfRun(ctx context.Context, at *AgentType, runID string
 
 // allowed turns a refusal into false.
 func allowed(err error) (bool, error) {
-	if errors.Is(err, ErrForbidden) {
+	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrIdentityModeWriteForbidden) {
 		return false, nil
 	}
 	return err == nil, err

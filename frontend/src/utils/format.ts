@@ -114,6 +114,11 @@ export function fmtDate(iso: string, timeZone = 'UTC'): string {
   });
 }
 
+/** The day of a date that is near, in words: "26 January". */
+export function fmtDay(iso: string, timeZone = 'UTC'): string {
+  return new Date(iso).toLocaleDateString('en-GB', { month: 'long', day: 'numeric', timeZone });
+}
+
 /**
  * Formats a non-nullable ISO timestamp as a time string, e.g. "12:34:56 PM".
  * Paired with fmtDate to show stacked date + time in log table cells.

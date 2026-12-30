@@ -758,6 +758,9 @@ export const ApiRoute = {
     /** GET: the repositories that have memories. */
     repositories: (): `${typeof API_BASE}/agents/memories/repositories` =>
       `${API_BASE}/agents/memories/repositories`,
+    /** GET: the agents and repositories with proposals that wait for a person. */
+    waiting: (): `${typeof API_BASE}/agents/memories/waiting` =>
+      `${API_BASE}/agents/memories/waiting`,
     /** GET: the settings of the nightly tidying and its latest nights. PUT: changes the settings. */
     dreams: (): `${typeof API_BASE}/agents/memories/dreams` => `${API_BASE}/agents/memories/dreams`,
   },
@@ -1135,6 +1138,7 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['memories']['create']>
   | ReturnType<(typeof ApiRoute)['memories']['change']>
   | ReturnType<(typeof ApiRoute)['memories']['repositories']>
+  | ReturnType<(typeof ApiRoute)['memories']['waiting']>
   | ReturnType<(typeof ApiRoute)['memories']['dreams']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['evals']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['evalGate']>

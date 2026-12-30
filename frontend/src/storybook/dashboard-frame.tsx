@@ -111,6 +111,7 @@ export function sessionRoutes(scopes: string[] = ALL_NAV_SCOPES): MockRoutes {
     // The shell reads what is live from these two; a page story may mock them itself.
     'GET /api/agents/runs/stats': { data: MOCK_RUN_STATS },
     'GET /api/run-pause': { data: { paused: false } },
+    'GET /api/agents/memories/waiting': { owners: [], total: 0, to_decide: 0 },
     'GET /api/agents/runs': ({ url }: MockRequest) => {
       const states = url.searchParams.get('state')?.split(',');
       const data = mockShellRuns().filter((run) => !states || states.includes(run.state));

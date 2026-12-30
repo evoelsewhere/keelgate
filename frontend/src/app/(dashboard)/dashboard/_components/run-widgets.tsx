@@ -34,6 +34,7 @@ import { DurationHistogram } from '../../agents/[slug]/_components/duration-hist
 import { spendChange } from '../../agents/_lib/spend';
 import { formatDuration, runTitle, shortElapsed } from '../../agents/_types';
 import { usePermissions } from '../../_components/permissions-provider';
+import { useWaitingProposals } from '../../_components/waiting-proposals';
 import { isEntryVisible } from '../../_utils/nav-layout';
 import type { DashboardPeriod } from '../../_preferences/preferences.schema';
 import { runsHref } from '../../runs/_types';
@@ -182,7 +183,7 @@ export function OverviewWidget({ period }: { period: DashboardPeriod }) {
 const ATTENTION_ROWS = 7;
 const HOUR_MS = 3_600_000;
 
-/** How many entries have no row, and the lists that hold the runs among them. */
+/** How many entries have no row, and the lists that hold the runs and the proposals among them. */
 function NotShown({
   hidden,
   more,
@@ -210,9 +211,17 @@ function NotShown({
           <Link href={runsHref({ quick: 'failed', endedAfter: failedSince })}>All failed runs</Link>
         </Anchor>
       )}
+      {hidden.some((item) => item.proposals) && (
+        <Anchor asChild size="sm">
+          <Link href={APP_ROUTES.memory.list}>Memory proposals</Link>
+        </Anchor>
+      )}
     </Stack>
   );
 }
+
+const readStatus = ({ data, error, loading }: ReturnType<typeof useWaitingProposals>) =>
+  loading ? 'loading' : error && !data ? 'failed' : 'ready';
 
 export function AttentionWidget({ period }: { period: DashboardPeriod }) {
   const now = useNow();
@@ -234,6 +243,8 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
   const spend = useResource<AgentInsightsResponse>(
     maySpend ? ApiRoute.agentInsights.window(period) : null,
   );
+  // The top bar shows the same figure, so both take it from one read.
+  const proposals = useWaitingProposals();
 
   const sources = [
     { name: 'waiting runs', read: true, ...waiting },
@@ -241,6 +252,12 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
     { name: 'triggers', read: mayTriggers, ...triggers },
     { name: 'integrations', read: mayIntegrations, ...integrations },
     { name: 'budgets', read: maySpend, ...spend },
+    {
+      name: 'memory proposals',
+      read: proposals.loading || Boolean(proposals.data ?? proposals.error),
+      resource: { status: readStatus(proposals) },
+      retry: proposals.retry,
+    },
   ].filter((s) => s.read);
   // The figures arrive without budgets when the gateway could not read them.
   const noBudgets = spend.resource.status === 'ready' && !spend.resource.data.budgets;
@@ -250,6 +267,7 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
   const items = attentionItems(
     {
       waiting: dataOf(waiting.resource)?.data,
+      proposals: proposals.data,
       failed: dataOf(failed.resource)?.data,
       triggers: dataOf(triggers.resource)?.data.triggers,
       integrations: dataOf(integrations.resource)?.data.integrations,
@@ -274,7 +292,13 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
           {items.slice(0, ATTENTION_ROWS).map((item) => (
             <LinkRow
               key={item.id}
-              leading={<AttentionMark tone={item.tone} slug={item.agentSlug} />}
+              leading={
+                <AttentionMark
+                  tone={item.tone}
+                  slug={item.agentSlug}
+                  icon={item.proposals ? 'library' : 'triangle-alert'}
+                />
+              }
               title={item.title}
               detail={item.detail}
               href={item.href}
@@ -305,7 +329,15 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
 }
 
 /** The agent an entry is about, with the state as a dot; an icon where it is about no agent. */
-function AttentionMark({ tone, slug }: { tone: 'degraded' | 'error'; slug?: string | undefined }) {
+function AttentionMark({
+  tone,
+  slug,
+  icon,
+}: {
+  tone: 'degraded' | 'error';
+  slug?: string | undefined;
+  icon: 'library' | 'triangle-alert';
+}) {
   return (
     <Stack direction="horizontal" align="center" gap="snug" aria-hidden>
       <StatusDot status={tone} size="sm" />
@@ -313,7 +345,7 @@ function AttentionMark({ tone, slug }: { tone: 'degraded' | 'error'; slug?: stri
         {slug ? (
           <AgentAvatar slug={slug} size={24} state={tone === 'error' ? 'blocked' : 'waiting'} />
         ) : (
-          <Icon name="triangle-alert" size="sm" color="muted" />
+          <Icon name={icon} size="sm" color="muted" />
         )}
       </Stack>
     </Stack>

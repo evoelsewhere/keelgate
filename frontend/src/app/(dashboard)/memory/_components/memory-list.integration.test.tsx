@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import type { Memory } from '@keelgate/shared/api';
+import { WaitingProposalsProvider } from '../../_components/waiting-proposals';
 import { MemoryList } from './memory-list';
 import {
   ADVISED,
@@ -16,9 +17,12 @@ import {
   OUTSIDE,
   PROPOSED,
   RETIRED,
+  UNDECIDED,
+  WAITING_OWNERS,
   WRONG,
   listOf,
   memory,
+  waitingOf,
 } from './memory-mock-data';
 
 let sent: { id: string; body: unknown }[] = [];
@@ -155,6 +159,58 @@ describe('MemoryList', () => {
     expect(
       await screen.findByText(/^Saved\. Runs of this agent start with it/),
     ).toBeInTheDocument();
+  });
+
+  it('says until when a proposal waits, and offers no Accept once its time is over', async () => {
+    serve(() => [{ ...PROPOSED, waits_until: '2027-01-26T10:00:00Z' }, UNDECIDED]);
+    render();
+    const waits = within(await screen.findByRole('region', { name: 'Proposals' }));
+    expect(waits.getByText('Waits until 26 January')).toBeInTheDocument();
+    expect(waits.getAllByRole('button')).toHaveLength(3);
+    const late = within(screen.getByRole('region', { name: 'Not decided' }));
+    expect(late.getByText('Nobody decided within 30 days')).toBeInTheDocument();
+    expect(late.getByText(UNDECIDED.text)).toBeInTheDocument();
+    expect(late.queryByText(/Waits until/)).toBeNull();
+    expect(late.getAllByRole('button').map((b) => b.textContent)).toEqual(['Reject']);
+    await userEvent.click(late.getByRole('button', { name: /^Reject:/ }));
+    await waitFor(() =>
+      expect(sent).toEqual([{ id: UNDECIDED.id, body: { version: 1, decision: 'reject' } }]),
+    );
+  });
+
+  it('explains a proposal whose time ended while the page was open, and shows it so', async () => {
+    let refused = false;
+    serve(() => [refused ? { ...PROPOSED, undecided: true } : PROPOSED], {
+      answer: () => {
+        refused = true;
+        return HttpResponse.json(
+          {
+            code: 'memory_undecided',
+            message: 'nobody decided within 30 days, so this proposal can no longer be accepted',
+          },
+          { status: 409 },
+        );
+      },
+    });
+    render();
+    await press(/^Accept:/);
+    expect(await screen.findByText(/^Nobody decided within 30 days, so/)).toBeInTheDocument();
+    expect(screen.queryByText(/Somebody else/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Accept:/ })).toBeNull();
+  });
+
+  it('has what waits counted again after a decision', async () => {
+    const counted = vi.fn(() => HttpResponse.json(waitingOf(WAITING_OWNERS)));
+    server.use(http.get('/api/agents/memories/waiting', counted));
+    serve(() => [PROPOSED]);
+    renderWithProviders(
+      <WaitingProposalsProvider>
+        <MemoryList owner={{ agent_type_id: 'at-1' }} noun="this agent" permission="permission" />
+      </WaitingProposalsProvider>,
+    );
+    await waitFor(() => expect(counted).toHaveBeenCalledTimes(1));
+    await press(/^Accept:/);
+    await waitFor(() => expect(counted).toHaveBeenCalledTimes(2));
   });
 
   it('restores a retired one', async () => {

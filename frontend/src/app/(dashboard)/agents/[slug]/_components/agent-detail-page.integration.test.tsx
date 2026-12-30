@@ -11,6 +11,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
+import type { WaitingOwner } from '@keelgate/shared/api';
+import { StaticWaitingProposalsProvider } from '../../../_components/waiting-proposals';
+import { WAITING_OWNERS, waitingOf } from '../../../memory/_components/memory-mock-data';
 import { AgentDetailShell } from './agent-detail-shell';
 import { CODE_REVIEWER } from '../../_components/agents-mock-data';
 import { rowFor, runRowsFor } from './agent-detail-page-mock-data';
@@ -109,6 +112,26 @@ describe('AgentDetailPage URL', () => {
     renderWithProviders(page());
     await userEvent.click(screen.getByRole('button', { name: 'Start run' }));
     expect(nav.push).toHaveBeenCalledWith('/chat?agent=code-reviewer');
+  });
+});
+
+describe('AgentDetailPage Memory tab', () => {
+  it('counts the proposals of this agent for who may decide on them', () => {
+    serve();
+    nav.search = '';
+    const under = (owners: WaitingOwner[]) => (
+      <StaticWaitingProposalsProvider waiting={{ data: waitingOf(owners) }}>
+        {page()}
+      </StaticWaitingProposalsProvider>
+    );
+    const { rerender } = renderWithProviders(under(WAITING_OWNERS));
+    expect(
+      screen.getByRole('tab', { name: 'Memory 3 proposals wait for a decision' }),
+    ).toHaveTextContent('Memory 3');
+    rerender(under(WAITING_OWNERS.map((o) => ({ ...o, can_decide: false }))));
+    expect(screen.getByRole('tab', { name: 'Memory' })).toBeInTheDocument();
+    rerender(under(WAITING_OWNERS.filter((o) => o.agent_type_id !== CODE_REVIEWER.id)));
+    expect(screen.getByRole('tab', { name: 'Memory' })).toBeInTheDocument();
   });
 });
 

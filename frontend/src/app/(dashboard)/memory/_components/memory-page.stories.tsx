@@ -3,7 +3,16 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import MemoryLayout from '../layout';
 import { MODELS_CATALOGUE } from '../../agents/_components/agents-mock-data';
-import { ALL_MEMORIES, DREAMS, DREAMS_OFF, IN_USE, REPOSITORIES, listOf } from './memory-mock-data';
+import {
+  ALL_MEMORIES,
+  DREAMS,
+  DREAMS_OFF,
+  IN_USE,
+  REPOSITORIES,
+  WAITING_OWNERS,
+  listOf,
+  waitingOf,
+} from './memory-mock-data';
 import { MemoryPage } from './memory-page';
 
 /** The Memory page: the repositories that have memories, then one repository's list. */
@@ -33,6 +42,64 @@ const ROUTES = {
 };
 
 export const Default: Story = { decorators: [dashboardPage(ROUTES)] };
+
+/** Proposals wait for agents and for repositories. The reader may decide on all but one. */
+export const Waiting: Story = {
+  decorators: [
+    dashboardPage({
+      ...ROUTES,
+      'GET /api/agents/memories/dreams': DREAMS,
+      'GET /api/agents/memories/waiting': waitingOf(WAITING_OWNERS),
+    }),
+  ],
+};
+
+/** More owners than the page shows at first. */
+export const ManyWaiting: Story = {
+  decorators: [
+    dashboardPage({
+      ...ROUTES,
+      'GET /api/agents/memories/waiting': waitingOf(
+        Array.from({ length: 12 }, (_, i) => ({
+          ...WAITING_OWNERS[1]!,
+          agent_type_id: `at-${i}`,
+          agent_slug: `agent-${i}`,
+          agent_name: `Agent ${i + 1}`,
+        })),
+      ),
+    }),
+  ],
+};
+
+/** What waits could not be read; the repositories are there. */
+export const WaitingNotLoaded: Story = {
+  decorators: [
+    dashboardPage({
+      ...ROUTES,
+      'GET /api/agents/memories/waiting': () =>
+        Response.json({ message: 'the memories are not available right now' }, { status: 500 }),
+    }),
+  ],
+};
+
+const ofAgents = (owners: typeof WAITING_OWNERS): Story => ({
+  decorators: [
+    dashboardPage(
+      {
+        ...ROUTES,
+        ...sessionRoutes(['agents:types:read', 'agents:types:autonomous:write']),
+        'GET /api/agents/memories/waiting': waitingOf(owners),
+      },
+      MemoryLayout,
+    ),
+  ],
+});
+
+/** A person who may read agents and not the memories of repositories: the page is what waits, alone. */
+export const AgentsOnly: Story = ofAgents(WAITING_OWNERS.filter((o) => !o.repository));
+
+/** The same person, and nothing waits. */
+export const AgentsOnlyNothingWaits: Story = ofAgents([]);
 
 /** One repository chosen. */
 export const Repository: Story = {

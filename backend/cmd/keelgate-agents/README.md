@@ -209,7 +209,7 @@ A run whose notes cannot be read starts without them. A start tried again gives 
 
 | `state` | Reaches runs |
 | --- | --- |
-| `proposed` | no. It waits for a person, 30 days at most |
+| `proposed` | no. It waits for a person for 30 days (`waits_until`), then it is `undecided` |
 | `active` | yes, until `expires_at`: 90 days after a person last vouched for it, or as long as it had left when that is more, 180 at most |
 | `retired`, `rejected` | no |
 
@@ -221,6 +221,16 @@ person rejected or retired in the last 90 days is refused, and the run is told s
 
 Only a person may write, accept or retire a note, whatever the scopes of an agent are. A note of an agent follows the right
 to read or change that agent, and a note of a repository takes `agents:memories:read` or `:write`.
+
+A proposal that nobody decided within 30 days stays in the list of its agent or repository, the latest 100 of them, and on
+the page of its run. A person can reject it and no longer accept it (409 `memory_undecided`). It counts for nothing else: not
+as waiting, not against the 20 proposals that may wait for one owner, and its words can be proposed again.
+
+`GET /api/v1/memories/waiting` lists the agents and repositories with proposals that wait, the one that waits longest first,
+each with how many, since when (`oldest_at`) and whether the caller may decide on them (`can_decide`). It needs no scope of
+its own. A row takes the right that its owner's list takes, and an owner that the caller may not read is in no row and no
+figure. The list holds 100 owners at most. `total` counts all that the caller may read, and `to_decide` the proposals that the
+caller may decide on.
 
 ### The nightly tidying
 
