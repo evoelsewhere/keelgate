@@ -254,6 +254,16 @@ export const queuedRun = (over: Partial<QueuedRun> = {}): MockRun => ({
   },
 });
 
+/** Out of the queue, with its sandbox on the way and nothing done yet. */
+export const startingRun = (): MockRun => ({
+  ...queuedRun(),
+  body: {
+    ...queuedRun().body,
+    data: { ...queuedRun().body.data, state: 'starting', started_at: START },
+  },
+  wait: undefined,
+});
+
 /** Queued while new runs are paused, with the line that every page shows. */
 export const pausedRun = (): MockRun => {
   const ends_at = new Date(Date.now() + 50 * 60_000).toISOString();

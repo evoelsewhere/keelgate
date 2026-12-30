@@ -22,8 +22,14 @@ export const TOUCH: CSSProperties = { width: 40, height: 40 };
 export const NOWRAP: CSSProperties = { whiteSpace: 'nowrap', flexShrink: 0 };
 /** The column of text to read. */
 export const READING_WIDTH = 760;
-/** The column of a list of lines, which a wide screen would stretch until their ends are far apart. */
-export const LIST_WIDTH = 1120;
+/** The page's one column: its header, tabs, lines and composer share both edges, whatever the screen. */
+export const COLUMN_WIDTH = 960;
+/** The column in the middle of its pane. `side` is the room beside it that is part of the box. */
+export const columnStyle = (side = 0): CSSProperties => ({
+  width: '100%',
+  maxWidth: COLUMN_WIDTH + 2 * side,
+  marginInline: 'auto',
+});
 /** Milliseconds a composer handed over from the chat page takes to move into place. */
 export const COMPOSER_MOVE_MS = 280;
 

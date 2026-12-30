@@ -10,7 +10,7 @@ import { Button, EmptyState, Skeleton, Stack } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { usePaneWidth } from './pane-resize';
 import type { RunLayout } from '../_lib/run-layout';
-import { EDGE, READING_WIDTH } from '../_lib/run-styles';
+import { columnStyle, EDGE } from '../_lib/run-styles';
 
 export function RunLoadFailure({
   status,
@@ -57,6 +57,7 @@ const lines = (n: number) =>
 /** A header, three thread rows and, where the page has them, the side panes. */
 export function RunLoading({ layout }: { layout: RunLayout }) {
   const phone = layout === 'phone';
+  const side = phone ? 16 : 32;
   const runs = usePaneWidth('runs');
   const details = usePaneWidth('details');
   return (
@@ -74,13 +75,11 @@ export function RunLoading({ layout }: { layout: RunLayout }) {
         </Stack>
       )}
       <Stack grow minWidth="none" gap="none">
-        <Stack
-          direction="horizontal"
-          align="center"
-          gap="cozy"
-          style={{ padding: phone ? '16px' : '22px 32px 14px', boxShadow: EDGE.bottom }}
-        >
-          <Stack gap="snug" grow>
+        <Stack gap="none" style={{ boxShadow: EDGE.bottom }}>
+          <Stack
+            gap="snug"
+            style={{ ...columnStyle(side), padding: phone ? '16px' : '22px 32px 14px' }}
+          >
             <Skeleton shape="line" width="half" size="lg" />
             <Skeleton shape="line" width="quarter" size="sm" />
           </Stack>
@@ -88,8 +87,7 @@ export function RunLoading({ layout }: { layout: RunLayout }) {
         <Stack
           gap="relaxed"
           style={{
-            width: '100%',
-            maxWidth: READING_WIDTH,
+            ...columnStyle(side),
             padding: phone ? '20px 16px' : '28px 32px',
           }}
         >

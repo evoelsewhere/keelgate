@@ -1,6 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { Stack, Text } from '@keelgate/hades';
-import { BUDGETS, budgetRun, runStory, runningRun, type MockRun } from '../_lib/run-page-mock-data';
+import {
+  BUDGETS,
+  budgetRun,
+  runStory,
+  runningRun,
+  startingRun,
+  type MockRun,
+} from '../_lib/run-page-mock-data';
 import { RunProvider } from '../_context/run-context';
 import { RunPage } from './run-page';
 
@@ -61,6 +68,12 @@ function Frames({ run }: { run: MockRun }) {
 export const Running: StoryObj = {
   render: () => <Frames run={runningRun()} />,
   decorators: runStory([runningRun()]),
+};
+
+/** On its way to work. */
+export const Starting: StoryObj = {
+  render: () => <Frames run={startingRun()} />,
+  decorators: runStory([startingRun()]),
 };
 
 /** Stopped by a spent budget. */

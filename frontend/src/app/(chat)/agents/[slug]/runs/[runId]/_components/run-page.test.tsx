@@ -201,6 +201,35 @@ describe('RunPage tabs', () => {
     expect(query().get('file')).toBe('x/a.go');
   });
 
+  it('says how far a run is on its way to work, until the agent does something', () => {
+    const at = () => screen.getAllByRole('listitem', { current: 'step' }).map((e) => e.textContent);
+    const filters = () => screen.queryByRole('searchbox', { name: 'Find in this run' });
+    serve('pending', TURNS.slice(0, 1));
+    const { rerender } = renderWithProviders(<RunPage />);
+    expect(at()).toEqual(['Waiting for a place']);
+    // There is nothing to filter yet.
+    expect(filters()).toBeNull();
+    serve('starting', TURNS.slice(0, 1));
+    rerender(<RunPage />);
+    expect(at()).toEqual(['Starting the run']);
+    expect(screen.getByText('Got a place')).toBeInTheDocument();
+    serve('active', TURNS.slice(0, 1));
+    rerender(<RunPage />);
+    expect(at()).toEqual(['Coder is getting to work']);
+    serve('active');
+    rerender(<RunPage />);
+    expect(screen.queryByRole('list', { name: 'Start of the run' })).toBeNull();
+    expect(filters()).toBeInTheDocument();
+  });
+
+  it('shows no way to work for a run that ended before it did anything', () => {
+    visit('?tab=activity');
+    serve('terminated', []);
+    renderWithProviders(<RunPage />);
+    expect(screen.queryByRole('list', { name: 'Start of the run' })).toBeNull();
+    expect(screen.getByText('Nothing has happened yet.')).toBeInTheDocument();
+  });
+
   it('says why a run failed over its last words', () => {
     serve('failed', [
       ...TURNS,

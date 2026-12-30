@@ -670,6 +670,9 @@ export const ENDED: ReadonlySet<RunState> = new Set([
   'terminated',
 ]);
 
+/** The states of a run on its way to work, in their order. */
+export const STARTING: readonly RunState[] = ['pending', 'starting', 'active'];
+
 /** States a run works in, apart from waiting for a reply or in the queue. */
 export const WORKING: ReadonlySet<RunState> = new Set(['starting', 'active', 'completing']);
 

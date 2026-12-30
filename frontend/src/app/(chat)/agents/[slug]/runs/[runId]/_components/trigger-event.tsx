@@ -21,7 +21,7 @@ import {
 import { isSafeUrl } from '@keelgate/lib/safe-url';
 import { parseTriggerMessage } from '../_lib/trigger-message';
 import type { Entry, TriggerEventSummary, TriggerOrigin } from '../_lib/run-view';
-import { NOWRAP, RING } from '../_lib/run-styles';
+import { NOWRAP, READING_WIDTH, RING } from '../_lib/run-styles';
 
 /** An event summary placed in the thread: when it arrived and the prompt it rendered. */
 export interface TriggerEvent extends TriggerEventSummary {
@@ -96,7 +96,11 @@ function Quote({ text }: { text: string }) {
     <Text
       size="supporting"
       preserveWhitespace
-      style={{ borderLeft: '2px solid var(--color-border)', paddingLeft: 10 }}
+      style={{
+        borderLeft: '2px solid var(--color-border)',
+        paddingLeft: 10,
+        maxWidth: READING_WIDTH,
+      }}
     >
       {text}
     </Text>

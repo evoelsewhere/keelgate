@@ -202,10 +202,10 @@ export function RunResult({
   const answered = done && !!answer?.final;
   const atWork = run.state === 'active' || run.state === 'completing';
   return (
-    <Stack gap="relaxed" minWidth="none" style={{ maxWidth: READING_WIDTH }}>
+    <Stack gap="relaxed" minWidth="none">
       <RunOutcome run={run} answered={answered} canRaiseBudget={canRaiseBudget} may={may} />
       {answer && !atWork && (
-        <Stack gap="snug" minWidth="none">
+        <Stack gap="snug" minWidth="none" style={{ maxWidth: READING_WIDTH }}>
           {!answered && (
             <Text size="caption" color="subtle">
               The last thing {run.agent.name} said
