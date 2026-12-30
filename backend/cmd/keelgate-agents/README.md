@@ -313,7 +313,9 @@ A trial knows no repository, so it gets no notes of one. What a trial gets and s
 4. It is `worse` when it passes at most one of those and the present one at least two.
 
 In a simulation of 20 cases that each pass in 80 to 90% of the runs, it blames a version that did not change in 1 to 6% of the
-comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke.
+comparisons. It does not see a small loss, so there is no verdict "better", and `no_difference` means that nothing broke in
+the cases that count, and that at least half of them do. With fewer the comparison is `unsure`, which a gate on `hold` does
+not take.
 
 A comparison ends as `stopped` at its limit in USD, which counts what its runs and its questions cost, also when a model
 charged for an answer of no use. It is looked at between two runs, and each run may cost that much by itself, so the last one
