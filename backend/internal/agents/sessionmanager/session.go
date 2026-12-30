@@ -101,8 +101,8 @@ const (
 	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
 	// after its stop timeout.
 	finalReportWait = 10 * time.Second
-	// endReportWait is the pause between two reports of a run's end after keelgate-agents took none for reportOutageLimit.
-	endReportWait = 5 * time.Second
+	// reportAgainWait is the pause before a report keelgate-agents did not take for reportOutageLimit is made again.
+	reportAgainWait = 5 * time.Second
 )
 
 // resumeWaitTimeout bounds how long a call waits for a session to start, or to
@@ -165,8 +165,11 @@ type session struct {
 	sending, messages atomic.Int64
 	// messaged tells the drain a message was taken, so the idle timer stops before the turn's first
 	// event: a provider retrying for minutes emits no turn activity.
-	messaged        chan struct{}
-	isIdle          atomic.Bool // true when the agent has completed a turn and is waiting for input
+	messaged chan struct{}
+	isIdle   atomic.Bool // true when the agent has completed a turn and is waiting for input
+	// resend fires when the last report of isIdle, which keelgate-agents did not take, is to be made again. It is nil
+	// without one. Only the drain uses it.
+	resend          <-chan time.Time
 	budgetExhausted atomic.Bool // true when the runner surfaced a BUDGET_EXCEEDED rejection — run ends budget_exhausted, not failed
 	stoppedByUser   atomic.Bool // true on a session resumed after an interrupt, until the next message carries stopNote
 	// tasksEnded is set on a session that endWork stops, and on the one resumed after it until the next message
@@ -247,9 +250,9 @@ type Registry struct {
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait time.Duration
-	// endReportWait is the pause before the report of a run's end is made again. The holds and the limit bound the wait for
+	// reportAgainWait is the pause before a report not taken is made again. The holds and the limit bound the wait for
 	// a sandbox, see sandboxWaitLimit. Tests shorten them.
-	endReportWait, provisionHold, commandHold, sandboxWaitLimit time.Duration
+	reportAgainWait, provisionHold, commandHold, sandboxWaitLimit time.Duration
 	// draining is set on SIGTERM. The instance then takes no new sessions and reports itself unhealthy.
 	draining atomic.Bool
 	mu       sync.RWMutex
@@ -291,7 +294,7 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 
 		closeReportWait:  closeReportWait,
 		finalReportWait:  finalReportWait,
-		endReportWait:    endReportWait,
+		reportAgainWait:  reportAgainWait,
 		provisionHold:    provisionHold,
 		commandHold:      commandHold,
 		sandboxWaitLimit: sandboxWaitLimit,
@@ -1254,7 +1257,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	}
 	armIdle := func() {
 		startTimer()
-		reg.reportIdle(ctx, cfg.RunID)
+		reg.reportRunState(ctx, s, true)
 		reg.logger.Info(ctx, "Session idle timer armed",
 			logging.Field{Key: "run_id", Value: cfg.RunID},
 			logging.Field{Key: "idle_timeout", Value: idleTimeout().String()},
@@ -1284,12 +1287,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			// turn's end, it would stop the idle timer for good.
 			takeMessaged(s, disarmIdle)
 			s.noteStop(ev.Type)
-			switch {
-			case reg.turnEnds(ctx, s, ev):
-				armIdle()
-			case !isStatusEvent(ev.Type):
-				disarmIdle()
-			}
+			reg.handleTurn(ctx, s, ev, armIdle, disarmIdle)
 
 			// A budget_exhausted run_error marks the session so teardown
 			// transitions the run to budget_exhausted instead of failed —
@@ -1313,6 +1311,9 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 		case <-s.messaged:
 			messageTaken(s, disarmIdle)
+
+		case <-s.resend:
+			reg.reportRunState(ctx, s, s.isIdle.Load())
 
 		case seen := <-s.rearm:
 			reg.handleRearm(ctx, s, seen, armIdle)
@@ -1338,6 +1339,16 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	}
 }
 
+// handleTurn arms the idle timer when ev ends a turn, and stops it when ev shows that one runs.
+func (reg *Registry) handleTurn(ctx context.Context, s *session, ev Event, armIdle, disarmIdle func()) {
+	switch {
+	case reg.turnEnds(ctx, s, ev):
+		armIdle()
+	case !isStatusEvent(ev.Type):
+		disarmIdle()
+	}
+}
+
 // stopTimer stops t, which may be nil.
 func stopTimer(t *time.Timer) {
 	if t != nil {
@@ -1345,11 +1356,22 @@ func stopTimer(t *time.Timer) {
 	}
 }
 
-// reportIdle reports the run idle.
-func (reg *Registry) reportIdle(ctx context.Context, runID string) {
-	if err := reg.notifier.IdleRun(ctx, runID); err != nil {
-		reg.logger.Warn(ctx, "Failed to transition run to idle",
-			logging.Field{Key: "run_id", Value: runID},
+// reportRunState reports the run idle or active. The drain makes a report keelgate-agents did not take again, with what
+// the session is by then, so that it never undoes a newer one.
+func (reg *Registry) reportRunState(ctx context.Context, s *session, idle bool) {
+	state, report := "active", reg.notifier.ActivateRun
+	if idle {
+		state, report = "idle", reg.notifier.IdleRun
+	}
+	err := report(ctx, s.runID)
+	s.resend = nil
+	if errors.Is(err, errReportNotTaken) {
+		s.resend = time.After(reg.reportAgainWait)
+	}
+	if err != nil {
+		reg.logger.Warn(ctx, "Failed to report the run state",
+			logging.Field{Key: "run_id", Value: s.runID},
+			logging.Field{Key: "state", Value: state},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}
@@ -1358,12 +1380,7 @@ func (reg *Registry) reportIdle(ctx context.Context, runID string) {
 // newTurn reports an idle session active again, since a turn has started.
 func (reg *Registry) newTurn(ctx context.Context, s *session, runID string) {
 	if s.isIdle.Swap(false) {
-		if err := reg.notifier.ActivateRun(ctx, runID); err != nil {
-			reg.logger.Warn(ctx, "Failed to transition run to active",
-				logging.Field{Key: "run_id", Value: runID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
+		reg.reportRunState(ctx, s, false)
 	}
 	reg.logger.Info(ctx, "Session new turn started", logging.Field{Key: "run_id", Value: runID})
 }
@@ -1452,12 +1469,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 	if handoff, resume := reg.beginResume(s); resume {
 		// Idle is reported before the resumed session starts: a message it takes
 		// right away must find its activation after this, not before.
-		if err := reg.notifier.IdleRun(bgCtx, cfg.RunID); err != nil {
-			reg.logger.Warn(bgCtx, "Failed to idle run after interrupt",
-				logging.Field{Key: "run_id", Value: cfg.RunID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
+		reg.reportRunState(bgCtx, s, true)
 		resumed := false
 		sessionID := s.runner.SessionID()
 		if sessionID == "" {
@@ -1480,6 +1492,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				newS.idleTimeout.Store(s.idleTimeout.Load())
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)
+				newS.resend = s.resend
 				newS.stoppedByUser.Store(!s.tasksEnded.Load() || s.stoppedByUser.Load())
 				newS.tasksEnded.Store(s.tasksEnded.Load())
 				carrySandboxState(s, newS)
@@ -1604,7 +1617,7 @@ func (reg *Registry) untilTaken(report func() error) error {
 		if !errors.Is(err, errReportNotTaken) {
 			return err
 		}
-		time.Sleep(reg.endReportWait)
+		time.Sleep(reg.reportAgainWait)
 	}
 }
 

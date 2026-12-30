@@ -154,7 +154,8 @@ type HTTPNotifier struct {
 
 // A report that keelgate-agents could not take is repeated after reportFirstWait, then twice as long each time up to
 // reportMaxWait, until the outage is reportOutageLimit old, or the report itself is: one that keelgate-agents always
-// refuses must end while others get through. The report of a run's end is then made again, see untilTaken.
+// refuses must end while others get through. The report of a run's state or end is then made again, see reportRunState
+// and untilTaken.
 const (
 	reportFirstWait   = 250 * time.Millisecond
 	reportMaxWait     = 5 * time.Second
