@@ -381,12 +381,10 @@ func TestDrain_ATurnWithoutASandbox(t *testing.T) {
 			}
 		}},
 		{name: "the sandbox before a failed replacement still answers", triggered: true, before: func(t *testing.T, reg *Registry, _ *waitNotifier, _ *scriptRunner) {
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = listener.Close() })
-			writeEndpoint(t, reg.workspaces, "run-1", listener.Addr().String())
+			writeEndpoint(t, reg.workspaces, "run-1", startSandbox(t, "cached-token"))
+		}},
+		{name: "another sandbox holds the address of the one before", triggered: true, fails: true, before: func(t *testing.T, reg *Registry, _ *waitNotifier, _ *scriptRunner) {
+			writeEndpoint(t, reg.workspaces, "run-1", startSandbox(t, "another-runs-token"))
 		}},
 	}
 	for _, tt := range tests {

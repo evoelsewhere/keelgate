@@ -83,12 +83,7 @@ func writeEndpoint(t *testing.T, workspaces, runID, endpoint string) string {
 }
 
 func TestProvisionSandbox_LiveCacheReused(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer ln.Close() //nolint:errcheck
-	live := ln.Addr().String()
+	live := startSandbox(t, "cached-token")
 
 	n := &reprovisionNotifier{endpoint: "10.0.0.9:50051"}
 	reg, ws := newTestRegistry(t, n)
@@ -104,6 +99,29 @@ func TestProvisionSandbox_LiveCacheReused(t *testing.T) {
 	}
 	if n.calls != 0 {
 		t.Fatalf("expected no re-provision for a live cache, got %d calls", n.calls)
+	}
+}
+
+// A later sandbox can hold the address of one that was removed, on the same port.
+func TestProvisionSandbox_AddressOfAnotherSandboxIsNotReused(t *testing.T) {
+	other := startSandbox(t, "another-runs-token")
+	own := startSandbox(t, "own-token")
+	n := &softwareNotifier{sandbox: Sandbox{Endpoint: own, ExecToken: "own-token"}}
+	reg, ws := newTestRegistry(t, n)
+	hostSession(reg, "run-1")
+	writeEndpoint(t, ws, "run-1", other)
+
+	for range 3 {
+		got, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false)
+		if err != nil {
+			t.Fatalf("ProvisionSandbox: %v", err)
+		}
+		if got != own {
+			t.Fatalf("endpoint = %q, want the run's own sandbox %q", got, own)
+		}
+	}
+	if got := n.provisions.Load(); got != 1 {
+		t.Errorf("keelgate-agents was asked %d times, want once", got)
 	}
 }
 
