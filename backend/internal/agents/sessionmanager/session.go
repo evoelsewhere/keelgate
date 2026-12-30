@@ -322,6 +322,7 @@ func (reg *Registry) startRecord(runID, tenantID, agentTypeID string) (*StartRec
 func (reg *Registry) Create(ctx context.Context, cfg SessionConfig) error {
 	s, err := reg.register(ctx, cfg)
 	if err != nil {
+		_ = cfg.Runner.Close()
 		return err
 	}
 	workDir := filepath.Join(reg.workspaces, cfg.RunID)
