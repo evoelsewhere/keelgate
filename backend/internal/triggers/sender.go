@@ -168,6 +168,16 @@ func encodeSender(sender DeliverySender, provider string) string {
 	return string(b)
 }
 
+// senderOf is the sender as t passes it on. A trigger with a sender restriction started for nobody else.
+func senderOf(t Trigger, sender *agentsclient.RunSender) *agentsclient.RunSender {
+	if sender == nil || t.SenderRestriction.empty() {
+		return sender
+	}
+	listed := *sender
+	listed.Listed = true
+	return &listed
+}
+
 // senderFromFields decodes the sender the fan-out stored in a delivery's fields.
 // A missing or malformed value yields none: a run never fails over its sender.
 func senderFromFields(fields map[string]string) *agentsclient.RunSender {

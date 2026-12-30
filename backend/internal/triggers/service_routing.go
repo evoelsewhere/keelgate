@@ -662,6 +662,6 @@ func (s *Service) joinRun(ctx context.Context, t Trigger, tok, runID, prompt, de
 		Sources:      links.sources,
 		References:   links.references,
 		Event:        event,
-		Sender:       sender,
+		Sender:       senderOf(t, sender),
 	})
 }

@@ -57,8 +57,8 @@ export function OutsideWarning({ suggested }: { suggested: boolean }) {
       <Stack gap="tight">
         <Text size="supporting" weight="emphasis">
           {suggested
-            ? 'Part of this comes from a run that somebody outside started'
-            : 'Somebody outside started this run'}
+            ? 'Part of this comes from a run that somebody outside started or joined'
+            : 'Somebody outside started or joined this run'}
         </Text>
         <Text size="caption" color="muted">
           They may have put these words there. Check the sources yourself before you accept it.

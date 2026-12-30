@@ -107,6 +107,58 @@ export const IN_USE = [
   }),
 ];
 
+/** What runs wrote and nobody approved: in use, and out of use by themselves. */
+export const OF_RUNS = [
+  memory({
+    id: 'mem-r1',
+    text: 'The end-to-end tests need the browser of the image. Set PLAYWRIGHT_CHANNEL=chrome, or they download one and time out.',
+    reason: 'The first try hung for ten minutes on the download.',
+    sources: ['frontend/playwright.config.ts:14'],
+    trust: 'agent',
+    author: REVIEWER,
+    run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
+    run_agent: 'code-reviewer',
+    decided_by: REVIEWER,
+    decided_at: at(-2),
+    updated_at: at(-2),
+    runs: 6,
+    helped: 4,
+    expires_at: at(88),
+  }),
+  memory({
+    id: 'mem-r2',
+    text: 'The lint job reads the config of the package and not the one at the root.',
+    reason: '',
+    sources: [],
+    state: 'retired',
+    trust: 'agent',
+    author: REVIEWER,
+    run_id: '9b1d0e6f-3a8c-4d21-8f7a-5b7e6e1f0b7d',
+    run_agent: 'code-reviewer',
+    decided_by: 'wrong',
+    decided_at: at(-1),
+    runs: 3,
+    helped: 0,
+    wrong: 1,
+    wrongs: ['Both are read, and the one of the package wins.'],
+  }),
+  memory({
+    id: 'mem-r3',
+    text: 'The staging deploy takes about 12 minutes.',
+    reason: '',
+    sources: [],
+    state: 'retired',
+    trust: 'agent',
+    author: REVIEWER,
+    run_id: '7c1d0e6f-3a8c-4d21-8f7a-5b7e6e1f0b7d',
+    run_agent: 'code-reviewer',
+    decided_by: 'room',
+    decided_at: at(-3),
+    runs: 9,
+    helped: 0,
+  }),
+];
+
 export const WRONG = memory({
   id: 'mem-3',
   text: 'The release branch is cut on Mondays, so keep risky changes back on Fridays.',

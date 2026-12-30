@@ -160,7 +160,7 @@ func checkedSender(s RunSender) (*RunSender, error) {
 	case (s.Match == senderMatchNone) != (s.UserID == ""):
 		return nil, fmt.Errorf("%w: user_id is set exactly when match is link or email", ErrRunSenderInvalid)
 	}
-	return &RunSender{ExternalID: s.ExternalID, Name: s.Name, UserID: s.UserID, Match: s.Match, Provider: s.Provider}, nil
+	return &RunSender{ExternalID: s.ExternalID, Name: s.Name, UserID: s.UserID, Match: s.Match, Provider: s.Provider, Listed: s.Listed}, nil
 }
 
 // authorizeTriggerClaim applies the rules above to one trigger claim, for a run

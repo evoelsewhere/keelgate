@@ -15,7 +15,7 @@ import type {
 export const TRUST_WORDS: Record<MemoryTrust, string> = {
   person: 'Written by a person',
   agent: 'From a run that a member or a schedule started',
-  outside: 'From a run that somebody outside started',
+  outside: 'From a run that somebody outside started or joined',
 };
 
 export const STATE_WORDS: Record<MemoryState, string> = {
@@ -54,6 +54,20 @@ export const MAX_SOURCE = 500;
 
 /** A length as the service counts it: characters, not the units of a JavaScript string. */
 export const lengthOf = (text: string): number => [...text.trim()].length;
+
+/** Who ended a memory that a run wrote, when nobody did. */
+const ENDED_BY: Record<string, string> = {
+  room: 'to make room for a newer one',
+  wrong: 'since runs called it wrong',
+};
+
+/** "by Sam Lee", or why it went out of use by itself. */
+export const endedBy = (decidedBy: string): string =>
+  ENDED_BY[decidedBy] ?? `by ${whoIs(decidedBy)}`;
+
+/** Whether a run wrote the memory in use and no person has approved or changed it since. */
+export const isOfRun = (m: Memory): boolean =>
+  m.state === 'active' && m.trust === 'agent' && m.author !== DREAM && m.decided_by === m.author;
 
 /** The author of what the nightly tidying proposes. */
 const DREAM = 'dream';

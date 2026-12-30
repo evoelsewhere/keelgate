@@ -498,3 +498,163 @@ func TestPostgres_FeedbackOnTheVersionReadLast(t *testing.T) {
 		t.Errorf("version %d has %d reports of a run that did not read it", now.Version, now.Wrong)
 	}
 }
+
+// byRun is a note that a run wrote and nobody approved.
+func (b *memoryBoard) byRun(o MemoryOwner, text string) Memory {
+	m := b.memory(o, MemoryActive, text, b.run())
+	m.Author = token.AgentPrincipalID(b.tenant, b.agent.Slug)
+	return m
+}
+
+func (b *memoryBoard) state(id string) (MemoryState, string) {
+	b.t.Helper()
+	m, err := b.r.Memory(context.Background(), b.tenant, id)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return m.State, m.DecidedBy
+}
+
+// Nobody approves the notes of runs, so the places in use turn over by themselves, and what a person vouched for stays.
+func TestPostgres_NotesOfRunsMakeRoom(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	person := b.add(b.memory(own, MemoryActive, "Written by a person.", ""))
+	first := b.add(b.byRun(own, "The first of a run."))
+	confirmed := b.add(b.byRun(own, "The second of a run, which a person confirms."))
+	if _, err := b.r.ChangeMemory(ctx, b.tenant, confirmed.ID, 1, "user-2", func(m *Memory) error {
+		m.ExpiresAt = m.ExpiresAt.AddDate(0, 0, 9)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxActiveMemories - 3 {
+		b.add(b.byRun(own, fmt.Sprintf("Note %d of a run.", i)))
+	}
+	if state, _ := b.state(first.ID); state != MemoryActive {
+		t.Fatalf("a note left before the places were taken: %s", state)
+	}
+	newest := b.add(b.byRun(own, "One more."))
+	if state, by := b.state(first.ID); state != MemoryRetired || by != retiredForRoom {
+		t.Errorf("the oldest note of a run is %s by %q", state, by)
+	}
+	for _, id := range []string{person.ID, confirmed.ID, newest.ID} {
+		if state, _ := b.state(id); state != MemoryActive {
+			t.Errorf("%s is %s", id, state)
+		}
+	}
+	// It made room and was not wrong, so a run may write it again. A person still meets the limit.
+	b.add(b.byRun(own, "The first of a run."))
+	if _, _, err := b.r.CreateMemory(ctx, b.memory(own, MemoryActive, "A person's, too many.", "")); !errors.Is(err, ErrMemoryLimit) {
+		t.Errorf("a person's note beside %d others: %v", maxActiveMemories, err)
+	}
+}
+
+func TestPostgres_RunsTakeAWrongNoteOut(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	own := MemoryOwner{AgentTypeID: b.agent.ID}
+	say := func(id string, f MemoryFeedback, outside bool) {
+		t.Helper()
+		m, err := b.r.Memory(ctx, b.tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := b.run()
+		if err = b.r.GiveMemories(ctx, run, givenAtStart, []Memory{*m}); err != nil {
+			t.Fatal(err)
+		}
+		if err = b.r.PutFeedback(ctx, run, id, f, "why", outside); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := b.add(b.byRun(own, "The flag is -x."))
+	say(m.ID, FeedbackHelped, false)
+	say(m.ID, FeedbackWrong, true)
+	say(m.ID, FeedbackWrong, true)
+	say(m.ID, FeedbackWrong, false)
+	if state, _ := b.state(m.ID); state != MemoryActive {
+		t.Fatalf("as many known runs called it helpful as wrong, and it is %s", state)
+	}
+	say(m.ID, FeedbackWrong, false)
+	if state, by := b.state(m.ID); state != MemoryRetired || by != retiredWrong {
+		t.Errorf("a wrong note is %s by %q", state, by)
+	}
+	if _, _, err := b.r.CreateMemory(ctx, b.byRun(own, "the flag is -x")); !errors.Is(err, ErrMemoryDeclined) {
+		t.Errorf("the same words again: %v", err)
+	}
+	// What a person wrote is for a person to take out.
+	person := b.add(b.memory(own, MemoryActive, "Written by a person.", ""))
+	say(person.ID, FeedbackWrong, false)
+	if state, _ := b.state(person.ID); state != MemoryActive {
+		t.Errorf("a run took out a person's note: %s", state)
+	}
+}
+
+func TestPostgres_OutsiderJoined(t *testing.T) {
+	b, ctx := newMemoryBoard(t), context.Background()
+	var chain string
+	newChain := func() {
+		t.Helper()
+		chain = uuid.NewString()
+		if _, err := b.r.pool.Exec(ctx, `INSERT INTO run_link_chains (id, tenant_id) VALUES ($1, $2)`, chain, b.tenant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(linked bool) Run {
+		t.Helper()
+		id := b.run()
+		if linked {
+			if _, err := b.r.pool.Exec(ctx, `UPDATE runs SET link_chain_id = $2 WHERE id = $1`, id, chain); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := b.r.GetRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *got
+	}
+	for name, tc := range map[string]struct {
+		event, payload string
+		want           bool
+	}{
+		"nobody":                     {"", "", false},
+		"a person in the console":    {eventHumanMessage, `{"content":"x","sender":{"type":"HUMAN"}}`, false},
+		"an agent":                   {eventHumanMessage, `{"content":"x","sender":{"type":"AGENT"}}`, true},
+		"a stranger's comment":       {eventTriggerMessage, `{"sender":{"name":"mallory","match":"none","provider":"github"}}`, true},
+		"no sender":                  {eventTriggerMessage, `{"content":"x"}`, true},
+		"a member's comment":         {eventTriggerMessage, `{"sender":{"name":"ann","match":"link","provider":"github"}}`, false},
+		"somebody the trigger lists": {eventTriggerMessage, `{"sender":{"name":"bo","match":"none","listed":true,"provider":"github"}}`, false},
+		"the App of the agents":      {eventTriggerMessage, `{"sender":{"name":"keelgate[bot]","match":"none","provider":"github"}}`, false},
+		"a name that looks like it":  {eventTriggerMessage, `{"sender":{"name":"keelgate[bot]","match":"none","provider":"slack"}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			newChain()
+			before, between, last, other := run(true), run(true), run(true), run(false)
+			for i, in := range []Run{before, between, last} {
+				if _, err := b.r.pool.Exec(ctx, `DELETE FROM run_events WHERE run_id = ANY($1)`, []string{before.ID, between.ID, last.ID}); err != nil {
+					t.Fatal(err)
+				}
+				if tc.event != "" {
+					if _, err := b.r.pool.Exec(ctx, `INSERT INTO run_events (run_id, event_type, payload) VALUES ($1, $2, $3)`, in.ID, tc.event, tc.payload); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got, err := b.r.OutsiderJoined(ctx, before, last); err != nil || got != tc.want {
+					t.Errorf("in run %d of the chain: %t, %v, want %t", i+1, got, err, tc.want)
+				}
+			}
+			if got, err := b.r.OutsiderJoined(ctx, other, other); err != nil || got {
+				t.Errorf("a run beside the chain: %t, %v", got, err)
+			}
+		})
+	}
+	// What was said in a run whose messages were deleted is not known.
+	gone := run(false)
+	if _, err := b.r.pool.Exec(ctx, `UPDATE runs SET record_deleted_at = now(), record_kept_days = 30 WHERE id = $1`, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.r.OutsiderJoined(ctx, gone, gone); err != nil || !got {
+		t.Errorf("a run without its messages: %t, %v", got, err)
+	}
+}

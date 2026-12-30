@@ -467,14 +467,14 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 			INSERT INTO runs
 				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
 				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources,
-				 started_by_user_id, sender_external_id, sender_name, sender_match, sender_provider, trigger_idle_timeout_secs,
+				 started_by_user_id, sender_external_id, sender_name, sender_match, sender_provider, sender_listed, trigger_idle_timeout_secs,
 				 model_id, reasoning_effort, model_choice, initial_tagged, rerun_of, attempt)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`+conflict,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)`+conflict,
 			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), run.CreatedBy, now, now,
 			triggerID, triggerName, triggerKind, deliveryID, run.InitialMessage, storage.NullIfZero(run.TraceParent),
 			storage.NullIfZero(run.CausedBy), run.ChainDepth, triggerIDs, sourcesJSON,
 			storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.ExternalID), storage.NullIfZero(sender.Name), storage.NullIfZero(sender.Match),
-			storage.NullIfZero(sender.Provider), triggerIdleTimeout,
+			storage.NullIfZero(sender.Provider), sender.Listed, triggerIdleTimeout,
 			storage.NullIfZero(run.ModelID), string(run.ReasoningEffort), storage.NullIfZero(string(run.modelChoice)), run.InitialTagged, storage.NullIfZero(run.RerunOf), max(run.attempt, 1))
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
@@ -618,7 +618,7 @@ const selectRun = `SELECT ` + runColumns + ` FROM runs r JOIN agent_types at ON 
 const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.instance_id, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
-	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider, r.trigger_idle_timeout_secs,
+	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider, r.sender_listed, r.trigger_idle_timeout_secs,
 	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text, r.skills, r.reasoning_effort, COALESCE(r.model_id, ''), COALESCE(r.model_choice, ''), COALESCE(r.rerun_of, ''), r.record_deleted_at, COALESCE(r.record_kept_days, 0)`
 
 // GetRun returns the run, a terminated one included.
@@ -1798,6 +1798,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 	var state, identityMode string
 	var triggerID, triggerName, triggerKind, deliveryID, traceParent, causedBy, linkChainID *string
 	var senderUserID, senderExternalID, senderName, senderMatch, senderProvider, senderUserName *string
+	var senderListed bool
 	var triggerIdleTimeout *int
 	var sourcesJSON []byte
 	err := s.Scan(append([]any{
@@ -1806,7 +1807,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
-		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID, &r.Skills, &r.ReasoningEffort, &r.ModelID, &r.modelChoice, &r.RerunOf,
+		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &senderListed, &triggerIdleTimeout, &senderUserName, &linkChainID, &r.Skills, &r.ReasoningEffort, &r.ModelID, &r.modelChoice, &r.RerunOf,
 		&r.RecordDeletedAt, &r.RecordKeptDays,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1844,7 +1845,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 			r.StartedBy.Sender = &RunSender{
 				ExternalID: *senderExternalID, Name: storage.Deref(senderName), UserID: storage.Deref(senderUserID),
 				UserName: identityclient.ShownPersonName(storage.Deref(senderUserName), storage.Deref(senderUserID)), Match: storage.Deref(senderMatch),
-				Provider: storage.Deref(senderProvider),
+				Provider: storage.Deref(senderProvider), Listed: senderListed,
 			}
 		}
 	}

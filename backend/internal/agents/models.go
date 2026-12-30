@@ -792,6 +792,8 @@ type RunSender struct {
 	Match string `json:"match"`
 	// Provider is the provider of the source's integration, such as github or slack.
 	Provider string `json:"provider,omitempty"`
+	// Listed is true when the trigger's sender restriction let the account in.
+	Listed bool `json:"listed,omitempty"`
 }
 
 // ── Sessions ──────────────────────────────────────────────────────────────────

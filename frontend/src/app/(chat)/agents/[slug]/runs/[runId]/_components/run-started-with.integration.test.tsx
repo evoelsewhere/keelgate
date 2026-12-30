@@ -7,6 +7,7 @@ import {
   PROPOSED,
   RUN_MEMORIES,
   UNDECIDED,
+  OF_RUNS,
 } from '@keelgate/app/(dashboard)/memory/_components/memory-mock-data';
 import type { RunConfiguration, RunMemoriesResponse } from '@keelgate/shared/api';
 
@@ -135,7 +136,7 @@ describe('RailMemories', () => {
     expect(start.getByText('The run did not say whether it helped.')).toBeInTheDocument();
     const found = within(dialog.getByRole('region', { name: 'Found by searching' }));
     expect(found.getByText('For example-org/geo-utils')).toBeInTheDocument();
-    const proposed = within(dialog.getByRole('region', { name: 'Proposed by this run' }));
+    const proposed = within(dialog.getByRole('region', { name: 'Written by this run' }));
     expect(proposed.getByText('Waits until 26 January')).toBeInTheDocument();
     expect(proposed.getByRole('link', { name: 'Decide on it' })).toHaveAttribute(
       'href',
@@ -143,10 +144,20 @@ describe('RailMemories', () => {
     );
   });
 
+  it('says that what the run wrote is in use, with nothing to decide', async () => {
+    serveMemories({ memories: [], proposal: OF_RUNS[0]! });
+    renderWithProviders(<RailMemories runId="run-1" slug="code-reviewer" />);
+    await open('Memories 1 written');
+    await userEvent.click(screen.getByRole('button', { name: 'Wrote a memory' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('In use')).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Decide on it' })).toBeNull();
+  });
+
   it('says that nobody decided in time on what the run proposed', async () => {
     serveMemories({ memories: [], proposal: UNDECIDED });
     renderWithProviders(<RailMemories runId="run-1" slug="code-reviewer" />);
-    await open('Memories 1 proposed');
+    await open('Memories 1 written');
     await userEvent.click(screen.getByRole('button', { name: 'Proposed a memory' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('Nobody decided within 30 days')).toBeInTheDocument();

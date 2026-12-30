@@ -1033,7 +1033,7 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		Sources:                links.sources,
 		References:             links.references,
 		Event:                  event,
-		Sender:                 sender,
+		Sender:                 senderOf(t, sender),
 		CheckFirst:             t.checkFirst(),
 	}
 
