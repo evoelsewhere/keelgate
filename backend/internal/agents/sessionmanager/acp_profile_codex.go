@@ -214,7 +214,7 @@ func codexRejectedTurn(e *acp.RequestError) bool {
 	return e != nil && e.Code == acpInternalErrorCode && json.Unmarshal(e.Data, &data) == nil && data.Message == codexTurnFailed
 }
 
-// details is additionalDetails as text. codex-acp 2.6.0 to 2.16.2 send a
+// details is additionalDetails as text. codex-acp 2.6.0 to 2.18.0 send a
 // string; any other shape is logged and read as raw JSON.
 func (p *codexProfile) details(e *codexError) string {
 	var s string
