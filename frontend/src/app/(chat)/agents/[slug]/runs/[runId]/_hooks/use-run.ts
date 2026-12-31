@@ -433,26 +433,26 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       }
     }
 
-    // Commits the in-progress turn. endRunning marks calls still running as
+    // Commits the in-progress turn. `cut` marks calls still running as
     // stopped: the turn ended (an error, the run settling) without their results.
-    // The record of what such a turn streamed may still follow, so its pieces wait for it.
-    function flushInProgress(endRunning = false): void {
+    function flushInProgress(cut = false): void {
       if (rafHandleRef.current !== null) {
         cancelAnimationFrame(rafHandleRef.current);
         rafHandleRef.current = null;
       }
-      if (!endRunning) unsettled.current = NOTHING_UNSETTLED;
-      if (endRunning) {
+      if (cut) {
         // A turn split by a mid-turn message may hold calls in a committed part.
         setCommittedTurns((prev) =>
           prev.some((t) => t.type === 'agent' && stopRunningTools(t) !== t)
             ? prev.map((t) => (t.type === 'agent' ? stopRunningTools(t) : t))
             : prev,
         );
+      } else {
+        unsettled.current = NOTHING_UNSETTLED;
       }
       if (!inProgressRef.current) return;
       const turn = inProgressRef.current.turn;
-      const completed = endRunning ? stopRunningTools(turn) : turn;
+      const completed = cut ? stopRunningTools(turn) : turn;
       inProgressRef.current = null;
       if (!isEmptyTurn(completed)) setCommittedTurns((prev) => [...prev, completed]);
       setInProgressTurn(null);
@@ -872,7 +872,6 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         // message within the turn (Codex, Evo) may produce nothing after it.
         markDelivered([...queued.keys()]);
         flushInProgress(true);
-        // An idle run has recorded all of its turn. An ended one may still be recording it.
         if (payload.state === 'idle') unsettled.current = NOTHING_UNSETTLED;
         setIsPending(false);
         setRetry(null);
@@ -1125,7 +1124,6 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     void halt('end', 'end', 'ended').finally(() => setIsEnding(false));
   }
 
-  // Events recorded after a run ended are drawn as they come, with nothing left at work.
   const ended = runState !== null && ENDED.has(runState);
   const allTurns = useMemo<Turn[]>(() => {
     const turns = inProgressTurn ? [...committedTurns, inProgressTurn] : committedTurns;
