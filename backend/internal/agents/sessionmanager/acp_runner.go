@@ -706,6 +706,8 @@ func (r *acpRunner) queueOrStart(msg acpMessage) {
 
 func (r *acpRunner) sessionEnded() bool { return r.ctx.Err() != nil }
 
+func (r *acpRunner) cutBySessionEnd(err error) bool { return err != nil && r.sessionEnded() }
+
 // exited reports whether the adapter has exited. The event stream can close
 // before the connection reports done, so exit sets gone too. Callers hold mu.
 func (r *acpRunner) exited() bool {
@@ -736,7 +738,7 @@ func (r *acpRunner) runTurns(text string) {
 		r.answered = true
 		r.lateResult = err == nil && res.StopReason == acp.StopReasonCancelled && !r.turnResult
 		r.mu.Unlock()
-		if gone || (err != nil && r.sessionEnded()) {
+		if gone || r.cutBySessionEnd(err) {
 			return // the session reports the exit
 		}
 		var rpcErr *acp.RequestError
