@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// heldNotifier holds the first event push until release, and fails a push whose context has ended, as an HTTP
-// call does.
 type heldNotifier struct {
 	NoopNotifier
 	held, release, ended chan struct{}
@@ -51,10 +49,8 @@ func (n *heldNotifier) events() []EventType {
 	return slices.Clone(n.taken)
 }
 
-// runBehindAHeldPush starts a session whose first event push is held, with two more events waiting behind it.
-func runBehindAHeldPush(t *testing.T, n *heldNotifier) (*Registry, *stubRunner) {
+func runBehindAHeldPush(t *testing.T, reg *Registry, n *heldNotifier) *stubRunner {
 	t.Helper()
-	reg, _ := newTestRegistry(t, n)
 	r := newStubRunner(nil)
 	r.events = make(chan Event, 3)
 	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
@@ -68,10 +64,9 @@ func runBehindAHeldPush(t *testing.T, n *heldNotifier) (*Registry, *stubRunner) 
 	case <-time.After(time.Second):
 		t.Fatal("no event was pushed")
 	}
-	return reg, r
+	return r
 }
 
-// Events the agent produced before its session was closed are still recorded, whatever closed it.
 func TestClose_RecordsTheEventsAlreadyProduced(t *testing.T) {
 	produced := []EventType{EventTypeToolUse, EventTypeToolResult, EventTypeMessageComplete}
 	failed := append(slices.Clone(produced), EventTypeRunError)
@@ -90,11 +85,11 @@ func TestClose_RecordsTheEventsAlreadyProduced(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			n := newHeldNotifier()
-			reg, r := runBehindAHeldPush(t, n)
+			reg, _ := newTestRegistry(t, n)
+			r := runBehindAHeldPush(t, reg, n)
 
 			closed := make(chan struct{})
 			go func() { tt.close(reg); close(closed) }()
-			// Every way of closing ends the session's context before it closes the runner.
 			<-r.closed
 			close(n.release)
 
@@ -109,5 +104,22 @@ func TestClose_RecordsTheEventsAlreadyProduced(t *testing.T) {
 				t.Errorf("recorded %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestClose_APushThatGetsNoAnswerEndsAtTheLimit(t *testing.T) {
+	n := newHeldNotifier()
+	reg, _ := newTestRegistry(t, n)
+	reg.closePushWait = 50 * time.Millisecond
+	runBehindAHeldPush(t, reg, n)
+
+	if err := reg.Close(context.Background(), "run-1"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	select {
+	case <-n.ended:
+	case <-time.After(time.Second):
+		t.Fatal("the end of the run was not reported")
 	}
 }
