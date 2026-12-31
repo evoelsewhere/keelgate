@@ -52,6 +52,13 @@ func (n *recordingNotifier) events() []string {
 	return slices.Clone(n.taken)
 }
 
+type slowToBeReaped struct{ acpProc }
+
+func (p slowToBeReaped) Wait() error {
+	time.Sleep(100 * time.Millisecond)
+	return p.acpProc.Wait()
+}
+
 type oneSkillRead struct {
 	*fakeACPProfile
 	read bool
@@ -114,7 +121,8 @@ func TestClose_AddsNoEndToTheTurnItCutsShort(t *testing.T) {
 				if spawn := cfg.Spawn; killedByContext {
 					cfg.Spawn = func(ctx context.Context, bin string, args []string, dir string, env []string) (acpProc, error) {
 						context.AfterFunc(ctx, a.exit)
-						return spawn(ctx, bin, args, dir, env)
+						p, err := spawn(ctx, bin, args, dir, env)
+						return slowToBeReaped{p}, err
 					}
 				}
 				a.ignoreEOF = !killedByContext
