@@ -642,6 +642,69 @@ describe('useRun — activity, delivery and stops', () => {
     });
   });
 
+  const half = { kind: 'text', content: 'Half an ans' };
+  const delta: [string, unknown] = ['text_delta', { delta: 'Half an ans' }];
+  const cut: [string, unknown] = ['message_complete', { text: 'Half an ans', interrupted: true }];
+  const terminated: [string, unknown] = ['run_state', { state: 'terminated' }];
+  const bash: [string, unknown] = ['tool_use', { id: 't1', name: 'Bash' }];
+  const stalled: [string, unknown] = [
+    'run_error',
+    { code: 'run_stalled', message: 'No events were recorded.' },
+  ];
+
+  it.each<[string, [string, unknown][], unknown[]]>([
+    ['a half reply streamed before the end', [delta, terminated, cut], [half]],
+    ['a half reply replayed after the end', [terminated, cut], [half]],
+    [
+      'a whole reply recorded after the end',
+      [delta, terminated, ['message_complete', { text: 'Half an ans' }]],
+      [half],
+    ],
+    [
+      'thinking streamed before the end',
+      [
+        ['thinking_delta', { delta: 'Hmm' }],
+        terminated,
+        ['message_complete', { text: '', thinking: 'Hmm', interrupted: true }],
+      ],
+      [{ kind: 'thinking', content: 'Hmm' }],
+    ],
+    [
+      'a half reply after the error that ended the run',
+      [delta, stalled, ['run_state', { state: 'failed' }], cut],
+      [half],
+    ],
+    [
+      'a call without a result',
+      [terminated, bash],
+      [{ kind: 'tool', tool: { status: 'stopped' } }],
+    ],
+    [
+      'a call and its result',
+      [terminated, bash, ['tool_result', { tool_use_id: 't1', content: 'ok' }]],
+      [{ kind: 'tool', tool: { status: 'done' } }],
+    ],
+  ])('draws %s once, in a turn that is over', async (_, events, elements) => {
+    const { result, emit } = await start();
+    for (const [type, payload] of events) emit(type, payload);
+    expect(elementsOf(result.current.turns)).toMatchObject(elements);
+    expect(elementsOf(result.current.turns)).toHaveLength(elements.length);
+    expect(result.current.isStreaming).toBe(false);
+  });
+
+  it('keeps the streamed text of a cut turn apart from the next turn', async () => {
+    const { result, emit } = await start();
+    emit('text_delta', { delta: 'First' });
+    emit('run_error', { code: 'agent_error', message: 'boom' });
+    emit('run_state', { state: 'idle' });
+    emit('run_state', { state: 'active' });
+    emit('message_complete', { text: 'Second' });
+    expect(elementsOf(result.current.turns)).toMatchObject([
+      { kind: 'text', content: 'First' },
+      { kind: 'text', content: 'Second' },
+    ]);
+  });
+
   it('marks a turn the loop guard stopped as stopped by Keelgate', async () => {
     const { result, emit } = await start();
     emit('text_delta', { delta: 'Trying again' });
