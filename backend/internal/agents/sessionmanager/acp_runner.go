@@ -154,7 +154,7 @@ type acpRunner struct {
 	// cancelMu is held while a turn is cancelled. A prompt waits for it, so that a cancel does not reach the adapter
 	// after the prompt that follows and stop that one. It is taken before mu.
 	cancelMu sync.Mutex
-	// sideMu guards the profile's side reader: a turn's end and the close of the events both record its reads.
+
 	sideMu sync.Mutex
 
 	mu        sync.Mutex
@@ -566,11 +566,10 @@ func (r *acpRunner) exit() {
 	r.closeEvents()
 }
 
-// closeEvents ends the event stream. When the session has ended, it first records what a turn cut short has not.
 func (r *acpRunner) closeEvents() {
-	if r.ctx.Err() != nil {
+	if r.sessionEnded() {
 		r.recordSkillReads()
-		r.tr.cutShort()
+		r.tr.recordCutReply()
 	}
 	r.out.close()
 }
@@ -705,6 +704,8 @@ func (r *acpRunner) queueOrStart(msg acpMessage) {
 	r.startTurn(msg)
 }
 
+func (r *acpRunner) sessionEnded() bool { return r.ctx.Err() != nil }
+
 // exited reports whether the adapter has exited. The event stream can close
 // before the connection reports done, so exit sets gone too. Callers hold mu.
 func (r *acpRunner) exited() bool {
@@ -735,8 +736,7 @@ func (r *acpRunner) runTurns(text string) {
 		r.answered = true
 		r.lateResult = err == nil && res.StopReason == acp.StopReasonCancelled && !r.turnResult
 		r.mu.Unlock()
-		// A session that ended cut the turn short: the turn gets no end, and closeEvents records what it had.
-		if gone || (err != nil && r.ctx.Err() != nil) {
+		if gone || (err != nil && r.sessionEnded()) {
 			return // the session reports the exit
 		}
 		var rpcErr *acp.RequestError
@@ -785,8 +785,8 @@ func (r *acpRunner) awaitCancel() {
 	defer r.cancelMu.Unlock()
 }
 
-// recordSkillReads records, before a turn ends, the skill reads the profile
-// learns of apart from the protocol.
+// recordSkillReads records the skill reads the profile learns of apart from the
+// protocol, before a turn ends or the session does.
 func (r *acpRunner) recordSkillReads() {
 	side, ok := r.cfg.Profile.(sideReader)
 	if !ok {

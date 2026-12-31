@@ -448,8 +448,7 @@ func acpToolOutput(content []acp.ToolCallContent, raw any) string {
 	return string(b)
 }
 
-// cutShort records the reply of a turn that ends without an end of its own.
-func (t *acpTranslator) cutShort() {
+func (t *acpTranslator) recordCutReply() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.flushPartial()
