@@ -76,6 +76,19 @@ func tasksEndedNote(product string) string {
 	return "[" + product + ": the background tasks of your previous turns ran for too long and were ended. The next message follows.]\n\n"
 }
 
+// tasksStoppedNote prefixes the first message after a stop that ended background work. It stands in for stopNote: the
+// agent's turn may have ended long before the stop.
+func tasksStoppedNote(product string) string {
+	return "[" + product + ": the user pressed Stop, which ended your background tasks and any turn that was still running. That was their choice, not a tool error or a refusal. Their next message follows.]\n\n"
+}
+
+// Why the platform ends the agent process while it still has background tasks.
+const (
+	tasksKept int32 = iota
+	tasksOverLimit
+	tasksStoppedByUser
+)
+
 var (
 	ErrSessionNotFound = errors.New("session not found")
 	ErrSessionExists   = errors.New("session already exists")
@@ -96,6 +109,8 @@ const (
 	sessionStartLimit = smclient.SessionStartLimit
 	// closeReportWait is how long a close waits for the report of the run's end. The report goes on without it.
 	closeReportWait = time.Second
+	// stoppedTurnWait is how long a stop that also ends background work waits for the cancelled turn to end.
+	stoppedTurnWait = 10 * time.Second
 	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
 	// after its stop timeout.
 	finalReportWait = 10 * time.Second
@@ -155,6 +170,10 @@ type session struct {
 	// handoff is set while an interrupted session's resume is in flight and closed
 	// once the registry holds the resumed session, or none. Senders wait on it.
 	handoff atomic.Pointer[chan struct{}]
+	// stopWork tells the drain, which closes handoff again if no work is left, that a stop found work in flight.
+	stopWork chan struct{}
+	// drained is set once the process has ended, after which no stop claims the session. reg.mu guards it.
+	drained bool
 	// starting is set while the runner starts and closed once the start is over. Callers wait on it.
 	starting atomic.Pointer[chan struct{}]
 	// reported is closed once the run's end has been reported, or given up on.
@@ -171,9 +190,9 @@ type session struct {
 	resend          <-chan time.Time
 	budgetExhausted atomic.Bool // true when the runner surfaced a BUDGET_EXCEEDED rejection — run ends budget_exhausted, not failed
 	stoppedByUser   atomic.Bool // true on a session resumed after an interrupt, until the next message carries stopNote
-	// tasksEnded is set on a session that endWork stops, and on the one resumed after it until the next message
-	// carries tasksEndedNote.
-	tasksEnded atomic.Bool
+	// tasksEnded says why a session's background tasks are ended. It stays set on the session resumed after it until
+	// the next message carries the note.
+	tasksEnded atomic.Int32
 	// idleTimeout is how long the session may sit idle, in nanoseconds. A person
 	// messaging a trigger run changes it, so it is read when the timer is armed.
 	idleTimeout atomic.Int64
@@ -249,6 +268,8 @@ type Registry struct {
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait, closePushWait time.Duration
+	// stopTurnWait is stoppedTurnWait, a field so tests can shorten it.
+	stopTurnWait time.Duration
 	// reportAgainWait is the pause before a report not taken is made again. The holds and the limit bound the wait for
 	// a sandbox, see sandboxWaitLimit. Tests shorten them.
 	reportAgainWait, provisionHold, commandHold, sandboxWaitLimit time.Duration
@@ -284,6 +305,7 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		workGrace:     workIdleGrace,
 		workHeartbeat: workHeartbeatEvery,
 		startLimit:    sessionStartLimit,
+		stopTurnWait:  stoppedTurnWait,
 		sessions:      make(map[string]*session),
 		unreported:    make(map[string]*session),
 		deleting:      make(map[string]bool),
@@ -426,6 +448,7 @@ func newSession(runner Runner, runCtx context.Context, cancel context.CancelFunc
 		runner: runner, runCtx: runCtx, cancel: cancel,
 		done: make(chan struct{}), reported: make(chan struct{}),
 		messaged: make(chan struct{}, 1), rearm: make(chan int64, 1), workOverdue: make(chan struct{}, 1),
+		stopWork: make(chan struct{}, 1),
 	}
 }
 
@@ -539,16 +562,19 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string, tagge
 	if noted {
 		toAgent = stopNote(reg.brand.ProductName()) + toAgent
 	}
-	ended := s.tasksEnded.CompareAndSwap(true, false)
-	if ended {
+	ended := s.tasksEnded.Swap(tasksKept)
+	switch ended {
+	case tasksOverLimit:
 		toAgent = tasksEndedNote(reg.brand.ProductName()) + toAgent
+	case tasksStoppedByUser:
+		toAgent = tasksStoppedNote(reg.brand.ProductName()) + toAgent
 	}
 	if err := s.runner.Send(ctx, toAgent); err != nil {
 		if noted {
 			s.stoppedByUser.Store(true)
 		}
-		if ended {
-			s.tasksEnded.Store(true)
+		if ended != tasksKept {
+			s.tasksEnded.Store(ended)
 		}
 		return err
 	}
@@ -622,9 +648,9 @@ func (reg *Registry) summarizeRun(ctx context.Context, s *session, initialMessag
 	}
 }
 
-// Interrupt signals the CLI subprocess to stop its current in-progress turn
-// without killing the session. The subprocess is expected to remain alive and
-// return to its input loop, at which point the drain loop arms the idle timer.
+// Interrupt stops the agent's work and leaves the run idle. It signals the CLI subprocess to stop its current
+// in-progress turn. A subprocess with no background work is expected to remain alive and return to its input loop, at
+// which point the drain loop arms the idle timer. One with background work is ended with it, see stopBackgroundWork.
 //
 // If the subprocess exits despite the signal, completeDrain treats it as an
 // intentional idle transition rather than a failure.
@@ -636,8 +662,28 @@ func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
 	if s.stopWaiting() {
 		return nil
 	}
-	_, err = reg.interrupt(ctx, runID)
-	return err
+	if _, err = reg.interrupt(ctx, runID); err != nil {
+		return err
+	}
+	reg.stopBackgroundWork(s)
+	return nil
+}
+
+// stopBackgroundWork has a user's stop end the subagents and background tasks too, which would otherwise hold the run
+// active and go on spending. From here a message waits for the session that takes this one's place. The drain ends
+// the process once it has recorded the cancelled turn.
+func (reg *Registry) stopBackgroundWork(s *session) {
+	if s.workInFlight() == 0 {
+		return
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.sessions[s.runID] != s || s.drained || s.handoff.Load() != nil || s.intentionalClose.Load() {
+		return
+	}
+	handoff := make(chan struct{})
+	s.handoff.Store(&handoff)
+	s.stopWork <- struct{}{}
 }
 
 // interrupt is Interrupt, and reports whether a turn was in flight to stop.
@@ -1261,6 +1307,9 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 	go reg.watchWork(ctx, s)
 
+	// Set while a stop that ends background work waits for the cancelled turn to end.
+	var turnEndBy <-chan time.Time
+
 	pushCtx, endPushes := withCancelGrace(ctx, reg.closePushWait)
 	defer endPushes()
 
@@ -1297,6 +1346,22 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 			reg.pushEvent(pushCtx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
+			if turnEndBy != nil && ev.Type == EventTypeMessageStop {
+				turnEndBy = nil
+				reg.endStoppedWork(pushCtx, s)
+			}
+
+		case <-s.stopWork:
+			// noteStop clears interruptClose when the cancelled turn's end has been read.
+			if s.interruptClose.Load() {
+				turnEndBy = time.After(reg.stopTurnWait)
+				continue
+			}
+			reg.endStoppedWork(pushCtx, s)
+
+		case <-turnEndBy:
+			turnEndBy = nil
+			reg.endStoppedWork(pushCtx, s)
 
 		case <-s.messaged:
 			messageTaken(s, disarmIdle)
@@ -1325,6 +1390,37 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			_ = s.runner.Close()
 			return
 		}
+	}
+}
+
+// endStoppedWork ends the process, and the background work with it, after a stop. The drain reads on, so what the
+// process still says is recorded, and the session resumes as an idle one. A subagent that the cancelled turn waited
+// for has ended with it: with no work left the process stays.
+func (reg *Registry) endStoppedWork(ctx context.Context, s *session) {
+	if s.workInFlight() == 0 {
+		reg.releaseHandoff(s)
+		return
+	}
+	// With no turn to cancel the harness records no stop.
+	if !s.personStopped.Swap(true) {
+		if stop, err := newEvent(EventTypeTurnStopped, TurnStoppedPayload{Reason: "user"}); err == nil {
+			reg.pushEvent(ctx, s.runID, stop)
+		}
+	}
+	reg.logger.Info(ctx, "Stop ends the background work",
+		logging.Field{Key: "run_id", Value: s.runID},
+		logging.Field{Key: "in_flight", Value: s.workInFlight()},
+	)
+	s.tasksEnded.Store(tasksStoppedByUser)
+	_ = s.runner.Close()
+}
+
+// releaseHandoff lets the calls that wait for another session go on with this one.
+func (reg *Registry) releaseHandoff(s *session) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if handoff := s.handoff.Swap(nil); handoff != nil {
+		close(*handoff)
 	}
 }
 
@@ -1491,8 +1587,9 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)
 				newS.resend = s.resend
-				newS.stoppedByUser.Store(!s.tasksEnded.Load() || s.stoppedByUser.Load())
-				newS.tasksEnded.Store(s.tasksEnded.Load())
+				why := s.tasksEnded.Load()
+				newS.stoppedByUser.Store(why == tasksKept || why == tasksOverLimit && s.stoppedByUser.Load())
+				newS.tasksEnded.Store(why)
 				carrySandboxState(s, newS)
 				// Swap only if s is still the registered session. If a concurrent
 				// Close() already claimed it, abandon the new runner so it is not
@@ -1522,7 +1619,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 		if resumed {
 			close(s.reported)
 		} else {
-			if s.tasksEnded.Load() {
+			if s.tasksEnded.Load() == tasksOverLimit {
 				// The run's turn had ended, so the run is over and has not failed.
 				s.intentionalClose.Store(true)
 			}
@@ -1648,8 +1745,9 @@ func (reg *Registry) RunIDs() []string {
 func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	set := s.handoff.Load() // by endWork
-	stopped := s.interruptClose.Load() || s.tasksEnded.Load() && set != nil
+	s.drained = true
+	set := s.handoff.Load() // by endWork or stopBackgroundWork
+	stopped := s.interruptClose.Load() || s.tasksEnded.Load() != tasksKept && set != nil
 	// A session closed during the stop, by a request or a drain deadline, is not resumed.
 	if !stopped || s.failure.Load() != nil || s.intentionalClose.Load() || s.cutByShutdown.Load() {
 		if set != nil {
@@ -1781,12 +1879,12 @@ func (reg *Registry) endWork(ctx context.Context, s *session) bool {
 		return false
 	}
 	reg.mu.Lock()
-	claimed := reg.sessions[s.runID] == s && s.sending.Load() == 0 && !s.intentionalClose.Load()
+	claimed := reg.sessions[s.runID] == s && s.handoff.Load() == nil && s.sending.Load() == 0 && !s.intentionalClose.Load()
 	if claimed {
 		// From here a message waits for the resumed session.
 		handoff := make(chan struct{})
 		s.handoff.Store(&handoff)
-		s.tasksEnded.Store(true)
+		s.tasksEnded.Store(tasksOverLimit)
 	}
 	reg.mu.Unlock()
 	if !claimed {

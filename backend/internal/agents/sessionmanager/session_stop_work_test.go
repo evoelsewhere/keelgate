@@ -147,6 +147,23 @@ func TestStop_MidTurnEndsTheBackgroundWorkToo(t *testing.T) {
 	}
 }
 
+func TestStop_EndsAnAgentWhoseTurnDoesNotEnd(t *testing.T) {
+	reg, n, r := startBusy(t, 1)
+	reg.stopTurnWait = 20 * time.Millisecond
+	r.turn.Store(true)
+	pushEvent(t, r.scriptRunner, EventTypeTextDelta)
+
+	if err := reg.Interrupt(context.Background(), "run-1"); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+
+	waitFor(t, "the run to go idle", func() bool { return wentIdle(n) })
+	if !r.closed.Load() {
+		t.Error("the agent process still runs with its tasks")
+	}
+	sendAfterStop(t, reg, r)
+}
+
 // A subagent that the turn waits for counts as work under Evo, and ends with the turn. The agent process then stays.
 func TestStop_KeepsTheAgentWhenItsWorkEndsWithTheTurn(t *testing.T) {
 	reg, n, r := startBusy(t, 1)
