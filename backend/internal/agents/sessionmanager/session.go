@@ -163,8 +163,8 @@ type session struct {
 	intentionalClose atomic.Bool // true when closed by timeout or explicit request
 	cutByShutdown    atomic.Bool // true when a drain hit its deadline, which fails the run
 	interruptClose   atomic.Bool // true when stopped by user interrupt: leaves run idle, not completed
-	// handoff is set while an interrupted session's resume is in flight and closed
-	// once the registry holds the resumed session, or none. Senders wait on it.
+	// handoff is set while an interrupted session's resume is in flight, or while a Stop decides whether the agent is
+	// resumed, and closed once the registry holds the resumed session, or none, or the agent is kept. Senders wait on it.
 	handoff      atomic.Pointer[chan struct{}]
 	stopClaim    chan struct{}
 	processEnded bool
@@ -656,7 +656,7 @@ func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
 	if s.stopWaiting() {
 		return nil
 	}
-	turn, err := reg.interrupt(ctx, runID)
+	turn, err := reg.stopTurn(ctx, s, Runner.Interrupt)
 	if err != nil {
 		return err
 	}
@@ -708,17 +708,9 @@ func (s *session) resumedUnasked() bool {
 	return s.resumed && s.messages.Load() == 0
 }
 
-// interrupt is Interrupt, and reports whether a turn was in flight to stop.
-func (reg *Registry) interrupt(ctx context.Context, runID string) (bool, error) {
-	return reg.stopTurn(ctx, runID, Runner.Interrupt)
-}
-
-// stopTurn stops the turn in flight with stop, and reports whether there was one.
-func (reg *Registry) stopTurn(ctx context.Context, runID string, stop func(Runner) error) (bool, error) {
-	s, err := reg.lookupReady(ctx, runID)
-	if err != nil {
-		return false, err
-	}
+// stopTurn stops the turn in flight with stop, and reports whether there was one. The drain calls it too, so it must
+// not wait for a claim on s, which only the drain releases.
+func (reg *Registry) stopTurn(ctx context.Context, s *session, stop func(Runner) error) (bool, error) {
 	s.interruptClose.Store(true)
 	if err := stop(s.runner); err != nil {
 		s.interruptClose.Store(false)
@@ -728,7 +720,7 @@ func (reg *Registry) stopTurn(ctx context.Context, runID string, stop func(Runne
 		return false, fmt.Errorf("interrupt runner: %w", err)
 	}
 	reg.logger.Info(ctx, "Session interrupted",
-		logging.Field{Key: "run_id", Value: runID},
+		logging.Field{Key: "run_id", Value: s.runID},
 	)
 	return true, nil
 }
@@ -1365,10 +1357,14 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 			reg.pushEvent(pushCtx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
-			reg.endStoppedWork(pushCtx, s)
+			if reg.endStoppedWork(pushCtx, s) {
+				return
+			}
 
 		case <-s.stopClaim:
-			reg.endStoppedWork(pushCtx, s)
+			if reg.endStoppedWork(pushCtx, s) {
+				return
+			}
 
 		case <-s.messaged:
 			messageTaken(s, disarmIdle)
@@ -1400,21 +1396,34 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	}
 }
 
-func (reg *Registry) endStoppedWork(ctx context.Context, s *session) {
+// endStoppedWork does what a claim of stopBackgroundWork is for, once the stopped turn has ended. Without work left it
+// releases the claim. With work left it closes the agent, records what the agent still reports, and returns true: the
+// drain ends, so nothing decides about the claim again.
+func (reg *Registry) endStoppedWork(ctx context.Context, s *session) bool {
 	if !s.claimed() || s.turnEndAwaited() {
-		return
+		return false
 	}
 	if s.workInFlight() == 0 {
 		reg.releaseHandoff(s)
-		return
+		return false
 	}
-	reg.recordStopWithoutTurn(ctx, s)
 	reg.logger.Info(ctx, "Stop ends the background work",
 		logging.Field{Key: "run_id", Value: s.runID},
 		logging.Field{Key: "in_flight", Value: s.workInFlight()},
 	)
-	s.tasksEnded.Store(tasksStoppedByUser)
 	_ = s.runner.Close()
+	// Stored once the agent is closed: a message on its way has taken the note before, and it is lost with the agent.
+	s.tasksEnded.Store(tasksStoppedByUser)
+	for ev := range s.runner.Events() {
+		s.noteStop(ev.Type)
+		if isBudgetExhausted(ev) {
+			s.budgetExhausted.Store(true)
+		}
+		reg.pushEvent(ctx, s.runID, s.labelGuardStop(ev))
+	}
+	// A turn that ended in the close has recorded the stop.
+	reg.recordStopWithoutTurn(ctx, s)
+	return true
 }
 
 func (reg *Registry) recordStopWithoutTurn(ctx context.Context, s *session) {
@@ -1750,7 +1759,7 @@ func (reg *Registry) RunIDs() []string {
 	return ids
 }
 
-// beginResume reports whether an interrupted session, or one that endWork stopped, resumes, and sets the handoff
+// beginResume reports whether an interrupted session, or one that endWork or a Stop claimed, resumes, and sets the handoff
 // its senders wait on. It holds reg.mu so the pressure monitor either fails s
 // first, and the run ends failed, or sees the handoff and leaves s to its resume.
 func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
@@ -1758,9 +1767,9 @@ func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
 	defer reg.mu.Unlock()
 	s.processEnded = true
 	set := s.handoff.Load() // by endWork or stopBackgroundWork
-	stopped := s.interruptClose.Load() || s.tasksEnded.Load() != tasksKept && set != nil
-	// A session closed during the stop, by a request or a drain deadline, is not resumed.
-	if !stopped || s.failure.Load() != nil || s.intentionalClose.Load() || s.cutByShutdown.Load() {
+	stopped := s.interruptClose.Load() || set != nil && !s.budgetExhausted.Load()
+	// A session that failed, or was closed during the stop by a request or a drain deadline, is not resumed.
+	if !stopped || s.failure.Load() != nil || s.failureSent.Load() || s.intentionalClose.Load() || s.cutByShutdown.Load() {
 		if set != nil {
 			close(*set)
 		}

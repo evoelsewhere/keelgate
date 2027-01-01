@@ -309,9 +309,20 @@ func TestStop_AMessageOnItsWayDoesNotFailTheRun(t *testing.T) {
 
 	sending.Wait()
 	wantResumed(t, n, busy)
+	if sent := sendAfterStop(t, reg, busy); !strings.Contains(sent, "background tasks") {
+		t.Errorf("the resumed agent got %q, want to learn that the stop ended its tasks", sent)
+	}
 }
 
-func TestStop_DoesNotResumeARunThatHasFailed(t *testing.T) {
+// exhaustNotifier counts a run ended for its budget as completed too.
+type exhaustNotifier struct{ *stateNotifier }
+
+func (n exhaustNotifier) ExhaustRun(_ context.Context, _ string, from string) error {
+	n.completed <- from
+	return nil
+}
+
+func TestStop_DoesNotResumeARunThatHasEndedAnotherWay(t *testing.T) {
 	for name, arrange := range map[string]func(*testing.T, *Registry, *busyRunner){
 		"its budget ran out": func(t *testing.T, _ *Registry, r *busyRunner) {
 			r.atClose = func() {
@@ -329,6 +340,7 @@ func TestStop_DoesNotResumeARunThatHasFailed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			reg, n, r := startBusy(t, 1)
+			reg.notifier = exhaustNotifier{n}
 			arrange(t, reg, r)
 
 			if err := reg.Interrupt(context.Background(), "run-1"); err != nil {

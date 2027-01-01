@@ -571,7 +571,7 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 		s.guardStopped.Store(true)
 		// The turn can have ended while its last events waited here. Only a stopped turn is the guard's stop.
 		goesOn := false
-		stopped, err := reg.stopTurn(ctx, s.runID, func(r Runner) (err error) {
+		stopped, err := reg.stopTurn(ctx, s, func(r Runner) (err error) {
 			goesOn, err = r.Pause(ev, finding.note)
 			return err
 		})
