@@ -191,3 +191,39 @@ func TestStop_KeepsTheAgentWhenItsWorkEndsWithTheTurn(t *testing.T) {
 		t.Error("the agent process ended with no work left to end")
 	}
 }
+
+// The resumed harness reports the tasks that ended with the old process in a turn that says nothing. Asked to continue
+// after an empty turn, the agent would start them again.
+func TestStop_TheResumedAgentIsNotAskedToGoOn(t *testing.T) {
+	for name, endTasks := range map[string]func(*testing.T) (*stateNotifier, *scriptRunner){
+		"a stop": func(t *testing.T) (*stateNotifier, *scriptRunner) {
+			reg, n, r := startBusy(t, 1)
+			endTurn(t, r.scriptRunner)
+			waitFor(t, "the turn held", func() bool { _, evs := n.snapshot(); return len(evs) == 2 })
+			if err := reg.Interrupt(context.Background(), "run-1"); err != nil {
+				t.Fatalf("Interrupt: %v", err)
+			}
+			return n, r.resume
+		},
+		"the limit of background work": func(t *testing.T) (*stateNotifier, *scriptRunner) {
+			_, n, r := heldByWork(t, true, 20*time.Millisecond)
+			return n, r.resume
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n, resumed := endTasks(t)
+			waitFor(t, "the run to go idle", func() bool { return wentIdle(n) })
+
+			resumed.events <- ev(t, EventTypeMessageComplete, MessageCompletePayload{})
+			pushEvent(t, resumed, EventTypeMessageStop)
+
+			waitFor(t, "the run to go idle again", func() bool {
+				calls, _ := n.snapshot()
+				return slices.Equal(calls, []string{"idle", "active", "idle"})
+			})
+			if texts := resumed.sentTexts(); len(texts) != 0 {
+				t.Errorf("the resumed agent was asked %q", texts)
+			}
+		})
+	}
+}
