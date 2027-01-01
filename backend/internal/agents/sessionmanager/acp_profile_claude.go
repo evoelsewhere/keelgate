@@ -268,7 +268,7 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	}
 	v := acpTurnVerdict{Text: &text}
 	switch {
-	case isBudgetExceededMessage(result.Result) || (budgetHit && result.StopReason != "end_turn"):
+	case isBudgetExceededMessage(result.errorText()) || (budgetHit && result.StopReason != "end_turn"):
 		v.Code, v.Message = events.RunErrorBudgetExhausted, result.Result
 	case result.Subtype != "success":
 		v.Code, v.Message = events.RunErrorAgentError, result.Result
@@ -350,7 +350,7 @@ type claudeOutputWrapper struct {
 	Type       string `json:"type"`
 	Subtype    string `json:"subtype"`
 	StopReason string `json:"stop_reason"`
-	Result     string `json:"result"`   // error message when Subtype == "error"
+	Result     string `json:"result"`
 	IsError    bool   `json:"is_error"` // a result that reports an API error
 
 	// system/api_retry
@@ -362,6 +362,13 @@ type claudeOutputWrapper struct {
 
 	// system/background_tasks_changed
 	Tasks []claudeBackgroundTask `json:"tasks"`
+}
+
+func (w claudeOutputWrapper) errorText() string {
+	if !w.IsError {
+		return ""
+	}
+	return w.Result
 }
 
 // claudeBackgroundTask is one entry of a background_tasks_changed event.

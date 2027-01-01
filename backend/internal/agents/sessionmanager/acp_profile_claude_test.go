@@ -448,6 +448,8 @@ func TestClaudeProfile_ClassifyError(t *testing.T) {
 	failed := claudeSDK(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}`)
 	apiErr := claudeSDK(`{"type":"result","subtype":"success","is_error":true,"stop_reason":"stop_sequence","result":"API Error: 500"}`)
 	ok := claudeSDK(`{"type":"result","subtype":"success","stop_reason":"end_turn","result":"done"}`)
+	const reportText = "The AWS monthly budget exceeded its threshold because of the NAT gateway."
+	report := claudeSDK(`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"` + reportText + `"}`)
 	rpcErr := &acp.RequestError{Code: -32603, Message: "Internal error"}
 	p := testClaudeProfile()
 	for _, tc := range []struct {
@@ -466,6 +468,7 @@ func TestClaudeProfile_ClassifyError(t *testing.T) {
 		{"API error after a text block", acpTurnEnd{RPCErr: rpcErr, HadText: true, Text: "API Error: 500", Messages: []acpAdapterMessage{apiErr}}, "", "", true, ""},
 		{"success", acpTurnEnd{StopReason: acp.StopReasonEndTurn, Text: "done", Messages: []acpAdapterMessage{ok}}, "", "", false, "done"},
 		{"no result", acpTurnEnd{RPCErr: rpcErr}, "", "", false, ""},
+		{"a reply about a budget", acpTurnEnd{StopReason: acp.StopReasonEndTurn, Text: reportText, Messages: []acpAdapterMessage{report}}, "", "", false, reportText},
 	} {
 		v := p.ClassifyError(tc.turn)
 		text := ""
