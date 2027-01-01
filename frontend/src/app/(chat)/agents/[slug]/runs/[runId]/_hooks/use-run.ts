@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { useSession } from '@keelgate/app/(dashboard)/_components/permissions-provider';
 import type {
@@ -13,6 +13,7 @@ import type {
   LiveActivity,
 } from '../_types';
 import { settlePieces } from '../_lib/settle-pieces';
+import { ENDED } from '../_lib/run-view';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { ApiRoute } from '@keelgate/lib/routing';
 import type {
@@ -137,7 +138,7 @@ interface GuardrailWarningPayload {
 export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
 export interface UseRunReturn extends RunChatState {
-  /** True while the current agent turn is still streaming (inProgressTurn is non-null). */
+  /** True while the current agent turn of a run that has not ended is still streaming. */
   isStreaming: boolean;
   /** True after a human message is sent and before the first agent event arrives. */
   isPending: boolean;
@@ -432,25 +433,26 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       }
     }
 
-    // Commits the in-progress turn. endRunning marks calls still running as
+    // Commits the in-progress turn. `cut` marks calls still running as
     // stopped: the turn ended (an error, the run settling) without their results.
-    function flushInProgress(endRunning = false): void {
+    function flushInProgress(cut = false): void {
       if (rafHandleRef.current !== null) {
         cancelAnimationFrame(rafHandleRef.current);
         rafHandleRef.current = null;
       }
-      unsettled.current = NOTHING_UNSETTLED;
-      if (endRunning) {
+      if (cut) {
         // A turn split by a mid-turn message may hold calls in a committed part.
         setCommittedTurns((prev) =>
           prev.some((t) => t.type === 'agent' && stopRunningTools(t) !== t)
             ? prev.map((t) => (t.type === 'agent' ? stopRunningTools(t) : t))
             : prev,
         );
+      } else {
+        unsettled.current = NOTHING_UNSETTLED;
       }
       if (!inProgressRef.current) return;
       const turn = inProgressRef.current.turn;
-      const completed = endRunning ? stopRunningTools(turn) : turn;
+      const completed = cut ? stopRunningTools(turn) : turn;
       inProgressRef.current = null;
       if (!isEmptyTurn(completed)) setCommittedTurns((prev) => [...prev, completed]);
       setInProgressTurn(null);
@@ -865,17 +867,12 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       // Flush any in-progress turn when the run goes idle (e.g. after an interrupt).
       // This ensures the interrupted turn is committed before any follow-up human
       // message is appended, and clears the streaming/busy indicators.
-      if (
-        payload.state === 'idle' ||
-        payload.state === 'completed' ||
-        payload.state === 'failed' ||
-        payload.state === 'budget_exhausted' ||
-        payload.state === 'terminated'
-      ) {
+      if (payload.state === 'idle' || ENDED.has(payload.state)) {
         // The run settled with the message in hand: a runtime that reads a
         // message within the turn (Codex, Evo) may produce nothing after it.
         markDelivered([...queued.keys()]);
         flushInProgress(true);
+        if (payload.state === 'idle') unsettled.current = NOTHING_UNSETTLED;
         setIsPending(false);
         setRetry(null);
         setSandboxStarting(false);
@@ -1127,7 +1124,11 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     void halt('end', 'end', 'ended').finally(() => setIsEnding(false));
   }
 
-  const allTurns: Turn[] = inProgressTurn ? [...committedTurns, inProgressTurn] : committedTurns;
+  const ended = runState !== null && ENDED.has(runState);
+  const allTurns = useMemo<Turn[]>(() => {
+    const turns = inProgressTurn ? [...committedTurns, inProgressTurn] : committedTurns;
+    return ended ? turns.map((t) => (t.type === 'agent' ? stopRunningTools(t) : t)) : turns;
+  }, [committedTurns, inProgressTurn, ended]);
   const isBusy = runState === 'starting' || runState === 'active';
   const isStarting = runState === 'pending' || runState === 'starting';
 
@@ -1148,7 +1149,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     traceUrl,
     runState,
     turns: allTurns,
-    isStreaming: inProgressTurn !== null,
+    isStreaming: !ended && inProgressTurn !== null,
     isPending,
     isStarting,
     isBusy,

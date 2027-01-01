@@ -155,6 +155,8 @@ type acpRunner struct {
 	// after the prompt that follows and stop that one. It is taken before mu.
 	cancelMu sync.Mutex
 
+	sideMu sync.Mutex
+
 	mu        sync.Mutex
 	proc      acpProc
 	conn      *acp.Connection
@@ -294,7 +296,9 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 		return err
 	}
 	if side, ok := r.cfg.Profile.(sideReader); ok {
+		r.sideMu.Lock()
 		side.threadOpened(workDir, r.SessionID(), r.cfg.ResumeSessionID != "")
+		r.sideMu.Unlock()
 	}
 	r.log.Info(ctx, "ACP session ready", r.fields(logging.Field{Key: "session_id", Value: r.SessionID()})...)
 	return nil
@@ -553,12 +557,20 @@ func (r *acpRunner) onExit() {
 	r.exitOnce.Do(r.exit)
 }
 
-// exit emits nothing: the session reports the failed run from the closed
+// exit ends no turn: the session reports the failed run from the closed
 // stream, or resumes the session after a user stop.
 func (r *acpRunner) exit() {
 	r.mu.Lock()
 	r.inFlight, r.ending, r.queue, r.gone = false, false, nil, true
 	r.mu.Unlock()
+	r.closeEvents()
+}
+
+func (r *acpRunner) closeEvents() {
+	if r.sessionEnded() {
+		r.recordSkillReads()
+		r.tr.recordCutReply()
+	}
 	r.out.close()
 }
 
@@ -692,6 +704,10 @@ func (r *acpRunner) queueOrStart(msg acpMessage) {
 	r.startTurn(msg)
 }
 
+func (r *acpRunner) sessionEnded() bool { return r.ctx.Err() != nil }
+
+func (r *acpRunner) cutBySessionEnd(err error) bool { return err != nil && r.sessionEnded() }
+
 // exited reports whether the adapter has exited. The event stream can close
 // before the connection reports done, so exit sets gone too. Callers hold mu.
 func (r *acpRunner) exited() bool {
@@ -722,7 +738,7 @@ func (r *acpRunner) runTurns(text string) {
 		r.answered = true
 		r.lateResult = err == nil && res.StopReason == acp.StopReasonCancelled && !r.turnResult
 		r.mu.Unlock()
-		if gone {
+		if gone || r.cutBySessionEnd(err) {
 			return // the session reports the exit
 		}
 		var rpcErr *acp.RequestError
@@ -771,13 +787,15 @@ func (r *acpRunner) awaitCancel() {
 	defer r.cancelMu.Unlock()
 }
 
-// recordSkillReads records, before a turn ends, the skill reads the profile
-// learns of apart from the protocol.
+// recordSkillReads records the skill reads the profile learns of apart from the
+// protocol, before a turn ends or the session does.
 func (r *acpRunner) recordSkillReads() {
 	side, ok := r.cfg.Profile.(sideReader)
 	if !ok {
 		return
 	}
+	r.sideMu.Lock()
+	defer r.sideMu.Unlock()
 	for _, read := range side.turnSkillReads(r.tr.skills) {
 		r.tr.skillRead(read)
 	}
@@ -866,7 +884,7 @@ func (r *acpRunner) Close() error {
 		proc, conn, sid, canClose := r.proc, r.conn, r.sessionID, r.canClose
 		gone := proc != nil && r.exited()
 		r.mu.Unlock()
-		defer r.out.close()
+		defer r.closeEvents()
 		if proc == nil {
 			return
 		}

@@ -448,6 +448,12 @@ func acpToolOutput(content []acp.ToolCallContent, raw any) string {
 	return string(b)
 }
 
+func (t *acpTranslator) recordCutReply() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.flushPartial()
+}
+
 // flushPartial emits the text of a cut-short turn, marked interrupted.
 func (t *acpTranslator) flushPartial() {
 	if t.text.Len() > 0 || t.thinking.Len() > 0 {

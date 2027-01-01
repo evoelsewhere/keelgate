@@ -99,6 +99,7 @@ const (
 	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
 	// after its stop timeout.
 	finalReportWait = 10 * time.Second
+	closePushWait   = finalReportWait / 2
 	// reportAgainWait is the pause before a report keelgate-agents did not take for reportOutageLimit is made again.
 	reportAgainWait = 5 * time.Second
 )
@@ -247,7 +248,7 @@ type Registry struct {
 	workLimit, triggeredWorkLimit time.Duration
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
-	startLimit, closeReportWait, finalReportWait time.Duration
+	startLimit, closeReportWait, finalReportWait, closePushWait time.Duration
 	// reportAgainWait is the pause before a report not taken is made again. The holds and the limit bound the wait for
 	// a sandbox, see sandboxWaitLimit. Tests shorten them.
 	reportAgainWait, provisionHold, commandHold, sandboxWaitLimit time.Duration
@@ -292,6 +293,7 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 
 		closeReportWait:  closeReportWait,
 		finalReportWait:  finalReportWait,
+		closePushWait:    closePushWait,
 		reportAgainWait:  reportAgainWait,
 		provisionHold:    provisionHold,
 		commandHold:      commandHold,
@@ -1259,6 +1261,9 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 	go reg.watchWork(ctx, s)
 
+	pushCtx, endPushes := withCancelGrace(ctx, reg.closePushWait)
+	defer endPushes()
+
 	events := s.runner.Events()
 	for {
 		select {
@@ -1281,7 +1286,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			// accelerates the same teardown.
 			if isBudgetExhausted(ev) {
 				s.budgetExhausted.Store(true)
-				reg.pushEvent(ctx, cfg.RunID, ev)
+				reg.pushEvent(pushCtx, cfg.RunID, ev)
 				reg.logger.Info(ctx, "Session budget exhausted — closing",
 					logging.Field{Key: "run_id", Value: cfg.RunID},
 				)
@@ -1290,7 +1295,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 				return
 			}
 
-			reg.pushEvent(ctx, cfg.RunID, s.labelGuardStop(ev))
+			reg.pushEvent(pushCtx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
 
 		case <-s.messaged:
@@ -1416,6 +1421,15 @@ func (reg *Registry) closeIdle(s *session, armedAt int64) bool {
 		delete(reg.sessions, s.runID)
 	}
 	return true
+}
+
+func withCancelGrace(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })
+	return late, func() {
+		stop()
+		cancel()
+	}
 }
 
 // traceCtx carries the session's trace without its cancellation, for work that outlives the session.
