@@ -1324,7 +1324,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	defer endPushes()
 
 	events := s.runner.Events()
-	for {
+	for closed := false; !closed; {
 		select {
 		case ev, ok := <-events:
 			if !ok {
@@ -1356,14 +1356,10 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 			reg.pushEvent(pushCtx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
-			if reg.closeForStop(pushCtx, s) {
-				return
-			}
+			closed = reg.closeForStop(pushCtx, s)
 
 		case <-s.stopClaim:
-			if reg.closeForStop(pushCtx, s) {
-				return
-			}
+			closed = reg.closeForStop(pushCtx, s)
 
 		case <-s.messaged:
 			messageTaken(s, disarmIdle)
