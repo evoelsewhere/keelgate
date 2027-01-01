@@ -76,6 +76,16 @@ func tasksEndedNote(product string) string {
 	return "[" + product + ": the background tasks of your previous turns ran for too long and were ended. The next message follows.]\n\n"
 }
 
+func tasksStoppedNote(product string) string {
+	return "[" + product + ": the user pressed Stop, which ended your background tasks and any turn that was still running. That was their choice, not a tool error or a refusal. Their next message follows.]\n\n"
+}
+
+const (
+	tasksKept int32 = iota
+	tasksOverLimit
+	tasksStoppedByUser
+)
+
 var (
 	ErrSessionNotFound = errors.New("session not found")
 	ErrSessionExists   = errors.New("session already exists")
@@ -96,6 +106,7 @@ const (
 	sessionStartLimit = smclient.SessionStartLimit
 	// closeReportWait is how long a close waits for the report of the run's end. The report goes on without it.
 	closeReportWait = time.Second
+	turnCancelWait  = 10 * time.Second
 	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
 	// after its stop timeout.
 	finalReportWait = 10 * time.Second
@@ -152,9 +163,11 @@ type session struct {
 	intentionalClose atomic.Bool // true when closed by timeout or explicit request
 	cutByShutdown    atomic.Bool // true when a drain hit its deadline, which fails the run
 	interruptClose   atomic.Bool // true when stopped by user interrupt: leaves run idle, not completed
-	// handoff is set while an interrupted session's resume is in flight and closed
-	// once the registry holds the resumed session, or none. Senders wait on it.
-	handoff atomic.Pointer[chan struct{}]
+	// handoff is set while an interrupted session's resume is in flight, or while a Stop decides whether the agent is
+	// resumed, and closed once the registry holds the resumed session, or none, or the agent is kept. Senders wait on it.
+	handoff      atomic.Pointer[chan struct{}]
+	stopClaim    chan struct{}
+	processEnded bool
 	// starting is set while the runner starts and closed once the start is over. Callers wait on it.
 	starting atomic.Pointer[chan struct{}]
 	// reported is closed once the run's end has been reported, or given up on.
@@ -171,9 +184,10 @@ type session struct {
 	resend          <-chan time.Time
 	budgetExhausted atomic.Bool // true when the runner surfaced a BUDGET_EXCEEDED rejection — run ends budget_exhausted, not failed
 	stoppedByUser   atomic.Bool // true on a session resumed after an interrupt, until the next message carries stopNote
-	// tasksEnded is set on a session that endWork stops, and on the one resumed after it until the next message
-	// carries tasksEndedNote.
-	tasksEnded atomic.Bool
+	resumed         bool
+	// tasksEnded says why a session's background tasks are ended. It stays set on the session resumed after it until
+	// the next message carries the note.
+	tasksEnded atomic.Int32
 	// idleTimeout is how long the session may sit idle, in nanoseconds. A person
 	// messaging a trigger run changes it, so it is read when the timer is armed.
 	idleTimeout atomic.Int64
@@ -249,6 +263,7 @@ type Registry struct {
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait, closePushWait time.Duration
+	turnCancelWait                                              time.Duration
 	// reportAgainWait is the pause before a report not taken is made again. The holds and the limit bound the wait for
 	// a sandbox, see sandboxWaitLimit. Tests shorten them.
 	reportAgainWait, provisionHold, commandHold, sandboxWaitLimit time.Duration
@@ -274,19 +289,20 @@ type productNamer interface {
 // NewRegistry creates a session registry.
 func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier, idleTimeout time.Duration, brand productNamer) *Registry {
 	return &Registry{
-		logger:        logger,
-		workspaces:    workspacesBase,
-		notifier:      notifier,
-		brand:         brand,
-		summarizer:    newSummarizer(logger),
-		idleTimeout:   idleTimeout,
-		guardrails:    DefaultGuardrails(),
-		workGrace:     workIdleGrace,
-		workHeartbeat: workHeartbeatEvery,
-		startLimit:    sessionStartLimit,
-		sessions:      make(map[string]*session),
-		unreported:    make(map[string]*session),
-		deleting:      make(map[string]bool),
+		logger:         logger,
+		workspaces:     workspacesBase,
+		notifier:       notifier,
+		brand:          brand,
+		summarizer:     newSummarizer(logger),
+		idleTimeout:    idleTimeout,
+		guardrails:     DefaultGuardrails(),
+		workGrace:      workIdleGrace,
+		workHeartbeat:  workHeartbeatEvery,
+		startLimit:     sessionStartLimit,
+		turnCancelWait: turnCancelWait,
+		sessions:       make(map[string]*session),
+		unreported:     make(map[string]*session),
+		deleting:       make(map[string]bool),
 
 		workLimit:          workHoldLimit,
 		triggeredWorkLimit: triggeredWorkHoldLimit,
@@ -426,6 +442,7 @@ func newSession(runner Runner, runCtx context.Context, cancel context.CancelFunc
 		runner: runner, runCtx: runCtx, cancel: cancel,
 		done: make(chan struct{}), reported: make(chan struct{}),
 		messaged: make(chan struct{}, 1), rearm: make(chan int64, 1), workOverdue: make(chan struct{}, 1),
+		stopClaim: make(chan struct{}, 1),
 	}
 }
 
@@ -539,16 +556,19 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string, tagge
 	if noted {
 		toAgent = stopNote(reg.brand.ProductName()) + toAgent
 	}
-	ended := s.tasksEnded.CompareAndSwap(true, false)
-	if ended {
+	ended := s.tasksEnded.Swap(tasksKept)
+	switch ended {
+	case tasksOverLimit:
 		toAgent = tasksEndedNote(reg.brand.ProductName()) + toAgent
+	case tasksStoppedByUser:
+		toAgent = tasksStoppedNote(reg.brand.ProductName()) + toAgent
 	}
 	if err := s.runner.Send(ctx, toAgent); err != nil {
 		if noted {
 			s.stoppedByUser.Store(true)
 		}
-		if ended {
-			s.tasksEnded.Store(true)
+		if ended != tasksKept {
+			s.tasksEnded.Store(ended)
 		}
 		return err
 	}
@@ -622,9 +642,9 @@ func (reg *Registry) summarizeRun(ctx context.Context, s *session, initialMessag
 	}
 }
 
-// Interrupt signals the CLI subprocess to stop its current in-progress turn
-// without killing the session. The subprocess is expected to remain alive and
-// return to its input loop, at which point the drain loop arms the idle timer.
+// Interrupt stops the agent's work and leaves the run idle. It signals the CLI subprocess to stop its current
+// in-progress turn. The subprocess is expected to remain alive and return to its input loop, at which point the drain
+// loop arms the idle timer. One whose background work outlives the turn is closed with it and resumed.
 //
 // If the subprocess exits despite the signal, completeDrain treats it as an
 // intentional idle transition rather than a failure.
@@ -636,21 +656,60 @@ func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
 	if s.stopWaiting() {
 		return nil
 	}
-	_, err = reg.interrupt(ctx, runID)
-	return err
+	turn, err := reg.stopTurn(ctx, s, Runner.Interrupt)
+	if err != nil {
+		return err
+	}
+	reg.stopBackgroundWork(s, turn)
+	return nil
 }
 
-// interrupt is Interrupt, and reports whether a turn was in flight to stop.
-func (reg *Registry) interrupt(ctx context.Context, runID string) (bool, error) {
-	return reg.stopTurn(ctx, runID, Runner.Interrupt)
+func (reg *Registry) stopBackgroundWork(s *session, turn bool) {
+	if s.workInFlight() == 0 {
+		return
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.sessions[s.runID] != s || s.processEnded || s.handoff.Load() != nil || s.intentionalClose.Load() {
+		return
+	}
+	handoff := make(chan struct{})
+	s.handoff.Store(&handoff)
+	s.signalStopClaim()
+	if turn {
+		reg.giveUpOnTurnAfterWait(s, &handoff)
+	}
+}
+
+func (reg *Registry) giveUpOnTurnAfterWait(s *session, claim *chan struct{}) {
+	time.AfterFunc(reg.turnCancelWait, func() {
+		if s.handoff.Load() == claim && s.interruptClose.Swap(false) {
+			s.signalStopClaim()
+		}
+	})
+}
+
+func (s *session) signalStopClaim() {
+	select {
+	case s.stopClaim <- struct{}{}:
+	default:
+	}
+}
+
+func (s *session) claimed() bool {
+	return s.handoff.Load() != nil
+}
+
+func (s *session) turnEndAwaited() bool {
+	return s.interruptClose.Load()
+}
+
+func (s *session) resumedUnasked() bool {
+	return s.resumed && s.messages.Load() == 0
 }
 
 // stopTurn stops the turn in flight with stop, and reports whether there was one.
-func (reg *Registry) stopTurn(ctx context.Context, runID string, stop func(Runner) error) (bool, error) {
-	s, err := reg.lookupReady(ctx, runID)
-	if err != nil {
-		return false, err
-	}
+func (reg *Registry) stopTurn(ctx context.Context, s *session, stop func(Runner) error) (bool, error) {
 	s.interruptClose.Store(true)
 	if err := stop(s.runner); err != nil {
 		s.interruptClose.Store(false)
@@ -660,7 +719,7 @@ func (reg *Registry) stopTurn(ctx context.Context, runID string, stop func(Runne
 		return false, fmt.Errorf("interrupt runner: %w", err)
 	}
 	reg.logger.Info(ctx, "Session interrupted",
-		logging.Field{Key: "run_id", Value: runID},
+		logging.Field{Key: "run_id", Value: s.runID},
 	)
 	return true, nil
 }
@@ -1265,7 +1324,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	defer endPushes()
 
 	events := s.runner.Events()
-	for {
+	for closed := false; !closed; {
 		select {
 		case ev, ok := <-events:
 			if !ok {
@@ -1297,6 +1356,10 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 			reg.pushEvent(pushCtx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
+			closed = reg.closeForStop(pushCtx, s)
+
+		case <-s.stopClaim:
+			closed = reg.closeForStop(pushCtx, s)
 
 		case <-s.messaged:
 			messageTaken(s, disarmIdle)
@@ -1325,6 +1388,48 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			_ = s.runner.Close()
 			return
 		}
+	}
+}
+
+func (reg *Registry) closeForStop(ctx context.Context, s *session) bool {
+	if !s.claimed() || s.turnEndAwaited() {
+		return false
+	}
+	if s.workInFlight() == 0 {
+		reg.releaseHandoff(s)
+		return false
+	}
+	reg.logger.Info(ctx, "Stop ends the background work",
+		logging.Field{Key: "run_id", Value: s.runID},
+		logging.Field{Key: "in_flight", Value: s.workInFlight()},
+	)
+	_ = s.runner.Close()
+	s.tasksEnded.Store(tasksStoppedByUser)
+	for ev := range s.runner.Events() {
+		s.noteStop(ev.Type)
+		if isBudgetExhausted(ev) {
+			s.budgetExhausted.Store(true)
+		}
+		reg.pushEvent(ctx, s.runID, s.labelGuardStop(ev))
+	}
+	reg.recordStopWithoutTurn(ctx, s)
+	return true
+}
+
+func (reg *Registry) recordStopWithoutTurn(ctx context.Context, s *session) {
+	if s.personStopped.Swap(true) {
+		return
+	}
+	if stop, err := newEvent(EventTypeTurnStopped, TurnStoppedPayload{Reason: "user"}); err == nil {
+		reg.pushEvent(ctx, s.runID, stop)
+	}
+}
+
+func (reg *Registry) releaseHandoff(s *session) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if handoff := s.handoff.Swap(nil); handoff != nil {
+		close(*handoff)
 	}
 }
 
@@ -1487,12 +1592,14 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				)
 			} else {
 				newS.runID, newS.tenantID, newS.agentTypeID, newS.record, newS.startedAt = s.runID, s.tenantID, s.agentTypeID, s.record, s.startedAt
+				newS.resumed = true
 				newS.idleTimeout.Store(s.idleTimeout.Load())
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)
 				newS.resend = s.resend
-				newS.stoppedByUser.Store(!s.tasksEnded.Load() || s.stoppedByUser.Load())
-				newS.tasksEnded.Store(s.tasksEnded.Load())
+				why := s.tasksEnded.Load()
+				newS.stoppedByUser.Store(why == tasksKept || why == tasksOverLimit && s.stoppedByUser.Load())
+				newS.tasksEnded.Store(why)
 				carrySandboxState(s, newS)
 				// Swap only if s is still the registered session. If a concurrent
 				// Close() already claimed it, abandon the new runner so it is not
@@ -1522,7 +1629,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 		if resumed {
 			close(s.reported)
 		} else {
-			if s.tasksEnded.Load() {
+			if s.tasksEnded.Load() == tasksOverLimit {
 				// The run's turn had ended, so the run is over and has not failed.
 				s.intentionalClose.Store(true)
 			}
@@ -1642,16 +1749,17 @@ func (reg *Registry) RunIDs() []string {
 	return ids
 }
 
-// beginResume reports whether an interrupted session, or one that endWork stopped, resumes, and sets the handoff
+// beginResume reports whether an interrupted session, or one that endWork or a Stop claimed, resumes, and sets the handoff
 // its senders wait on. It holds reg.mu so the pressure monitor either fails s
 // first, and the run ends failed, or sees the handoff and leaves s to its resume.
 func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	set := s.handoff.Load() // by endWork
-	stopped := s.interruptClose.Load() || s.tasksEnded.Load() && set != nil
-	// A session closed during the stop, by a request or a drain deadline, is not resumed.
-	if !stopped || s.failure.Load() != nil || s.intentionalClose.Load() || s.cutByShutdown.Load() {
+	s.processEnded = true
+	set := s.handoff.Load() // by endWork or stopBackgroundWork
+	stopped := s.interruptClose.Load() || set != nil && !s.budgetExhausted.Load()
+	// A session that failed, or was closed during the stop by a request or a drain deadline, is not resumed.
+	if !stopped || s.failure.Load() != nil || s.failureSent.Load() || s.intentionalClose.Load() || s.cutByShutdown.Load() {
 		if set != nil {
 			close(*set)
 		}
@@ -1781,12 +1889,12 @@ func (reg *Registry) endWork(ctx context.Context, s *session) bool {
 		return false
 	}
 	reg.mu.Lock()
-	claimed := reg.sessions[s.runID] == s && s.sending.Load() == 0 && !s.intentionalClose.Load()
+	claimed := reg.sessions[s.runID] == s && s.handoff.Load() == nil && s.sending.Load() == 0 && !s.intentionalClose.Load()
 	if claimed {
 		// From here a message waits for the resumed session.
 		handoff := make(chan struct{})
 		s.handoff.Store(&handoff)
-		s.tasksEnded.Store(true)
+		s.tasksEnded.Store(tasksOverLimit)
 	}
 	reg.mu.Unlock()
 	if !claimed {
