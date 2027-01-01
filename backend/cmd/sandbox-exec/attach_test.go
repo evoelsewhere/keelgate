@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -146,5 +147,62 @@ func TestAttach_FindsTheEnvironmentsTools(t *testing.T) {
 	defer p.Close()
 	if out, _, _, err := drain(p); err != nil || !strings.HasPrefix(out, "/opt/tools/exports:") {
 		t.Errorf("PATH = %q, %v", out, err)
+	}
+}
+
+func TestMissingWorkingDirectoryIsSaid(t *testing.T) {
+	sb := attachServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	server, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := t.TempDir()
+	missing := filepath.Join(existing, "gone")
+
+	runners := map[string]func(t *testing.T, dir string) (stdout, stderr string){
+		"Execute": func(t *testing.T, dir string) (string, string) {
+			stream := &recordingExecStream{}
+			executed(t, "pwd; echo own >&2", dir, stream)
+			stdout, _ := stream.result(t)
+			var stderr strings.Builder
+			for _, resp := range stream.responses {
+				stderr.Write(resp.GetStderr())
+			}
+			return stdout, stderr.String()
+		},
+		"Attach": func(t *testing.T, dir string) (string, string) {
+			p, err := execclient.Attach(t.Context(), sb, execclient.Command{Command: "pwd; echo own >&2", WorkingDir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			stdout, stderr, _, err := drain(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return stdout, stderr
+		},
+	}
+	for name, run := range runners {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr := run(t, missing)
+			if stdout != server+"\n" {
+				t.Errorf("stdout = %q, want the command to run in %s", stdout, server)
+			}
+			notice, own, _ := strings.Cut(stderr, "\n")
+			for _, want := range []string{missing, "no such file or directory", "runs in " + server} {
+				if !strings.Contains(notice, want) {
+					t.Errorf("first line of stderr = %q, want it to contain %q", notice, want)
+				}
+			}
+			if own != "own\n" {
+				t.Errorf("stderr after the first line = %q, want the command's own", own)
+			}
+
+			if stdout, stderr := run(t, existing); stdout != existing+"\n" || stderr != "own\n" {
+				t.Errorf("with an existing directory got %q and %q, want only the command's own output", stdout, stderr)
+			}
+		})
 	}
 }

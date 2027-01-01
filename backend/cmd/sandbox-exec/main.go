@@ -124,11 +124,7 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell, "-c", req.Command) //nolint:gosec
-	if req.WorkingDir != "" {
-		if _, err := os.Stat(req.WorkingDir); err == nil {
-			cmd.Dir = req.WorkingDir
-		}
-	}
+	dirNotice := setDirOrNotice(cmd, req.WorkingDir)
 	cmd.Env = sandboxCommandEnv(req.Env)
 	killGroupOnCancel(cmd)
 
@@ -143,9 +139,6 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	if err := skills.sendHeld(out.sendText); err != nil {
 		return err
 	}
-	// Only the command's own output counts toward the size that holds the next announcement.
-	out.written = 0
-
 	stdout, stdoutEnd, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("stdout pipe: %w", err)
@@ -165,6 +158,9 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	// An empty answer tells the caller that the command runs, also one that prints nothing for long. From here it must
 	// not be run a second time. A failed send shows at the next one.
 	_ = out.Send(&execpb.ExecuteResponse{})
+	_ = out.sendErrText(dirNotice)
+	// Only the command's own output counts toward the size that holds the next announcement.
+	out.written = 0
 
 	done := make(chan error, 2)
 	forward := func(r *os.File, wrap func([]byte) *execpb.ExecuteResponse) {
@@ -212,6 +208,18 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	return out.Send(&execpb.ExecuteResponse{
 		Output: &execpb.ExecuteResponse_ExitCode{ExitCode: int32(exitCode)},
 	})
+}
+
+func setDirOrNotice(cmd *exec.Cmd, dir string) (notice string) {
+	if dir == "" {
+		return ""
+	}
+	if _, err := os.Stat(dir); err != nil {
+		server, _ := os.Getwd()
+		return fmt.Sprintf("sandbox-exec: cannot use the working directory: %v. The command runs in %s instead.\n", err, server)
+	}
+	cmd.Dir = dir
+	return ""
 }
 
 // deniedEnvPrefixes covers families of variables that can hijack subprocess
@@ -317,6 +325,13 @@ func (l *lockedSender) sendText(text string) error {
 		return nil
 	}
 	return l.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: []byte(text)}})
+}
+
+func (l *lockedSender) sendErrText(text string) error {
+	if text == "" {
+		return nil
+	}
+	return l.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stderr{Stderr: []byte(text)}})
 }
 
 // pipeCapacity is the most a pipe holds by default.
