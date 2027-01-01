@@ -62,6 +62,9 @@ type emptyTurnGuard struct {
 	// the turn. It is set for a triggered run, which has no person to see the
 	// turn end.
 	blankIsEmpty bool
+	// unasked marks a turn of a resumed session that no message has reached. The harness tells in it what ended with
+	// the old process and says nothing. Asked to go on, the agent would start it again.
+	unasked bool
 	// last describes the turn that just ended, for the log.
 	last turnSummary
 }
@@ -190,7 +193,7 @@ func (g *emptyTurnGuard) endTurn() emptyTurnVerdict {
 
 func (g *emptyTurnGuard) decide() emptyTurnVerdict {
 	g.last = turnSummary{output: g.output, ended: g.ended, reprompted: g.reprompted}
-	empty := !g.output && !g.ended
+	empty := !g.output && !g.ended && !g.unasked
 	errored := g.runError && !g.output
 	truncated := g.truncated
 	tool := g.truncatedTool
@@ -252,6 +255,7 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 		s.lastActive.Store(time.Now().UnixNano())
 	}
 	s.emptyTurns.blankIsEmpty = s.triggered.Load()
+	s.emptyTurns.unasked = s.resumedUnasked()
 	verdict := s.emptyTurns.observe(ev)
 	if ev.Type == EventTypeMessageStop {
 		last := s.emptyTurns.last
@@ -263,12 +267,6 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 			logging.Field{Key: "reprompted", Value: last.reprompted},
 			logging.Field{Key: "triggered", Value: s.triggered.Load()},
 		)
-	}
-	// A resumed harness tells in a turn of its own what ended with the old process, and says nothing. Asked to go on,
-	// the agent would start it again after a stop.
-	if verdict == emptyTurnReprompt && s.resumed && s.messages.Load() == 0 {
-		s.emptyTurns.reprompted = false
-		verdict = emptyTurnOK
 	}
 	switch verdict {
 	case emptyTurnRetry:

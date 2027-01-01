@@ -10,13 +10,10 @@ import (
 	"time"
 )
 
-// busyRunner is a workRunner that stops a turn as the ACP runner does: without one it answers ErrNoPromptInFlight,
-// and with one its process lives on while cut plays what the harness then reports.
 type busyRunner struct {
 	*workRunner
-	turn atomic.Bool
-	cut  func()
-	// closed is set once the agent process has ended.
+	turn   atomic.Bool
+	cut    func()
 	closed atomic.Bool
 }
 
@@ -35,7 +32,6 @@ func (r *busyRunner) Close() error {
 	return r.workRunner.Close()
 }
 
-// startBusy is a run with tasks background tasks running.
 func startBusy(t *testing.T, tasks int64) (*Registry, *stateNotifier, *busyRunner) {
 	t.Helper()
 	reg, n := newRegistryFor(t, time.Hour)
@@ -49,7 +45,6 @@ func startBusy(t *testing.T, tasks int64) (*Registry, *stateNotifier, *busyRunne
 	return reg, n, r
 }
 
-// stopReasons are the reasons of the turn_stopped events recorded.
 func stopReasons(n *stateNotifier) []string {
 	_, evs := n.snapshot()
 	var reasons []string
@@ -62,7 +57,6 @@ func stopReasons(n *stateNotifier) []string {
 	return reasons
 }
 
-// sendAfterStop sends a message and returns what the resumed agent got of it.
 func sendAfterStop(t *testing.T, reg *Registry, r *busyRunner) string {
 	t.Helper()
 	if err := reg.Send(context.Background(), "run-1", "", "hello"); err != nil {
@@ -104,7 +98,6 @@ func TestStop_MidTurnEndsTheBackgroundWorkToo(t *testing.T) {
 	reg, n, r := startBusy(t, 1)
 	r.turn.Store(true)
 	reported := make(chan struct{})
-	// The harness reports the end of the cut turn a moment after the stop.
 	r.cut = func() {
 		go func() {
 			<-reported
@@ -117,7 +110,6 @@ func TestStop_MidTurnEndsTheBackgroundWorkToo(t *testing.T) {
 	if err := reg.Interrupt(context.Background(), "run-1"); err != nil {
 		t.Fatalf("Interrupt: %v", err)
 	}
-	// A message sent before the turn has ended is for the agent that takes the stopped one's place.
 	sent := make(chan string)
 	go func() {
 		if err := reg.Send(context.Background(), "run-1", "", "hello"); err != nil {
@@ -149,7 +141,7 @@ func TestStop_MidTurnEndsTheBackgroundWorkToo(t *testing.T) {
 
 func TestStop_EndsAnAgentWhoseTurnDoesNotEnd(t *testing.T) {
 	reg, n, r := startBusy(t, 1)
-	reg.stopTurnWait = 20 * time.Millisecond
+	reg.turnCancelWait = 20 * time.Millisecond
 	r.turn.Store(true)
 	pushEvent(t, r.scriptRunner, EventTypeTextDelta)
 
@@ -164,7 +156,6 @@ func TestStop_EndsAnAgentWhoseTurnDoesNotEnd(t *testing.T) {
 	sendAfterStop(t, reg, r)
 }
 
-// A subagent that the turn waits for counts as work under Evo, and ends with the turn. The agent process then stays.
 func TestStop_KeepsTheAgentWhenItsWorkEndsWithTheTurn(t *testing.T) {
 	reg, n, r := startBusy(t, 1)
 	r.turn.Store(true)
@@ -192,8 +183,6 @@ func TestStop_KeepsTheAgentWhenItsWorkEndsWithTheTurn(t *testing.T) {
 	}
 }
 
-// The resumed harness reports the tasks that ended with the old process in a turn that says nothing. Asked to continue
-// after an empty turn, the agent would start them again.
 func TestStop_TheResumedAgentIsNotAskedToGoOn(t *testing.T) {
 	for name, endTasks := range map[string]func(*testing.T) (*stateNotifier, *scriptRunner){
 		"a stop": func(t *testing.T) (*stateNotifier, *scriptRunner) {

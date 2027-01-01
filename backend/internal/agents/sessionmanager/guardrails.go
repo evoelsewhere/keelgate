@@ -543,8 +543,7 @@ func (s *callStreak) result(p ToolResultPayload) {
 // pause, so the next turn starts with them. Without any the run is idle for the
 // user, and a run error asks for a message.
 func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
-	// A user's stop is ending the session. A pause would wait for the next one, which only this drain can start.
-	if s.handoff.Load() != nil {
+	if s.claimed() {
 		return
 	}
 	verdict, finding := s.guard.observe(ev, reg.limits(s), reg.brand.ProductName())
