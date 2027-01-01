@@ -190,6 +190,8 @@ type session struct {
 	resend          <-chan time.Time
 	budgetExhausted atomic.Bool // true when the runner surfaced a BUDGET_EXCEEDED rejection — run ends budget_exhausted, not failed
 	stoppedByUser   atomic.Bool // true on a session resumed after an interrupt, until the next message carries stopNote
+	// resumed is set on a session that takes the place of a stopped one. It does not change.
+	resumed bool
 	// tasksEnded says why a session's background tasks are ended. It stays set on the session resumed after it until
 	// the next message carries the note.
 	tasksEnded atomic.Int32
@@ -1583,6 +1585,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				)
 			} else {
 				newS.runID, newS.tenantID, newS.agentTypeID, newS.record, newS.startedAt = s.runID, s.tenantID, s.agentTypeID, s.record, s.startedAt
+				newS.resumed = true
 				newS.idleTimeout.Store(s.idleTimeout.Load())
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)

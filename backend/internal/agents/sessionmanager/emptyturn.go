@@ -264,6 +264,12 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 			logging.Field{Key: "triggered", Value: s.triggered.Load()},
 		)
 	}
+	// A resumed harness tells in a turn of its own what ended with the old process, and says nothing. Asked to go on,
+	// the agent would start it again after a stop.
+	if verdict == emptyTurnReprompt && s.resumed && s.messages.Load() == 0 {
+		s.emptyTurns.reprompted = false
+		verdict = emptyTurnOK
+	}
 	switch verdict {
 	case emptyTurnRetry:
 		tool := s.emptyTurns.retryTool
