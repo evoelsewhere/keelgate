@@ -150,9 +150,6 @@ func TestAttach_FindsTheEnvironmentsTools(t *testing.T) {
 	}
 }
 
-// A caller asks for a directory the sandbox does not have: one a command removed, or one that only the agent's
-// container has. The command runs in the server's own directory, where relative paths mean other files, so the first
-// thing on stderr says so.
 func TestMissingWorkingDirectoryIsSaid(t *testing.T) {
 	sb := attachServer(t)
 	t.Setenv("SHELL", "/bin/sh")

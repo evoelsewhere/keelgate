@@ -37,11 +37,7 @@ func (s *execServer) Attach(stream grpc.BidiStreamingServer[execpb.AttachRequest
 	}
 
 	cmd := exec.CommandContext(stream.Context(), shell, "-c", start.Command) // #nosec G204 G702 -- running the caller's command is the purpose, and the caller holds the run's exec token
-	if start.WorkingDir != "" {
-		if _, statErr := os.Stat(start.WorkingDir); statErr == nil {
-			cmd.Dir = start.WorkingDir
-		}
-	}
+	dirNotice := setDirOrNotice(cmd, start.WorkingDir)
 	cmd.Env = sandboxCommandEnv(start.Env)
 	killGroupOnCancel(cmd)
 	cmd.WaitDelay = outputDrain
@@ -56,6 +52,9 @@ func (s *execServer) Attach(stream grpc.BidiStreamingServer[execpb.AttachRequest
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return status.Errorf(codes.Internal, "stdin pipe: %v", err)
+	}
+	if err = out.sendErrText(dirNotice); err != nil {
+		return err
 	}
 	if err = cmd.Start(); err != nil {
 		return status.Errorf(codes.Internal, "start: %v", err)
