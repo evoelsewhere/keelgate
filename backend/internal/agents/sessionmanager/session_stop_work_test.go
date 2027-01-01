@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -98,12 +99,18 @@ func TestStop_MidTurnEndsTheBackgroundWorkToo(t *testing.T) {
 	reg, n, r := startBusy(t, 1)
 	r.turn.Store(true)
 	reported := make(chan struct{})
+	report := sync.OnceFunc(func() { close(reported) })
+	var cut sync.WaitGroup
+	t.Cleanup(func() {
+		report()
+		cut.Wait()
+	})
 	r.cut = func() {
-		go func() {
+		cut.Go(func() {
 			<-reported
 			r.events <- ev(t, EventTypeTurnStopped, TurnStoppedPayload{Reason: "user"})
 			pushEvent(t, r.scriptRunner, EventTypeMessageStop)
-		}()
+		})
 	}
 	pushEvent(t, r.scriptRunner, EventTypeTextDelta)
 
@@ -118,7 +125,7 @@ func TestStop_MidTurnEndsTheBackgroundWorkToo(t *testing.T) {
 		sent <- strings.Join(r.resume.sentTexts(), "|")
 	}()
 	time.Sleep(20 * time.Millisecond)
-	close(reported)
+	report()
 
 	select {
 	case got := <-sent:
