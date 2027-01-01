@@ -15,10 +15,9 @@ import (
 
 type busyRunner struct {
 	*workRunner
-	turn   atomic.Bool
-	cut    func()
-	closed atomic.Bool
-	// atClose is what the agent still does while it closes, before its events end.
+	turn    atomic.Bool
+	cut     func()
+	closed  atomic.Bool
 	atClose func()
 	closing sync.Once
 }
@@ -265,13 +264,15 @@ func TestStop_WhatAClosingAgentStillReportsDoesNotUndoIt(t *testing.T) {
 	}
 }
 
-// lateSender holds a message back until held is closed, as one on its way at the moment of a stop can be.
 type lateSender struct {
 	*busyRunner
-	held, taken chan struct{}
+	waiting, held, taken chan struct{}
 }
 
-func (r lateSender) RecordText() <-chan struct{} { return r.held }
+func (r lateSender) RecordText() <-chan struct{} {
+	close(r.waiting)
+	return r.held
+}
 
 func (r lateSender) Send(ctx context.Context, text string) error {
 	defer close(r.taken)
@@ -283,7 +284,7 @@ func TestStop_AMessageOnItsWayDoesNotFailTheRun(t *testing.T) {
 	busy := &busyRunner{workRunner: newWorkRunner()}
 	busy.resume = newScriptRunner()
 	busy.work.Store(1)
-	r := lateSender{busyRunner: busy, held: make(chan struct{}), taken: make(chan struct{})}
+	r := lateSender{busyRunner: busy, waiting: make(chan struct{}), held: make(chan struct{}), taken: make(chan struct{})}
 	busy.atClose = func() {
 		close(r.held)
 		<-r.taken
@@ -300,8 +301,7 @@ func TestStop_AMessageOnItsWayDoesNotFailTheRun(t *testing.T) {
 			t.Errorf("Send: %v", err)
 		}
 	})
-	// The message has found the session, and waits in RecordText.
-	time.Sleep(20 * time.Millisecond)
+	<-r.waiting
 
 	if err := reg.Interrupt(context.Background(), "run-1"); err != nil {
 		t.Fatalf("Interrupt: %v", err)
@@ -314,7 +314,6 @@ func TestStop_AMessageOnItsWayDoesNotFailTheRun(t *testing.T) {
 	}
 }
 
-// exhaustNotifier counts a run ended for its budget as completed too.
 type exhaustNotifier struct{ *stateNotifier }
 
 func (n exhaustNotifier) ExhaustRun(_ context.Context, _ string, from string) error {

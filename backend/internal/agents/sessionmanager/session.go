@@ -643,8 +643,8 @@ func (reg *Registry) summarizeRun(ctx context.Context, s *session, initialMessag
 }
 
 // Interrupt stops the agent's work and leaves the run idle. It signals the CLI subprocess to stop its current
-// in-progress turn. A subprocess with no background work is expected to remain alive and return to its input loop, at
-// which point the drain loop arms the idle timer. One with background work is ended with it, see stopBackgroundWork.
+// in-progress turn. The subprocess is expected to remain alive and return to its input loop, at which point the drain
+// loop arms the idle timer. One whose background work outlives the turn is closed with it and resumed.
 //
 // If the subprocess exits despite the signal, completeDrain treats it as an
 // intentional idle transition rather than a failure.
@@ -708,8 +708,7 @@ func (s *session) resumedUnasked() bool {
 	return s.resumed && s.messages.Load() == 0
 }
 
-// stopTurn stops the turn in flight with stop, and reports whether there was one. The drain calls it too, so it must
-// not wait for a claim on s, which only the drain releases.
+// stopTurn stops the turn in flight with stop, and reports whether there was one.
 func (reg *Registry) stopTurn(ctx context.Context, s *session, stop func(Runner) error) (bool, error) {
 	s.interruptClose.Store(true)
 	if err := stop(s.runner); err != nil {
@@ -1357,12 +1356,12 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 			reg.pushEvent(pushCtx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
-			if reg.endStoppedWork(pushCtx, s) {
+			if reg.closeForStop(pushCtx, s) {
 				return
 			}
 
 		case <-s.stopClaim:
-			if reg.endStoppedWork(pushCtx, s) {
+			if reg.closeForStop(pushCtx, s) {
 				return
 			}
 
@@ -1396,10 +1395,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 	}
 }
 
-// endStoppedWork does what a claim of stopBackgroundWork is for, once the stopped turn has ended. Without work left it
-// releases the claim. With work left it closes the agent, records what the agent still reports, and returns true: the
-// drain ends, so nothing decides about the claim again.
-func (reg *Registry) endStoppedWork(ctx context.Context, s *session) bool {
+func (reg *Registry) closeForStop(ctx context.Context, s *session) bool {
 	if !s.claimed() || s.turnEndAwaited() {
 		return false
 	}
@@ -1412,7 +1408,6 @@ func (reg *Registry) endStoppedWork(ctx context.Context, s *session) bool {
 		logging.Field{Key: "in_flight", Value: s.workInFlight()},
 	)
 	_ = s.runner.Close()
-	// Stored once the agent is closed: a message on its way has taken the note before, and it is lost with the agent.
 	s.tasksEnded.Store(tasksStoppedByUser)
 	for ev := range s.runner.Events() {
 		s.noteStop(ev.Type)
@@ -1421,7 +1416,6 @@ func (reg *Registry) endStoppedWork(ctx context.Context, s *session) bool {
 		}
 		reg.pushEvent(ctx, s.runID, s.labelGuardStop(ev))
 	}
-	// A turn that ended in the close has recorded the stop.
 	reg.recordStopWithoutTurn(ctx, s)
 	return true
 }
