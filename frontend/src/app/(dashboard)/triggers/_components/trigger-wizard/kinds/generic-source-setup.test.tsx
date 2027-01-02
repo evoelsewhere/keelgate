@@ -135,3 +135,45 @@ describe('the setup of an alert source', () => {
     expect(screen.queryByRole('button', { name: /Attribution/ })).toBeNull();
   });
 });
+
+describe('a Google ID token on a new source', () => {
+  const GOOGLE: GenericSourceDraft = {
+    ...EMPTY_GENERIC_DRAFT,
+    method: 'google_id_token',
+    eventIdLocation: 'path',
+  };
+
+  it('asks for the audience, the account and the id, and for no secret', () => {
+    renderSetup(GOOGLE);
+    expect(screen.getByLabelText(/Audience/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Service account/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Event id field')).toHaveAttribute(
+      'placeholder',
+      'message.messageId',
+    );
+    expect(screen.queryByText(/signing secret/i)).toBeNull();
+    const options = within(eventIdGroup())
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(options).toEqual(['Payload field', 'Header']);
+  });
+
+  it('opens the event id field when chosen', async () => {
+    const onChange = renderSetup({ ...EMPTY_GENERIC_DRAFT, method: 'hmac_sha256' });
+    await userEvent.click(screen.getByRole('radio', { name: /Google ID token/ }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'google_id_token', eventIdLocation: 'path' }),
+    );
+  });
+
+  it.each([
+    ['closes an empty event id field', '', 'none'],
+    ['keeps a named one', 'message.messageId', 'path'],
+  ])('%s when another method is chosen', async (_, eventIdKey, eventIdLocation) => {
+    const onChange = renderSetup({ ...GOOGLE, eventIdKey });
+    await userEvent.click(screen.getByRole('radio', { name: /Bearer token/ }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'bearer', eventIdLocation, eventIdKey }),
+    );
+  });
+});

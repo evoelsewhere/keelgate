@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { Checkbox, ConfirmDialog, Stack, Text } from '@keelgate/hades';
 import { listTriggers } from '../_services/triggers-api';
 import { takesVerification } from '../_lib/alert-source';
+import { removedWithSource } from '../_lib/generic-source';
 import type { SourceRow, TriggerRow } from '../_types';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 
@@ -87,8 +88,9 @@ function Dialog({
             </Text>
           </Checkbox>
           <Text size="caption" color="muted">
-            No other trigger uses it. Deleting it removes its address and signing secret for good.
-            Keep it if you plan to use it again.
+            No other trigger uses it. Deleting it removes its address, and{' '}
+            {removedWithSource(source.provider, source.config)} for good. Keep it if you plan to use
+            it again.
           </Text>
         </Stack>
       )}

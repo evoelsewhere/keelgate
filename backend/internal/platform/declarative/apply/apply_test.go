@@ -352,6 +352,40 @@ spec: {provider: generic, signingSecretRef: {name: s, key: k}}`,
 	}
 }
 
+func TestASourceVerifyingASignedTokenAppliesWithoutASecret(t *testing.T) {
+	doc := readFile(t, filepath.Join(exampleDir, "tenant.yaml")) + `---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: TriggerSource
+metadata: {name: push}
+spec:
+  provider: generic
+  config:
+    verification: {method: google_id_token, audience: "https://hooks.example.test", service_account: pusher@project.iam.gserviceaccount.com}
+    event_id: {path: message.messageId}
+`
+	set, err := manifest.LoadBytes("t.yaml", []byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t)
+	rep, err := e.reconciler(false).Run(t.Context(), set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := status(rep, v1.KindTriggerSource, "push"); got.Status != apply.StatusApplied {
+		t.Fatalf("outcome = %+v, want applied", got)
+	}
+	var sent []declarative.Item
+	for key, byName := range e.triggers.items {
+		if strings.HasPrefix(key, declarative.KindTriggerSources+"/") {
+			sent = append(sent, byName["push"])
+		}
+	}
+	if len(sent) != 1 || sent[0].Secret != nil {
+		t.Errorf("items sent = %+v, want one without a secret", sent)
+	}
+}
+
 func TestServiceOutcomes(t *testing.T) {
 	e := newEnv(t)
 	e.inference.results["virtualmodels/example-sonnet"] = declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "example/sonnet is held by another virtual model"}

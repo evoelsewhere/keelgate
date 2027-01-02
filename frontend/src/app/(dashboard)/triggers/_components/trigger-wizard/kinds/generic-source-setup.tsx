@@ -87,8 +87,23 @@ export function GenericSourceSetup({
   // event id would be refused by the API.
   const chooseMethod = (v: string) => {
     const method = v as VerificationMethod;
-    set(takesEventId(method) ? { method } : { method, eventIdLocation: 'none', eventIdKey: '' });
+    if (!takesEventId(method)) {
+      set({ method, eventIdLocation: 'none', eventIdKey: '' });
+      return;
+    }
+    const opened = method === 'google_id_token' && draft.eventIdLocation === 'none';
+    const leftEmpty =
+      draft.method === 'google_id_token' && method !== draft.method && !draft.eventIdKey;
+    set({
+      method,
+      ...(opened && { eventIdLocation: 'path' }),
+      ...(leftEmpty && { eventIdLocation: 'none' }),
+    });
   };
+  const signedToken = draft.method === 'google_id_token';
+  const eventIdLocations = signedToken
+    ? EVENT_ID_LOCATIONS.filter((o) => o.value !== 'none')
+    : EVENT_ID_LOCATIONS;
 
   return (
     <Stack gap="cozy">
@@ -259,6 +274,41 @@ export function GenericSourceSetup({
         </FormField>
       )}
 
+      {signedToken && (
+        <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
+          <FormField
+            label="Audience"
+            id="wizard-generic-audience"
+            hint="Set your sender to the same value. A Pub/Sub push with none sends its endpoint address."
+            required
+          >
+            <Input
+              id="wizard-generic-audience"
+              mono
+              autoComplete="off"
+              value={draft.audience}
+              onChange={(e) => set({ audience: e.target.value })}
+              placeholder="orders-events"
+            />
+          </FormField>
+          <FormField
+            label="Service account"
+            id="wizard-generic-service-account"
+            hint="The account your sender signs its tokens as."
+            required
+          >
+            <Input
+              id="wizard-generic-service-account"
+              mono
+              autoComplete="off"
+              value={draft.serviceAccount}
+              onChange={(e) => set({ serviceAccount: e.target.value })}
+              placeholder="push@my-project.iam.gserviceaccount.com"
+            />
+          </FormField>
+        </Grid>
+      )}
+
       {takesPastedSecret(draft.method) && (
         <Stack gap="snug">
           <SectionLabel>Signing secret</SectionLabel>
@@ -365,7 +415,7 @@ export function GenericSourceSetup({
             aria-label="Event id location"
             value={draft.eventIdLocation}
             onChange={(v) => set({ eventIdLocation: v as EventIdLocation, eventIdKey: '' })}
-            options={EVENT_ID_LOCATIONS}
+            options={eventIdLocations}
           />
           {draft.eventIdLocation !== 'none' && (
             <Input
@@ -373,7 +423,13 @@ export function GenericSourceSetup({
               aria-label={draft.eventIdLocation === 'header' ? 'Event id header' : 'Event id field'}
               value={draft.eventIdKey}
               onChange={(e) => set({ eventIdKey: e.target.value })}
-              placeholder={draft.eventIdLocation === 'header' ? 'X-Webhook-Id' : 'id'}
+              placeholder={
+                draft.eventIdLocation === 'header'
+                  ? 'X-Webhook-Id'
+                  : signedToken
+                    ? 'message.messageId'
+                    : 'id'
+              }
               maxLength={128}
             />
           )}

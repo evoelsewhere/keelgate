@@ -406,6 +406,18 @@ function RejectedRequests({ source }: { source: SourceRow }) {
   );
 }
 
+function SignedTokenVerification({ source }: { source: SourceRow }) {
+  return (
+    <Stack gap="tight">
+      <SectionLabel>Verification</SectionLabel>
+      <Text size="caption" color="subtle">
+        {verificationNote('google_id_token', source.config)}
+      </Text>
+      <RejectedRequests source={source} />
+    </Stack>
+  );
+}
+
 /** Why the signing secret matters: what is checked on every delivery, and what happens to failures. */
 function SigningInfo({ note }: { note?: string }) {
   return (
@@ -875,8 +887,9 @@ function TriggerDetailModalBody({
     kind === 'chat' ? chatEventLabel(filters.value.eventType) : filters.value.eventType;
   const { deliveries, started, failed } = trigger.stats;
   const endpoint = endpointFor(ingestHost, trigger.sourceId);
-  // A webhook or chat trigger on a live source has a secret to rotate.
-  const hasSigningSecret = trigger.kind === 'webhook' && !trigger.sourceMissing;
+  const signedToken = genericMethod === 'google_id_token';
+  // A webhook or chat trigger on a live source has a secret to rotate, unless it verifies a signed token.
+  const hasSigningSecret = trigger.kind === 'webhook' && !trigger.sourceMissing && !signedToken;
 
   const webhookFields = schemaCatalog(sourceCatalog.fields);
   const promptCatalog =
@@ -1294,6 +1307,9 @@ function TriggerDetailModalBody({
                           }
                         />
                       </SectionField>
+                    )}
+                    {signedToken && webhookSource !== undefined && (
+                      <SignedTokenVerification source={webhookSource} />
                     )}
                     {source?.integration && (
                       <IntegrationNote

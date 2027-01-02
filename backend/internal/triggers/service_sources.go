@@ -86,7 +86,8 @@ func (s *SourceService) WebhookPath(sourceID string) string { return s.webhookBa
 
 // CreateSource registers a webhook source: it provisions a mapped SERVICE
 // principal with a policy grant for the generic run scopes, generates and
-// encrypts a signing secret, and persists the record. The raw secret and webhook
+// encrypts a signing secret unless the source verifies a signed token, and
+// persists the record. The raw secret and webhook
 // path are returned ONCE in the response. A source of a provider an
 // Integration provides is refused: it comes from an Integration. An adapter
 // that issues its own secret takes it from the request. No provider the API creates does so today.
@@ -348,7 +349,19 @@ func (s *SourceService) refuseUpdate(src *WebhookSource, req UpdateSourceRequest
 	if declared {
 		return declarative.ErrManagedByResource
 	}
+	if (req.RotateSecret || req.SigningSecret != "") && s.trustsSignedToken(src) {
+		return fmt.Errorf("%w: this source verifies a signed token, so it has no signing secret to set or rotate", ErrValidation)
+	}
 	return nil
+}
+
+func (s *SourceService) trustsSignedToken(src *WebhookSource) bool {
+	adapter, err := s.registry.ForSource(*src)
+	if err != nil {
+		return false
+	}
+	_, signed := tokenTrustOf(adapter)
+	return signed
 }
 
 // takesFirstSecret reports whether the request sets the first secret of a source
@@ -381,6 +394,12 @@ func (s *SourceService) sourceSecret(src *WebhookSource, supplied string, option
 	adapter, err := s.registry.ForSource(*src)
 	if err != nil {
 		return "", false, err
+	}
+	if _, signed := tokenTrustOf(adapter); signed {
+		if supplied != "" {
+			return "", false, fmt.Errorf("%w: signing_secret is not accepted: this source verifies a signed token", ErrValidation)
+		}
+		return "", false, nil
 	}
 	if checker, ok := adapter.(suppliedSecretChecker); ok {
 		if supplied == "" {

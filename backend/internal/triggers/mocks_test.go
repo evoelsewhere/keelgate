@@ -1456,7 +1456,7 @@ func newTestService(t *testing.T) (*Service, *testDeps) {
 	// nil metrics: instrumentation is injected, and its absence must leave
 	// behavior identical. Metrics have their own test.
 	admission := NewAdmission(repo, silentLogger())
-	svc := NewService(repo, mustRegistry(), cipher, pc, ac, nil, minter, admission, brand.MustNew("keelgate"), silentLogger(), nil)
+	svc := NewService(repo, mustRegistry(), cipher, nil, pc, ac, nil, minter, admission, brand.MustNew("keelgate"), silentLogger(), nil)
 	deps := &testDeps{repo: repo, policy: ps, agents: as, minter: minter, policyClnt: pc}
 	deps.sources = newTestSourceService(t, repo, pc, ac)
 	deps.eval = &mockEvaluator{allow: true}

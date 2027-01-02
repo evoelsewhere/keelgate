@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Button, ConfirmDialog, Stack, Text } from '@keelgate/hades';
 import { ManagedInGitNotice } from '@keelgate/components';
+import { removedWithSource } from '../../../_lib/generic-source';
 import type { SourceRemoval, TriggerWizardSource } from '../types';
 
 export function DeleteSource({
@@ -59,7 +60,7 @@ export function DeleteSource({
       <ConfirmDialog
         open={open}
         title={`Delete source ${source.name}?`}
-        description="Its address stops accepting requests and its signing secret is removed. This cannot be undone. Past deliveries stay in the history, but can no longer be replayed."
+        description={`Its address stops accepting requests and ${removedWithSource(source.provider, source.config)}. This cannot be undone. Past deliveries stay in the history, but can no longer be replayed.`}
         confirmLabel="Delete source"
         confirming={pending}
         error={error}

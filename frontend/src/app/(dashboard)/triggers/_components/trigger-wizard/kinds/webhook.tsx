@@ -65,6 +65,7 @@ import {
   GENERIC_PROVIDER,
   genericConfigFrom,
   genericDraftHint,
+  googleTrustOf,
   pastesSecret,
   VERIFICATION_METHODS,
 } from '../../../_lib/generic-source';
@@ -708,6 +709,12 @@ function WebhookDoneContent({ state, context, sourceId, endpoint, secret }: Done
       </Stack>
     );
   const pasted = created && setUpByHand(state) && pastesSecret(state.newSourceGeneric);
+  const existing = context.sources.find((s) => s.id === state.sourceChoice);
+  const trust = !created
+    ? existing && googleTrustOf(existing.provider, existing.config)
+    : setUpByHand(state)
+      ? googleTrustOf(state.newSourceProvider, genericConfigFrom(setupDraftOf(state)))
+      : undefined;
   return (
     <Stack
       gap="snug"
@@ -734,7 +741,32 @@ function WebhookDoneContent({ state, context, sourceId, endpoint, secret }: Done
           application/json
         </Text>
       </FieldRow>
-      {secret ? (
+      {trust ? (
+        <>
+          {[
+            { label: 'audience', value: trust.audience },
+            { label: 'service account', value: trust.serviceAccount },
+          ].map(({ label, value }) => (
+            <FieldRow
+              key={label}
+              leading={
+                <Text as="span" size="caption" mono color="subtle">
+                  {label}
+                </Text>
+              }
+              actions={<CopyButton value={value} label={`Copy ${label}`} />}
+            >
+              <Text as="span" size="caption" mono color="muted" truncate>
+                {value}
+              </Text>
+            </FieldRow>
+          ))}
+          <Text size="caption" color="subtle" align="center">
+            Have your sender post to this address with a Google ID token of this service account,
+            made for this audience.
+          </Text>
+        </>
+      ) : secret ? (
         <>
           <FieldRow
             leading={
@@ -806,9 +838,13 @@ function sourceKind(
       if (state.sourceChoice === NEW_SOURCE && setUpByHand(state)) {
         const generic = state.newSourceGeneric;
         const method = VERIFICATION_METHODS.find((m) => m.value === generic.method);
+        const secretFrom = pastesSecret(generic) ? 'pasted secret' : 'generated secret';
         rows.push({
           key: 'Verification',
-          value: `${method?.title ?? ''}, ${pastesSecret(generic) ? 'pasted secret' : 'generated secret'}`,
+          value:
+            generic.method === 'google_id_token'
+              ? (method?.title ?? '')
+              : `${method?.title ?? ''}, ${secretFrom}`,
         });
         // The sender names each event: say where the id is read from, so a
         // reader of the review can tell a repeat from a second run.

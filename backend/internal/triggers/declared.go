@@ -124,11 +124,17 @@ func (s *SourceService) declaredSource(item declarative.Item) (*WebhookSource, s
 	if err := s.validateSourceCreate(item.Name, spec.Provider, want.Config); err != nil {
 		return nil, "", err
 	}
-	secret, err := suppliedSecret(string(item.Secret))
+	adapter, err := s.registry.ForSource(*want)
 	if err != nil {
 		return nil, "", err
 	}
-	adapter, err := s.registry.ForSource(*want)
+	if _, signed := tokenTrustOf(adapter); signed {
+		if len(item.Secret) > 0 {
+			return nil, "", fmt.Errorf("%w: a source that verifies a signed token takes no signingSecretRef", ErrValidation)
+		}
+		return want, "", nil
+	}
+	secret, err := suppliedSecret(string(item.Secret))
 	if err != nil {
 		return nil, "", err
 	}

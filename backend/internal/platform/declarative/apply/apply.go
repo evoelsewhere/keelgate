@@ -570,6 +570,9 @@ func (rn *run) prepareSource(p *prepared, res *manifest.Resource, t *v1.TriggerS
 		p.refusal = fmt.Sprintf("A %s TriggerSource is part of an Integration. Declare an Integration with spec.provider %s.", t.Spec.Provider, t.Spec.Provider)
 		return
 	}
+	if t.Spec.VerifiesSignedToken() {
+		return
+	}
 	ref := t.Spec.SigningSecretRef
 	data, labeled, ok := rn.set.SecretDataOf(res, ref.Name)
 	// One message for every failure. A resource cannot probe which Secrets exist.
