@@ -1,0 +1,79 @@
+---
+title: Fields for prompts and filters
+description: The events of each system, and the fields that a prompt or a filter can use.
+---
+
+A placeholder is the path to a field: `{{ issue.title }}`. Write an entry of a list with its number, `{{ alerts.0.labels.alertname }}`, and a name that holds a dot in quotes, `{{ data."incident.status" }}`. There are no conditions and no loops. A field that is missing is empty.
+
+A filter uses the same paths, without the braces. The wizard of the console lists the fields of each event with a description.
+
+## Every webhook
+
+Any field of the request, and:
+
+| Field | Holds |
+| --- | --- |
+| `meta.event_type` | The type of the event |
+| `meta.delivery_id` | The id of the delivery |
+| `meta.source` | The source it came from |
+| `meta.sender.name` | The sender, by the name of the system |
+| `meta.sender.user_name` | The person in keelgate, if the account is linked |
+
+`meta.sender` can stand in a prompt and not in a filter. Use **Who can start a run** for that.
+
+## Events
+
+| System | Events |
+| --- | --- |
+| GitHub | All webhook events of GitHub, such as `issues`, `issue_comment`, `pull_request`, `pull_request_review`, `push` and `workflow_run`. The App that keelgate makes receives these and `pull_request_review_comment`. For others, add the event to the App |
+| GitLab | `issue`, `confidential_issue`, `merge_request`, `note`, `confidential_note`, `push` |
+| Slack | `mention`, `direct_message` |
+| Plane | `workitem.created`, `.updated`, `.archived` and `.deleted`, and the same for `cycle`, `module` and `page`. Comments: `workitem.comment.created`, `.updated`, `.deleted` |
+| Atlassian Jira | `jira:issue_created`, `jira:issue_updated`, `jira:issue_deleted`, `comment_created`, `comment_updated`, `comment_deleted` |
+| Alerts | `alert.firing`, `alert.acknowledged`, `alert.resolved`. Alertmanager sends no `alert.acknowledged` |
+
+## Alerts
+
+The same for every tool:
+
+| Field | Holds |
+| --- | --- |
+| `alert.title`, `alert.text` | What is wrong |
+| `alert.status` | `firing`, `acknowledged` or `resolved` |
+| `alert.severity` | `critical`, `high`, `medium`, `low` or `info`, or empty |
+| `alert.severity_word` | The severity as the tool calls it |
+| `alert.resource` | The service, host or monitor |
+| `alert.url` | The alert in its tool |
+| `alert.started_at` | When it began |
+| `alert.count` | How many alerts the message holds |
+| `alert.key` | The same for every message about one alert |
+| `alert.tool` | The tool that sent it |
+
+## Slack
+
+`text`, `user.id`, `conversation.id`, `conversation.type`, `thread.id`, `thread.started_by.id`, `message.id`, `workspace.id` and `platform`.
+
+## Schedules and forms
+
+| Field | Holds |
+| --- | --- |
+| `var.date` | The day, in the time zone of the schedule |
+| `var.datetime` | The day and time |
+| `var.<name>` | The input of a form with this name |
+
+## Events of keelgate
+
+A **Platform event** trigger hears what happens inside keelgate, such as `agents.run.failed.v1` or a budget that passed 80%. The wizard lists all types with their fields. An event that is five steps down a chain of runs starts nothing, so that agents do not start each other forever.
+
+## Start one from a program
+
+A manual trigger can be fired over the API:
+
+```bash
+curl -X POST https://api.keelgate.example.com/api/v1/trigger-fires/<trigger id> \
+  -H "Authorization: Bearer $KEELGATE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"variables": {"area": "api"}}'
+```
+
+The key needs the scope `trigger:<trigger id>:fire`, and `trigger:agents:<agent>:fire` for each agent that it can start. The answer holds the id of a delivery, not of a run. The page **Deliveries** shows which run it started.

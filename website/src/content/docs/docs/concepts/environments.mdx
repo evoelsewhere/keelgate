@@ -1,0 +1,62 @@
+---
+title: Environments
+description: An environment is the sandbox a run works in. Its software, size, network and setup script.
+---
+
+An environment describes the sandbox of a run: its image, software and size, the hosts it may reach, and a script that prepares it. An agent can have several and switch between them, and starts in its default. Without one it gets the base image at the default size, and no hosts.
+
+A sandbox runs as a normal user with a read-only system. An agent can install packages for itself, but no system packages, and there is no Docker in it.
+
+## Make one
+
+**Environments**, **New environment** begins with a template, a copy or nothing. **Suggest from a repository** reads the project files of a GitHub repository and proposes the software and size, each with its reason. It runs nothing.
+
+## Software
+
+Everything a sandbox needs is chosen in the step **Software**, with its version.
+
+**Services** run beside the sandbox and listen on `localhost`: PostgreSQL with pgvector, MySQL, MariaDB, Redis, MongoDB, ClickHouse, OpenSearch, Qdrant, RabbitMQ, Kafka, NATS, Mailpit, S3 storage, WireMock and an OpenID Connect provider. They start empty, with a password made for each sandbox, and set the usual variables, such as `DATABASE_URL`. They take the place of a Compose file.
+
+**Tools** are on the path of the sandbox:
+
+| For | Tools |
+| --- | --- |
+| Languages | Node.js, Python, Go, Java, Rust, .NET, PHP, Ruby, C and C++ |
+| Browsers | Chromium, Firefox and WebKit, for Playwright |
+| Checks | Semgrep, Trivy, Gitleaks, ShellCheck, k6 |
+| Clouds | OpenTofu, and the command lines of AWS, Azure and Google Cloud |
+| Documents and media | Pandoc, LibreOffice, FFmpeg, ImageMagick, Graphviz |
+| Databases | Clients for PostgreSQL, MySQL, Redis, MongoDB, SQL Server and NATS |
+
+:::note[Playwright]
+Firefox and WebKit fit one minor version of Playwright each, which the console names. Do not run `playwright install` in a sandbox. Its downloads are blocked.
+:::
+
+Something is missing? Add an image under **Sandbox images**, built on the base image of keelgate, or a server of your own under **Your services**. The console checks both before it saves them.
+
+## Size
+
+| Preset | CPU | Memory | Disk |
+| --- | --- | --- | --- |
+| Small | 1 | 2 GiB | 5 GiB |
+| Medium | 2 | 4 GiB | 10 GiB |
+| Large | 4 | 8 GiB | 20 GiB |
+| X-Large | 8 | 16 GiB | 40 GiB |
+
+Services come on top of the memory of the sandbox, and the container of the agent takes 1 GiB more. All containers together stay within the [memory of the server](/docs/operate/settings/), so a smaller size lets more runs work at the same time. After enough runs the page shows what the last 30 days used and suggests a size.
+
+The size of the disk is a hard limit only where the server supports it. The console says when it does not.
+
+## Network
+
+A sandbox reaches no host until you allow it. **Add common package registries** adds npm, PyPI, the Go proxy, crates.io and Debian in one step. A host is a name such as `api.example.com`, or `*.example.com` for it and everything below. `*` allows the whole internet, and then an agent can send data anywhere.
+
+## Setup script
+
+The script runs once, before the first command of the agent, with the software and access of the environment. Clone a repository there, or install its packages.
+
+When it ends without an error, keelgate keeps the home folder, and later runs start from a copy. So put everything in the home folder. The script runs again when it, the software, the variables or the access of the agent change, and after 7 days. It has 10 minutes. If it fails, the run goes on without it.
+
+## Variables are not secrets
+
+Variables are settings that everyone who may read the environment can see. keelgate refuses a value that looks like a key. Store a key as a [connection](/docs/concepts/integrations/). The gateway then adds it to the requests, and the sandbox never has it.

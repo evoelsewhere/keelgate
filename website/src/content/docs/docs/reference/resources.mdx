@@ -1,0 +1,146 @@
+---
+title: Agents, triggers and environments
+description: Every field of the kinds Agent, Trigger and Environment, with its default and its limits.
+---
+
+These are the documents of [a repository](/docs/reference/keelgate-yml/), and of [a folder on the server](/docs/operate/apply/). Each has this form:
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Agent
+metadata:
+  name: builder
+spec: {}
+```
+
+`metadata.name` is the slug: small letters, digits and hyphens, up to 63 characters, and for an agent up to 52. In a repository, leave `metadata.namespace` out. A field that keelgate does not know is refused.
+
+## Agent
+
+| Field of `spec` | Default | Value |
+| --- | --- | --- |
+| `displayName` | required | |
+| `description` | | A model that chooses among agents reads it |
+| `systemPrompt` | | The instructions |
+| `framework` | `claude-code` | `claude-code`, `codex` or `evo` |
+| `identityMode` | `autonomous` | `autonomous` or `delegated`. Cannot change later |
+| `model.family`, `model.name` | required | A model of your catalog |
+| `model.reasoningEffort` | that of the model | `low`, `medium`, `high`, `xhigh` or `max` |
+| `model.runChoice` | `allowed` | `fixed` stops people from choosing another model for a run |
+| `environments` | the base image | A list of `name`, and `default: true` on one of several |
+| `bundles` | | Names of skill bundles, up to 50 |
+| `repositoryContent` | that of the organization | `false` leaves out the skills and rules of repositories |
+| `connectivity.mode` | `none` | `none`, `whitelist` or `open` |
+| `connectivity.hosts` | | Hosts for `whitelist`, such as `api.example.com` or `*.example.com` |
+| `connectors` | | See below |
+| `mcpTools` | | A list of `server` and `tools` |
+| `scopes` | | More scopes, such as `connection:github-acme:org_projects:write` |
+| `guardrails` | 4, 8, 6, 12 | `repeatedCallWarn`, `repeatedCallPause`, `waitRearmWarn`, `waitRearmPause` |
+| `budget.limitUSD` | none | For `budget.resetCadence`, `weekly` or `monthly` |
+| `budget.perRunLimitUSD` | none | For one run |
+| `maxConcurrentRuns` | 20 | |
+| `idleTimeoutSecs` | 1200 | Up to 86400. For runs that a person or an agent starts |
+
+### connectors
+
+Agents and environments use the same form:
+
+```yaml
+connectors:
+  - connection: github-acme
+    actions: ["contents:read", "pulls:write"]
+    resources: [shop]
+```
+
+- For **GitHub**, `actions` are `metadata:read`, `contents:read`, `contents:write`, `workflows:write`, and `:read` or `:write` of `issues`, `pulls`, `ci`, `deployments`, `security`, `secrets`, `admin`, `members` and `org_projects`. `read` and `write` alone stand for all of them.
+- For a connection with a key, they are `read` and `write`.
+- To write does not include to read.
+- `resources` are repositories, without the owner. Without it, all that the connection reaches.
+
+## Environment
+
+| Field of `spec` | Default | Value |
+| --- | --- | --- |
+| `displayName` | required | |
+| `description` | | Agents with several environments read it |
+| `sandboxImage` | `keelgate-base` | Also `keelgate-go`, `keelgate-python`, `keelgate-node`, or an image you added |
+| `size.cpu` | `"2"` | In quotes, since it is a text |
+| `size.memory` | `4Gi` | |
+| `size.disk` | `10Gi` | |
+| `software` | | A list of `name`, `version`, and for a service `memory` |
+| `egressHosts` | | Hosts, as for an agent |
+| `connectors` | | As for an agent |
+| `variables` | | A list of `name` and `value`, up to 100. Not for secrets |
+| `setupScript` | | Up to 64 KiB |
+
+Names for `software`:
+
+- **Services**: `postgresql`, `mysql`, `mariadb`, `redis`, `mongodb`, `clickhouse`, `opensearch`, `qdrant`, `rabbitmq`, `kafka`, `nats`, `mailpit`, `s3`, `wiremock`, `oidc`, and `custom/<name>` for your own.
+- **Tools**: `node`, `python`, `go`, `java`, `rust`, `dotnet`, `php`, `ruby`, `cpp`, `chromium`, `firefox`, `webkit`, `playwright`, `semgrep`, `trivy`, `gitleaks`, `shellcheck`, `k6`, `opentofu`, `awscli`, `azure-cli`, `google-cloud-sdk`, `pandoc`, `libreoffice`, `ffmpeg`, `imagemagick`, `graphviz`, `postgresql-client`, `mysql-client`, `redis-client`, `mongosh`, `sqlcmd`, `nats-cli`.
+
+## Trigger
+
+| Field of `spec` | Default | Value |
+| --- | --- | --- |
+| `kind` | `webhook` | `webhook`, `scheduled`, `manual` or `event` |
+| `integration` or `source` | one is required for a webhook | The integration, or the source of a webhook |
+| `eventType` | required for webhook and event | Such as `issues`, `alert.firing` or `agents.run.failed.v1` |
+| `match` | | A field of the event and the values it may have |
+| `matchContains` | | A field and texts that it may contain |
+| `senderRestriction` | anyone | `ids` and `roles` |
+| `agent`, `routing` or `message` | one is required | What it does |
+| `promptTemplate` | required, except with `message` | Up to 8 KiB |
+| `schedule` | | For `scheduled`: `cronExpression`, `timezone` (UTC), `catchUp` |
+| `manual.inputs` | | For `manual`: the fields of the form |
+| `maxParallel` | 4 | 1 to 16 |
+| `overflow` | `wait`, `replace` for schedules, `refuse` for forms | |
+| `maxQueueDepth` | 32 | Up to 500 |
+| `timeoutSeconds` | 30 | The time a run has to start, 5 to 600 |
+| `idleTimeoutSecs` | 300 | How long a run waits for a reply |
+| `coalesce` | | `key` and `windowSeconds`, up to 300 |
+| `alertOver` | | `tell`, `cancel` or `ignore`, for `alert.firing` |
+| `dedupeEnabled` | `true` | |
+| `autopauseEnabled` | `true` | |
+| `runAgainOnLoss` | `false` | Start again when the platform cut a run off |
+| `ignoreOwnRuns` | `true` | For `event` |
+| `enabled` | `true` | `false` turns it off at each sync |
+
+A repository cannot set `schedule.command`. The console and a folder on the server can.
+
+### routing
+
+A model chooses the agent:
+
+```yaml
+routing:
+  model: {family: anthropic, name: claude-haiku-4-5}
+  router: chat
+  candidates: [builder, checker]
+  fallback: checker
+  confidence: balanced
+```
+
+- `router` is `chat` for a language model. **Write it**: without it the model is asked as a decision model, which answers with probabilities.
+- `candidates` are 1 to 20 agents. `fallback` takes what the model is not sure about. Without it nothing starts.
+- `confidence` is `strict`, `balanced` or `loose`.
+- `multiple: true` may start up to 3 agents.
+- `joinRuns` is on: an event may go to an open run instead.
+
+### message
+
+Sends a message and starts no agent. For webhooks and events:
+
+```yaml
+message:
+  slack: {integration: acme-slack, channel: C0123456789}
+```
+
+### manual.inputs
+
+```yaml
+manual:
+  inputs:
+    - {name: area, type: choice, label: Area, required: true, choices: [api, web]}
+```
+
+`type` is `text`, `number`, `boolean` or `choice`. The prompt uses the value as `{{ var.area }}`.

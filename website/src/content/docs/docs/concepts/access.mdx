@@ -1,0 +1,72 @@
+---
+title: Access
+description: Roles in a factory, roles of the organization, and how groups of your sign-in become rights in keelgate.
+---
+
+Nobody may do anything until a role or a grant says so. What a person gets from several places adds up.
+
+## Roles in a factory
+
+Give people a role in the factories they work with: open the factory, then **People**, **Add person**.
+
+| Role | May |
+| --- | --- |
+| **Viewer** | See its agents, triggers, deliveries, runs and costs |
+| **Runner** | Also start, message and stop its agents, and use its forms |
+| **Builder** | Also turn its triggers on and off, and write its delegated agents |
+| **Manager** | Also write its triggers and autonomous agents, change or delete the factory, and give access to it |
+
+- A role covers the agents that are in the factory now and those that join it. When an agent leaves, access to it ends.
+- Runs of delegated agents stay private to the person who started them.
+- Who makes a factory becomes its manager.
+- **Nobody gives an agent or a person more than they hold themselves.** A manager who may not use a connection cannot give it to an agent.
+
+**General** has no roles of its own.
+
+### A role for a group
+
+The tab **People** is for single people. For a group, make a role under **Policy**, **Roles**, with exactly the name that your sign-in sends for the group, and give it `factories:<id>:read` or `factories:<id>:run`. The id is in the address of the factory.
+
+## Roles of the organization
+
+Your OpenID Connect provider sends roles and groups at sign-in. keelgate matches them by name. These names are built in, and each includes the one before:
+
+| Role | Adds |
+| --- | --- |
+| `keelgate-viewer` | See agents, triggers, environments, integrations and skills |
+| `keelgate-user` | Start delegated agents, call models and tools |
+| `keelgate-builder` | Write delegated agents and bundles of skills |
+| `keelgate-operator` | Write autonomous agents and triggers, see usage, budgets and events |
+
+Two stand on their own: `keelgate-finops` sees usage and sets budgets, and `platform-admin` may do everything.
+
+None of the first four includes a model, a connection, a tool or a bundle, since those are different everywhere. **Give them with a role of your own**, for example `inference:anthropic:use` for all models of a family. The Dashboard reminds you of this step.
+
+These four see every factory. If people should see only some factories, give them roles in those and none of these.
+
+A changed group counts from the next sign-in.
+
+## Scopes
+
+Every right is a scope, such as `agents:runs:write`. A shorter scope covers the longer ones below it: `inference:anthropic:use` covers every model of that family.
+
+| Page | For |
+| --- | --- |
+| **Policy**, **Roles** | Scopes for everyone with a role or group |
+| **Policy**, **Grants** | Scopes for one person |
+| **Policy**, **Vocabulary** | The list of all scopes, with what each allows |
+| **Policy**, **Evaluate** | "Can someone do something?", answered with the enforced rules |
+
+A change reaches the gateways within about 30 seconds.
+
+## API keys
+
+Under **API keys** a person makes a key for a script or a coding tool, with some of their own scopes. It lasts 90 days unless you choose another time, and a year at most.
+
+:::caution
+A key keeps its scopes when its owner loses rights. When somebody leaves, revoke their keys too.
+:::
+
+## Sign-in
+
+Each organization has its own OpenID Connect provider, set in [a file](/docs/operate/apply/). There are no passwords in keelgate.

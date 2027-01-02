@@ -1,0 +1,135 @@
+/* Starlight in the look of the console: its greys, one blue, and weights of 600 at most (DESIGN.md). */
+:root {
+  --sl-font: 'Geist Variable';
+  --sl-font-mono: 'Geist Mono Variable';
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 17rem;
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1rem;
+  --sl-line-height: 1.65;
+  --sl-nav-height: 3.5rem;
+  --sl-color-white: var(--foreground);
+  --sl-color-gray-1: var(--foreground);
+  --sl-color-gray-2: var(--hades-raw-200);
+  --sl-color-gray-3: var(--muted);
+  --sl-color-gray-4: var(--subtle);
+  --sl-color-gray-5: var(--edge);
+  --sl-color-gray-6: var(--surface);
+  --sl-color-gray-7: var(--surface);
+  --sl-color-black: var(--background);
+  --sl-color-text: var(--hades-raw-200);
+  --sl-color-text-accent: var(--accent);
+  --sl-color-text-invert: var(--accent-foreground);
+  --sl-color-accent-low: color-mix(in oklch, var(--accent) 14%, var(--background));
+  --sl-color-accent: var(--accent);
+  --sl-color-accent-high: var(--accent-hover);
+  --sl-color-bg: var(--background);
+  --sl-color-bg-nav: var(--background);
+  --sl-color-bg-sidebar: var(--background);
+  --sl-color-bg-accent: var(--accent);
+  --sl-color-bg-inline-code: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --sl-color-hairline: var(--line);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline-shade: var(--line);
+}
+
+@media (min-width: 50em) {
+  :root {
+    --sl-nav-height: 3.5rem;
+    --sl-text-h1: 2.5rem;
+    --sl-text-h2: 1.625rem;
+    --sl-text-h3: 1.1875rem;
+    --sl-text-h4: 1rem;
+  }
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+h1 {
+  letter-spacing: -0.04em;
+}
+strong {
+  font-weight: 600;
+}
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  font-weight: 600;
+}
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  margin-top: 2.75rem;
+}
+.sl-markdown-content a:not(:where(.not-content *)) {
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+/* A wide table scrolls in itself, never the page. */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+  padding-block: 0.625rem;
+  vertical-align: top;
+}
+.sl-markdown-content td code {
+  overflow-wrap: break-word;
+}
+
+.sl-markdown-content :is(tr, th, td):not(:where(.not-content *)) {
+  border-color: var(--line);
+}
+.sl-markdown-content starlight-file-tree {
+  border-color: var(--line);
+  border-radius: 0.75rem;
+}
+.social-icons::after {
+  border-color: var(--line) !important;
+}
+
+/* The sidebar: quiet groups, and the current page as a surface lifted off its ground, as in the console. */
+.sidebar-content .group-label .large {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--subtle);
+}
+.sidebar-content a {
+  color: var(--muted);
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  font-weight: 500;
+}
+
+.starlight-aside {
+  border-inline-start: 0;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.starlight-aside__title {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.starlight-aside--note .starlight-aside__icon,
+.starlight-aside--tip .starlight-aside__icon {
+  color: var(--accent);
+}
+.starlight-aside--caution .starlight-aside__icon {
+  color: var(--hades-raw-degraded);
+}
+.starlight-aside--danger .starlight-aside__icon {
+  color: var(--hades-raw-error);
+}
+
+:where(a, button, summary, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

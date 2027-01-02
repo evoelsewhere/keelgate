@@ -1,0 +1,133 @@
+/* The landing page and the 404 page. The documentation has docs.css. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 72px;
+}
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+:root {
+  --gutter: 20px;
+}
+@media (min-width: 768px) {
+  :root {
+    --gutter: 40px;
+  }
+}
+.wrap {
+  width: 100%;
+  max-width: calc(1320px + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(2.875rem, 1.2rem + 6.4vw, 6.5rem);
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+}
+h2 {
+  font-size: clamp(1.875rem, 1.3rem + 2vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+}
+h3 {
+  font-size: 1.125rem;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  color: var(--accent-hover);
+}
+:where(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+img {
+  max-width: 100%;
+  height: auto;
+}
+:root[data-theme='dark'] .on-light,
+:root[data-theme='light'] .on-dark {
+  display: none !important;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: -60px;
+  z-index: 30;
+  padding: 10px 16px;
+  border-radius: 6px;
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+.skip:focus {
+  top: 10px;
+  color: var(--accent-foreground);
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  padding: 0 22px;
+  border-radius: 6px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.button.primary {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+.button.primary:hover {
+  background: var(--accent-hover);
+}
+.button.plain {
+  color: var(--foreground);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.button.plain:hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--surface));
+}

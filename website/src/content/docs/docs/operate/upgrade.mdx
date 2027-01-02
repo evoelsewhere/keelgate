@@ -1,0 +1,73 @@
+---
+title: Upgrade
+description: Pause new runs, back up, build the new version and start it. What happens to the runs at work, and how to go back.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The database changes when a new version starts, and an older version cannot read it afterwards. **So make a backup before every upgrade.**
+
+<Steps>
+
+1. **Pause new runs.** Open **Settings**, **Pause new runs**, give a reason and a time. Runs at work go on, and new ones wait in the queue. The page shows how many are still at work.
+
+2. **Back up**, in `deploy/compose`:
+
+   ```bash
+   make backup
+   ```
+
+3. **Get the new version and build it**, in the root of the clone:
+
+   ```bash
+   git pull
+   make images
+   make software-images
+   ```
+
+4. **Look at `.env.example`** for settings that are new.
+
+   ```bash
+   git diff ORIG_HEAD HEAD -- deploy/compose/.env.example
+   ```
+
+5. **Start it**, in `deploy/compose`:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+   The migrations run once before the services start.
+
+6. **End the pause**, and look at one run of each harness that you use.
+
+</Steps>
+
+## Runs at work
+
+A run whose container is replaced has an hour to finish its work. A trigger with **Run again once if the platform cuts a run off** starts its run again when that was not enough. For other runs, use **Run again**.
+
+A pause ends by itself, after 2 hours unless you chose another time, and after 24 at most. It holds while the services restart.
+
+## Pause from a script
+
+With an API key that has `platform:settings:write`:
+
+```bash
+PAUSE="https://api.keelgate.example.com/api/v1/identity/platform-settings/run-pause"
+AUTH="Authorization: Bearer $KEELGATE_TOKEN"
+
+curl -fsS -X PUT "$PAUSE" -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"reason": "Upgrade", "minutes": 60}'
+
+# How many runs are at work
+curl -fsS "$PAUSE" -H "$AUTH" | jq .runs_at_work
+
+curl -fsS -X DELETE "$PAUSE" -H "$AUTH"
+```
+
+Everybody who is signed in can read the reason.
+
+## Go back
+
+Check out the commit you had, build its images, and restore the backup with `REPLACE=1`. What happened since the backup is lost.

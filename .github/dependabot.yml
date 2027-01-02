@@ -91,3 +91,16 @@ updates:
         versions: ["< 10"]
       - dependency-name: "storybook"
         versions: ["< 10"]
+
+  # The website's pnpm dependencies, on the same terms.
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+    groups:
+      website:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major

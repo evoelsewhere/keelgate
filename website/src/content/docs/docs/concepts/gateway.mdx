@@ -1,0 +1,56 @@
+---
+title: How requests are checked
+description: The egress gateway is the only way out of a sandbox. Who is calling, what it may do, and how the credential gets into the request.
+---
+
+Agents and their sandboxes run in a network without a route out. Each organization has its own. The egress gateway stands on that network and is the only way to a model, a tool or a website. If it is down, nothing gets out.
+
+Every request is refused unless a rule allows it.
+
+## Who is calling
+
+An agent presents no secret. The gateway knows a container by its address on the network, which a container cannot change. So it knows the agent, the run, and for a delegated agent the person.
+
+- An **autonomous** agent works with its own access.
+- A **delegated** agent needs a right twice: the agent must have it, and the person who started it. Only the list of hosts is that of the agent alone.
+
+## What it may do
+
+| Request to | Checked by |
+| --- | --- |
+| A model | The family and name of the model |
+| A tool of an MCP server | The single tool |
+| A connected system, such as GitHub | The action and the repository, such as `contents:write` on one repository |
+| Any other host | The list of hosts of the agent and its environment |
+
+- `*.example.com` covers `example.com` and everything below it.
+- A rule names a host, not a port. The gateway reads requests on port 443. For another port of an allowed host it checks the host and passes the data on, without a credential.
+- Plain http to a host outside is refused.
+- The addresses of the server itself, of the platform and of cloud metadata are always refused.
+- An agent that may reach GitHub can read public repositories there without a connection.
+
+## How the credential gets in
+
+The credential is stored encrypted. The gateway removes any credential that the agent sends, and adds the right one on the way out. To do that it opens the encrypted connection with a certificate authority of the organization, which the sandbox trusts.
+
+For GitHub it is a token of the App that is valid for a short time. In every case, a prompt that tricks the agent finds no key in the sandbox.
+
+What an agent may do with a system, it may still do when it is tricked. So give it single actions and repositories, and protect your main branch.
+
+## What the agent sees
+
+A refused request gets an answer that says so. For a connected system it names what is missing, for example that the agent is not granted `contents:write` for a repository, so the agent can tell you what it needs. For other hosts it says only that the request was denied.
+
+## Where refusals are recorded
+
+The page **Events** keeps who changed what, which runs started and what caused them, for 30 days unless you change it. **It does not list refused requests.** Those are in the log of the gateway, and counted in its metrics:
+
+```bash
+docker compose logs egress-gateway
+```
+
+Calls to models are under **Usage**, **Logs**.
+
+## The containers
+
+Every container of an agent runs as a normal user, with a read-only system, without capabilities, with limits on memory and processes, and without access to the container engine. Data in a sandbox is removed with it.

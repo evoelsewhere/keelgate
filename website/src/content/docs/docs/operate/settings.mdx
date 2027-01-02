@@ -1,0 +1,52 @@
+---
+title: Settings
+description: The settings of an install in .env, and those in the console that hold for every organization.
+---
+
+An install has two places for settings: the file `.env` beside `compose.yaml`, and **Settings** in the console.
+
+## .env
+
+`deploy/compose/.env.example` holds all of them with comments. After a change, run `docker compose up -d --wait`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `KEELGATE_HOST` | required | The host of the console |
+| `KEELGATE_API_HOST` | `api.` and the host | Another name for the API, with a port if it is not 443 |
+| `DB_PASSWORD` | required | Postgres stores it at the first start. **Do not change it later** |
+| `REDIS_PASSWORD` | required | |
+| `BFF_SESSION_SECRET` | required | 32 characters or more. A new one signs everyone out |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | required | Opens the credentials saved in the console. **Do not lose it** |
+| `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | required | Opens the signing secrets of webhooks. **Do not lose it** |
+| `KEELGATE_IMAGE_PREFIX`, `KEELGATE_TAG` | `ghcr.io/evoelsewhere/keelgate-`, `latest` | The images to run |
+| `KEELGATE_HOST_MEMORY_BUDGET` | `auto` | The memory for all agents and sandboxes together, such as `24Gi` |
+| `KEELGATE_ENDPOINTS_ALLOW_PRIVATE` | `false` | `true` allows http and private addresses for what people enter in the console |
+| `KEELGATE_ENGINE_SOCKET` | `/var/run/docker.sock` | For rootless Podman, `$XDG_RUNTIME_DIR/podman/podman.sock` |
+| `KEELGATE_HTTPS_PORT`, `KEELGATE_HTTP_PORT` | 443, 80 | A rootless engine may need ports above 1024 |
+
+The files for the certificate, the signing key, the declared resources and the backup are named there too.
+
+### Memory
+
+`auto` is the memory of the engine less 2 GiB, and at least half of it. Each run takes the size of its sandbox, with its services, and 1 GiB for its agent. A run that finds no room waits. So on a server with 32 GiB, about six runs with a sandbox of 4 GiB work at the same time.
+
+### Private addresses
+
+Without `KEELGATE_ENDPOINTS_ALLOW_PRIVATE`, a provider, a connection, an MCP server or a self-hosted GitLab must have a public address. With it, addresses on your network work, also over http. The server itself and the networks of keelgate stay refused.
+
+## In the console
+
+**Settings** holds what counts for the whole install: the name and look of the console, how many days events are kept (30, up to 3650), the sizes of environments, the software people may choose, and [the pause of new runs](/docs/operate/upgrade/). It also shows when the last backup was made.
+
+It needs the right `platform:settings:write`, in the organization that manages the platform. With one organization, that is the one. With several, one of them sets `managesPlatform: true` in its file.
+
+## Logs and metrics
+
+```bash
+docker compose ps
+docker compose logs -f agents
+```
+
+The services write their logs as JSON. Those that you will need most are `agents` for runs, `triggers` for what arrives, `egress-gateway` for refused requests, and `inference-gateway` for models.
+
+Services offer metrics for Prometheus on port 9464, inside the network of the platform. No port is published for them.

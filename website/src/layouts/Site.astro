@@ -1,0 +1,233 @@
+---
+import '@fontsource-variable/geist/wght.css';
+import '@fontsource-variable/geist-mono/wght.css';
+import '../styles/tokens.css';
+import '../styles/site.css';
+import GitHubIcon from '../components/GitHubIcon.astro';
+import Mark from '../components/Mark.astro';
+import ThemeProvider from '../components/ThemeProvider.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
+import { DEMO, FACTORY_REPO, REPO, SITE } from '../site.mjs';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Left out for a page that search engines should not list. */
+  path?: string;
+}
+const { title, description, path } = Astro.props;
+
+const COLUMNS = [
+  {
+    id: 'product',
+    title: 'Product',
+    links: [
+      { text: 'Console', href: '/#console' },
+      { text: 'Triggers', href: '/#triggers' },
+      { text: 'Control', href: '/#control' },
+      { text: 'Budgets', href: '/#cost' },
+      ...(DEMO ? [{ text: 'Demo', href: DEMO }] : []),
+    ],
+  },
+  {
+    id: 'docs',
+    title: 'Docs',
+    links: [
+      { text: 'Try it', href: '/docs/start/try-it/' },
+      { text: 'Install on a server', href: '/docs/start/server/' },
+      { text: 'Factories', href: '/docs/concepts/factories/' },
+      { text: 'keelgate.yml', href: '/docs/reference/keelgate-yml/' },
+      { text: 'Backup and restore', href: '/docs/operate/backup/' },
+    ],
+  },
+  {
+    id: 'project',
+    title: 'Project',
+    links: [
+      { text: 'GitHub', href: REPO },
+      { text: 'keelgate-factory', href: FACTORY_REPO },
+      { text: 'Issues', href: `${REPO}/issues` },
+      { text: 'Contributing', href: `${REPO}/blob/main/CONTRIBUTING.md` },
+      { text: 'Security', href: `${REPO}/security/policy` },
+    ],
+  },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {path ? <link rel="canonical" href={SITE + path} /> : <meta name="robots" content="noindex" />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="keelgate" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {path && <meta property="og:url" content={SITE + path} />}
+    <meta property="og:image" content={`${SITE}/social.png`} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="keelgate. Run your own agent factory." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f9fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#090a0d" media="(prefers-color-scheme: dark)" />
+    <ThemeProvider />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="home" href="/" aria-label="keelgate, home"><Mark size={22} /><span translate="no">keelgate</span></a>
+        <nav aria-label="Main">
+          <a class="part" href="/#console">Console</a>
+          <a class="part" href="/#control">Control</a>
+          <a class="part" href="/#install">Install</a>
+          <a href="/docs/">Docs</a>
+          {DEMO && <a href={DEMO}>Demo</a>}
+          <a class="icon" href={REPO} aria-label="keelgate on GitHub"><GitHubIcon /></a>
+          <ThemeToggle />
+        </nav>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer>
+      <div class="wrap foot">
+        <div class="about">
+          <a class="home" href="/" aria-label="keelgate, home"><Mark size={22} /><span translate="no">keelgate</span></a>
+          <p>
+            Open source under the <a href={`${REPO}/blob/main/LICENSE`}>Apache License 2.0</a>. The names and logos of other
+            products belong to their owners.
+          </p>
+        </div>
+        {
+          COLUMNS.map((c) => (
+            <nav aria-labelledby={`foot-${c.id}`}>
+              <h2 id={`foot-${c.id}`}>{c.title}</h2>
+              <ul>
+                {c.links.map((l) => (
+                  <li>
+                    <a href={l.href}>{l.text}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))
+        }
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--background);
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 56px;
+  }
+  .home {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  header nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  header nav a {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 0.9375rem;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  header nav a.icon {
+    padding: 0 9px;
+  }
+  header nav a:hover {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  }
+  @media (max-width: 420px) {
+    header nav {
+      gap: 0;
+      margin-right: -8px;
+    }
+    header nav a {
+      padding: 0 9px;
+    }
+  }
+  @media (max-width: 899.98px) {
+    header nav a.part {
+      display: none;
+    }
+  }
+  footer {
+    background: var(--band);
+  }
+  .foot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 40px 32px;
+    padding-block: 64px 72px;
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+  .about {
+    grid-column: 1 / -1;
+  }
+  .about p {
+    margin-top: 14px;
+    max-width: 24rem;
+  }
+  .foot h2 {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+  }
+  .foot ul {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .foot li a {
+    display: inline-block;
+    padding-block: 5px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .foot li a:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+  }
+  @media (min-width: 900px) {
+    .foot {
+      grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+    }
+    .about {
+      grid-column: auto;
+    }
+  }
+</style>

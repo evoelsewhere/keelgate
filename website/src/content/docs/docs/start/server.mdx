@@ -1,0 +1,112 @@
+---
+title: Install on a server
+description: Run keelgate for a team on one server with Docker or Podman, your host name, your certificate and your sign-in.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+One server is enough. keelgate runs there with Compose, and starts agents and sandboxes as containers beside itself.
+
+## What to bring
+
+| Bring | Details |
+| --- | --- |
+| **A server** | Linux with Docker Engine 26 or later (API 1.45), or rootless Podman 5 or later, and cgroup v2. At startup keelgate checks what it needs and says what is missing. |
+| **Memory** | 2 GiB stay with the platform, and agents share the rest. A sandbox takes 4 GiB unless you choose another size, and the container of its agent 1 GiB. |
+| **Two host names** | One for the console and one for the API, such as `keelgate.example.com` and `api.keelgate.example.com`. Both point at the server. |
+| **A certificate** | For both names. |
+| **Sign-in** | An OpenID Connect provider with a public client that uses PKCE. Its redirect address is `https://<console host>/auth/callback`. |
+
+GitHub, Slack and other systems send webhooks to the API host, so they must be able to reach it.
+
+:::tip[Run the engine rootless]
+keelgate starts containers, so it can reach the container engine, through a proxy that allows only the calls it needs. That proxy sees the kind of a call and not its content. With a rootless engine, a flaw there would not be root on the server.
+:::
+
+## Install
+
+<Steps>
+
+1. Get the code and build the images.
+
+   ```bash
+   git clone https://github.com/evoelsewhere/keelgate.git /opt/keelgate
+   cd /opt/keelgate
+   make images
+   make software-images
+   ```
+
+   The second command builds the software that an [environment](/docs/concepts/environments/) can offer. `make software-images TOOLS='keelgate-software-node-24'` builds a part of it. Images are built for `linux/amd64`. On an ARM server, add `DOCKER_BUILD_PLATFORMS=linux/arm64`.
+
+2. Make the keys. The folder is closed to other users of the server, and the files in it can be read by the services.
+
+   ```bash
+   mkdir -p /etc/keelgate/tls /etc/keelgate/declared /etc/keelgate/secrets
+   openssl genrsa -out /etc/keelgate/signing.key 4096
+   chmod 644 /etc/keelgate/signing.key
+   sh deploy/compose/gen-component-credentials.sh /etc/keelgate
+   ```
+
+   Put your certificate chain and its key in `/etc/keelgate/tls`.
+
+3. Write the settings.
+
+   ```bash
+   cd deploy/compose
+   cp .env.example .env
+   ```
+
+   In `.env`, fill in the five secrets that are empty there. The comments above them say how to make each one. Then set the host name and the files:
+
+   ```ini
+   KEELGATE_HOST=keelgate.example.com
+   KEELGATE_SIGNING_KEY_FILE=/etc/keelgate/signing.key
+   KEELGATE_CONFIG_CREDENTIAL_FILE=/etc/keelgate/config.credential
+   KEELGATE_TLS_CERT=/etc/keelgate/tls/fullchain.pem
+   KEELGATE_TLS_KEY=/etc/keelgate/tls/privkey.pem
+   KEELGATE_COMPONENT_CREDENTIALS_DIR=/etc/keelgate/components
+   KEELGATE_COMPONENT_VERIFIER_FILE=/etc/keelgate/component-credentials.json
+   KEELGATE_DECLARED_DIR=/etc/keelgate/declared
+   KEELGATE_DECLARED_SECRETS_DIR=/etc/keelgate/secrets
+   ```
+
+4. Describe your organization in `/etc/keelgate/declared/organization.yaml`. Organizations are made in files only.
+
+   ```yaml
+   apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+   kind: KeelgateTenant
+   metadata:
+     name: acme
+   spec:
+     displayName: Acme
+     oidc:
+       issuerURL: https://login.example.com
+       clientID: keelgate
+       emailDomains: [example.com]
+     # Who administers keelgate, from the next sign-in on.
+     admins:
+       emails: [ana@example.com]
+   ```
+
+   A person signs in with a work email, and its domain finds the organization. An address counts for `admins` only when the provider says that it is verified. `groups` and `subjects` work too.
+
+5. Start it, and apply the file.
+
+   ```bash
+   docker compose up -d --wait
+   docker compose run --rm config apply /etc/keelgate/declared
+   ```
+
+6. Open `https://keelgate.example.com`, sign in, and go on with [your first agent](/docs/start/first-run/).
+
+</Steps>
+
+:::caution[Keep two keys somewhere else]
+`KEELGATE_SECRETS_ENCRYPTION_KEY` and `KEELGATE_TRIGGERS_ENCRYPTION_KEY` open the credentials that keelgate stores. Without them a backup does not bring those back. Put both in a password manager now.
+:::
+
+## Next
+
+- [Back up every night](/docs/operate/backup/), before anyone relies on it.
+- [Settings](/docs/operate/settings/) lists what else `.env` can hold.
+- [Access](/docs/concepts/access/) says how groups of your sign-in become roles.

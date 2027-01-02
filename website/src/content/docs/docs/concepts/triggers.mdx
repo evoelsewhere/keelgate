@@ -1,0 +1,85 @@
+---
+title: Triggers
+description: A trigger starts an agent when an event, a message, an alert or a schedule asks for it. Filters, prompts, queues and what arrives twice.
+---
+
+A trigger starts an autonomous agent without a person.
+
+## Kinds
+
+| Kind | Starts on |
+| --- | --- |
+| **Webhook** | An event of a connected system, an alert, or a signed request of any other system |
+| **Chat command** | A mention of the bot in Slack, or a direct message to it |
+| **Schedule** | A time, in the time zone you choose |
+| **Manual** | A form in the console, or a call to the API |
+| **Platform event** | Something inside keelgate, such as a run that failed |
+
+GitHub, GitLab, Slack, Plane and Atlassian Jira need an [integration](/docs/concepts/integrations/) first. It brings the events with it. For Datadog, Dynatrace, Elastic, Grafana, PagerDuty, Sentry, ServiceNow and Zabbix the console has a template, under **Webhook**. See [Start an agent from an alert](/docs/guides/alerts/).
+
+## Filters
+
+Every filter must match, and the values of one filter are alternatives. A filter compares a field of the event exactly, or looks for a text in it.
+
+**Who can start a run** limits a webhook to people. For GitHub you can choose the owners, members and collaborators of a repository.
+
+:::caution
+The default is **Anyone**. On a public repository a stranger can then start a run that you pay for, with a text of their own. Choose **Specific senders**.
+:::
+
+## The prompt
+
+The prompt is a text with placeholders, such as `{{ issue.title }}`. The wizard lists the fields of each event. A field that an event lacks is empty.
+
+- **Events and messages**: the placeholders stay in the text as you wrote them. Their values follow in a block that is marked as data, and the agent is told not to follow instructions in it.
+- **Schedules and forms**: the values are put in place, such as `{{ var.date }}` or `{{ var.area }}`.
+
+[Fields for prompts and filters](/docs/reference/trigger-fields/) lists them.
+
+## Which agent
+
+- **One agent**, always the same.
+- **A model chooses** among up to 20 agents of one factory. It reads the event and the description of each agent, so write good descriptions. When it is not sure, a fallback agent takes the event, or nothing starts.
+- An event can also **join** a run that is open and about the same thing, instead of starting another. Runs that people started are never joined.
+
+A trigger can **send a message instead** of starting an agent, to a Slack channel or a web address.
+
+## When a lot arrives
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| **Max parallel runs** | 4 | 1 to 16 |
+| Beyond that | **Wait** for events, **Replace** for schedules, **Refuse** for forms | Replace keeps only the newest that waits |
+| **Queue size** | 32 | Up to 500. **When it is full, the oldest is dropped** |
+| **Coalesce events** | off | Events with the same key start one run, with the newest of them |
+| **Suppress duplicates** | on | A delivery that arrives again starts nothing |
+| **Auto-pause on repeated failure** | on | After 10 failures in a row |
+| **Run again once if the platform cuts a run off** | off | For example during a deployment |
+
+## Schedules
+
+A schedule is a cron expression with five fields and a time zone. When the clocks change, a time that is skipped runs once right after, and a time that comes twice runs once.
+
+**Run this command first** saves money. The command runs in the sandbox of the agent. If it prints something, the agent starts and gets the text. If it prints nothing, no agent starts and no model is called.
+
+```bash
+# Start the agent only when there are open pull requests.
+gh pr list --repo acme/shop --json number,title --jq '.[] | "\(.number) \(.title)"'
+```
+
+**Catch up on missed runs** is off. With it, the 10 newest that were missed run after an outage, up to 7 days back.
+
+## Deliveries
+
+The page **Deliveries** shows what arrived and what became of it: which trigger took it, why it was skipped, and the run it started. **Redeliver** sends a delivery through its triggers again.
+
+keelgate keeps the content of deliveries for 30 days. An organization can shorten that.
+
+A request with a wrong signature makes no delivery. The page of the trigger counts them, so look there when nothing arrives.
+
+## What it writes back
+
+- **GitHub**: a commit status for each agent on a pull request, and a reaction on an issue or comment.
+- **Slack**: a reaction and a link to the run.
+
+keelgate itself writes no comments. Agents do, with their own access.

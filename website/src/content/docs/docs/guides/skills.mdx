@@ -1,0 +1,39 @@
+---
+title: Give agents skills and plugins
+description: Import skills and plugins from GitHub or a file, look at what they run, and give them to agents in bundles.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A **skill** is a folder with instructions that an agent reads when it needs them. A **plugin** can bring skills, commands, subagents, rules, hooks and MCP servers. You import them once, and agents get them in **bundles**.
+
+## Import
+
+<Steps>
+
+1. Open **Skills & plugins**, **Library**, **Add skills and plugins**.
+2. Enter a GitHub repository as `owner/repo` or `owner/repo@branch`, or drop a folder, a `.zip` or a `.skill` file. For a private repository choose the integration that can read it.
+3. Look at the preview. You can read every file. Nothing is saved yet, and the preview is kept for an hour.
+4. Choose what to take, and import it.
+
+</Steps>
+
+## Hooks and servers
+
+A plugin can bring programs: hooks, and MCP servers that run in the sandbox. **Each stays off until a person accepts it.** Open **Show what it runs** first. When a file or an option of the plugin changes, the acceptance ends and you decide again.
+
+Hooks run in Claude Code and Evo Harness, and not in Codex. A hook is no security barrier: if it fails, the agent goes on. What an agent may reach is decided [at the gateway](/docs/concepts/gateway/).
+
+A plugin can also name MCP servers on the internet. Connect them on the page of the plugin, and then give their tools to agents like those of any other server.
+
+## Bundle them
+
+Under **Bundles**, make a set with a name, such as "Code review", and choose its skills and plugins. Then add it to agents, in their step **Skills and plugins**. A change to the bundle reaches all of them, from their next run on.
+
+A bundle holds up to 50 skills and 20 plugins, and an agent up to 50 bundles.
+
+## New versions
+
+Agents use the version that somebody accepted. keelgate looks for a newer one every 6 hours and shows **Update available**. **Review update** shows what changed, and **Accept update** takes it.
+
+For a source that belongs to your organization, **Follow the branch** takes new commits without asking.

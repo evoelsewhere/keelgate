@@ -1,0 +1,67 @@
+name: Website deploy
+
+# Publishes the landing page, the documentation and the demo to GitHub Pages, at https://keelgate.evoelsewhere.asia, when
+# a person starts it: Actions, Website deploy, Run workflow. A merge publishes nothing.
+#
+# It needs GitHub Pages with the source "GitHub Actions" in the settings of the repository, and the domain set there.
+# website/README.md has the steps.
+on:
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: Publish the demo of the console too, at /demo. Without it, no page links to it.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: website/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - if: inputs.demo
+        run: pnpm build && pnpm add-demo && pnpm check --with-demo
+      - if: ${{ !inputs.demo }}
+        run: pnpm build && pnpm check --with-demo
+        env:
+          WITHOUT_DEMO: '1'
+      - run: pnpm check:browser
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website/dist
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

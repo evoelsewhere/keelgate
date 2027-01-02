@@ -1,0 +1,66 @@
+---
+title: Your first agent
+description: Add a model provider, make an agent, start a run and see what it did.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+You need a running keelgate and an API key of a model provider.
+
+## Add a model
+
+Agents need a model to run.
+
+<Steps>
+
+1. Open **Models**, then **Model catalog**, the tab **Providers**, and **Add provider**.
+
+2. Choose **Claude** or **OpenAI**. Every other provider, and an endpoint of your own, is under **Evo Harness**.
+
+3. Enter the key. **Test connection** tries it, and **Save provider** stores it encrypted. It is never shown again.
+
+4. Choose the models to offer. Each gets a name in the catalog, such as `anthropic/claude-sonnet-4-6`, and can be used at once.
+
+</Steps>
+
+A model without a price does not count against a budget. Set a price in the catalog if yours has none.
+
+## Make an agent
+
+<Steps>
+
+1. Open **Factories**, then **All agents**, and choose **New agent**.
+
+2. **Identity**: give it a name. Its slug cannot change later. Leave **Autonomous** chosen, so that triggers can start it too. This choice is permanent.
+
+3. **Behaviour**: choose the harness and the model, and write the instructions. For a first try:
+
+   ```text
+   You help me look at things on the command line. Say what you did and what you found, in a few lines.
+   ```
+
+4. Go through the other steps and leave them as they are. The agent then has no hosts, no connections and no tools, which is a good place to begin.
+
+5. **Create agent**. Setting it up usually takes less than a minute.
+
+</Steps>
+
+## Start a run
+
+Choose **Start run** and describe a task, for example:
+
+```text
+Write a small shell script that prints the ten largest files of a folder. Try it, and show me what it printed.
+```
+
+The page of the run opens. **Activity** shows each command and message as it happens, and **Result** what the agent answered. The panel beside it shows the model, the environment and the cost.
+
+- **Reply** at any time. A message sent while the agent works is read at its next step.
+- **Stop** ends the current turn. The run stays open and you can go on.
+- When the agent is done, the run waits for a reply. After its idle timeout, 20 minutes unless you change it, it ends as **Completed**. So "Completed" means that nothing was left open, not that the work is right.
+
+## Next
+
+- Give it something to work with: [connect GitHub](/docs/guides/github/).
+- Give it tools: [an environment](/docs/concepts/environments/) with a database or a browser.
+- Limit it: [a budget](/docs/concepts/models-and-budgets/) for each run.

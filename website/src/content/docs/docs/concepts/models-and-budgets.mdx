@@ -1,0 +1,54 @@
+---
+title: Models and budgets
+description: Add providers, offer models under your own names, and limit what a run, an agent, a person, a ticket or the organization may cost.
+---
+
+## Providers
+
+**Models**, **Model catalog**, **Providers**, **Add provider**:
+
+| Card | For |
+| --- | --- |
+| **Claude** | Anthropic, with an API key |
+| **OpenAI** | OpenAI, with an API key |
+| **Evo Harness** | Amazon Bedrock, Microsoft Foundry on Azure, Google Vertex AI, and hundreds of others. **OpenAI-compatible endpoint** takes an address of your own |
+
+- **Google Vertex AI** with an API key reaches the Gemini models. Claude on Vertex AI needs a service account, which you set in [a file](/docs/operate/apply/).
+- **A model server on your own network** needs [private addresses to be allowed](/docs/operate/settings/).
+
+## Models in the catalog
+
+Agents and people use names of your catalog, such as `anthropic/claude-sonnet-4-6`. Behind a name stand one or more models of your providers. **New virtual model** makes one, with a way to choose among its routes: the first that works, a share for each, or the one that costs least. When a route fails, the next is tried.
+
+So you can change the provider without touching an agent.
+
+## Prices
+
+Prices come from the public list of LiteLLM and are read again every day. You can set your own for a model. All costs are estimates in US dollars.
+
+**A model without a price does not count against any budget.** The catalog shows which have none.
+
+## Budgets
+
+There is no limit until you set one.
+
+| Limit for | Where | When it is reached |
+| --- | --- | --- |
+| A run | On the agent, **Run budget** | The run ends |
+| An agent | On the agent, **Agent budget** | Its model calls are refused |
+| A person | **Usage**, **Budgets**, **Grants** | Their model calls are refused |
+| Everyone with a role | **Usage**, **Budgets**, **Roles**, for each or as one shared pool | The same |
+| The organization | **Usage**, **Budgets**, **Set a tenant cap** | All model calls are refused, also those of people |
+| A ticket | **Usage**, **Budgets**, **Set a ticket limit** | Triggers start no more runs for it. A run at work finishes, and a person may still start one |
+
+- A budget is for a week or a month. A week starts on Monday at 00:00 UTC, a month on the 1st.
+- Someone with several roles has the highest of their limits. A shared pool and the limit of the organization count in addition.
+- A run of a delegated agent counts for the agent and for the person.
+- An API key spends as its owner.
+- **A budget is not exact to the cent.** Calls that are at work at the same time can go a little over it.
+
+keelgate records an event when 50, 80 and 100% of a budget are spent. A [trigger](/docs/concepts/triggers/) on that event can send you a message.
+
+## Use the models yourself
+
+People can use the same models in their own tools, with an API key and within their budget. See [Use the models in your tools](/docs/guides/call-models/).

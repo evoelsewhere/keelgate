@@ -53,6 +53,8 @@ while IFS= read -r path; do
     Makefile | versions.hcl | .githooks/* | .gitignore | scripts/check-* | scripts/docs/*) every=$path ;;
     # docs-check reads every shell script for the make targets it names.
     docs/* | tools/diagrams/* | scripts/* | *.md) docs=$path ;;
+    # The website has its own checks (website/README.md), which .github/workflows/website.yml runs.
+    website/*) ;;
     # Only the always-run checks (check-versions, secrets) read these.
     .github/* | .agents/* | .claude/* | tools/* | docker-bake*.hcl \
       | Dockerfile.* | .dockerignore | .env.example | .gitleaks.toml | .gitleaksignore | .mcp.json | LICENSE) ;;

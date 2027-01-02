@@ -1,0 +1,86 @@
+---
+title: Back up and restore
+description: Write an encrypted backup every night, know what is in it and what is not, and restore it on another server.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Run these in `deploy/compose`:
+
+```bash
+make backup
+make restore FILE=backups/keelgate-20261225T030000Z.tar.age
+```
+
+A backup is one encrypted file. keelgate goes on working while it is written. You choose a passphrase of 12 characters or more.
+
+## What it holds
+
+| In the file | Not in the file |
+| --- | --- |
+| The database of all services, as it was at one moment | The keys of `.env`, and the passphrase |
+| What `keelgate apply` wrote: organizations, connections, secrets | The signing key and the component credentials |
+| The certificate authority of each organization | Redis, which fills again |
+| The TLS certificate and its key | The workspaces of runs, and the images |
+
+## Keep these somewhere else
+
+Put them in a password manager, not beside the backups.
+
+| Keep | Without it |
+| --- | --- |
+| The passphrase | Nobody can open the file |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | The credentials saved in the console do not open |
+| `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | The signing secrets of webhooks do not open |
+| `KEELGATE_HOST` | Webhooks and sign-in name the old host |
+
+The signing key and `BFF_SESSION_SECRET` may be new. Everyone then signs in again.
+
+## Every night
+
+<Steps>
+
+1. Write the passphrase into a file that only its owner can read.
+
+   ```bash
+   install -m 600 /dev/null /etc/keelgate/backup.passphrase
+   ```
+
+2. Add lines to the crontab of a user who may use Docker, and copy the files to another machine. A backup on the same disk is gone with the disk.
+
+   ```text
+   KEELGATE_BACKUP_PASSPHRASE_FILE=/etc/keelgate/backup.passphrase
+   0 3 * * * cd /opt/keelgate/deploy/compose && make backup >>/var/log/keelgate-backup.log 2>&1 && rsync -a backups/ backup@other-machine:keelgate/
+   ```
+
+3. Look at **Settings** the next day. It says when the last backup was made, and warns when it is more than 2 days old.
+
+</Steps>
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `KEELGATE_BACKUP_PASSPHRASE_FILE` | none | Without it you type the passphrase |
+| `KEELGATE_BACKUP_DIR` | `backups` | A full path |
+| `KEELGATE_BACKUP_KEEP` | 7 | Older files that the command made there are deleted |
+
+## Restore
+
+<Steps>
+
+1. Install the same version or a later one on the new server, as in [Install on a server](/docs/start/server/), with the encryption keys and the host name of the old one. **Do not start it.**
+
+2. Run `make restore FILE=<file>`. It reads the whole file first, and changes nothing when the passphrase or a key is wrong, the file is damaged, or the database is newer than the version.
+
+3. It stops the services, puts the data in place and starts them again.
+
+</Steps>
+
+- An install that has data is refused. `REPLACE=1` **deletes that data** and puts the backup in its place.
+- If the encryption keys are lost, `LOST_KEYS=1` restores the rest. Enter the credentials it lists again.
+- If a restore fails, it says what the install runs on now. You can run it again with `REPLACE=1`.
+
+:::caution[A restore goes back in time]
+Access that you revoked after the backup is valid again, so revoke it again. Webhooks that waited at the time of the backup are handled again. Runs that were at work end as failed.
+:::
+
+Restore a backup on a spare server from time to time. Only that shows that it works and that you have the keys.

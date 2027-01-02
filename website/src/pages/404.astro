@@ -1,0 +1,33 @@
+---
+import Avatar from '../components/Avatar.astro';
+import Site from '../layouts/Site.astro';
+---
+
+<Site title="Page not found, keelgate" description="This address leads nowhere.">
+  <section class="wrap">
+    <Avatar shape="watering-can" color={3} size={112} />
+    <h1>Nothing at this address</h1>
+    <p>
+      The page moved, or the address has a mistake. The <a href="/docs/">documentation</a> has a search, and the
+      <a href="/">start page</a> shows what keelgate is.
+    </p>
+  </section>
+</Site>
+
+<style>
+  section {
+    display: grid;
+    gap: 24px;
+    align-content: center;
+    min-height: calc(100vh - 220px);
+    padding-block: 64px;
+  }
+  h1 {
+    font-size: clamp(2.5rem, 1.5rem + 4vw, 4.5rem);
+  }
+  p {
+    max-width: 34rem;
+    font-size: 1.125rem;
+    color: var(--muted);
+  }
+</style>

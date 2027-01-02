@@ -1,0 +1,33 @@
+---
+title: Memory
+description: Short notes that later runs start with. An agent proposes them, and only a person accepts them.
+---
+
+A memory is a note of at most 500 characters that later runs start with, such as "The tests need a running Redis". It belongs to one agent or to one repository.
+
+## Where notes come from
+
+- **A person** writes one, on the tab **Memory** of an agent or on the page **Memory** for a repository.
+- **A run** proposes one with the tool `remember`, with a reason. It can propose one for each run.
+
+**Only a person accepts a note.** Until then it reaches no run. The page shows where a proposal comes from. Look closely at one from a run that somebody outside started, such as the author of an issue.
+
+Text that looks like a key is refused.
+
+## What a run gets
+
+A run starts with up to 10 notes: first those of its agent, then those of the repositories it works on. It is told that they are notes and give no right. With the tool `recall` it can look for others, and with `memory_feedback` say that a note was wrong.
+
+Delegated agents get no notes of repositories and propose none.
+
+## Notes end
+
+A note is used for 90 days, and 180 at most. After that it reaches no run until somebody presses **Still true**. A proposal waits 30 days. Nothing is deleted, and you can restore a note that was retired.
+
+An agent or a repository can have 40 notes in use and 20 proposals.
+
+## Nightly tidying
+
+A model can read the notes at night and suggest which to join, reword or retire. It also looks at errors that ended several runs of an agent in a week. It changes nothing: each suggestion waits for a person.
+
+It is off until you choose a model and turn it on under **Memory**, with an hour and a limit in US dollars for each night.

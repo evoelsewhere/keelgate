@@ -1,0 +1,237 @@
+---
+title: The format of keelgate.yml
+description: Every key of keelgate.yml, the flow that draws a factory, the limits, and a complete example to copy.
+---
+
+import { FileTree, Tabs, TabItem } from '@astrojs/starlight/components';
+
+`keelgate.yml` stands at the root of a repository. It names the files of a factory and draws its flow. [Keep a factory in a repository](/docs/guides/repository/) says how to import it.
+
+## Example
+
+This factory has two agents. An issue that is assigned to the bot starts the first, and a label on the pull request the second. Replace `acme`, `github-acme` and the models with yours.
+
+<FileTree>
+
+- keelgate.yml
+- keelgate/
+  - agents.yaml
+  - environments.yaml
+  - triggers.yaml
+
+</FileTree>
+
+<Tabs>
+<TabItem label="keelgate.yml">
+
+```yaml
+version: 1
+name: Issue desk
+description: Takes an issue to a pull request that is ready to merge.
+resources:
+  - keelgate
+flow:
+  lanes: [On the issue, On the pull request]
+  starts:
+    - title: Assigned
+      note: issue, to the bot
+      triggers: [issue-assigned]
+      next: [build]
+  steps:
+    - id: build
+      title: Build
+      kind: work
+      lane: On the issue
+      description: Fixes the issue and opens a pull request.
+      agents: [builder]
+      next: [check]
+    - id: check
+      title: Check
+      kind: check
+      lane: On the pull request
+      agents: [checker]
+      triggers: [stage-check]
+      next:
+        - step: merge
+          note: accepted
+      returnsTo:
+        step: build
+        note: fails
+    - id: merge
+      title: Merge
+      kind: person
+      lane: On the pull request
+      description: A person merges on GitHub.
+```
+
+</TabItem>
+<TabItem label="agents.yaml">
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Agent
+metadata:
+  name: builder
+spec:
+  displayName: Builder
+  description: Fixes issues and opens pull requests.
+  model: {family: anthropic, name: claude-sonnet-4-6, reasoningEffort: high}
+  systemPrompt: |
+    You fix one issue at a time and open a pull request.
+    When it is ready, put the label stage:check on it.
+  environments:
+    - name: workshop
+  connectors:
+    - connection: github-acme
+      actions:
+        - "metadata:read"
+        - "contents:read"
+        - "contents:write"
+        - "issues:read"
+        - "issues:write"
+        - "pulls:read"
+        - "pulls:write"
+      resources: [shop]
+  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 10}
+  maxConcurrentRuns: 2
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Agent
+metadata:
+  name: checker
+spec:
+  displayName: Checker
+  description: Runs a pull request and looks for mistakes.
+  model: {family: anthropic, name: claude-sonnet-4-6}
+  systemPrompt: |
+    You check one pull request. Run it, and say what you found in a comment.
+  environments:
+    - name: workshop
+  connectors:
+    - connection: github-acme
+      actions: ["metadata:read", "contents:read", "pulls:read", "pulls:write"]
+      resources: [shop]
+```
+
+</TabItem>
+<TabItem label="environments.yaml">
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Environment
+metadata:
+  name: workshop
+spec:
+  displayName: Workshop
+  description: Node and PostgreSQL, for building and testing.
+  size: {cpu: "2", memory: 4Gi, disk: 10Gi}
+  software:
+    - {name: node, version: "24"}
+    - {name: postgresql, version: "18"}
+  egressHosts:
+    - registry.npmjs.org
+```
+
+</TabItem>
+<TabItem label="triggers.yaml">
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: issue-assigned
+spec:
+  integration: github-acme
+  eventType: issues
+  match:
+    action: [assigned]
+    assignee.login: [acme-bot]
+  senderRestriction:
+    roles: [OWNER, MEMBER, COLLABORATOR]
+  agent: builder
+  promptTemplate: |
+    Issue {{ issue.number }}: {{ issue.title }}
+
+    {{ issue.body }}
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: stage-check
+spec:
+  integration: github-acme
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:check"]
+  agent: checker
+  promptTemplate: "Check pull request {{ pull_request.number }}."
+```
+
+</TabItem>
+</Tabs>
+
+[keelgate-factory](https://github.com/evoelsewhere/keelgate-factory) is a larger one that is in use.
+
+## The keys
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `version` | yes | `1` |
+| `resources` | yes | 1 to 50 folders or files, as paths from the root |
+| `name` | no | The name of the factory, up to 80 characters. Without it, that of the repository |
+| `description` | no | Up to 200 characters |
+| `flow` | no | The diagram on the page of the factory |
+
+In a folder, every file that ends in `.yaml` or `.yml` is read, at any depth. Names of folders mean nothing: the `kind` of each document decides. A file may hold several documents, separated by `---`. [Agents, triggers and environments](/docs/reference/resources/) lists their fields.
+
+A key that keelgate does not know is refused, so a typing error shows at once.
+
+## flow
+
+The flow is for people. It starts nothing and gives no rights. Without it the console draws the factory from its triggers and runs.
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `lanes` | no | Up to 6 names. The rows of the diagram, from the top |
+| `starts` | no | Up to 12 events from outside |
+| `steps` | yes | 1 to 30, in the order of the work |
+
+**A start** has a `title`, a `note` if you like, its `triggers`, and the steps in `next`. Each trigger must start an agent of one of those steps.
+
+**A step:**
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `id` | yes | Small letters, digits and hyphens |
+| `title` | yes | Up to 40 characters |
+| `kind` | yes | `work`, `check`, `decide`, `watch` or `person` |
+| `lane` | when there are lanes | One of them |
+| `description` | no | Up to 300 characters |
+| `agents` | yes, except for `person` | Names of agents in the repository |
+| `triggers` | no | Those that start this step |
+| `next` | no | The steps after it. They may not go in a circle |
+| `returnsTo` | no | The one step that a ticket goes back to |
+
+`next` and `returnsTo` take the id of a step, or `{step: build, note: fails}` with a note of up to 30 characters. A trigger stands in one place only. Agents and triggers may be left out of the flow.
+
+## Limits
+
+| What | At most |
+| --- | --- |
+| Agents, triggers and environments together | 300 |
+| Files | 200 |
+| One file | 512 KiB |
+| All files together | 4 MiB |
+
+## Messages
+
+| keelgate says | Do this |
+| --- | --- |
+| the repository has no keelgate.yml at its root | Put it at the root of the branch that you import |
+| lists no resources | Add `resources` with the folder of your files |
+| holds no .yaml or .yml file | Check the path under `resources` |
+| a repository can hold Environment, Agent, Trigger | Remove other kinds. They can be [applied on the server](/docs/operate/apply/) |
+| names "dev" of the environments, which the repository does not hold | An agent can use only environments of the same repository. The same holds for the agents of a trigger |
+| a delegated agent. Only a person can start its runs | Triggers start autonomous agents only |
+| go in a circle | Write the way back as `returnsTo` |

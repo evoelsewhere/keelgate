@@ -1,0 +1,65 @@
+---
+title: The MCP server
+description: Manage keelgate from Claude Code, Cursor or an agent. The address, how to sign in, what rights it has, and every tool.
+---
+
+import McpTools from '../../../../components/McpTools.astro';
+
+keelgate has an MCP server of its own. With it, Claude Code, an editor or an agent can do what the API can do: make agents, start runs, read their logs, change triggers.
+
+## Address
+
+```text
+https://<API host>/v1/mcp/keelgate
+```
+
+It speaks streamable HTTP. On your own machine the API host is `api.local.keelgate.evoelsewhere.asia`.
+
+## Connect
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http keelgate https://api.keelgate.example.com/v1/mcp/keelgate
+```
+
+**Any other client** that reads a JSON configuration:
+
+```json
+{
+  "mcpServers": {
+    "keelgate": {
+      "type": "streamable-http",
+      "url": "https://api.keelgate.example.com/v1/mcp/keelgate"
+    }
+  }
+}
+```
+
+The first time, a browser window opens. You sign in and allow the client, which then acts as you. It renews its access by itself. The console shows ready configurations under **Integrations**, **MCP servers**, on the page of the server.
+
+Every other MCP server that you add to keelgate has its own address of the same form, with its name at the end.
+
+## What it may do
+
+The server has no rights of its own. It passes on who is calling, so a tool does what **you** may do. You need two things for each:
+
+1. **The tool**, as a scope such as `mcp:keelgate:agents:list:use`. `mcp:keelgate:use` covers all of them.
+2. **The right behind it**, such as `agents:types:read`, as in the console.
+
+The built-in roles have no tool scopes. `platform-admin` has all of them. Give others theirs with [a role of your own](/docs/concepts/access/). A client lists only the tools that the caller may use.
+
+An agent can have these tools too, tool by tool, in its step **Tools & access**. Some are for people only, such as writing a memory.
+
+## What it does not offer
+
+- **Anything that takes a credential**, such as adding a provider or a connection with a key. The text of a call reaches a model and is kept in a transcript.
+- **Making an API key.**
+- **Accepting the hooks of a plugin**, which a person decides after reading them.
+- **Uploading files**, and steps that need a browser.
+
+An answer is cut at 25,000 bytes. Use `limit`, `cursor` and the filters.
+
+## Tools
+
+<McpTools />

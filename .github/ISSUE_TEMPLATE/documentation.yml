@@ -1,5 +1,5 @@
 name: Documentation
-description: A page or guide is wrong, unclear or missing something.
+description: A page or guide is wrong, unclear or missing something, or leaves your question open.
 labels: ["documentation"]
 body:
   - type: markdown
@@ -10,7 +10,7 @@ body:
     id: page
     attributes:
       label: Page
-      description: The link on docs.keelgate.evoelsewhere.asia, or the file in `docs/`.
+      description: The link on keelgate.evoelsewhere.asia/docs, or the file in `website/src/content/docs`.
     validations:
       required: true
   - type: textarea
