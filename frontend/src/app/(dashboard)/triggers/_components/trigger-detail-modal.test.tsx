@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   fetchPlatformEventTypes: vi.fn(),
   fetchEventTypeFields: vi.fn(() => Promise.resolve({ fields: [], error: null })),
   listDeliveryPage: vi.fn(),
+  listRoutingCandidates: vi.fn(() => Promise.resolve({ candidates: [], error: null })),
+  listModels: vi.fn(() => Promise.resolve({ models: [], error: null })),
 }));
 vi.mock('../_services/triggers-api', () => api);
 const factories = vi.hoisted(() => ({ listFactories: vi.fn(), proposeChange: vi.fn() }));
@@ -85,13 +87,30 @@ const ALERT_SOURCE: SourceRow = {
   category: 'alert',
 };
 
+const GOOGLE_SOURCE: SourceRow = {
+  ...SOURCES[0]!,
+  id: 'src-google',
+  name: 'orders',
+  provider: 'generic',
+  config: {
+    verification: {
+      method: 'google_id_token',
+      audience: 'orders-events',
+      service_account: 'push@my-project.iam.gserviceaccount.com',
+    },
+    event_id: { path: 'message.messageId' },
+  },
+  rejectionCount: 3,
+  lastRejectionReason: 'the token is for another audience',
+};
+
 function renderDetailModal(row: TriggerRow, onEdit?: () => Promise<string | null>) {
   return renderWithProviders(
     <TriggerDetailModal
       window="24h"
       canRunAgent
       trigger={row}
-      sources={[...SOURCES, ALERT_SOURCE]}
+      sources={[...SOURCES, ALERT_SOURCE, GOOGLE_SOURCE]}
       ingestHost="local.keelgate.evoelsewhere.asia:8443"
       onClose={vi.fn()}
       onToggleEnabled={vi.fn()}
@@ -1837,5 +1856,40 @@ describe('a trigger of a repository', () => {
     await openSection('Prompt');
     expect(screen.queryByText('Changes become a pull request')).toBeNull();
     expect(screen.getByLabelText('Prompt template').getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('a source verified by a Google ID token', () => {
+  const onGoogle = () => trigger({ sourceId: GOOGLE_SOURCE.id });
+
+  it('says how deliveries are verified, and what was refused', async () => {
+    renderDetailModal(onGoogle());
+    await openSection('Trigger');
+    expect(
+      screen.getByText(
+        /verified by a Google ID token of push@my-project.iam.gserviceaccount.com for the audience orders-events/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3 rejected: the token is for another audience')).toBeInTheDocument();
+  });
+
+  it('offers no rotation and speaks of no signing secret in any section', async () => {
+    renderDetailModal(onGoogle());
+    openConfiguration();
+    const sections = within(
+      screen.getByRole('navigation', { name: 'Configuration sections' }),
+    ).getAllByRole('button');
+    expect(sections.length).toBeGreaterThan(3);
+    for (const section of sections) {
+      fireEvent.click(section);
+      expect(document.body).not.toHaveTextContent(/signing secret/i);
+      expect(screen.queryByRole('button', { name: /Rotate/ })).toBeNull();
+    }
+  });
+
+  it('still offers rotation for a source with a secret', async () => {
+    renderDetailModal(trigger());
+    await openDangerZone();
+    expect(screen.getByRole('button', { name: 'Rotate' })).toBeInTheDocument();
   });
 });

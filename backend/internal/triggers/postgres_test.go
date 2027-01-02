@@ -2999,7 +2999,7 @@ func pgService(t *testing.T, repo *faultyRepo) *Service {
 	}
 	as := newAgentsStub()
 	t.Cleanup(as.server.Close)
-	return NewService(repo, mustRegistry(), cipher, nil, agentsclient.NewClient(as.server.URL, silentLogger()), nil, nil,
+	return NewService(repo, mustRegistry(), cipher, nil, nil, agentsclient.NewClient(as.server.URL, silentLogger()), nil, nil,
 		NewAdmission(repo, silentLogger()), brand.MustNew("keelgate"), silentLogger(), nil)
 }
 

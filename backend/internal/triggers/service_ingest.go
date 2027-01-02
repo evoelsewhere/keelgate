@@ -67,16 +67,21 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		return IngestResult{}, err
 	}
 
-	if src.SecretCiphertext == "" {
+	trust, signed := tokenTrustOf(adapter)
+	var verifyErr error
+	switch {
+	case signed:
+		verifyErr = s.tokens.Verify(ctx, trust, headers)
+	case src.SecretCiphertext == "":
 		return s.ingestWithoutSecret(ctx, src, adapter, body)
+	default:
+		secret, decryptErr := s.cipher.decrypt(src.SecretCiphertext)
+		if decryptErr != nil {
+			return IngestResult{}, fmt.Errorf("decrypt signing secret: %w", decryptErr)
+		}
+		verifyErr = adapter.Verify(secret, headers, body)
 	}
-
-	secret, err := s.cipher.decrypt(src.SecretCiphertext)
-	if err != nil {
-		return IngestResult{}, fmt.Errorf("decrypt signing secret: %w", err)
-	}
-
-	if verifyErr := adapter.Verify(secret, headers, body); verifyErr != nil {
+	if verifyErr != nil {
 		// The most common real cause is a mismatched signing secret, and until
 		// now it presented as silence. Counted on the source rather than
 		// recorded as a delivery: a refused request is usually unauthenticated,
@@ -428,6 +433,9 @@ func contentMatchOf(original, attempted *Delivery) contentMatch {
 // verifyRejection is the reason a source records for a failed Verify. An
 // authentic delivery from outside the integration's account has its own.
 func verifyRejection(err error) string {
+	if refusal, ok := errors.AsType[tokenRefusal](err); ok {
+		return string(refusal)
+	}
 	if errors.Is(err, integrations.ErrOutsideAccount) {
 		return integrations.ErrOutsideAccount.Error()
 	}

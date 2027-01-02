@@ -39,6 +39,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
+	jwksclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/jwks"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/messagehook"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
@@ -190,6 +191,7 @@ func initController(
 		repo,
 		registry,
 		cipher,
+		triggers.NewJWTVerifier(jwksclient.NewClient(logger), logger),
 		policyClient,
 		agentsClient,
 		inferenceClient,

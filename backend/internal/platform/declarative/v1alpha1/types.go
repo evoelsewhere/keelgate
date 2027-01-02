@@ -6,6 +6,12 @@
 // ApplyDefaults fills a spec's defaults and Validate on each kind checks it.
 package v1alpha1
 
+import (
+	"encoding/json"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
+)
+
 // ModelRef names a VirtualModel by its family and name.
 type ModelRef struct {
 	Family string `json:"family"`
@@ -242,8 +248,23 @@ type TriggerSourceSpec struct {
 	Config *RawExtension `json:"config,omitempty"`
 	// SigningSecretRef is the Secret key that holds the signing secret. The
 	// Secret must carry the label keelgate.evoelsewhere.asia/trigger-source=true.
-	SigningSecretRef SecretKeyRef `json:"signingSecretRef"`
+	// A source that verifies a signed token has none.
+	SigningSecretRef SecretKeyRef `json:"signingSecretRef,omitzero"`
 	Enabled          bool         `json:"enabled"`
+}
+
+// VerifiesSignedToken reports whether the source verifies a token its sender
+// signs, so that it has no signing secret. Only generic and alert sources can.
+func (s TriggerSourceSpec) VerifiesSignedToken() bool {
+	if (s.Provider != "generic" && s.Provider != "alert") || s.Config == nil {
+		return false
+	}
+	var config struct {
+		Verification struct {
+			Method string `json:"method"`
+		} `json:"verification"`
+	}
+	return json.Unmarshal(s.Config.Raw, &config) == nil && config.Verification.Method == integrations.VerificationGoogleIDToken
 }
 
 // ─── Trigger ──────────────────────────────────────────────────────────────────

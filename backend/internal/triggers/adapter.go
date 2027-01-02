@@ -69,6 +69,14 @@ type sourceConfigured interface {
 	ForSource(config map[string]any) (SourceAdapter, error)
 }
 
+func tokenTrustOf(adapter SourceAdapter) (integrations.TokenTrust, bool) {
+	sender, ok := adapter.(integrations.TokenSender)
+	if !ok {
+		return integrations.TokenTrust{}, false
+	}
+	return sender.TokenTrust()
+}
+
 // secretChecker is implemented by configured adapters whose method cannot use
 // every secret, such as a Standard Webhooks source.
 type secretChecker interface {

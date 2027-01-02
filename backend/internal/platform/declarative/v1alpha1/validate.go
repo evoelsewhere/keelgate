@@ -11,6 +11,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
 )
 
@@ -206,7 +207,12 @@ func (r *TriggerSource) Validate() error {
 	var c checker
 	c.label(r.Name, 63)
 	c.required(r.Spec.Provider, "spec.provider")
-	c.secretRef(r.Spec.SigningSecretRef, "spec.signingSecretRef")
+	if r.Spec.VerifiesSignedToken() {
+		c.ok(r.Spec.SigningSecretRef == SecretKeyRef{}, "spec.signingSecretRef",
+			"must not be set with %s, which has no secret", integrations.VerificationGoogleIDToken)
+	} else {
+		c.secretRef(r.Spec.SigningSecretRef, "spec.signingSecretRef")
+	}
 	return c.err()
 }
 

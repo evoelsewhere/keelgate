@@ -129,6 +129,7 @@ type Service struct {
 	repo      pipelineStore
 	registry  *Registry
 	cipher    *secretCipher
+	tokens    tokenVerifier
 	policy    *policyclient.Client
 	agents    *agentsclient.Client
 	decisions decisionModel
@@ -188,6 +189,7 @@ func NewService(
 	repo pipelineStore,
 	registry *Registry,
 	cipher *secretCipher,
+	tokens tokenVerifier,
 	policy *policyclient.Client,
 	agents *agentsclient.Client,
 	decisions decisionModel,
@@ -202,6 +204,7 @@ func NewService(
 		repo:      repo,
 		registry:  registry,
 		cipher:    cipher,
+		tokens:    tokens,
 		policy:    policy,
 		agents:    agents,
 		decisions: decisions,

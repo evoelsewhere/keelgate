@@ -11,7 +11,8 @@ export const GENERIC_PROVIDER = 'generic';
 /** The event type of every delivery to a generic source with no event type location. */
 export const GENERIC_EVENT_TYPE = 'webhook';
 
-export type VerificationMethod = 'bearer' | 'basic' | 'hmac_sha256' | 'standard_webhooks';
+export type VerificationMethod =
+  'bearer' | 'basic' | 'hmac_sha256' | 'standard_webhooks' | 'google_id_token';
 export type SignatureEncoding = 'hex' | 'base64';
 /** Whether the platform generates the secret or the admin pastes the sender's. */
 export type SecretChoice = 'generate' | 'paste';
@@ -45,6 +46,11 @@ export const VERIFICATION_METHODS: {
     value: 'basic',
     title: 'Basic auth',
     description: 'A user name you choose and a password. The password is always generated.',
+  },
+  {
+    value: 'google_id_token',
+    title: 'Google ID token',
+    description: 'A token Google signs for a service account, as a Pub/Sub push sends.',
   },
 ];
 
@@ -105,6 +111,8 @@ export interface GenericSourceDraft {
   tokenPrefix: string;
   /** The user name, for `basic`. */
   username: string;
+  audience: string;
+  serviceAccount: string;
   secretChoice: SecretChoice;
   eventLocation: EventTypeLocation;
   /** The header name or payload path the event type is read from. */
@@ -126,6 +134,8 @@ export const EMPTY_GENERIC_DRAFT: GenericSourceDraft = {
   tokenHeader: '',
   tokenPrefix: '',
   username: '',
+  audience: '',
+  serviceAccount: '',
   secretChoice: 'generate',
   eventLocation: 'none',
   eventKey: '',
@@ -133,6 +143,8 @@ export const EMPTY_GENERIC_DRAFT: GenericSourceDraft = {
   eventIdKey: '',
   attribution: EMPTY_ATTRIBUTION,
 };
+
+const SERVICE_ACCOUNT_SUFFIX = '.gserviceaccount.com';
 
 /** An HTTP header name: one RFC 9110 token. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -196,6 +208,12 @@ function verificationFrom(draft: GenericSourceDraft): Record<string, unknown> {
       };
     case 'basic':
       return { method, username: draft.username.trim() };
+    case 'google_id_token':
+      return {
+        method,
+        audience: draft.audience.trim(),
+        service_account: draft.serviceAccount.trim(),
+      };
     default:
       return { method };
   }
@@ -223,6 +241,8 @@ export function eventIdNote({
   method,
   signsTimestamp,
 }: Pick<GenericSourceDraft, 'method' | 'signsTimestamp'>): string {
+  if (method === 'google_id_token')
+    return 'The token does not cover the body, so the id alone tells a repeat from a new event.';
   const named =
     'With one, a retry that arrives late is a repeat of the first, not a second event. ';
   const without =
@@ -396,6 +416,11 @@ function verificationHint(draft: GenericSourceDraft): string | undefined {
         return 'The user name can be at most 128 bytes.';
       return undefined;
     }
+    case 'google_id_token':
+      if (!draft.audience.trim()) return 'Give the audience your sender puts in its token.';
+      if (!draft.serviceAccount.trim().endsWith(SERVICE_ACCOUNT_SUFFIX))
+        return `Name the sender's service account. Its address ends in ${SERVICE_ACCOUNT_SUFFIX}.`;
+      return undefined;
     default:
       return undefined;
   }
@@ -416,7 +441,8 @@ function timestampHint(draft: GenericSourceDraft): string | undefined {
 
 /** Why the event id setting cannot be saved, or undefined when it can. */
 function eventIdHint(draft: GenericSourceDraft): string | undefined {
-  if (draft.eventIdLocation === 'none') return undefined;
+  if (draft.eventIdLocation === 'none')
+    return draft.method === 'google_id_token' ? 'Say where the id of each event is.' : undefined;
   if (!takesEventId(draft.method))
     return 'Standard Webhooks names each event by its signed webhook-id, so it takes no event id.';
   if (draft.eventIdLocation === 'header') {
@@ -455,6 +481,24 @@ export function verificationMethodOf(
     : undefined;
 }
 
+export function googleTrustOf(
+  provider: string,
+  config: Record<string, unknown> | undefined,
+): { audience: string; serviceAccount: string } | undefined {
+  if (verificationMethodOf(provider, config) !== 'google_id_token') return undefined;
+  const verification = objectAt(config, 'verification');
+  return {
+    audience: text(verification?.audience),
+    serviceAccount: text(verification?.service_account),
+  };
+}
+
+export function removedWithSource(provider: string, config: Record<string, unknown> | undefined) {
+  return googleTrustOf(provider, config) === undefined
+    ? 'its signing secret is removed'
+    : 'its trust in the service account ends';
+}
+
 /** The event type every delivery carries, for a generic source with no event type location. */
 export function fixedEventType(
   provider: string,
@@ -480,6 +524,8 @@ export function verificationNote(
     }
     case 'basic':
       return `Deliveries are verified by basic auth, with the user name ${text(verification?.username)} and the secret as the password. Requests without them ${COUNTED}`;
+    case 'google_id_token':
+      return `Deliveries are verified by a Google ID token of ${text(verification?.service_account)} for the audience ${text(verification?.audience)}. Requests without a valid one ${COUNTED}`;
     case 'standard_webhooks':
       return `Deliveries are verified with a Standard Webhooks signature. Unsigned requests and requests more than five minutes old ${COUNTED}`;
     case 'hmac_sha256':

@@ -95,6 +95,27 @@ type EventAdapter interface {
 	Schema() []byte
 }
 
+// VerificationGoogleIDToken is the verification method of a generic or alert
+// source that trusts a Google service account in place of a secret.
+const VerificationGoogleIDToken = "google_id_token"
+
+// TokenTrust is whom a source trusts when its sender signs a token.
+type TokenTrust struct {
+	// Issuers are the values iss may have.
+	Issuers []string
+	// KeysURL is the address of the issuer's public keys.
+	KeysURL  string
+	Audience string
+	// Claims must each be present in the token and equal.
+	Claims map[string]any
+}
+
+// TokenSender is a configured adapter whose sender signs a token.
+type TokenSender interface {
+	// TokenTrust is not ok for a source with a secret.
+	TokenTrust() (trust TokenTrust, ok bool)
+}
+
 // SenderIdentifier is implemented by adapters whose provider reports who
 // caused an event. The adapter owns its provider's rules: which roles exist,
 // and how ids compare.

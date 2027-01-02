@@ -29,6 +29,14 @@ const (
 	genericBasic            = "basic"
 	genericHMACSHA256       = "hmac_sha256"
 	genericStandardWebhooks = "standard_webhooks"
+	genericGoogleIDToken    = integrations.VerificationGoogleIDToken
+)
+
+// Google writes its issuer both with and without the scheme.
+const (
+	googleIssuer         = "https://accounts.google.com"
+	googleKeysURL        = "https://www.googleapis.com/oauth2/v3/certs"
+	serviceAccountSuffix = ".gserviceaccount.com"
 )
 
 // Signature encodings an hmac_sha256 source can use.
@@ -118,8 +126,10 @@ type genericVerification struct {
 	Prefix   string `json:"prefix"`
 	Encoding string `json:"encoding"`
 	// Username is the user name of a basic source. The secret is its password.
-	Username  string            `json:"username"`
-	Timestamp *genericTimestamp `json:"timestamp"`
+	Username       string            `json:"username"`
+	Timestamp      *genericTimestamp `json:"timestamp"`
+	Audience       string            `json:"audience"`
+	ServiceAccount string            `json:"service_account"`
 }
 
 // genericTimestamp is a time that an hmac_sha256 sender signs with the body. A
@@ -174,10 +184,24 @@ func (a *genericAdapter) ForSource(config map[string]any) (SourceAdapter, error)
 		return nil, err
 	}
 	configured := &genericAdapter{cfg: cfg, now: a.now}
-	if m := cfg.Verification.Method; m == genericBearer || m == genericBasic {
+	switch cfg.Verification.Method {
+	case genericBearer, genericBasic, genericGoogleIDToken:
 		return configured, nil
 	}
 	return &genericSuppliedAdapter{configured}, nil
+}
+
+func (a *genericAdapter) TokenTrust() (integrations.TokenTrust, bool) {
+	v := a.cfg.Verification
+	if v == nil || v.Method != genericGoogleIDToken {
+		return integrations.TokenTrust{}, false
+	}
+	return integrations.TokenTrust{
+		Issuers:  []string{googleIssuer, strings.TrimPrefix(googleIssuer, "https://")},
+		KeysURL:  googleKeysURL,
+		Audience: v.Audience,
+		Claims:   map[string]any{"email": v.ServiceAccount, "email_verified": true},
+	}, true
 }
 
 // parseGenericConfig decodes a stored config strictly and fills its defaults.
@@ -215,7 +239,7 @@ func parseGenericConfig(config map[string]any) (genericConfig, error) {
 // An object with no entry, such as attribution.verbs, takes any key.
 var genericKeys = map[string][]string{
 	"":             {"verification", "event_type", "event_id", "attribution"},
-	"verification": {"method", "header", "prefix", "encoding", "username", "timestamp"},
+	"verification": {"method", "header", "prefix", "encoding", "username", "timestamp", "audience", "service_account"},
 
 	"verification.timestamp": {"header", "signed_text"},
 
@@ -356,8 +380,8 @@ func validateGenericVerification(v *genericVerification) error {
 	}
 	takes, ok := verificationKeys[v.Method]
 	if !ok {
-		return fmt.Errorf("%w: config.verification.method must be one of %s, %s, %s or %s",
-			ErrValidation, genericBearer, genericBasic, genericHMACSHA256, genericStandardWebhooks)
+		return fmt.Errorf("%w: config.verification.method must be one of %s, %s, %s, %s or %s",
+			ErrValidation, genericBearer, genericBasic, genericHMACSHA256, genericStandardWebhooks, genericGoogleIDToken)
 	}
 	for _, k := range []struct {
 		key string
@@ -368,6 +392,8 @@ func validateGenericVerification(v *genericVerification) error {
 		{"encoding", v.Encoding != ""},
 		{"username", v.Username != ""},
 		{"timestamp", v.Timestamp != nil},
+		{"audience", v.Audience != ""},
+		{"service_account", v.ServiceAccount != ""},
 	} {
 		if k.set && !slices.Contains(takes, k.key) {
 			return fmt.Errorf("%w: config.verification.%s does not apply to %s", ErrValidation, k.key, v.Method)
@@ -383,6 +409,8 @@ func validateGenericVerification(v *genericVerification) error {
 		return validateGenericUsername(v.Username)
 	case genericHMACSHA256:
 		return validateGenericHMAC(v)
+	case genericGoogleIDToken:
+		return validateGenericGoogle(v)
 	}
 	return nil
 }
@@ -393,6 +421,7 @@ var verificationKeys = map[string][]string{
 	genericBasic:            {"username"},
 	genericHMACSHA256:       {"header", "prefix", "encoding", "timestamp"},
 	genericStandardWebhooks: {},
+	genericGoogleIDToken:    {"audience", "service_account"},
 }
 
 // validateGenericToken fills the defaults of a bearer source: the Authorization
@@ -415,6 +444,16 @@ func validateGenericToken(v *genericVerification) error {
 func validateGenericUsername(name string) error {
 	if name == "" || len(name) > maxGenericUsernameBytes || strings.ContainsFunc(name, func(r rune) bool { return r == ':' || unicode.IsControl(r) }) {
 		return fmt.Errorf("%w: config.verification.username must be 1 to %d bytes without a colon or a control character", ErrValidation, maxGenericUsernameBytes)
+	}
+	return nil
+}
+
+func validateGenericGoogle(v *genericVerification) error {
+	if strings.TrimSpace(v.Audience) == "" {
+		return fmt.Errorf("%w: config.verification.audience is required", ErrValidation)
+	}
+	if !strings.HasSuffix(v.ServiceAccount, serviceAccountSuffix) {
+		return fmt.Errorf("%w: config.verification.service_account must be a service account, which ends in %s", ErrValidation, serviceAccountSuffix)
 	}
 	return nil
 }
@@ -457,6 +496,9 @@ func validateGenericEventType(e *genericEventType, signatureHeader string) error
 // captured delivery come back under an id of the sender's choosing.
 func validateGenericEventID(id *genericEventID, v *genericVerification) error {
 	if id == nil {
+		if v.Method == genericGoogleIDToken {
+			return fmt.Errorf("%w: config.event_id is required with %s", ErrValidation, genericGoogleIDToken)
+		}
 		return nil
 	}
 	if v.Method == genericStandardWebhooks {
@@ -703,7 +745,7 @@ func (a *genericAdapter) IDDistinguishesEvents() bool {
 		return true
 	case a.cfg.EventID == nil:
 		return false
-	case a.cfg.Verification.Method == genericBearer, a.cfg.Verification.Method == genericBasic:
+	case slices.Contains([]string{genericBearer, genericBasic, genericGoogleIDToken}, a.cfg.Verification.Method):
 		return true
 	default:
 		return a.cfg.EventID.Path != ""

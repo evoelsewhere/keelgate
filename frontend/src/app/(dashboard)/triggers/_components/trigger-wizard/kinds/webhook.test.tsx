@@ -379,3 +379,106 @@ describe('an alert source', () => {
     });
   });
 });
+
+const GOOGLE_DRAFT = {
+  ...EMPTY_GENERIC_DRAFT,
+  method: 'google_id_token' as const,
+  audience: ' orders-events ',
+  serviceAccount: 'push@my-project.iam.gserviceaccount.com',
+  eventIdLocation: 'path' as const,
+  eventIdKey: 'message.messageId',
+};
+
+const GOOGLE_CONFIG = {
+  verification: {
+    method: 'google_id_token',
+    audience: 'orders-events',
+    service_account: 'push@my-project.iam.gserviceaccount.com',
+  },
+  event_id: { path: 'message.messageId' },
+};
+
+describe.each(['generic', 'alert'])('a new %s source verified by a Google ID token', (provider) => {
+  const state = {
+    ...initialState(webhookKind, CONTEXT.sources),
+    name: 'on-push',
+    sourceChoice: NEW_SOURCE,
+    newSourceName: 'orders',
+    newSourceProvider: provider,
+    newSourceGeneric: GOOGLE_DRAFT,
+    newSourceSecret: 'left over',
+    eventType: 'webhook',
+    promptTemplate: 'go',
+  };
+  const validate = webhookKind.steps[0]!.validate;
+
+  it.each([
+    ['audience', { audience: ' ' }, 'Give the audience your sender puts in its token.'],
+    ['service account', { serviceAccount: '' }, /Name the sender's service account/],
+    [
+      'account of a person',
+      { serviceAccount: 'someone@example.com' },
+      /Name the sender's service account/,
+    ],
+    ['event id location', { eventIdLocation: 'none' as const }, /Say where the id of each event/],
+    ['event id field', { eventIdKey: '' }, /Name the event id field/],
+  ])('does not go on without the %s', (_, missing, hint) => {
+    expect(validate(state, CONTEXT).valid).toBe(true);
+    const result = validate(
+      { ...state, newSourceGeneric: { ...GOOGLE_DRAFT, ...missing } },
+      CONTEXT,
+    );
+    expect(result.valid).toBe(false);
+    expect(result.hint).toMatch(hint);
+  });
+
+  it('is created with the audience and the account, and no secret', () => {
+    expect(webhookKind.draftPatch(state).source).toEqual({
+      newName: 'orders',
+      provider,
+      config: GOOGLE_CONFIG,
+    });
+  });
+
+  it('is reviewed as a Google ID token, naming no secret', () => {
+    const rows = webhookKind.summarize(state, CONTEXT);
+    expect(rows).toContainEqual({ key: 'Verification', value: 'Google ID token' });
+    expect(JSON.stringify(rows)).not.toMatch(/secret/i);
+  });
+
+  it('ends on the address, the audience and the account', () => {
+    const DoneContent = webhookKind.doneContent;
+    const endpoint = 'https://keelgate.test/api/v1/webhooks/src-1';
+    const { container } = render(
+      <DoneContent state={state} context={CONTEXT} triggerId="trg-1" endpoint={endpoint} />,
+    );
+    expect(screen.getByText(endpoint)).toBeInTheDocument();
+    expect(screen.getByText('orders-events')).toBeInTheDocument();
+    expect(screen.getByText(GOOGLE_DRAFT.serviceAccount)).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/secret/i);
+  });
+});
+
+describe('a trigger on an existing Google ID token source', () => {
+  const source: TriggerWizardSource = {
+    id: 'src-g',
+    name: 'orders',
+    provider: 'generic',
+    category: 'webhook',
+    config: GOOGLE_CONFIG,
+  };
+
+  it('ends without speaking of a secret', () => {
+    const DoneContent = webhookKind.doneContent;
+    const { container } = render(
+      <DoneContent
+        state={{ ...initialState(webhookKind, [source]), sourceChoice: source.id }}
+        context={{ ...CONTEXT, sources: [source] }}
+        triggerId="trg-1"
+        endpoint="https://keelgate.test/api/v1/webhooks/src-g"
+      />,
+    );
+    expect(screen.getByText('orders-events')).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/secret/i);
+  });
+});
